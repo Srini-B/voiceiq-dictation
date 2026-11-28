@@ -81,6 +81,7 @@ struct DictationPane: View {
                     Toggle(isOn: $voiceIsolation) {
                         Text("Voice isolation")
                         Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it.")
+                            .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                     }
                     .onChange(of: voiceIsolation) { _, enabled in settings.setVoiceIsolation(enabled) }
                     Toggle("Mute other audio while dictating", isOn: $muteOtherAudio)

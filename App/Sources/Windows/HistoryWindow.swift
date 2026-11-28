@@ -237,7 +237,7 @@ struct HistoryPane: View {
                     record.startedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()),
                 ].compactMap { $0 }.joined(separator: " · "))
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(selection == record.id ? HierarchicalShapeStyle.primary : .secondary)
                 .lineLimit(1)
             }
             Spacer()
@@ -307,7 +307,8 @@ struct HistoryPane: View {
                 }
             }
             .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-            .foregroundStyle(.secondary)
+            // Secondary on the blue selection read under 4.5:1, as on Meetings.
+            .foregroundStyle(selection == record.id ? HierarchicalShapeStyle.primary : .secondary)
             .monospacedDigit()
             Text(record.displayText.isEmpty ? "—" : record.displayText.prefix(220).split(whereSeparator: \.isNewline).joined(separator: " "))
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
