@@ -14,6 +14,7 @@ struct MeetingsView: View {
     @State private var deleting: MeetingMeta?
     @State private var search = ""
     /// Each note's words for the search, read when a search starts: nil while not searching.
+    /// Folder names are matched separately, since they change without a reload.
     @State private var searchIndex: [MeetingID: String]?
 
     var body: some View {
@@ -122,7 +123,11 @@ struct MeetingsView: View {
     private var shown: [MeetingMeta] {
         let filed = folders.shown(meetings)
         guard !search.isEmpty, let searchIndex else { return filed }
-        return filed.filter { searchIndex[$0.id]?.localizedStandardContains(search) ?? false }
+        // Folder names are read live: filing a note doesn't reload the list.
+        return filed.filter { meta in
+            (searchIndex[meta.id]?.localizedStandardContains(search) ?? false)
+                || folders.names(of: meta.id).contains { $0.localizedStandardContains(search) }
+        }
     }
 
     /// Reads every note's words once a search starts, and forgets them when it ends.
@@ -130,10 +135,10 @@ struct MeetingsView: View {
         guard !search.isEmpty else { searchIndex = nil; return }
         guard searchIndex == nil else { return }
         searchIndex = Dictionary(uniqueKeysWithValues: meetings.map { meta in
-            var words = [rowTitle(meta), meta.importedFrom ?? ""]
-            words += folders.names(of: meta.id)
-            words += meta.speakerNames.values
-            if let notes = try? model.meetings.store.loadNotes(id: meta.id) {
+            let notes = try? model.meetings.store.loadNotes(id: meta.id)
+            // Everyone the people line can name: typed, suggested and seen on screen.
+            var words = [rowTitle(meta), meta.importedFrom ?? ""] + meta.knownNames(notes)
+            if let notes {
                 words += [notes.summary] + notes.decisions + notes.notes + notes.actions.map(\.text)
                 words += (notes.sections ?? []).flatMap { [$0.title] + $0.items }
             }
