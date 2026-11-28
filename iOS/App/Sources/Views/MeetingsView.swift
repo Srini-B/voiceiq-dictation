@@ -61,9 +61,13 @@ struct MeetingsView: View {
             .listStyle(.plain)
             .themedBackground()
             .modifier(HardTopEdge())
-            // No toolbarBackground here: a visible bar background hid the
-            // Notes large title on iOS 26.
+            // An opaque bar keeps scrolled notes out from under the title. With
+            // it iOS 26 drops the large title, so the title is inline, as on
+            // Home, whose always-visible search keeps it inline too.
+            .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle("Notes")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Also with no notes, as on the Mac: folders outlive their notes.
                 Menu {
