@@ -41,6 +41,12 @@ struct MeetingsView: View {
                                 .foregroundStyle(Theme.Colors.muted)
                                 .textCase(nil)
                                 .listRowInsets(EdgeInsets(top: Theme.Spacing.l, leading: Theme.Spacing.page, bottom: Theme.Spacing.s, trailing: Theme.Spacing.page))
+                                // A pinned header covers the rows scrolling under it, as on Home.
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background {
+                                    Theme.Colors.canvas
+                                        .padding(EdgeInsets(top: -Theme.Spacing.l, leading: -Theme.Spacing.page, bottom: -Theme.Spacing.s, trailing: -Theme.Spacing.page))
+                                }
                         }
                     }
                     if shown.isEmpty {
@@ -55,6 +61,8 @@ struct MeetingsView: View {
             .listStyle(.plain)
             .themedBackground()
             .modifier(HardTopEdge())
+            .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle("Notes")
             .toolbar {
                 // Also with no notes, as on the Mac: folders outlive their notes.
@@ -183,7 +191,7 @@ private struct RecorderCard: View {
             switch meetings.phase {
             // On the canvas, not in a card, idle or recording: cards are for
             // Settings (docs/design/redesign-2026-11.md).
-            case let .recording(_, since): recording(since: since).padding(.vertical, Theme.Spacing.xl)
+            case let .recording(_, since): recording(since: since).padding(.top, Theme.Spacing.xl).padding(.bottom, Theme.Spacing.l)
             default: idle.padding(.vertical, Theme.Spacing.xl)
             }
         }
