@@ -99,7 +99,7 @@ struct MeetingChatInput: View {
             .help("Ask")
         }
         .font(VoiceIQUI.TypeScale.body())
-        .padding(.horizontal, VoiceIQUI.Spacing.xxl)
+        .padding(.horizontal, VQ.Spacing.page)
         .padding(.vertical, VoiceIQUI.Spacing.s)
         .background(VQ.Colors.canvas)
         .overlay(alignment: .top) { Divider() }

@@ -144,7 +144,7 @@ struct MeetingsPane: View {
                 // had one (Fable, M6), whatever `listSectionSeparator` said.
                 ForEach(Self.days(listed), id: \.start) { day in
                     Text(day.label)
-                        .font(GTFont.flex(11, weight: 600))
+                        .font(VoiceIQUI.TypeScale.labelSmall())
                         .foregroundStyle(.secondary)
                         .padding(.top, VoiceIQUI.Spacing.xs)
                         .selectionDisabled()
