@@ -125,6 +125,9 @@ extension Theme {
         // Notes opened by the Talk key sometimes showed the system bold title.
         // Scroll-edge and compact appearances fall back to this one.
         let titles = UINavigationBarAppearance()
+        // No default bar fill or shadow line: pages that want a bar draw it
+        // with toolbarBackground.
+        titles.configureWithTransparentBackground()
         titles.largeTitleTextAttributes = [
             .font: Fonts.uiFlex(VQ.TypeScale.display.size, weight: VQ.TypeScale.display.weight, style: .largeTitle),
             .foregroundColor: ink,
