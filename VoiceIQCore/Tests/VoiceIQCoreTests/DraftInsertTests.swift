@@ -1,4 +1,7 @@
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 import VoiceIQBridge
 @testable import VoiceIQCore
 
@@ -8,8 +11,11 @@ import VoiceIQBridge
 final class DraftInsertTests: XCTestCase {
     /// Hears "raw words", then writes "Written words." a beat later.
     struct HearingTranscription: TranscriptionServicing {
+        /// The writer's own note, such as "Inserted as heard" when it failed.
+        var notice: String?
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
-            TranscriptionResult(rawTranscript: "raw words", cleanedTranscript: "Written words.", modelID: "test")
+            TranscriptionResult(rawTranscript: "raw words", cleanedTranscript: "Written words.", modelID: "test",
+                                notice: notice)
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                         live: RealtimeTranscription?,
@@ -60,11 +66,11 @@ final class DraftInsertTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func dictate(into inserter: DraftingInserter) async -> DictationCoordinator {
+    private func dictate(into inserter: DraftingInserter, notice: String? = nil) async -> DictationCoordinator {
         let capture = DictationCoordinatorTests.FakeCapture()
         let coordinator = DictationCoordinator(
             audioFactory: { capture },
-            transcription: HearingTranscription(),
+            transcription: HearingTranscription(notice: notice),
             insertion: inserter,
             secureInputActive: { false }
         )
@@ -108,6 +114,20 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(c.lastResult, "Written words.")
     }
 
+    /// A ⌘V the field never showed: the written text does not go in beside
+    /// a paste that may be there, and the note does not claim the transcript
+    /// is in the field.
+    func testAnUnseenPasteGetsNoWrittenTextAndSaysItWasNotSeen() async {
+        let draft = FakeDraft(shows: .unseen)
+        let inserter = DraftingInserter(draft: draft)
+        // Also ahead of the writer's own note, which would say the text is in the field.
+        let c = await dictate(into: inserter, notice: "Inserted as heard: offline")
+        XCTAssertEqual(inserter.inserted, [])
+        XCTAssertFalse(draft.events.contains { $0.hasPrefix("replace") })
+        XCTAssertEqual(c.insertedNotice, DictationCoordinator.unseenDraftNotice)
+        XCTAssertEqual(c.lastResult, "Written words.")
+    }
+
     /// The user edited the draft: it stays, with a note, and Paste last
     /// holds the written text.
     func testAnEditedDraftStaysWithANote() async {
@@ -148,6 +168,26 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(draft.events, ["show thank you", "replace ", "end"])
         XCTAssertEqual(inserter.inserted, [])
         XCTAssertFalse(c.writingDraft)
+    }
+
+    /// A dictation with no written text after a paste the field never
+    /// showed: nothing is taken out of the field, and nothing says the
+    /// transcript stayed in it.
+    func testAnUnseenPasteIsNotTakenOutOrAnnounced() async {
+        let draft = FakeDraft(shows: .unseen)
+        let inserter = DraftingInserter(draft: draft)
+        let announced = expectation(forNotification: .voiceIQDraftKept, object: nil)
+        announced.isInverted = true
+        let capture = DictationCoordinatorTests.FakeCapture()
+        let c = DictationCoordinator(audioFactory: { capture }, transcription: HeardThenNothing(),
+                                     insertion: inserter, secureInputActive: { false })
+        c.handle(.begin)
+        for _ in 0..<8 { await Task.yield() }
+        c.handle(.finalize)
+        for _ in 0..<300 where !c.state.isTerminal { try? await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertFalse(draft.events.contains { $0.hasPrefix("replace") })
+        XCTAssertEqual(inserter.inserted, [])
+        await fulfillment(of: [announced], timeout: 0.3)
     }
 
     /// An unconfirmed draft (the iPhone's) still gets its written text
@@ -318,6 +358,50 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(pastEdge?.minX, 300 - DraftOverlaySize.spinner - 5)
         XCTAssertEqual(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 503, width: 0, height: 16), in: field)?.minX, 150)
         XCTAssertNil(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 560, width: 0, height: 16), in: field))
+    }
+
+    /// A draft whose app is no longer in front goes nowhere, and leaves the
+    /// user's clipboard as it was: its written text comes next.
+    func testADraftForAnAppNoLongerInFrontLeavesTheClipboard() async throws {
+        guard let front = NSWorkspace.shared.frontmostApplication else { throw XCTSkip("no frontmost app") }
+        let pasteboard = NSPasteboard.general
+        let saved = pasteboard.string(forType: .string)
+        defer {
+            pasteboard.clearContents()
+            if let saved { pasteboard.setString(saved, forType: .string) }
+        }
+        pasteboard.clearContents()
+        pasteboard.setString("the user's clipboard", forType: .string)
+        let elsewhere = DictationContext(targetPID: front.processIdentifier + 100_000)
+
+        let draft = await InsertionCoordinator().insertReportingTier("raw words", context: elsewhere,
+                                                                     announcesMiss: false)
+        XCTAssertEqual(draft.outcome, .frontmostChanged)
+        XCTAssertEqual(pasteboard.string(forType: .string), "the user's clipboard")
+
+        let written = await InsertionCoordinator().insertReportingTier("Written words.", context: elsewhere)
+        XCTAssertEqual(written.outcome, .frontmostChanged)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Written words.")
+    }
+
+    /// A field that answers a range with its own frame (VS Code's search
+    /// box) or with a block taller than a line gets no underline; a real
+    /// wrapped draft keeps one per line, minus a line with no width.
+    func testUnderlineOnlyOnTheText() {
+        let field = CGRect(x: 50, y: 400, width: 270, height: 130)
+        let character = CGRect(x: 58, y: 506, width: 8, height: 17)
+        let lines = [CGRect(x: 58, y: 506, width: 240, height: 17), CGRect(x: 58, y: 488, width: 120, height: 17)]
+        XCTAssertEqual(FieldDraft.onText(lines, character: character, field: field), lines)
+        XCTAssertEqual(FieldDraft.onText(lines + [CGRect(x: 58, y: 470, width: 0, height: 17)],
+                                         character: character, field: field), lines)
+
+        XCTAssertEqual(FieldDraft.onText([field], character: character, field: field), [])
+        XCTAssertEqual(FieldDraft.onText(lines, character: field, field: field), [])
+        XCTAssertEqual(FieldDraft.onText(lines, character: field.insetBy(dx: 6, dy: 6), field: field), [])
+        XCTAssertEqual(FieldDraft.onText([CGRect(x: 58, y: 470, width: 240, height: 53)],
+                                         character: character, field: field), [])
+        XCTAssertEqual(FieldDraft.onText(lines + [field.insetBy(dx: 1, dy: 1)], character: character, field: field), [])
+        XCTAssertEqual(FieldDraft.onText(lines, character: CGRect(x: 58, y: 506, width: 0, height: 17), field: field), [])
     }
     #endif
 }

@@ -200,6 +200,59 @@ final class DeliveryRouteTests: XCTestCase {
                                             from: JSONEncoder().encode(KeyboardCommand(action: .stop, field: here)))
         XCTAssertEqual(sent.field, here)
         XCTAssertEqual(sent.hostBundleID, "com.apple.reminders")
+        XCTAssertNil(sent.surroundingText)
+    }
+
+    /// The writing model gets the text a keyboard read around the cursor,
+    /// cut to what it reads, so the App Group holds no more of the field.
+    func testACommandCarriesTheTextAroundTheCursor() throws {
+        let long = String(repeating: "a", count: 290) + " we need to "
+        let around = SurroundingText(keyboardBefore: long, after: "by Friday. " + String(repeating: "b", count: 200),
+                                     fieldHasText: true)
+        let sent = try JSONDecoder().decode(KeyboardCommand.self, from: JSONEncoder().encode(
+            KeyboardCommand(action: .stop, field: field(messages, draft: hello), surroundingText: around)))
+        XCTAssertEqual(sent.surroundingText?.before.count, 300)
+        XCTAssertTrue(sent.surroundingText?.before.hasSuffix(" we need to ") == true)
+        XCTAssertEqual(sent.surroundingText?.after.count, 100)
+        XCTAssertTrue(sent.surroundingText?.after.hasPrefix("by Friday.") == true)
+    }
+
+    /// A host that shows a keyboard none of a field with text (a web view)
+    /// gets the text as written; an empty field, or part of one, is fitted.
+    func testAKeyboardFitsOnlyToTextItCanSee() {
+        XCTAssertNil(SurroundingText(keyboardBefore: nil, after: nil, fieldHasText: true))
+        XCTAssertNil(SurroundingText(keyboardBefore: "", after: "", fieldHasText: true))
+        XCTAssertEqual(SurroundingText(keyboardBefore: nil, after: nil, fieldHasText: false)?.fitted("hello there"),
+                       "Hello there")
+        // Only the last sentence shown: its end, next to the cursor, decides.
+        XCTAssertEqual(SurroundingText(keyboardBefore: "and then we", after: nil, fieldHasText: true)?
+            .fitted("ship it"), " ship it")
+        XCTAssertEqual(SurroundingText(keyboardBefore: "Done.", after: "Thanks", fieldHasText: true)?
+            .fitted("see you then."), " See you then. ")
+    }
+
+    /// A written text that continues the sentence before it starts in
+    /// lowercase, on the iPhone and the Mac alike; a name, "I" or an
+    /// acronym keeps its capitals, and after a closed sentence it stays
+    /// capitalized.
+    func testTheWrittenTextContinuesASentenceInLowercase() {
+        let noted = SurroundingText(before: "The build is green. Noted", after: "")
+        XCTAssertEqual(noted.fitted("And I'll ship it tomorrow."), " and I'll ship it tomorrow.")
+        XCTAssertEqual(noted.fitted("I'll ship it tomorrow."), " I'll ship it tomorrow.")
+        XCTAssertEqual(noted.fitted("Priya will ship it."), " Priya will ship it.")
+        XCTAssertEqual(noted.fitted("IT will ship it."), " IT will ship it.")
+        XCTAssertEqual(noted.fitted("Will ship it."), " Will ship it.")
+        XCTAssertEqual(SurroundingText(before: "Sure,", after: "").fitted("The venue works."), " the venue works.")
+        XCTAssertEqual(SurroundingText(before: "Noted. ", after: "").fitted("and I'll ship it."), "And I'll ship it.")
+        XCTAssertEqual(SurroundingText(before: "Noted.", after: "").fitted("And I'll ship it."), " And I'll ship it.")
+        XCTAssertEqual(SurroundingText(before: "Noted\n", after: "").fitted("And I'll ship it."), "And I'll ship it.")
+        XCTAssertEqual(SurroundingText(before: "", after: "").fitted("And I'll ship it."), "And I'll ship it.")
+        XCTAssertEqual(noted.fitted("A/B test it."), " A/B test it.")
+        XCTAssertEqual(noted.fitted("A test, then."), " a test, then.")
+        XCTAssertEqual(SurroundingText(before: "# Project status", after: "").fitted("The build is green."),
+                       "\nThe build is green.")
+        XCTAssertEqual(SurroundingText(before: "> Previous quote", after: "").fitted("This is a separate paragraph."),
+                       "\n\nThis is a separate paragraph.")
     }
 
     func testAHandledResultForgetsWhatItsFieldHeld() {
@@ -230,6 +283,7 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertNil(snapshot.field)
         XCTAssertNil(snapshot.draft)
         XCTAssertNil(snapshot.delivery?.replacesDraft)
+        XCTAssertNil(snapshot.writingDrafts)
     }
 
     // MARK: - Drafts
@@ -241,11 +295,20 @@ final class DeliveryRouteTests: XCTestCase {
         let draft = Delivery(text: "see you at noon", createdAt: made, destination: destination)
         let written = Delivery(text: "See you at noon.", createdAt: made, destination: destination,
                                stoppedAt: made, replacesDraft: draft.id)
-        let sent = SessionSnapshot(phase: .processing, delivery: written, draft: draft)
+        let sent = SessionSnapshot(phase: .processing, delivery: written, draft: draft, writingDrafts: [draft.id])
         let read = try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(sent))
         XCTAssertEqual(read, sent)
         XCTAssertEqual(read.delivery?.replacesDraft, draft.id)
         XCTAssertEqual(written.forgettingDraft().replacesDraft, draft.id)
+    }
+
+    /// Drafts go into the measured apps always, and into the trial apps only
+    /// while the Advanced switch is on; never into a browser.
+    func testDraftsGoOnlyIntoMeasuredAppsAndTrialAppsWhenTried() {
+        XCTAssertTrue(Delivery.takesDrafts("com.apple.reminders", trying: false))
+        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilenotes", trying: false))
+        XCTAssertTrue(Delivery.takesDrafts("com.apple.mobilenotes", trying: true))
+        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilesafari", trying: true))
     }
 
     /// A keyboard types a draft only while it is fresh, so it never types

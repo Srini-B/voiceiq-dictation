@@ -142,3 +142,78 @@ Keep the files outside ~/Documents, ~/Desktop and ~/Downloads, for example in
 /Users/Shared. The files are opened on the main thread, and opening one in a
 privacy-protected folder can wait on a permission prompt and hang the app at
 "warming".
+
+## Test mode
+
+Two defaults keep what a test records out of the owner's iCloud and the real
+app's data. On a shared test Mac, set them on the installed signed app for the
+run: a re-signed copy can't be granted Screen Recording and Accessibility
+without the admin password.
+
+```sh
+# with VoiceiQ quit; the Dictionary and other settings live in the defaults
+# domain, not the data folder, so save them and put them back afterwards
+defaults export io.blue.voiceiq /Users/Shared/voiceiq-pre-test.plist
+# Markdown export ignores test mode and may write into iCloud Drive
+defaults delete io.blue.voiceiq meetingMarkdownFolder 2>/dev/null || true
+defaults write io.blue.voiceiq DebugDisableCloudSync -bool true
+defaults write io.blue.voiceiq DebugDataFolder /Users/Shared/voiceiq-probe-data
+# launch it; its menu shows "Sync off (test)" and "Data in … (test)"
+# afterwards: quit it, then
+# import alone merges, so clear the domain first; this also drops both keys
+test -s /Users/Shared/voiceiq-pre-test.plist && defaults delete io.blue.voiceiq &&
+  defaults import io.blue.voiceiq /Users/Shared/voiceiq-pre-test.plist
+# relaunch it and check neither "(test)" line is left
+```
+
+| Default | What it does | Platforms |
+| --- | --- | --- |
+| `DebugDisableCloudSync` | None of the five syncs starts: meetings and History (CloudKit), the Dictionary, writing rules and meeting folders (iCloud key-value storage). | Mac, iPhone |
+| `DebugDataFolder` | An absolute path that replaces ~/Library/Application Support/VoiceiQ for everything the app stores. VoiceiQ's keys go to the Keychain under the service `io.blue.voiceiq.test:<path>` instead of `io.blue.voiceiq`, so a new folder starts with no AssemblyAI or agent access key, like a fresh install, and the real keys aren't read or changed. Enter the AssemblyAI key in the test app's Settings for a run that needs one, or put it in ~/.config/voiceiq/apikey.dev before launch (the app moves it into the test service and deletes the file). | Mac |
+
+Both are read once, at launch, from the app's own defaults domain, so
+`defaults delete <domain>` turns them off too. Check the menu lines after a
+reset. Each is logged (`iCloud sync off: DebugDisableCloudSync is set`,
+`data folder (test): <path>`) and shown on screen: in the Mac menu under the
+status line, and "Sync off (test)" under the version in the iPhone's
+Settings. There is no user-facing switch. A `DebugDataFolder` that is not an
+absolute path is ignored and logged as an error.
+
+Why both: VoiceiQ is not sandboxed, so a copy under another bundle ID, such as
+the live-call probe's ~/Applications/VoiceiQ-probe.app (io.blue.voiceiq.probe,
+ad hoc signed without the iCloud entitlement), still writes into the real
+folder by default. The real app then uploads those meetings at its next
+launch. The data folder is never derived from the bundle ID: on iOS the app,
+its keyboard and its Live Activity share an App Group under different IDs.
+
+### What the sync switch does not cover
+
+It defers sync; it does not isolate the run. Changes made while it is set stay
+on the device and go up once sync is back on: new and edited dictations and
+meetings, Dictionary terms (auto-learned ones too), writing rules and folders.
+So on the real app, delete a test's dictations and meetings before deleting the
+default. Two things never catch up:
+- A dictation that was already in iCloud and is deleted (or cleared with
+  Clear all) while the switch is on stays in iCloud and on other devices.
+  Delete already-synced dictations with sync on.
+- Meetings written as Markdown files (Settings, off by default) still go to
+  the chosen folder, which may be in iCloud Drive.
+
+### What a test copy still shares with the real app
+
+- The debug log in ~/Library/Logs/VoiceiQ, and its on/off switch, which a copy
+  reads from the real app's defaults domain.
+- The Keychain, apart from VoiceiQ's own keys (`io.blue.voiceiq.test:<path>` in test mode). The one-time removal of the old Gemini key still deletes it from the pre-VoiceiQ service `com.ammaar.jot`.
+- The temporary folder: each app's launch cleanup removes the other's
+  in-progress playback renders.
+- The prepared-model cache. With `DebugDataFolder` set the copy does not clear
+  it at launch, and it does not start the agent server or touch the user's
+  agent configs (~/.claude.json and the others). Its Settings still act on the
+  shared state when clicked: the Coding agents buttons (Set Up, Update,
+  Remove) change the real agent configs, writing the test key into them, and
+  deleting a model clears the shared cache. Leave them alone in a test copy.
+
+Start the data folder empty, or copy the whole real folder. Never copy
+history.sqlite alone: its rows hold absolute paths to recordings, and a delete,
+a retry or retention in the copy would then change the real files. The example
+path in /Users/Shared is readable by other accounts on the Mac.

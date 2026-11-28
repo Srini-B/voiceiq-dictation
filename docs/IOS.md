@@ -123,8 +123,12 @@ field reports a new identifier after the keyboard was dismissed, after another
 field had focus, and after the app was left and reopened. So the keyboard
 describes a field (`FieldIdentity`) by three things: the host app, the
 session identifier, and a fingerprint of the text around the cursor
-(`Draft.fingerprint`, an FNV-1a hash, nil for an empty field). The text itself
-never enters the App Group.
+(`Draft.fingerprint`, an FNV-1a hash, nil for an empty field). For the
+writing model, Dictate and Stop also carry the text around the cursor in a
+prose field (`KeyboardCommand.surroundingText`: up to 300 characters before
+and 100 after, nothing from code, number or address fields); it stays in the
+App Group's command list until a later command drops it (commands older than
+30 s go when the next one is sent; at most 8 are kept).
 
 `Delivery.route` decides what the keyboard on screen does with a pending
 result. It checks these rules in order:
@@ -209,7 +213,15 @@ the same "Keep dictations" picker as the Mac (`transcriptRetentionDays`);
 
 #### The transcript as a draft
 
-**Off for now (2026-11-28, `KeyboardInserter.offersDrafts`).** In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The keyboard cannot see that from its side, so until a host-safe swap exists the iPhone types the written text once, as before. The steps below describe that retained, switched-off mechanism; it stays in the code and its tests.
+**On in the prose fields of Messages, Reminders, Contacts and Calendar (`Delivery.draftHosts`, 2026-11-28; `activities/2026-11-28-iphone-draft-hosts.md`).** In every other app, including Safari and every other browser, the keyboard types the written text once, as before drafts. The first swap committed the draft, deleted it key by key and typed the written text. In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The swap is now one insert over the marked draft, described below. It was tried in the Simulator, not on a device (`activities/2026-11-28-iphone-draft-swap-by-insert.md`).
+
+What a keyboard can rely on, measured in the iOS 27.0 Simulator in Messages, its search field, the app's Try it field and a Safari textarea:
+
+- The host gets the calls of one run loop turn as one batch and applies its insertions and deletions before its marked-text calls, whatever order they were called in. `unmarkText` then a key in one turn replaces the marked text with the key; `unmarkText` then Delete removes it; `unmarkText` then `setMarkedText` replaces it with the new marked text.
+- `insertText` over marked text replaces exactly the marked text and leaves plain text.
+- `unmarkText` works when no other call follows in its turn. A wait of 0 ms was enough.
+- Delete on marked text removes all of it in the UIKit fields. The Safari textarea lost one character.
+- The proxy's text is a copy the keyboard's process edits call by call. It leaves marked text out of `documentContextBeforeInput`, and after a batch the host applied differently it shows a field that isn't there. Messages sent fresh text after Send (`textDidChange`). A tap in the field while text was marked left it marked and sent the keyboard nothing.
 
 When the keyboard never left the field (the first rule above) and the
 writing model will rewrite the transcript, the keyboard shows the
@@ -224,53 +236,133 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    `SharedStore.typedDraftID` (writer: keyboard). It types a draft only
    within 0.45 s of its creation (`Delivery.draftWindow`), never over a
    selection, and never into a field that reports text (`hasText`) but
-   shows none around the cursor, since the swap could not check it there.
+   shows none around the cursor, since an edit there could not be noticed.
    Undo history is cleared when a draft goes in.
-3. The app waits up to 0.6 s (`Delivery.draftWait`) for that ID, then
+3. The app offers a draft only for a destination in `Delivery.takesDrafts`,
+   so the written text is never held back elsewhere. A destination whose app
+   the keyboard could not name at Stop (at Dictate, for a dictation stopped
+   outside a keyboard) gets no draft. It waits up to 0.6 s
+   (`Delivery.draftWait`) for that ID, then
    withdraws the draft from the snapshot. Without the ID, the written text
    comes as a plain result that still names the draft, in the dictation's
    insert turn (`DraftShown.pending`): a keyboard whose report was late
    swaps its draft, and any other keyboard types it as before.
 4. The written text comes as a delivery with `replacesDraft` set to the
-   draft's ID. The keyboard commits the marked draft (`unmarkText`), then
-   deletes it and types the written text, but only when the draft is right
-   before the cursor, nothing is selected, and the text around it is the
-   text that was around it when it went in. It never sets marked text over
-   the draft: a host can commit marked text without telling the keyboard,
-   and the written text would then go in beside it. A host can also ignore
-   the commit and take the still-marked draft out whole on the first Delete
-   (Messages does), so the keyboard reads the field after that first press
-   and presses Delete again only when it took one character. Otherwise the draft
-   stays as heard, and the session log says why.
+   draft's ID. The keyboard inserts it with one `insertText`, the only
+   call of that turn, which takes the place of the marked draft and of
+   nothing else (`KeyboardDraft.replace`). It does so only while the field
+   still looks as the draft left it (`KeyboardDraft.isInPlace`): the field
+   has text, nothing is selected, and the text around the cursor is the
+   text that was there, with or without the draft. Otherwise the draft
+   stays as heard, and the session log says why. The keyboard never presses
+   Delete on a draft and never reads the field to check a write.
 
-   A transcript the keyboard could not swap later is never typed as a
-   draft (`KeyboardDraft.canSwap`): one with characters of more than one
-   code point (Tamil, Devanagari, emoji sequences, which a host may delete
-   one code point per press), a line break, or more than 200 characters
-   (hosts show only about the last sentence before the cursor). Its written
-   text goes in once, as before.
-5. A written text whose draft this keyboard no longer holds (the keyboard
+   Where a host made the draft plain text without telling the keyboard,
+   the insert lands beside it: the dictation is there twice, and no text is
+   lost. So the keyboard types drafts only in apps this was tried in
+   (`Delivery.draftHosts`: Messages, Reminders, Contacts, Calendar). Safari stays off: a page field whose script rewrites its value on every change makes the draft plain text without telling the keyboard, and every dictation went in twice, while a plain textarea and a contenteditable passed; a keyboard can't tell these fields apart. Notes, Mail and third-party apps (WhatsApp, Slack, Chrome, Gmail) can't run in the Simulator and wait for a device run. For that run, Settings › Advanced › Try drafts in Notes, Mail and WhatsApp (off by default; `SharedStore.triesMoreDraftHosts`, writer: app) adds `Delivery.trialDraftHosts` for both the app's offer and the keyboard (`Delivery.takesDrafts`). The session log names the app each draft was typed in. No transcript with a line break is drafted
+   (`KeyboardDraft.canType`). Elsewhere the
+   written text goes in once, as before.
+5. The app refuses a new dictation until the last one is delivered
+   (`AppModel.startBlocker`: "Still working on the last one", from the
+   keyboard, the Action button and Control Center alike), so today one draft
+   is held at a time. The keyboard still handles a second draft offered while
+   one is marked, which a later change allowing overlapping dictations on
+   iPhone would produce (the Mac allows them): it joins that draft
+   (`KeyboardDraft.add`): the
+   marked text becomes both transcripts, each fitted to the text before
+   it, since new marked text replaces the old and a second, separate draft
+   would take the first one's place. Each written text takes its own part's
+   place in the marked text as it comes, in either order
+   (`KeyboardDraft.Swap.waiting`; a written text with a line break is not
+   marked, and the field keeps that part's transcript until then), and the
+   whole goes in with one `insertText` once every part has its written
+   text. A field that changed around the draft takes no new part, and that
+   dictation's written text comes alone. Whether a draft still waits is not
+   read from the phase, which shows only the foreground dictation: the app
+   lists the drafts whose written text is still to come
+   (`SessionSnapshot.writingDrafts`, from the moment a draft is confirmed
+   or given up on, before the offer is withdrawn, until its job ends), and
+   the keyboard makes a draft plain as heard once none of its unwritten
+   parts is listed or offered and no written text for it waits. The
+   snapshot holds one result, so the app holds a written text that names a
+   draft until the keyboard has handled the one before it that names
+   another draft (up to `Delivery.draftWait`). The keyboard remembers the
+   last eight drafts it typed (`KeyboardModel.typedDraftIDs`, in its own
+   `UserDefaults`), so a written text for a part of a draft that ended
+   early is marked handled, never typed beside its transcript.
+
+   Before overlapping dictations are allowed on iPhone, four gaps must be
+   fixed: a keyboard start makes a held draft plain while its writer still
+   runs, so its written text is marked handled and never typed
+   (`KeyboardModel.start`); Stop sends the text around the cursor without the
+   marked draft (`textForWriter`); the strip shows no "Writing…" outside
+   `.processing` (`KeyboardView.isLive`); and a plain result does not wait,
+   so it overwrites a pending draft-naming result (`KeyboardInserter.insert`).
+6. A written text whose draft this keyboard no longer holds (the keyboard
    was dismissed or moved to another field) is marked handled and never
    typed beside the draft.
-6. A dictation that ends without written text (Cancel, no speech, a
+7. A dictation that ends without written text (Cancel, no speech, a
    failure) leaves its draft in the field as heard: the keyboard does not
    take text back out of a field. The Mac does (`DraftStage.withdraw`).
 
 While the keyboard holds a draft, the strip shows a writing animation (one
-crest sweeping across five bars) instead of the spinner. A key, a cursor
-move, Paste last or Undo while the keyboard holds the draft commits it
-first (`EditController.willEdit`), so the edit cannot replace it, and the
-draft then stays as heard: after an edit, the text around the cursor can
-match the draft's without being it (a deleted draft after an earlier copy
-of its words). The keyboard also reads the field every 0.1 s while it holds
-a draft: once the draft has been seen before the cursor, any change to the
-text around it (a host edit, a menu's Cut, a cursor move) leaves it as heard
-(`KeyboardDraft.follow`, first right after the keyboard types it). The
-swap needs the text before the draft to read exactly as when it went in,
-all of it still shown: a host that shows only a few characters before the
-cursor could show the same window after an unseen edit over repeated words,
-so there the draft stays as heard. A dismissed keyboard commits it too. Paste last and History always have the written
-text.
+crest sweeping across five bars) instead of the spinner. The draft then
+ends in one of three ways, each one kind of call (`KeyboardDraft`):
+
+| What happens | The keyboard's call | The draft |
+| --- | --- | --- |
+| The written text comes | `insertText(written)` | replaced |
+| A key, Delete, a cursor move, Paste last or Undo on this keyboard (`EditController.willEdit`) | `insertText(draft)`, then the edit in the same turn | plain text, as heard, with the edit after it |
+| The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), another dictation starts, or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
+
+A new draft is marked only in a poll that began with none, or that began
+with a held draft no call of that turn has changed (step 5), and the poll
+that ends a draft with `unmarkText` types no result: either would reach
+the host before the `unmarkText` and replace the draft. Paste last and
+History always have the written text.
+
+When another app is opened over a draft, iOS tells the keyboard seconds
+later, and what the keyboard writes until then reaches no field: back in the
+app, the field still shows the draft marked, no keyboard holds it, and the
+next key would replace it. A keyboard cannot tell which of its writes were
+lost. So it keeps the app and input session of the last draft it typed
+(`KeyboardModel.lastDraftPlace`, in the keyboard's own `UserDefaults`, since
+iOS often ends the keyboard's process while its app is away), and the first
+poll of the next input session in that app sends one `unmarkText` and
+nothing else (`settleLeftDraft`), then forgets the place. The draft is then
+plain text, as heard. Where nothing is marked the call changes nothing. A
+session in an app the keyboard cannot name gets one `unmarkText` too, since
+it may be that app (a new keyboard process can name none), and the place is
+kept until that app is named. This is the one call the keyboard makes for a
+draft outside `Delivery.draftHosts`.
+
+The keys plan an edit from the text before the cursor before they make it:
+autocorrect counts its Deletes from the word it read, and a word-wise move
+its offset. The proxy leaves a marked draft out of that text. So while a
+draft is held, the keys read the proxy's text with the draft added
+(`KeyboardDraft.textBefore`, through `TypingBridge.documentContextBeforeInput`),
+and the keyboard's own cursor moves and Paste last make the draft plain
+before they read. Shift reads the same text: the host tells a keyboard
+only of changes made elsewhere, so after marking or changing a draft the
+keyboard refreshes the keys itself (`KeyboardModel.onDraftChange`). Without
+that, Shift stayed as it was before the draft, and after "Earlier line. "
+the first letter typed during a draft that ends mid-sentence came out a
+capital. Planned from the proxy's text alone, a space after a draft
+would have corrected the word before the draft and deleted into both.
+
+After any `unmarkText` the keyboard types no result and marks no draft for
+0.05 s (`KeyboardModel.unmarkQuiet`): two polls can run in one turn of the
+run loop. A key, Delete, cursor move, Paste last or Undo tapped in the turn
+of a `setMarkedText` or `unmarkText` runs on the next turn instead
+(`KeyboardModel.markedTextThisTurn`, `EditController.runsNow`): the host
+would apply it first, so it would land before a new draft, which then went
+in twice, or replace a draft just made plain. Paste last waits the same way, and a result waits for the next poll. The keys read the text before the cursor with
+the edits still waiting in it (`EditController.projected`), so a word-wise
+Delete reads each next word after the last one it took. That counts inserts
+and Deletes before the cursor only, not a waiting cursor move or a Delete
+over a selection. The deferral was checked against the fake host
+(`HostField`); no Simulator tap landed in such a turn.
 
 The keyboard does not show a spinner in the field before the draft
 lands. It would be marked text too, and a host commits marked text as
@@ -746,21 +838,108 @@ layer, cursor control, rotation and the recording strip on the iPhone SE and
 17 Pro, peaking at 44 MB with the emoji panel and a slide-to-type word. iOS ends keyboards near 60 to 70 MB.
 
 **Learning.** Hex's "Learn how I type" is on, as in Hex: per-key tap offsets
-(`AdaptiveTouch`) and word-level fixes (`TypingJournal`) stay on the iPhone,
+and word-level fixes (`TypingJournal`) stay on the iPhone,
 in the App Group and the keyboard's own container. Nothing is sent anywhere.
-Settings › Keyboard & Permissions › Typing turns it off and erases what it
-learned (`TypingSettingsCard`), beside Auto-correction, Auto-capitalization,
+Settings › Keyboard & Permissions › Typing turns it off (Adaptive touch stays
+on with it off) and erases what it learned (`TypingSettingsCard`), beside Auto-correction, Auto-capitalization,
 Slide to type, Key haptics and Number row. The card writes Hex's own keys in
 the App Group, which the keyboard reads each time it appears; Hex's other
-switches (key colours, emoji shortcodes and its Labs experiments) keep Hex's
-defaults.
+switches (key colours, emoji shortcodes and its other Labs experiments) keep
+Hex's defaults.
+
+**Adaptive touch** (Hex's Labs › Adaptive touch, off by default in Hex) is
+always on in VoiceiQ, with no switch (`0011-voiceiq-adaptive-touch-on.patch`).
+The keyboard reads your taps against where you actually land on each letter
+key, per key size, for auto-correction and suggestions; the keys and their
+touch areas don't move. A profile takes 400 labelled taps over 3 sessions;
+until then Learn how I type's own per-key offsets keep moving the centres, as
+before (`FullKeyboardEngine+Keys.swift`, same patch). It learns nowhere a
+secure field or one Learn how I type skips would be. Without Full Access it
+keeps the averages in memory until the keyboard closes; with Full Access the
+keyboard writes them to its own container each time it goes off screen
+(`TypingBridge.disappeared`). Erase what it learned also writes Hex's
+`adaptiveTouch.resetAt`, so a running keyboard drops older averages the next
+time it reads them.
+
+**Learning from fixes to dictations.** Always on, with no switch, and also
+with Learn how I type off (cyron's call, 2026-11-28). The keyboard follows
+each dictation it types in with Hex's `DictationEditTracker`, as Hex's
+keyboard does (`DictationLearning`, owned by `TypingBridge`): from the text
+around the cursor when it goes in, through every edit by the keys, the edit
+panel or the app, for 60 s. A selection counts as text in place, not
+deleted (`DictationLearning.context` puts `selectedText` back between the
+text before and after the cursor, which both leave it out; Hex's keyboard
+doesn't). `KeyboardModel`'s 0.1 s poll ends that window (`onPoll` →
+`DictationLearning.tick`) on the text as it was, once typing has paused for
+3 s (at most 10 s past the window), so a word being retyped at 60 s settles
+whole and a later keystroke belongs to no dictation; a fix made inside the window stands
+even if the dictation is deleted later, as in Hex. It also ends when the
+keyboard hides or reappears, Send is tapped, the next dictation, its draft or Paste last
+goes in (`KeyboardModel.onWillInsertDictation`, before `EditController`
+reports the new text as an edit), focus moves to another field (another
+`documentIdentifier`; a dictation whose input session UIKit didn't name is
+not followed at all), or the field stops being one it may read. A result
+typed over a selection, or with Paste last, is not followed: over a selection
+there is no clean span to compare with, and Paste last re-types a result that
+may already have been followed where it first went in. It needs
+Full Access, like everything the keyboard hands the app, and runs only in
+fields Hex's journal may learn from (`TypingJournal.allows`: text and web
+search fields that allow autocorrect, never a secure field, a password,
+code, username, email, URL, card or phone field).
+
+Hex's `DictationEditClassifier` then says what became of it. Each word or
+phrase of up to three words you replaced in a dictation you kept, by a
+respelling of it (`isPlausibleFix`, the bound the Mac's `EditDiff` uses),
+goes to the app as a Dictionary word (`DictationLearning.fix`):
+
+- Read back from the dictation's place in the field (located by Hex's
+  anchors, never from the same words elsewhere), from the fix's first word to
+  its last, so hyphens and dots inside it stay ("GPT4" → "GPT-4", not
+  "GPT 4"). `DictionaryAddition.learnedFrom` is the dictated wording, read
+  back from the dictation the same way. A fix that can't be found there, is
+  there more than once with the same words around it, or has a symbol right
+  against it on either side ("Notepad++", "C#", "@Saran", whose symbols fall
+  outside its words), is skipped, and so is one with a comma, a sentence or clause mark or a line
+  break between its words on either side, which the Mac splits into separate
+  edits (`EditDiff.pieces`).
+- `DictionaryAddition.startsSentence` says whether it begins a sentence, as
+  the Mac judges it: after `.`, `!`, `?`, `…`, `:` or a line break, after a
+  list marker that starts a line, in a quotation opened after a comma. Hex
+  drops a capital that starts a sentence; the capital the user left comes
+  back. Known difference from the Mac, on the safe side: Hex takes any
+  capitalized first word of a dictation for a sentence start, so a fixed
+  first word that continues a sentence is marked as one too. That can only
+  keep a capital from counting as a name, never learn an ordinary word. At a
+  sentence start an ordinary word ("Sory" → "Sorry", but also "Sharon" →
+  "Saran", since the spell checker knows "saran") is not learned.
+
+A dictation rewritten (more than half changed), deleted, undone with Undo
+dictation or dictated again teaches nothing. The app keeps a word by the
+Mac's rules (`DictionaryStore.learn`): not a word the Dictionary has or
+already learned from that wording, and not ordinary English (`CommonWords`,
+`UITextChecker` on the iPhone; with no English dictionary every word counts
+as ordinary, so nothing is learned) unless it is a name replacing wording
+that was not ordinary either. It becomes an auto-learned entry
+(`source == .auto`, Heard as …), syncs through iCloud and shows in the
+Dictionary's Auto-learned section, where swiping it away undoes it.
+Auto-learned words are spelling hints only, never replacement rules: later
+dictations get them in the writing model's vocabulary
+(`AssemblyAITranscriptionService.dictationPrompt`, through
+`DictionaryStore.sanitizedVocabulary`, the first 100 by `ranked()`, with
+words the user added before auto-learned ones), in the sound-alike spelling
+pass when the transcript is tidied on the device
+(`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in
+the on-device model's vocabulary (`LocalTranscriber.sessionOptions`, first
+256). The keyboard's own suggestions and autocorrect take them too
+(`SharedStore.dictionaryWords`). See [PRIVACY.md](PRIVACY.md).
 
 **Tests.** `KeyboardTests` (in the `VoiceIQiOS` scheme, hosted by the app so
 the embedded keyboard's typing model loads) compiles the keyboard's sources
 and Hex's against fake text fields: undo and redo of a dictation and deletes,
 typing over a selection, word and line steps, an edit by the app dropping
 undo, and spellings with inner capitals at a sentence's start, typed and
-swiped through the real keys (`SpellingCaseTests`).
+swiped through the real keys (`SpellingCaseTests`), and which fixes to a
+dictation are handed over to learn (`DictationLearningTests`).
 
 The earlier typing keyboard and the keyboard's Ask and Translate modes were
 removed on 2026-11-22 (`activities/2026-11-22-mini-keyboard.md`); Hex's
@@ -771,8 +950,8 @@ keyboard came back in its place on 2026-11-26
 
 Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
-Dictionary and Auto-learned sections (auto-learned words come from the Mac's
-edits),
+Dictionary and Auto-learned sections (auto-learned words come from edits to
+dictations on the Mac and in the keyboard),
 stars, swipe to delete, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
@@ -890,7 +1069,7 @@ runs. Everything needs Full Access.
 | Paste last | Paste last |
 | AssemblyAI API key | Same, in Settings › API Key and the iOS Keychain. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
-| Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard |
+| Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |
 | `[transcription] timing:` and `[session] timing` debug log lines | Same lines, in the app's debug log file |
 | Microphone picker | Microphone: Automatic, iPhone or Bluetooth (see the voice session section) |
@@ -899,8 +1078,8 @@ runs. Everything needs Full Access.
 | Advanced: Writing model | Same, plus the session log |
 | Language picker in Settings › Dictation | Same, in Settings › Dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |
-| Text around the cursor sent with each dictation | Not yet: the keyboard reads it to fit spaces and capitals, but does not hand it to the app |
-| Learning from your edits | Not yet: needs the keyboard to read the field again after the text lands |
+| Text around the cursor sent with each dictation | Same, from prose fields: the keyboard sends it with Dictate and Stop (`KeyboardCommand.surroundingText`) |
+| Learning from your edits | Same rules, from the keyboard: a misheard word you fix in a dictation becomes an auto-learned Dictionary word (`DictationLearning`), always on |
 | Call detection, names read from the call screen | Not on iOS: an app cannot see other apps' microphone use, screen or windows |
 | Mute other audio, pause Music and Spotify, sounds, resting indicator, hide pill from screen sharing, copy recovered dictations | Not on iOS |
 | Shortcuts (Paste last transcript, Meeting recording) | Paste last in the keyboard; Record in Notes |
