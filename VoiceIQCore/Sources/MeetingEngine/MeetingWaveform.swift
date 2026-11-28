@@ -1,21 +1,14 @@
 import SwiftUI
 
-/// Colours and type for the meeting waveforms. Each app passes its own, so
-/// the Mac and iPhone draw the same waveform in their own look.
+/// Type for the meeting waveforms; each app passes its own scale. Colours
+/// come from the shared design tokens (`VQ.Colors`), the same on both.
 public struct WaveformStyle: Sendable {
-    /// Your side, above the line, and the text.
-    public var you: Color
-    /// The call's side, below the line, and the quieter text.
-    public var call: Color
-    /// The playback bar's background.
-    public var fill: Color
-    /// The live waveform's "now" dot.
-    public var accent: Color
     public var label: Font
+    /// Meta size, tabular figures.
     public var time: Font
 
-    public init(you: Color, call: Color, fill: Color, accent: Color, label: Font, time: Font) {
-        self.you = you; self.call = call; self.fill = fill; self.accent = accent; self.label = label; self.time = time
+    public init(label: Font, time: Font) {
+        self.label = label; self.time = time
     }
 }
 
@@ -73,10 +66,10 @@ struct WaveBar {
     var call: Float?
 }
 
-/// Bars around a centre line; the first `played` bars are solid and the rest faded.
+/// Bars around a centre line. Live, your side is the accent. In playback the
+/// first `played` bars are ink and the rest faint.
 private struct WaveBars: View {
     let bars: [WaveBar]
-    let style: WaveformStyle
     var played: Int?
     /// Live: the newest bar sits at the right edge and older ones scroll off to the left.
     var trailing = false
@@ -88,29 +81,31 @@ private struct WaveBars: View {
         Canvas { context, size in
             let mid = size.height / 2, half = mid - 1
             context.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)),
-                         with: .color(style.call.opacity(0.35)))
+                         with: .color(VQ.Colors.fill))
             let first = trailing ? CGFloat(bars.count) * Self.pitch - size.width : 0
             for (index, bar) in bars.enumerated() {
                 let x = CGFloat(index) * Self.pitch - first
                 guard x > -Self.width, x < size.width else { continue }
-                let faded = played.map { index >= $0 } ?? false
+                let unplayed = played.map { index >= $0 } ?? false
+                // Live you in accent; played you in ink; the call in ink2; unplayed faint.
+                let youColor = unplayed ? VQ.Colors.faint : played == nil ? VQ.Colors.accent : VQ.Colors.ink
+                let callColor = unplayed ? VQ.Colors.faint : VQ.Colors.ink2
                 func draw(_ y: CGFloat, _ height: CGFloat, _ color: Color) {
                     let rect = CGRect(x: x, y: y, width: Self.width, height: max(height, Self.width))
-                    context.fill(Path(roundedRect: rect, cornerRadius: Self.width / 2),
-                                 with: .color(faded ? color.opacity(0.3) : color))
+                    context.fill(Path(roundedRect: rect, cornerRadius: Self.width / 2), with: .color(color))
                 }
                 guard let you = bar.you else {
                     // Muted: a dot on the line where your side would be.
-                    draw(mid - Self.width, Self.width, style.call.opacity(0.6))
-                    if let call = bar.call { draw(mid + 1, CGFloat(call) * half, style.call) }
+                    draw(mid - Self.width, Self.width, VQ.Colors.faint)
+                    if let call = bar.call { draw(mid + 1, CGFloat(call) * half, callColor) }
                     continue
                 }
                 let up = CGFloat(you) * half
                 if let call = bar.call {
-                    draw(mid - 1 - max(up, Self.width), up, style.you)
-                    draw(mid + 1, CGFloat(call) * half, style.call)
+                    draw(mid - 1 - max(up, Self.width), up, youColor)
+                    draw(mid + 1, CGFloat(call) * half, callColor)
                 } else {
-                    draw(mid - max(up, Self.width / 2), up * 2, style.you)
+                    draw(mid - max(up, Self.width / 2), up * 2, youColor)
                 }
             }
         }
@@ -135,19 +130,19 @@ public struct LiveMeetingWaveform: View {
             if hearsCall {
                 VStack(alignment: .leading, spacing: 0) {
                     Label(muted ? "Muted" : "You", systemImage: muted ? "mic.slash.fill" : "mic.fill")
-                        .foregroundStyle(muted ? style.call : style.you)
+                        .foregroundStyle(muted ? VQ.Colors.muted : VQ.Colors.accent)
                     Spacer(minLength: 0)
-                    Label("Call", systemImage: "speaker.wave.2.fill").foregroundStyle(style.call)
+                    Label("Call", systemImage: "speaker.wave.2.fill").foregroundStyle(VQ.Colors.ink2)
                 }
                 .labelStyle(WaveLegendLabelStyle())
                 .font(style.label)
                 .fixedSize()
                 .padding(.vertical, 4)
             }
-            WaveBars(bars: history, style: style, trailing: true)
+            WaveBars(bars: history, trailing: true)
                 .padding(.trailing, 14)
                 .overlay(alignment: .trailing) {
-                    Circle().fill(style.accent).frame(width: 8, height: 8)
+                    Circle().fill(VQ.Colors.record).frame(width: 8, height: 8)
                 }
         }
         .frame(height: 56)
@@ -255,15 +250,15 @@ public struct MeetingPlaybackBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(style.you)
+                .foregroundStyle(VQ.Colors.ink)
                 .accessibilityLabel("Back 15 seconds")
                 .help("Back 15 seconds")
                 // The waveform's value reads the same times.
-                Text(Self.clock(position)).font(style.time).foregroundStyle(style.you)
+                Text(Self.clock(position)).font(style.time).foregroundStyle(VQ.Colors.ink)
                     .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
                     .padding(.horizontal, 3).accessibilityHidden(true)
                 waveform(progress: duration > 0 ? position / duration : 0, duration: duration)
-                Text(Self.clock(duration)).font(style.time).foregroundStyle(style.call)
+                Text(Self.clock(duration)).font(style.time).foregroundStyle(VQ.Colors.muted)
                     .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
                     .padding(.horizontal, 3).accessibilityHidden(true)
                 speedButton
@@ -273,7 +268,12 @@ public struct MeetingPlaybackBar: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(height: 48)
-        .background(Capsule().fill(style.fill))
+        // A floating capsule: canvas, hairline ring, the one shadow.
+        .background {
+            Capsule().fill(VQ.Colors.canvas)
+                .overlay(Capsule().strokeBorder(VQ.Colors.hairline, lineWidth: 1))
+                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+        }
         .task(id: audio.source) {
             loudness = nil
             guard case .meeting(let folder) = audio.source else { return }
@@ -301,11 +301,11 @@ public struct MeetingPlaybackBar: View {
                 } else {
                     Image(systemName: player.state == .playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(style.fill)
+                        .foregroundStyle(VQ.Colors.canvas)
                 }
             }
             .frame(width: 30, height: 30)
-            .background(Circle().fill(style.you))
+            .background(Circle().fill(VQ.Colors.ink))
             .frame(minWidth: Self.target, minHeight: Self.target)
             .contentShape(Rectangle())
         }
@@ -333,7 +333,7 @@ public struct MeetingPlaybackBar: View {
                     #endif
                     seek(to: Self.fraction(value.location.x, of: width) * duration, of: duration)
                 }
-            WaveBars(bars: bars(count), style: style, played: Int((progress * Double(count)).rounded()))
+            WaveBars(bars: bars(count), played: Int((progress * Double(count)).rounded()))
                 .contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .local) { seek(to: Self.fraction($0.x, of: width) * duration, of: duration) }
                 .simultaneousGesture(drag)
@@ -367,7 +367,7 @@ public struct MeetingPlaybackBar: View {
         } label: {
             Text(rate.formatted(.number.precision(.fractionLength(0...1))) + "×")
                 .font(style.time)
-                .foregroundStyle(style.you)
+                .foregroundStyle(VQ.Colors.ink)
                 .frame(minWidth: Self.target, minHeight: Self.target)
                 .contentShape(Rectangle())
         }

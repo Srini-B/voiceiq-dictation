@@ -31,11 +31,7 @@ struct MeetingRecordingStatus: View {
 }
 
 extension WaveformStyle {
-    /// The Mac's meeting waveforms: ink for you, grey for the call, red only for now.
-    static let voiceIQ = WaveformStyle(you: VoiceIQUI.Colors.onSurface,
-                                       call: VoiceIQUI.Colors.outline,
-                                       fill: VoiceIQUI.Colors.surfaceContainer,
-                                       accent: VoiceIQUI.Colors.gRed,
-                                       label: VoiceIQUI.TypeScale.labelSmall(),
-                                       time: VoiceIQUI.TypeScale.numeric())
+    /// The Mac's meeting waveform type: caption for the legend, meta with tabular figures for times.
+    static let voiceIQ = WaveformStyle(label: GTFont.flex(VQ.TypeScale.caption.size, weight: VQ.TypeScale.caption.weight),
+                                       time: GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight).monospacedDigit())
 }
