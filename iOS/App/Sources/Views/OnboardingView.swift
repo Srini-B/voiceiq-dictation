@@ -433,7 +433,7 @@ private struct MicrophoneMark: View {
                 Circle()
                     .strokeBorder(Theme.Colors.hairline, lineWidth: 1)
                     .frame(width: 96 + CGFloat(ring) * 40, height: 96 + CGFloat(ring) * 40)
-                    .scaleEffect(breathing && !granted ? 1 + 0.04 * CGFloat(ring + 1) : 1)
+                    .scaleEffect(breathing && !granted && !reduceMotion ? 1 + 0.04 * CGFloat(ring + 1) : 1)
             }
             Circle()
                 .strokeBorder(granted ? Theme.Colors.success : Theme.Colors.inkSecondary, lineWidth: 1.5)
@@ -444,9 +444,15 @@ private struct MicrophoneMark: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: granted)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { breathing = true }
+        // Rerun when Reduce Motion changes, so turning it on stops the rings.
+        .task(id: reduceMotion) {
+            if reduceMotion {
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { breathing = false }
+            } else {
+                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { breathing = true }
+            }
         }
         .accessibilityHidden(true)
     }
