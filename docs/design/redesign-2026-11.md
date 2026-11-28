@@ -13,7 +13,8 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 
 - **Layout and restraint.** These follow Voicenotes, on iPhone and on the web,
   and its Mac app for the Mac:
-  - one large page title, a capsule search, and plain hairline lists grouped by
+  - one large page title (on the Mac, and on iPhone pages other than Home and
+    Notes), a capsule search, and plain hairline lists grouped by
     day, with no cards;
   - a document-style detail page;
   - one dark action pill;
@@ -28,7 +29,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
   - the brand blue as the only accent;
   - the Talk key, a blue rounded square with the waveform mark that turns red
     while recording;
-  - its own wording: "Written / What you said" and "Words to remember".
+  - its own wording: "Written / What you said" and "Search what you said".
 
 ## Colour
 
@@ -68,6 +69,11 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 Sizes are size / variable weight. iPhone sizes scale with Dynamic Type.
 Numbers use tabular figures.
 
+On the iPhone, Home and Notes keep their title inline (17 / 560, centred) on
+an opaque canvas bar: Home's search field is always shown, and on iOS 26 an
+opaque bar drops the large title. Rows never show behind the bar. `display`
+is for the other large-title pages.
+
 ## Spacing, radius, elevation
 
 - **Spacing** is on a 4-point grid: 4, 8, 12, 16, 20, 24, 32 and 48. The page
@@ -76,7 +82,9 @@ Numbers use tabular figures.
 - **Radius:**
   - Chips, search, switches and buttons are capsules.
   - Cards are 16. Sheets are 28. The iPhone's Settings lists keep the system
-    inset-grouped radius, so they scroll, swipe and select like Settings.
+    inset-grouped radius, so they scroll, swipe and select like Settings. The
+    Mac Settings forms also keep the system grouped form, with its card
+    colours and radius, so their controls behave like System Settings.
   - Mac list selection is 10.
   - The Talk key is 20 on a 60-point square.
 - **Elevation.** Pages are flat. Only floating things cast a shadow: the dock,
