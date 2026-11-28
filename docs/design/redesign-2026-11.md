@@ -61,7 +61,6 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 | title | 26 / 300 | 22 / 350 | Dictation and meeting titles |
 | title2 | 20 / 400 | 17 / 450 | Section titles inside a page |
 | headline | 16 / 560 | 13.5 / 600 | Row titles, button labels |
-
 | body | 16 / 400 | 14.5 / 400 | Dictation text, transcripts (1.5 line height) |
 | callout | 15 / 400 | 13 / 400 | Settings rows, explanations |
 | meta | 13 / 400 | 12 / 400 | Time, app, duration |
