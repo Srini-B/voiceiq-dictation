@@ -77,7 +77,10 @@ struct MeetingsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .keyboardDismissable()
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes")
-            .onChange(of: search) { _, _ in indexForSearch() }
+            .onChange(of: search) { _, _ in
+                // A new search reads the notes afresh; a local rename doesn't reload the list.
+                if searchIndex == nil || search.isEmpty { reload() }
+            }
             .navigationTitle("Notes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -93,7 +96,8 @@ struct MeetingsView: View {
             .onReceive(model.meetings.$phase) { _ in reload() }
             .onReceive(model.meetings.$processing) { _ in reload() }
             .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
-                if note.object as? String == "sync" { reload() }
+                // While searching, local changes too, such as a speaker renamed in the iPad's detail pane.
+                if note.object as? String == "sync" || !search.isEmpty { reload() }
             }
         } placeholder: {
             DetailPlaceholder(systemImage: "doc.text", title: "No note selected")
