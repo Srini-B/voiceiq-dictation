@@ -721,8 +721,8 @@ app passes a `WaveformStyle` with only its type scale: `.voiceIQ` on the Mac
 Bars above the centre line are you and bars below are the call. Live, your side
 is `accent`, the call `ink2`, and `record` marks only the "now" dot. In
 playback, played bars are `ink` (you) and `ink2` (the call), unplayed bars are
-`faint`, and the centre line is `fill`. The player is a capsule: `canvas` with a
-`hairline` ring and the one floating shadow, times at meta size in tabular
+`faint`, and the centre line is `faint` at half strength. The player is a
+capsule: `surface` (raised in dark mode) with a `hairline` ring and the one floating shadow, times at meta size in tabular
 figures.
 
 - **While recording**, `LiveMeetingWaveform` reads `MeetingEngine.liveLevels`
@@ -735,7 +735,7 @@ figures.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,
   2×, kept across meetings and launches; dictations always play at 1×). Click or drag on the waveform to seek. Bars to
-  the left of the playhead are solid and the rest are faded. The waveform comes
+  the left of the playhead are ink and the rest faint. The waveform comes
   from `MeetingLoudness.read`, which takes each track's 100 ms levels
   (`TrackAudio`) with its transcription gain, so a quiet call side draws as tall
   as the mic, and maps them from −50 dBFS (flat) to −10 dBFS (full). Each bar is

@@ -255,6 +255,8 @@ struct MeetingsPane: View {
                 MeetingPlaybackBar(audio: audio, style: .voiceIQ)
                     .padding(.horizontal, VoiceIQUI.Spacing.xxl)
                     .padding(.top, VoiceIQUI.Spacing.m)
+                    // Room for the capsule's shadow above the columns.
+                    .padding(.bottom, VoiceIQUI.Spacing.s)
             }
             HStack(spacing: 0) {
                 if wide || !transcriptShown {

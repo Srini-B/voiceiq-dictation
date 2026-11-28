@@ -81,7 +81,7 @@ private struct WaveBars: View {
         Canvas { context, size in
             let mid = size.height / 2, half = mid - 1
             context.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)),
-                         with: .color(VQ.Colors.fill))
+                         with: .color(VQ.Colors.faint.opacity(0.5)))
             let first = trailing ? CGFloat(bars.count) * Self.pitch - size.width : 0
             for (index, bar) in bars.enumerated() {
                 let x = CGFloat(index) * Self.pitch - first
@@ -268,9 +268,9 @@ public struct MeetingPlaybackBar: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(height: 48)
-        // A floating capsule: canvas, hairline ring, the one shadow.
+        // A floating capsule: surface (raised in dark), hairline ring, the one shadow.
         .background {
-            Capsule().fill(VQ.Colors.canvas)
+            Capsule().fill(VQ.Colors.surface)
                 .overlay(Capsule().strokeBorder(VQ.Colors.hairline, lineWidth: 1))
                 .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
         }
@@ -297,7 +297,7 @@ public struct MeetingPlaybackBar: View {
         Button { player.playPause(audio) } label: {
             ZStack {
                 if player.state == .preparing {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).tint(VQ.Colors.canvas)
                 } else {
                     Image(systemName: player.state == .playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 13, weight: .semibold))
