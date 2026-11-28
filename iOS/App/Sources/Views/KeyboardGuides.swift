@@ -252,7 +252,7 @@ private struct KeyboardMenu: View {
         .padding(6)
         .frame(width: 184, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.surface)
-            .shadow(color: .black.opacity(0.12), radius: 14, y: 6))
+            .vqFloatingShadow())
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1))
     }
 

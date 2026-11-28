@@ -67,13 +67,8 @@ struct CostPane: View {
             // Its own row: beside the totals, four sources squeezed them
             // into "$0.01…". Hidden when AssemblyAI is the only one.
             if sources.count > 1 { HStack {
-                Picker("Source", selection: $source) {
-                    ForEach(sources) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .onChange(of: source) { _, _ in reload() }
+                SegmentSwitch(selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
+                    .onChange(of: source) { _, _ in reload() }
                 Spacer()
             } }
             summary

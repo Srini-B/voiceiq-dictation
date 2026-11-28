@@ -223,23 +223,28 @@ public struct LocalModelFooter: View {
 
 /// The privacy "Audio" row on both platforms. It follows the on-device
 /// setting, the selected model, and that model's download state, so it never
-/// claims audio stays local while the model is missing.
+/// claims audio stays local while the model is missing. Each app lays the
+/// row out from its label and value; the default is a `LabeledContent`.
 @MainActor
-public struct LocalAudioPrivacyRow: View {
+public struct LocalAudioPrivacyRow<Row: View>: View {
     private let provider: String
     private let cloudDescription: String
+    private let row: (_ label: String, _ value: String) -> Row
     @State private var localEnabled = SettingsStore().localTranscriptionEnabled
     @State private var model = SettingsStore().localSpeechModel
 
     /// `provider` names the cloud provider; `cloudDescription` is the row's
     /// text while on-device transcription is off.
-    public init(provider: String, cloudDescription: String) {
+    public init(provider: String, cloudDescription: String,
+                @ViewBuilder row: @escaping (_ label: String, _ value: String) -> Row) {
         self.provider = provider
         self.cloudDescription = cloudDescription
+        self.row = row
     }
 
     public var body: some View {
-        Content(store: .store(for: model), localEnabled: localEnabled, provider: provider, cloudDescription: cloudDescription)
+        Content(store: .store(for: model), localEnabled: localEnabled, provider: provider,
+                cloudDescription: cloudDescription, row: row)
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
                 switch note.object as? String {
                 case "transcriptionSource": localEnabled = SettingsStore().localTranscriptionEnabled
@@ -254,10 +259,9 @@ public struct LocalAudioPrivacyRow: View {
         let localEnabled: Bool
         let provider: String
         let cloudDescription: String
+        let row: (String, String) -> Row
 
-        var body: some View {
-            LabeledContent("Audio") { Text(value) }
-        }
+        var body: some View { row("Audio", value) }
 
         private var value: String {
             let name = store.displayName
@@ -265,6 +269,14 @@ public struct LocalAudioPrivacyRow: View {
             return store.state == .ready
                 ? "Transcribed on device by \(name); sent to \(provider) only if that fails"
                 : "\(name) unavailable, so sent to \(provider)"
+        }
+    }
+}
+
+extension LocalAudioPrivacyRow where Row == LabeledContent<Text, Text> {
+    public init(provider: String, cloudDescription: String) {
+        self.init(provider: provider, cloudDescription: cloudDescription) { label, value in
+            LabeledContent(label) { Text(value) }
         }
     }
 }

@@ -44,15 +44,9 @@ struct UsageView: View {
             Section {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     if sources.count > 1 {
-                        Picker("Source", selection: $source) {
-                            ForEach(sources) { Text($0.displayName).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                        SegmentSwitch(selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
                     }
-                    Picker("Period", selection: $period) {
-                        ForEach(Period.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    SegmentSwitch(selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
                     Card {
                         Text(money(total))
                             .font(Theme.Fonts.numeric(40, weight: 250)).foregroundStyle(Theme.Colors.ink)

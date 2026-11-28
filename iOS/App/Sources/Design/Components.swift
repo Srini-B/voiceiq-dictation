@@ -53,6 +53,47 @@ extension ButtonStyle where Self == PillButtonStyle {
     static var compactDestructive: PillButtonStyle { PillButtonStyle(kind: .destructive, compact: true) }
 }
 
+/// Options in a fill capsule, the selected one on the canvas with a hairline
+/// ring, as on the Mac. Drawn from the tokens: a segmented `Picker` lays its
+/// own grey over any track colour set on it.
+struct SegmentSwitch<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { index in
+                segment(options[index].label, value: options[index].value)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Theme.Colors.porcelain))
+    }
+
+    private func segment(_ label: String, value: Value) -> some View {
+        let selected = value == selection
+        return Button { selection = value } label: {
+            Text(label)
+                .font(Theme.Fonts.flex(14, weight: 500, style: .subheadline))
+                .foregroundStyle(selected ? Theme.Colors.ink : Theme.Colors.inkSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, Theme.Spacing.s)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background {
+                    if selected {
+                        Capsule().fill(Theme.Colors.canvas)
+                            .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        // Borderless, so each option takes its own tap inside a List row.
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 // MARK: - Surfaces
 
 struct Card<Content: View>: View {
@@ -354,7 +395,7 @@ struct TalkKey: View {
                     .fill(recording ? VQ.Colors.recordSoft : .clear)
                     .padding(-6)
             )
-            .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+            .vqFloatingShadow()
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
@@ -386,7 +427,7 @@ struct DockCapsule<Label: View>: View {
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .background(Capsule().fill(Theme.Colors.surface))
                 .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+                .vqFloatingShadow()
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScaleStyle())

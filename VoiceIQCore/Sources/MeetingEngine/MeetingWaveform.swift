@@ -67,7 +67,8 @@ struct WaveBar {
 }
 
 /// Bars around a centre line. Live, your side is the accent. In playback the
-/// first `played` bars are ink and the rest faint.
+/// first `played` bars are ink and the rest muted, which still reads at 3:1
+/// on the player (faint did not).
 private struct WaveBars: View {
     let bars: [WaveBar]
     var played: Int?
@@ -87,16 +88,16 @@ private struct WaveBars: View {
                 let x = CGFloat(index) * Self.pitch - first
                 guard x > -Self.width, x < size.width else { continue }
                 let unplayed = played.map { index >= $0 } ?? false
-                // Live you in accent; played you in ink; the call in ink2; unplayed faint.
-                let youColor = unplayed ? VQ.Colors.faint : played == nil ? VQ.Colors.accent : VQ.Colors.ink
-                let callColor = unplayed ? VQ.Colors.faint : VQ.Colors.ink2
+                // Live you in accent; played you in ink; the call in ink2; unplayed muted.
+                let youColor = unplayed ? VQ.Colors.muted : played == nil ? VQ.Colors.accent : VQ.Colors.ink
+                let callColor = unplayed ? VQ.Colors.muted : VQ.Colors.ink2
                 func draw(_ y: CGFloat, _ height: CGFloat, _ color: Color) {
                     let rect = CGRect(x: x, y: y, width: Self.width, height: max(height, Self.width))
                     context.fill(Path(roundedRect: rect, cornerRadius: Self.width / 2), with: .color(color))
                 }
                 guard let you = bar.you else {
                     // Muted: a dot on the line where your side would be.
-                    draw(mid - Self.width, Self.width, VQ.Colors.faint)
+                    draw(mid - Self.width, Self.width, VQ.Colors.muted)
                     if let call = bar.call { draw(mid + 1, CGFloat(call) * half, callColor) }
                     continue
                 }
@@ -272,7 +273,7 @@ public struct MeetingPlaybackBar: View {
         .background {
             Capsule().fill(VQ.Colors.surface)
                 .overlay(Capsule().strokeBorder(VQ.Colors.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+                .vqFloatingShadow()
         }
         .task(id: audio.source) {
             loudness = nil

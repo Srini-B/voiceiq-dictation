@@ -49,6 +49,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 | onAccent | #FFFFFF | #0B1430 | Text on accent |
 | record | #E5484D | #FF5F5F | Recording only |
 | recordSoft | #FDE8E8 | #3A1A1B | Halo around the recording key |
+| recordFill | #C4343A | same | Stop buttons under white text (white on record reads under 4.5:1) |
 | success | #1C8C52 | #4CC38A | Allowed, saved |
 | warning | #B25E09 | #F0A44B | Needs attention |
 | pill / onPill | #121419 / #F2F3F5 | same | The floating Mac pill, dark in both appearances |
@@ -70,7 +71,7 @@ Sizes are size / variable weight. iPhone sizes scale with Dynamic Type.
 Numbers use tabular figures.
 
 On the iPhone, Home and Notes keep their title inline (17 / 560, centred) on
-an opaque canvas bar: Home's search field is always shown, and on iOS 26 an
+an opaque canvas bar: their search fields are always shown, and on iOS 26 an
 opaque bar drops the large title. Rows never show behind the bar. `display`
 is for the other large-title pages.
 
@@ -88,7 +89,10 @@ is for the other large-title pages.
   - Mac list selection is 10.
   - The Talk key is 20 on a 60-point square.
 - **Elevation.** Pages are flat. Only floating things cast a shadow: the dock,
-  the player, menus and the pill. Cards use a 1-point hairline ring instead.
+  the player, banners, menus and the pill. They share one shadow, `VQ.Shadow`
+  (black at 10%, radius 14, 6 down; `vqFloatingShadow()`). The dark Mac pill
+  keeps its own deeper shadow so it reads over any app. Cards use a 1-point
+  hairline ring instead.
 - **Icons** are outline SF Symbols in `ink2`. Coloured icon tiles are not used.
 
 ## Components
@@ -102,7 +106,7 @@ is for the other large-title pages.
 | Duration chip | A capsule with a hairline ring. |
 | Circle button | A 38-point circle on the iPhone, 30 points on the Mac. It has a hairline ring and one symbol. |
 | Action pill | Ink for the main action (Copy, Share), accent for a setup step, fill for a secondary action. |
-| Segment switch | Two options in a fill capsule. The selected option sits on canvas. |
+| Segment switch | Two or more options in a fill capsule. The selected option sits on canvas with a hairline ring. Drawn from the tokens on both platforms, not a system segmented control, whose track the system tints. |
 | Grouped card | Settings only. Each row has an icon, a label, a muted value, and a chevron or a toggle. |
 | Talk key | See [Direction](#direction). |
 | Player capsule | Floats while audio plays. |
