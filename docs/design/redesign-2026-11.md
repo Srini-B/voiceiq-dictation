@@ -28,7 +28,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
   - the brand blue as the only accent;
   - the Talk key, a blue rounded square with the waveform mark that turns red
     while recording;
-  - its own wording: "Written / What you said" and "Words to remember".
+  - its own wording: "Written / What you said" and "Search what you said".
 
 ## Colour
 
