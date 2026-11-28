@@ -110,10 +110,9 @@ struct MeetingsView: View {
 }
 
 extension WaveformStyle {
-    /// The iPhone's meeting waveforms: ink for the room, red only for now.
-    static let theme = WaveformStyle(you: Theme.Colors.ink, call: Theme.Colors.muted,
-                                     fill: Theme.Colors.surfaceNested, accent: Theme.Colors.recording,
-                                     label: Theme.Fonts.caption(), time: Theme.Fonts.caption().monospacedDigit())
+    /// The iPhone's meeting waveform type: caption for the legend, meta with tabular figures for times.
+    static let theme = WaveformStyle(label: Theme.Fonts.caption(),
+                                     time: Theme.Fonts.footnote().monospacedDigit())
 }
 
 /// The title a note's row shows.
