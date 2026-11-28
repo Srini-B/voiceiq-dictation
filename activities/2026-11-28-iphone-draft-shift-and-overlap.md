@@ -9,8 +9,9 @@ never typed. The second came from a debug probe that wrote drafts straight
 into the shared store. In the app it can't happen today: `AppModel.startBlocker`
 refuses a new dictation ("Still working on the last one") until the last one
 is delivered, from the keyboard, the Action button and Control Center. The
-keyboard now handles it anyway, so overlapping dictations can be allowed on
-iPhone later (in their own change, measured) without a keyboard change.
+keyboard now joins such a draft, but allowing overlapping dictations on
+iPhone needs four known gaps fixed first (listed in `docs/IOS.md`, step 5),
+in their own measured change.
 
 ## Causes
 
@@ -47,4 +48,7 @@ after a joined draft ended early; fixed with `typedDraftIDs`.
 
 KeyboardDraftTests on the fake host, Core tests for the snapshot and the
 trial hosts; iOS 27 Simulator measurements on the Mac mini (results and demo
-videos posted on PR #173).
+videos, made with a probe in the app's place). The app's half has not run
+against the real keyboard yet: before the build that ships this, one real
+dictation in Messages, with "draft typed by the keyboard" and "written text
+replaced its draft" in the session log.

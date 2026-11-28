@@ -238,7 +238,7 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    selection, and never into a field that reports text (`hasText`) but
    shows none around the cursor, since an edit there could not be noticed.
    Undo history is cleared when a draft goes in.
-3. The app offers a draft only for a destination in `Delivery.draftHosts`,
+3. The app offers a draft only for a destination in `Delivery.takesDrafts`,
    so the written text is never held back elsewhere. A destination whose app
    the keyboard could not name at Stop (at Dictate, for a dictation stopped
    outside a keyboard) gets no draft. It waits up to 0.6 s
@@ -291,6 +291,14 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    last eight drafts it typed (`KeyboardModel.typedDraftIDs`, in its own
    `UserDefaults`), so a written text for a part of a draft that ended
    early is marked handled, never typed beside its transcript.
+
+   Before overlapping dictations are allowed on iPhone, four gaps must be
+   fixed: a keyboard start makes a held draft plain while its writer still
+   runs, so its written text is marked handled and never typed
+   (`KeyboardModel.start`); Stop sends the text around the cursor without the
+   marked draft (`textForWriter`); the strip shows no "Writing…" outside
+   `.processing` (`KeyboardView.isLive`); and a plain result does not wait,
+   so it overwrites a pending draft-naming result (`KeyboardInserter.insert`).
 6. A written text whose draft this keyboard no longer holds (the keyboard
    was dismissed or moved to another field) is marked handled and never
    typed beside the draft.
