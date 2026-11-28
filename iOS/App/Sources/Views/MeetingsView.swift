@@ -148,6 +148,13 @@ struct MeetingsView: View {
     }
 }
 
+extension WaveformStyle {
+    /// The iPhone's meeting waveforms: ink for the room, red only for now.
+    static let theme = WaveformStyle(you: Theme.Colors.ink, call: Theme.Colors.muted,
+                                     fill: Theme.Colors.surfaceNested, accent: Theme.Colors.recording,
+                                     label: Theme.Fonts.caption(), time: Theme.Fonts.caption().monospacedDigit())
+}
+
 /// The title a note's row shows.
 private func rowTitle(_ meta: MeetingMeta) -> String {
     meta.displayTitle() ?? "New note"
@@ -239,6 +246,7 @@ private struct RecorderCard: View {
             Text(timerInterval: since...Date.distantFuture, countsDown: false)
                 .font(Theme.Fonts.numeric(48, weight: 250))
                 .foregroundStyle(Theme.Colors.ink)
+            LiveMeetingWaveform(engine: meetings, style: .theme, hearsCall: false)
             Button(action: model.stopMeeting) {
                 Label("Stop", systemImage: "stop.fill")
                     .font(Theme.Fonts.label())
@@ -415,7 +423,20 @@ private struct MeetingDetail: View {
                     else if failure == nil && step == nil && !gone { processingCard(.summarizing) }
                     if let chat { MeetingChatTurns(chat: chat, scroller: scroller) }
                     if !gone {
-                        section("Audio") { RecordingAudioControls(audio: audio) }
+                        section("Audio") {
+                            // The waveform bar from the playback work, on the page instead of a card.
+                            if audio.isAvailable {
+                                MeetingPlaybackBar(audio: audio, style: .theme)
+                                ShareLink(item: audio, preview: SharePreview(audio.name)) {
+                                    Label("Download", systemImage: "arrow.down.circle")
+                                }
+                                .buttonStyle(.compactSecondary)
+                            } else {
+                                Text("The audio isn't on this \(UIDevice.current.localizedModel).")
+                                    .font(Theme.Fonts.footnote())
+                                    .foregroundStyle(Theme.Colors.muted)
+                            }
+                        }
                     }
                     if !transcript.isEmpty { transcriptContent }
                 }

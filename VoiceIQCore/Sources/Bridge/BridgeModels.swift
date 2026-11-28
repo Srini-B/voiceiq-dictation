@@ -17,12 +17,17 @@ public struct KeyboardCommand: Codable, Equatable, Sendable, Identifiable {
     public var documentID: UUID?
     /// The text around the cursor then (`FieldIdentity.draft`).
     public var draft: String?
+    /// The text around the cursor then, for the writing model to fit the
+    /// dictation to (`SurroundingText.excerpt`). Nil when the keyboard
+    /// could not read it or the field is not a prose field.
+    public var surroundingText: SurroundingText?
 
     public init(
         id: UUID = UUID(),
         action: Action,
         issuedAt: Date = Date(),
-        field: FieldIdentity? = nil
+        field: FieldIdentity? = nil,
+        surroundingText: SurroundingText? = nil
     ) {
         self.id = id
         self.action = action
@@ -30,6 +35,7 @@ public struct KeyboardCommand: Codable, Equatable, Sendable, Identifiable {
         self.hostBundleID = field?.hostBundleID
         self.documentID = field?.documentID
         self.draft = field?.draft
+        self.surroundingText = surroundingText?.excerpt
     }
 
     /// Where the keyboard was when it sent this. Nil from a keyboard that
@@ -85,7 +91,7 @@ public struct FieldVisit: Codable, Equatable, Sendable {
 }
 
 /// The text a keyboard reads around the cursor, reduced to a fingerprint so
-/// two readings can be compared without the App Group keeping the text.
+/// two readings can be compared without keeping the text with the field.
 public enum Draft {
     public static func fingerprint(before: String?, after: String?) -> String? {
         let text = (before ?? "") + (after ?? "")
@@ -145,6 +151,34 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     /// alone.
     public static let draftWindow: TimeInterval = 0.45
     public static let draftWait: TimeInterval = 0.6
+
+    /// Apps whose text fields were seen to take a keyboard's draft and its
+    /// swap (`KeyboardDraft`) with earlier text, typed text and back-to-back
+    /// dictations intact. A keyboard types drafts only in these, and the app
+    /// offers one, and waits `draftWait` for it, only for a destination in
+    /// one of them. In any other app the written text goes in alone: one
+    /// that makes marked text plain on its own would show every dictation
+    /// twice, which a Safari page field whose script rewrites its value on
+    /// every change did (iOS 27 Simulator, 2026-11-28;
+    /// `activities/2026-11-28-iphone-draft-hosts.md`). A keyboard can't tell
+    /// one page field from another, so no browser is in this list.
+    public static let draftHosts: Set<String> = [
+        "com.apple.MobileSMS", "com.apple.reminders", "com.apple.MobileAddressBook", "com.apple.mobilecal",
+    ]
+
+    /// Apps that can't run in the Simulator, so their fields were never
+    /// measured: Notes, Mail and WhatsApp. They get drafts only while
+    /// Settings › Advanced › Try drafts in Notes, Mail and WhatsApp is on
+    /// (`SharedStore.triesMoreDraftHosts`), for a run on a device.
+    public static let trialDraftHosts: Set<String> = [
+        "com.apple.mobilenotes", "com.apple.mobilemail", "net.whatsapp.WhatsApp",
+    ]
+
+    /// Whether drafts go into `host`'s fields: `draftHosts`, and
+    /// `trialDraftHosts` while `trying`.
+    public static func takesDrafts(_ host: String, trying: Bool) -> Bool {
+        draftHosts.contains(host) || (trying && trialDraftHosts.contains(host))
+    }
 
     /// Whether a keyboard may still type this draft.
     public func isFreshDraft(now: Date = Date()) -> Bool {
@@ -282,6 +316,12 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     /// that names it (`Delivery.replacesDraft`). The app withdraws it once
     /// a keyboard took it or `Delivery.draftWait` passed.
     public var draft: Delivery?
+    /// Drafts a keyboard typed (or may have) whose written text has not
+    /// been sent yet: their dictations' jobs still run, in the foreground or
+    /// in the background behind a later dictation. A keyboard keeps a draft
+    /// marked while one of its parts is here or its written text waits.
+    /// Nil reads as none.
+    public var writingDrafts: [UUID]?
 
     public init(
         phase: Phase = .off,
@@ -290,7 +330,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
         notice: Notice? = nil,
         meetingActive: Bool = false,
         field: FieldIdentity? = nil,
-        draft: Delivery? = nil
+        draft: Delivery? = nil,
+        writingDrafts: [UUID]? = nil
     ) {
         self.phase = phase
         self.recordingStartedAt = recordingStartedAt
@@ -299,6 +340,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
         self.meetingActive = meetingActive
         self.field = field
         self.draft = draft
+        self.writingDrafts = writingDrafts
     }
 }
 
@@ -352,11 +394,21 @@ public struct DictionaryAddition: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let term: String
     public let createdAt: Date
+    /// Set when the keyboard learned `term` from a fix to dictated text: the
+    /// dictated wording it replaced. The app then learns it as the Mac does
+    /// (`DictionaryStore.learn`). Nil for a word the user chose to add.
+    public let learnedFrom: String?
+    /// With `learnedFrom`: the fixed word began a sentence in the field, so its
+    /// capital may not mark a name (`LearnedCorrection.startsSentence`).
+    public let startsSentence: Bool?
 
-    public init(id: UUID = UUID(), term: String, createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), term: String, createdAt: Date = Date(), learnedFrom: String? = nil,
+                startsSentence: Bool? = nil) {
         self.id = id
         self.term = term
         self.createdAt = createdAt
+        self.learnedFrom = learnedFrom
+        self.startsSentence = startsSentence
     }
 
     /// What the keyboard offers to add: one line, 1–60 characters after

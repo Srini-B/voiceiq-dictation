@@ -74,7 +74,8 @@ final class AppModel: ObservableObject {
             contextProvider: { [target] in
                 DictationContext(
                     targetAppBundleID: target.host,
-                    targetAppName: target.host.map(AppNames.displayName(for:))
+                    targetAppName: target.host.map(AppNames.displayName(for:)),
+                    focusedField: target.fields.text
                 )
             },
             localFactory: {
@@ -85,6 +86,7 @@ final class AppModel: ObservableObject {
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
         inserter.onDeliver = { [weak self] text, draftID in self?.deliver(text, replacing: draftID) }
         inserter.onDraft = { [weak self] draft in self?.session.showDraft(draft) }
+        inserter.onWriting = { [weak self] id, writing in self?.session.setWriting(id, writing) }
         inserter.destination = { [target] in target.destination }
         // The load overlaps the recording; a load longer than the recording
         // is what the user waits for in "processing".
@@ -276,7 +278,7 @@ final class AppModel: ObservableObject {
         case .start:
             start(command)
         case .stop:
-            stopDictation(in: command.field, at: command.issuedAt)
+            stopDictation(in: command.field, surroundingText: command.surroundingText, at: command.issuedAt)
         case .cancel:
             coordinator.handle(.cancel)
         }
@@ -305,11 +307,13 @@ final class AppModel: ObservableObject {
     /// `field` is where a keyboard's Stop was tapped: the text goes there.
     /// `stoppedAt` is when it was tapped; the fields the keyboard is in after
     /// that are the ones a return is judged by (`Delivery.isFirstReturn`).
-    private func stopDictation(in field: FieldIdentity? = nil, at stoppedAt: Date = Date()) {
+    private func stopDictation(in field: FieldIdentity? = nil, surroundingText: SurroundingText? = nil,
+                               at stoppedAt: Date = Date()) {
         guard coordinator.state.isCapturing else { return }
         target.fields.stoppedAt = stoppedAt
         if let field {
             target.fields.stoppedIn = field
+            target.fields.text.set(nil, surroundingText: surroundingText)
             session.dictationField = target.destination
         }
         coordinator.handle(coordinator.audioFlowing ? .finalize : .cancel)
@@ -325,6 +329,7 @@ final class AppModel: ObservableObject {
         // A refused start leaves the dictation in progress its own target.
         let previous = target.fields
         target.fields = .init(host: command.hostBundleID, origin: command.field)
+        target.fields.text.set(nil, surroundingText: command.surroundingText)
         guard coordinator.handle(.begin) else {
             target.fields = previous
             let problem = coordinator.coachingHint ?? "Still working on the last one"
