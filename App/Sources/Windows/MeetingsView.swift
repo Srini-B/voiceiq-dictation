@@ -270,7 +270,7 @@ struct MeetingsPane: View {
             // Above both columns, so it keeps playing whichever of notes and transcript is shown.
             if audio.isAvailable {
                 MeetingPlaybackBar(audio: audio, style: .voiceIQ)
-                    .padding(.horizontal, VoiceIQUI.Spacing.xxl)
+                    .padding(.horizontal, VQ.Spacing.page)
                     .padding(.top, VoiceIQUI.Spacing.m)
             }
             HStack(spacing: 0) {
