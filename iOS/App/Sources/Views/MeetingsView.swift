@@ -61,8 +61,8 @@ struct MeetingsView: View {
             .listStyle(.plain)
             .themedBackground()
             .modifier(HardTopEdge())
-            .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            // No toolbarBackground here: a visible bar background hid the
+            // Notes large title on iOS 26.
             .navigationTitle("Notes")
             .toolbar {
                 // Also with no notes, as on the Mac: folders outlive their notes.
