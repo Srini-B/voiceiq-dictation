@@ -43,6 +43,13 @@ struct HomeView: View {
                             .foregroundStyle(Theme.Colors.muted)
                             .textCase(nil)
                             .listRowInsets(EdgeInsets(top: Theme.Spacing.l, leading: Theme.Spacing.page, bottom: Theme.Spacing.s, trailing: Theme.Spacing.page))
+                            // A pinned header covers the rows scrolling under it,
+                            // out to the edges its insets leave.
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                Theme.Colors.canvas
+                                    .padding(EdgeInsets(top: -Theme.Spacing.l, leading: -Theme.Spacing.page, bottom: -Theme.Spacing.s, trailing: -Theme.Spacing.page))
+                            }
                     }
                 }
                 if !search.isEmpty && records.isEmpty {
@@ -59,6 +66,8 @@ struct HomeView: View {
             .background(Theme.Colors.canvas.ignoresSafeArea())
             // Rows end at the bar and day header instead of showing through.
             .modifier(HardTopEdge())
+            .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .keyboardDismissable()
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search what you said")
             .onChange(of: search) { _, _ in reload() }
