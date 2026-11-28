@@ -86,6 +86,10 @@ struct HistoryDetail: View {
         .themedBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // Text scrolls under an opaque bar, not through the back button, as on
+        // the meeting page.
+        .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .onAppear(perform: loadCalls)
         .sensoryFeedback(.success, trigger: copied) { _, new in new }
     }
