@@ -528,7 +528,8 @@ public enum GranolaImport {
         let theirs = baseline(meeting)
         let here = ImportBaseline(
             notes: digest(TitledNotes(title: old.title, notes: try? store.load(MeetingNotes.self, from: file("notes.json")))),
-            transcript: digest((try? store.load([TranscriptSegment].self, from: file("transcript.json"))) ?? []))
+            transcript: transcriptDigest((try? store.load([TranscriptSegment].self, from: file("transcript.json"))) ?? [],
+                                         names: old.speakerNames))
         // Before 0.8.1 no baseline was kept: a part that differs may be the
         // user's edit, so it stays.
         let last = old.importBaseline
@@ -544,6 +545,19 @@ public enum GranolaImport {
             refresh.transcript = transcript
         }
         return refresh
+    }
+
+    /// Other speakers named here count as a change to the transcript: the
+    /// import numbers them by first appearance, so a newer transcript could
+    /// put a name on someone else. "you" is always the note's owner.
+    private static func transcriptDigest(_ transcript: [TranscriptSegment], names: [String: String]) -> String {
+        let names = names.filter { $0.key != MeetingSpeaker.you && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        return names.isEmpty ? digest(transcript) : digest(NamedTranscript(transcript: transcript, names: names))
+    }
+
+    private struct NamedTranscript: Encodable {
+        var transcript: [TranscriptSegment]
+        var names: [String: String]
     }
 
     private struct TitledNotes: Encodable {

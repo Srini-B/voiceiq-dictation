@@ -124,6 +124,8 @@ final class GranolaImportTests: XCTestCase {
         let folder = try store.createFolder(named: "Launch")
         try store.setMeeting(planning, inFolder: folder.id, true)
         try store.renameSpeaker(id: planning, label: "s1", name: "Priya")
+        try store.renameSpeaker(id: planning, label: "s1", name: "")
+        try store.renameSpeaker(id: planning, label: "you", name: "Sam")
         let edited = try XCTUnwrap(store.loadTranscript(id: customer).first)
         try store.editTranscriptSegment(edited.id, text: "Fixed by hand.", meeting: customer)
 
@@ -150,7 +152,7 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(notes.decisions, ["Launch date is 21 March"])
         let meta = try XCTUnwrap(store.list().first { $0.id == planning })
         XCTAssertEqual(meta.displayTitle(notes: notes), "My planning")
-        XCTAssertEqual(meta.speakerNames["s1"], "Priya")
+        XCTAssertEqual(meta.speakerNames["you"], "Sam")
         XCTAssertEqual(store.folderIDs(of: planning), [folder.id])
         XCTAssertEqual(try store.loadTranscript(id: customer).first?.text, "Fixed by hand.")
 
@@ -176,6 +178,21 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(fifth.updated.map(\.id), [planning])
         _ = await GranolaImport.run(fifth, store: store)
         XCTAssertEqual(try store.loadTranscript(id: planning).map(\.text), ["Back again."])
+    }
+
+    /// Granola's speakers are numbered by first appearance, so a newer
+    /// transcript could move a name given here onto someone else: with a
+    /// speaker named, the transcript stays as it is.
+    @MainActor
+    func testATranscriptWithSpeakersNamedHereIsNotReplaced() async throws {
+        _ = try await importFixture()
+        try store.renameSpeaker(id: planning, label: "s1", name: "Priya")
+        var export = try GranolaImport.read(try fixture("granola-export"))
+        export.meetings[0].transcript = "Speaker B: I go first now.\nSpeaker A: Then me."
+        let plan = GranolaImport.plan(export, store: store)
+        XCTAssertTrue(plan.updated.isEmpty)
+        _ = await GranolaImport.run(plan, store: store)
+        XCTAssertEqual(try store.loadTranscript(id: planning).first?.text, "Shall we start with scope?")
     }
 
     /// Imported before baselines were kept: a part that differs from the

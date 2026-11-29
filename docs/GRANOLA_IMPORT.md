@@ -97,6 +97,9 @@ sections, decisions, action items, typed notes), and the transcript.
   such as notes written again with Redo notes or a transcript turn edited
   by hand, keeps the user's version, even when Granola changed it too.
   A part Granola emptied (a transcript removed) is emptied here the same way.
+  Naming a speaker other than yourself counts as changing the transcript:
+  Granola's speakers are numbered by first appearance, so a newer
+  transcript could put that name on someone else.
 - **Skipped.** Nothing changed in Granola, or only parts the user changed in
   VoiceiQ. Importing the same export twice changes nothing.
 - An update never touches the title given with Rename (`userTitle`), the
