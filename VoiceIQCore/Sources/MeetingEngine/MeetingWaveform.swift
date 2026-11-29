@@ -82,11 +82,13 @@ public struct MeetingLoudness: Sendable, Equatable {
 struct WaveBar {
     /// Nil while your mic was muted.
     var you: Float?
-    /// Nil when there is no call side; your side is then drawn both ways from the line.
+    /// Nil when there is no call side; your side is then drawn both ways from the middle.
     var call: Float?
 }
 
-/// Bars around a centre line. Live, your side is the accent and the call
+/// Bars centred on the middle: you above and the call below a line between
+/// them, or, with one track (a dictation, or the iPhone's room), your side
+/// both ways with no line (cyron, 2026-11-29). Live, your side is the accent and the call
 /// ink2. In playback both sides of the first `played` bars are ink and the rest
 /// `unplayed`: at least 3:1 on the player and 3:1 from ink, so the playhead shows.
 private struct WaveBars: View {
@@ -94,8 +96,6 @@ private struct WaveBars: View {
     var played: Int?
     /// Live: the newest bar sits at the right edge and older ones scroll off to the left.
     var trailing = false
-    /// A dictation: one side, bars standing on a baseline at the bottom.
-    var oneSided = false
 
     static let width = VQWave.barWidth
     static let pitch = VQWave.pitch
@@ -104,11 +104,12 @@ private struct WaveBars: View {
 
     var body: some View {
         Canvas { context, size in
-            // One-sided bars stand on a line along the bottom instead of the middle.
-            let mid = oneSided ? size.height - 1 : size.height / 2
-            let half = oneSided ? size.height - 3 : mid - 1
-            context.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)),
-                         with: .color(VQ.Colors.faint.opacity(0.5)))
+            let mid = size.height / 2, half = mid - 1
+            // The line divides two tracks; one track has nothing to divide.
+            if bars.contains(where: { $0.call != nil }) {
+                context.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)),
+                             with: .color(VQ.Colors.faint.opacity(0.5)))
+            }
             let first = trailing ? CGFloat(bars.count) * Self.pitch - size.width : 0
             for (index, bar) in bars.enumerated() {
                 let x = CGFloat(index) * Self.pitch - first
@@ -130,8 +131,6 @@ private struct WaveBars: View {
                 if let call = bar.call {
                     draw(mid - 1 - max(up, Self.width), up, youColor)
                     draw(mid + 1, CGFloat(call) * half, callColor)
-                } else if oneSided {
-                    draw(mid - 1 - max(up, Self.width), up, youColor)
                 } else {
                     draw(mid - max(up, Self.width / 2), up * 2, youColor)
                 }
@@ -140,14 +139,17 @@ private struct WaveBars: View {
     }
 }
 
-/// The recording card's waveform: you above the line, the call below, newest
-/// at the right with a dot for now, scrolling left as the meeting goes on.
+/// The recording card's waveform, newest at the right, scrolling left as the
+/// meeting goes on. With a call side (the Mac): you above the line, the call
+/// below, and a dot for now. With one track (iPhone): `LiveDictationWaveform`,
+/// centred both ways with no line.
 public struct LiveMeetingWaveform: View {
     @ObservedObject var engine: MeetingEngine
     let style: WaveformStyle
     /// iPhone hears the room on one track, so its waveform has no call side.
     let hearsCall: Bool
     @State private var history: [WaveBar] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(engine: MeetingEngine, style: WaveformStyle, hearsCall: Bool) {
         self.engine = engine; self.style = style; self.hearsCall = hearsCall
@@ -167,17 +169,29 @@ public struct LiveMeetingWaveform: View {
                 .fixedSize()
                 .padding(.vertical, 4)
             }
-            WaveBars(bars: history, trailing: true)
-                .padding(.trailing, VQWave.nowInset)
-                .overlay(alignment: .trailing) {
-                    Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
-                }
+            if hearsCall {
+                WaveBars(bars: history, trailing: true)
+                    .padding(.trailing, VQWave.nowInset)
+                    .overlay(alignment: .trailing) {
+                        Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
+                    }
+            } else {
+                // One track: drawn as dictation is, centred with faint nubs for
+                // silence across the width from the start, and no now-dot.
+                LiveDictationWaveform(heights: history.map { $0.you ?? 0 })
+            }
         }
         .frame(height: 56)
-        .task {
+        // The whole row is the VoiceOver element: the one-track waveform's
+        // shapes span only its nub row, which made a 3 pt focus target.
+        .contentShape(.accessibility, Rectangle())
+        // Restarted when Reduce Motion changes: the loop keeps the value it began with.
+        .task(id: reduceMotion) {
             while !Task.isCancelled {
                 sample()
-                try? await Task.sleep(for: .milliseconds(100))
+                // Under Reduce Motion the one-track waveform stands every bar at
+                // the latest height, so update it calmly, as the Mac pill does.
+                try? await Task.sleep(for: .milliseconds(reduceMotion && !hearsCall ? 500 : 100))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -230,8 +244,8 @@ private struct WaveLegendLabelStyle: LabelStyle {
 /// The playback bar for every recording, meetings and dictations alike: play
 /// and pause, back 15 seconds, the time, the waveform to tap or drag to a
 /// moment, the length, and the speed. A meeting draws both sides (you above
-/// the line, the call below); a dictation draws its one side standing on a
-/// baseline.
+/// the line, the call below); a dictation, with one track, draws it centred
+/// both ways with no line.
 public struct MeetingPlaybackBar: View {
     let audio: RecordedAudio
     let style: WaveformStyle
@@ -368,7 +382,7 @@ public struct MeetingPlaybackBar: View {
                     #endif
                     seek(to: Self.fraction(value.location.x, of: width) * duration, of: duration)
                 }
-            WaveBars(bars: bars(count), played: Int((progress * Double(count)).rounded()), oneSided: oneSided)
+            WaveBars(bars: bars(count), played: Int((progress * Double(count)).rounded()))
                 .contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .local) { seek(to: Self.fraction($0.x, of: width) * duration, of: duration) }
                 .simultaneousGesture(drag)
@@ -412,10 +426,6 @@ public struct MeetingPlaybackBar: View {
         .accessibilityLabel("Speed")
         .accessibilityValue("\(rate.formatted()) times")
         .help("Playback speed")
-    }
-
-    private var oneSided: Bool {
-        if case .dictation = audio.source { true } else { false }
     }
 
     private func bars(_ count: Int) -> [WaveBar] {
