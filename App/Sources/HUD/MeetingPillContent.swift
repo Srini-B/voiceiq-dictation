@@ -117,7 +117,8 @@ struct PillChip: View {
     }
 }
 
-/// Recording: elapsed time, working bars, mute, Discard and Stop.
+/// Recording: the record mark and working bars, and on hover the elapsed
+/// time, mute, Discard and Stop. A muted mic shows even when not hovered.
 /// The timer is a `TimelineView` over the start date, so no published tick is needed.
 /// Discard asks first, in the pill; moving the pointer off the pill answers Keep.
 /// The question is laid over the recording row, which keeps its width: the
@@ -127,6 +128,8 @@ struct MeetingRecordingContent: View {
     let since: Date
     /// Mute my mic in the Meetings window: only the far side is recorded.
     let micMuted: Bool
+    /// The pointer is on the pill: show the time and the buttons.
+    let expanded: Bool
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -147,13 +150,25 @@ struct MeetingRecordingContent: View {
         Image(systemName: "record.circle")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(VoiceIQUI.Colors.error)
-        TimelineView(.periodic(from: since, by: 1)) { context in
-            Text(Self.clock(context.date.timeIntervalSince(since)))
-                .font(VoiceIQUI.TypeScale.numeric())
-                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+        if expanded {
+            TimelineView(.periodic(from: since, by: 1)) { context in
+                Text(Self.clock(context.date.timeIntervalSince(since)))
+                    .font(VoiceIQUI.TypeScale.numeric())
+                    .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+            }
         }
         // One colour, the window meter's green: red bars beside the record mark read as a warning (Fable, M6).
         WaveformView(processing: true, tint: VQ.Colors.accent)
+        if expanded { controls } else if micMuted {
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VoiceIQUI.Colors.error)
+                .accessibilityLabel("Mic muted")
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
         // The longer label always holds its place, so muting doesn't move the buttons.
         ZStack(alignment: .leading) {
             Text("Recording meeting").opacity(micMuted ? 0 : 1).accessibilityHidden(micMuted)
