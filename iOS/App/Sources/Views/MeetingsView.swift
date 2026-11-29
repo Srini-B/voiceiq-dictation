@@ -114,7 +114,9 @@ struct MeetingsView: View {
                 }
                 .tint(Theme.Colors.inkSecondary)
             }
-            .onAppear(perform: reload)
+            // A tab never shown yet is built at launch, but hears no change until
+            // it first appears, so a key added before that left the card up.
+            .onAppear { hasKey = KeychainStore.hasModelKey; reload() }
             .onReceive(model.meetings.$phase) { _ in reload() }
             .onReceive(model.meetings.$processing) { _ in reload() }
             .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
