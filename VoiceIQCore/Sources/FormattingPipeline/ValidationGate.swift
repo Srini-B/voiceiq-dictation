@@ -93,9 +93,11 @@ public enum ValidationGate {
 
     /// The written text without a sentence end the writer put before it
     /// when the text before the cursor stops on a word that needs more
-    /// after it, the words `PromptV1.fieldSection` names: after "I think we
-    /// should", ". Push the launch" is "Push the launch". The first word is
-    /// lowercased only when it is never a name (`SurroundingText`'s rule).
+    /// after it: after "I think we should", ". Push the launch" is "Push
+    /// the launch". The words are those `PromptV1.fieldSection` names,
+    /// without "to", "that" and "will", which can end a sentence ("I agree
+    /// with that"). The first word is lowercased only when it is never a
+    /// name (`SurroundingText`'s rule).
     public static func continuingSentence(_ text: String, before: String) -> String {
         let last = before.trimmingCharacters(in: .whitespaces).split(separator: " ").last.map { $0.lowercased() } ?? ""
         guard needsMore.contains(last), let mark = text.first, ".!?".contains(mark) else { return text }
@@ -103,7 +105,7 @@ public enum ValidationGate {
         return rest.isEmpty ? text : SurroundingText.lowercasingFirstWord(rest)
     }
 
-    private static let needsMore: Set<String> = ["should", "will", "to", "the", "a", "an", "and", "with", "that"]
+    private static let needsMore: Set<String> = ["should", "the", "a", "an", "and", "with"]
 
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."

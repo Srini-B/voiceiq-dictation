@@ -98,6 +98,8 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(start(.newParagraph, "Separately, the office is closed on Monday."), .newParagraph)
         // The field's shape decides a mail's body, sign-off and name, and a list's next entry.
         XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,"), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Good morning team,"), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "The venue is booked.", before: "Good news,"), .sameLine)
         XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,",
                              rules: "Keep messages in a single paragraph."), .sameLine)
         XCTAssertEqual(start(.sameLine, "Thanks, Arun."), .newParagraph)
@@ -113,7 +115,11 @@ final class ValidationGateTests: XCTestCase {
         let open = "Thanks for the update. I think we should"
         XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open), "Push the launch.")
         XCTAssertEqual(ValidationGate.continuingSentence(". The launch moves.", before: open), "the launch moves.")
-        XCTAssertEqual(ValidationGate.continuingSentence(". Alice tomorrow.", before: "Please send this to"), "Alice tomorrow.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Alice tomorrow.", before: "Please share this with"), "Alice tomorrow.")
+        // "that", "to" and "will" can end a sentence.
+        XCTAssertEqual(ValidationGate.continuingSentence(". Let's move on.", before: "I agree with that"), ". Let's move on.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Ask Meera.", before: "I don't want to"), ". Ask Meera.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Thanks.", before: "Yes, I will"), ". Thanks.")
         XCTAssertEqual(ValidationGate.continuingSentence(". We should move on.", before: "It is what it is"), ". We should move on.")
         XCTAssertEqual(ValidationGate.continuingSentence(". I can push it.", before: open), "I can push it.")
         XCTAssertEqual(ValidationGate.continuingSentence("push it.", before: open), "push it.")

@@ -26,7 +26,7 @@ the eval never ran `inApp`. `FieldKindTests` now does, with the page that
 
 Since #215 a chat got no line break before the dictation at all, so
 "- Eggs" after "- Milk" joined its line in Slack, Teams and ChatGPT, where
-main had put it on the next line. With the fix above, every web chat would
+the app before #215 put it on the next line. With the fix above, every web chat would
 have lost those breaks too.
 
 - Mac: `FieldLayout.leadingGap` drops the layout's own break only in a
@@ -38,14 +38,19 @@ have lost those breaks too.
   a Send key now counts with the other submitting return keys
   (`KeyboardModel.fieldKind` returns `.singleLine`: no break at all, as
   before). A chat app's field with a line break before the cursor is
-  unknown instead of a chat, so it keeps the layout's own breaks, as on
-  main: "- Bread" after "- Milk\n- Eggs" goes on the next line.
+  unknown instead of a chat, so it keeps the layout's own breaks, as
+  before #215: "- Bread" after "- Milk\n- Eggs" goes on the next line.
 
 `linebreak_cases.json`: `teams_list_like` now also accepts "new paragraph".
 When the writer turns the spoken "First, … Second, …" into a two-line list,
-the list goes in after a blank line, as main put it; #215 started it on the
+the list goes in after a blank line, as before #215, which started it on the
 "Agenda for tomorrow:" line with item 2 below. The case's real fault is the
 writer making a list in a chat, which the first entry already records.
+The edit has a cost: after that lead-in a chat can only start on the same
+line or after a blank line, and both are now accepted, so this case's
+placement score can no longer flag the writer making the list. The 0 wrong
+breaks below count the case with its new accept list; by the old one the
+same-replies row has 1 and the new run 3.
 
 ## Copy in the Live Activity kept the line breaks (Low)
 
@@ -80,10 +85,63 @@ Not checked: a signed build in a browser on a Mac. Which Accessibility role
 each web chat's composer reports was not read live; one that is not a text
 area stays unknown, with the layout's own breaks only.
 
+## Second pull request: more hosts, and three smaller fixes
+
+- **Chats that are part of a site.** A `chatPages` entry may carry a path
+  and then matches only that path and what is under it. New:
+  `facebook.com/messages`, `linkedin.com/messaging`, `instagram.com/direct`,
+  `x.com/messages`, `x.com/i/chat`, `mail.google.com/chat`,
+  `teams.cloud.microsoft` and `ampcode.com`. Narrowed: Slack to
+  `app.slack.com/client` and Discord to `discord.com/channels`, so a Slack
+  canvas and `support.discord.com` are documents again. X's post composer
+  stays a document, where a spoken "new paragraph" works.
+- **Code editors.** VS Code Insiders, VSCodium and Sublime Text 3, by bundle
+  ID. No chat app was added: the new chats are web pages.
+- **The mid-sentence stop guard** (`ValidationGate.continuingSentence`) no
+  longer fires after "to", "that" and "will", which can end a sentence:
+  "I agree with that" + ". Let's move on." keeps its full stop. The prompt
+  still names those words to the writer.
+- **"Good" opens a greeting** only before morning, afternoon or evening
+  (`FieldLayout.greets`): "Good news," is not followed by a new paragraph.
+- A stale comment on `AssemblyAIClient.write` named a `"start"` field the
+  answer does not have.
+- A page's scheme is read in any case (`HTTPS://`). No caller passes one.
+
+Checks:
+
+- Linux Swift against the package's sources: 50 assertions on the layout
+  breaks, the page and editor matches, the stop guard and the greeting, 21
+  of which fail on main after the first pull request. The tests in
+  `FieldKindTests` and `ValidationGateTests` carry them.
+- `eval/dictation/linebreak.py`, 57 cases × 3, a new run on this build:
+  placement 98.2, 1 wrong break, 7 missing. The wrong break is
+  `doc_after_list_paragraph`, round 1: the writer put "- " before "Let me
+  know if I missed anything." after a two-item list, so it went in as a
+  third item on the next line where a blank line was wanted. The extra
+  missing break is `doc_address_line`, round 1, where the writer asked for
+  no break. Neither comes from this change. The prompt is the same, byte
+  for byte, on main and on this build for all 57 cases, and the run's 171
+  replies fitted by main's build give the same 171 inserts and the same
+  score. The first pull request's 171 replies fitted by this build also
+  give the same inserts (98.6, 0 wrong, 6 missing). The writer did this in
+  1 of the day's 12 calls for that case, across four runs; the other three
+  runs had no wrong break.
+
 ## Known gaps
 
-- `chatPages` matches by host, so a text area elsewhere on a chat's host (a
-  Slack canvas, `support.discord.com`) counts as a chat and loses the break
+- Google Chat's pane inside Gmail differs from mail only by the URL's
+  fragment, which the app does not read, so it stays a document.
+  `mail.google.com/chat` is a chat.
+- Hosts without a path in `chatPages` (`claude.ai`, `chatgpt.com`,
+  `perplexity.ai`) match the whole site and its subdomains, so a text area
+  on a settings or docs page there counts as a chat and loses the break
   the writing model asked for. It keeps the layout's own breaks.
 - The page is read when the dictation starts; a page opened before the
   insert is not seen.
+- The iPhone `KeyboardModel.fieldKind` change has no test: CI builds the
+  keyboard and does not run `KeyboardTests`. It was checked by reading the
+  code and by the reviewer's copy of its logic, not on a device.
+- With Press Return after paste on for every app, a text area in an editor
+  or terminal outside `codeApps` counts as a chat and gets the layout's own
+  breaks, as before #215. Whether any such app shows its text to
+  Accessibility was not confirmed.

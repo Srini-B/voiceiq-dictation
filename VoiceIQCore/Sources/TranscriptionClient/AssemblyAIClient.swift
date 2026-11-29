@@ -44,9 +44,10 @@ public actor AssemblyAIClient {
     // MARK: - LLM Gateway
 
     /// Writes a dictation: `prompt` carries the writing rules and the
-    /// transcript, and the model answers `{"text": ..., "start": ...}`.
-    /// Returns the text, or "" when the transcript held no speech, and where
-    /// it starts relative to the text before the cursor.
+    /// transcript, and the model answers `{"text": ...}`, opening the text
+    /// with the line breaks that ask for a new line or paragraph. Returns
+    /// the text without them, or "" when the transcript held no speech, and
+    /// the start they ask for relative to the text before the cursor.
     public func write(prompt: String, model: String, deadline: TimeInterval) async throws -> (text: String, start: LineStart) {
         let reply = try await complete(
             messages: [["role": "user", "content": prompt]], model: model,

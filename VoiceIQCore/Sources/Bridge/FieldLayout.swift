@@ -57,13 +57,25 @@ public enum FieldKind: String, Codable, Sendable {
     public func inApp(_ bundleID: String?, page: String? = nil, returnSends: Bool = false) -> FieldKind {
         guard self == .document else { return self }
         if let bundleID, Self.codeApps.contains(bundleID) || bundleID.hasPrefix("com.jetbrains.") { return .code }
-        let host = page.flatMap { page in
-            let hasScheme = page.hasPrefix("https://") || page.hasPrefix("http://")
-            return URL(string: hasScheme ? page : "https://" + page)?.host?.lowercased()
+        let url = page.flatMap { page in
+            let start = page.prefix(8).lowercased()
+            let hasScheme = start.hasPrefix("https://") || start.hasPrefix("http://")
+            return URL(string: hasScheme ? page : "https://" + page)
         }
-        let chat = returnSends || bundleID.map(Self.chatApps.contains) == true
-            || host.map { host in Self.chatPages.contains { host == $0 || host.hasSuffix("." + $0) } } == true
+        let chat = returnSends || bundleID.map(Self.chatApps.contains) == true || url.map(Self.isChatPage) == true
         return chat ? .chat : self
+    }
+
+    /// Whether `url` is on one of `chatPages`.
+    private static func isChatPage(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return chatPages.contains { page in
+            let parts = page.split(separator: "/", maxSplits: 1)
+            guard host == parts[0] || host.hasSuffix("." + parts[0]) else { return false }
+            guard parts.count == 2 else { return true }
+            let path = "/" + parts[1]
+            return url.path == path || url.path.hasPrefix(path + "/")
+        }
     }
 
     /// Mac and iPhone apps where Return sends a message.
@@ -84,15 +96,20 @@ public enum FieldKind: String, Codable, Sendable {
         "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.github.wez.wezterm",
         "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "io.alacritty",
         // Code editors
-        "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "com.apple.dt.Xcode",
-        "dev.zed.Zed", "com.sublimetext.4", "com.panic.Nova",
+        "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
+        "com.exafunction.windsurf", "com.apple.dt.Xcode", "dev.zed.Zed", "com.sublimetext.4", "com.sublimetext.3",
+        "com.panic.Nova",
     ]
 
-    /// Web chats, by host or a host it ends with.
+    /// Web chats, by host or a host it ends with. An entry with a path
+    /// ("facebook.com/messages") is a chat only on that path and under it:
+    /// the rest of the site has documents (a post, a Slack canvas, a
+    /// support form).
     static let chatPages: Set<String> = [
-        "app.slack.com", "discord.com", "web.whatsapp.com", "web.telegram.org", "teams.microsoft.com",
-        "teams.live.com", "messenger.com", "chat.google.com", "chatgpt.com", "claude.ai", "gemini.google.com",
-        "perplexity.ai", "messages.google.com",
+        "app.slack.com/client", "discord.com/channels", "web.whatsapp.com", "web.telegram.org", "teams.microsoft.com",
+        "teams.live.com", "teams.cloud.microsoft", "messenger.com", "facebook.com/messages", "linkedin.com/messaging",
+        "instagram.com/direct", "x.com/messages", "x.com/i/chat", "chat.google.com", "mail.google.com/chat",
+        "chatgpt.com", "claude.ai", "gemini.google.com", "perplexity.ai", "messages.google.com", "ampcode.com",
     ]
 }
 
@@ -195,10 +212,12 @@ public enum FieldLayout {
         lines(field).map { $0.drop { $0 == " " || $0 == "\t" } }
     }
 
-    /// The field's only line is a greeting: "Hi Priya,", "Dear team,".
+    /// The field's only line is a greeting: "Hi Priya,", "Dear team,",
+    /// "Good morning,". "Good news," is not one.
     private static func greets(_ fieldLines: [Substring]) -> Bool {
-        guard let line = fieldLines.last, line.hasSuffix(",") else { return false }
-        return fieldLines.dropLast().allSatisfy(\.isEmpty) && startsWith(line, greetings, within: 4)
+        guard let line = fieldLines.last, line.hasSuffix(","), fieldLines.dropLast().allSatisfy(\.isEmpty) else { return false }
+        let goodDay = line.range(of: #"^good (?:morning|afternoon|evening)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        return startsWith(line, goodDay ? ["good"] : greetings, within: 4)
     }
 
     /// The last line is a sign-off ("Thanks,", "Best regards,") that
@@ -235,7 +254,7 @@ public enum FieldLayout {
     /// capitalised words. "Best to avoid this." is a sentence.
     private static let signOff = #"^(?i:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)(?:[.!]?|,\s+\p{Lu}[\p{L}'’-]*\.?(?: \p{Lu}[\p{L}'’-]*\.?){0,2}[.!]?)$"#
     private static let commentMarkers = ["//", "/*", "*", "#", "--", ";", "%", "<!--"]
-    private static let greetings: Set<String> = ["hi", "hello", "hey", "dear", "greetings", "good", "hiya", "namaste", "vanakkam"]
+    private static let greetings: Set<String> = ["hi", "hello", "hey", "dear", "greetings", "hiya", "namaste", "vanakkam"]
     private static let signOffs: Set<String> = [
         "thanks", "thank", "regards", "best", "cheers", "sincerely", "warm", "warmly", "kind", "yours", "love", "many",
     ]
