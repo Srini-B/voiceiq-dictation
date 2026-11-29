@@ -374,7 +374,7 @@ final class AppModel: ObservableObject {
         case .granted:
             banner = Self.speechModelMissing(in: "Settings › Speech model")
         case .undetermined:
-            banner = "Allow the microphone to dictate"
+            banner = "VoiceiQ needs the microphone to dictate"
             setup.requestMicrophone()
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         default:

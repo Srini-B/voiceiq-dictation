@@ -480,8 +480,9 @@ private struct PermissionsScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 VStack(spacing: 0) {
                     PermissionRow(icon: "mic", title: "Microphone",
-                                  benefit: "Hears you while you dictate",
-                                  state: state(of: .microphone)) { allow(.microphone) }
+                                  benefit: micDenied ? "Off. Turn it on in System Settings to dictate" : "Hears you while you dictate",
+                                  state: state(of: .microphone),
+                                  actionTitle: micDenied ? "Open Settings" : "Continue") { allow(.microphone) }
                     if microphone {
                         // The old microphone screen's check: is sound actually
                         // arriving from the selected input?
@@ -549,6 +550,11 @@ private struct PermissionsScreen: View {
 
     private var hairline: some View {
         Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
+    }
+
+    /// Denied once: macOS won't ask again, so the row says where to fix it.
+    private var micDenied: Bool {
+        !microphone && [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
     }
 
     private func isGranted(_ permission: SetupPermission) -> Bool {
@@ -645,7 +651,8 @@ private struct PermissionsScreen: View {
 }
 
 /// One checklist row: an icon tile, the permission's name and what it buys,
-/// and Allow → Waiting… → ✓ Allowed on the right.
+/// and Continue → Waiting… → ✓ Allowed on the right. The button before a
+/// system prompt says Continue, never Allow (App Review 5.1.1(iv)).
 private struct PermissionRow: View {
     enum Status { case needed, waiting, allowed }
 
@@ -657,6 +664,7 @@ private struct PermissionRow: View {
     let benefit: String
     let state: Status
     var optional = false
+    var actionTitle = "Continue"
     let action: () -> Void
 
     var body: some View {
@@ -691,7 +699,7 @@ private struct PermissionRow: View {
         switch state {
         case .needed:
             Button(action: action) {
-                Text("Allow")
+                Text(actionTitle)
                     .font(label)
                     .foregroundStyle(optional ? VQ.Colors.ink : VQ.Colors.onAccent)
                     .padding(.horizontal, 14)

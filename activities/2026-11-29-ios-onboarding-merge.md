@@ -26,6 +26,12 @@ What changed:
   globe key are up; the footer stays above the keyboard and becomes Start
   using VoiceiQ once the keyboard reports Full Access. It is the last page
   and doesn't move on by itself.
+- App Review rejected a build under 5.1.1(iv): a custom screen before the
+  permission prompt had an "Allow" button. Every button before a system
+  prompt now says Continue: iPhone onboarding's microphone page, Settings ›
+  Keyboard & Permissions, and the Mac first-run permission rows (microphone,
+  Accessibility, Screen Recording). A denied microphone shows a short notice
+  and Open Settings (Mac: the row's button becomes Open Settings).
 - Design reference: Voicenotes' first-time setup on Refero (flow 14245),
   whose switch step shows a picture of its keyboard above the open system
   keyboard.

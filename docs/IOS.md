@@ -637,6 +637,11 @@ already done stays there and offers Continue; Back onto one that is not done
 moves on once it is. With VoiceOver on, pages announce the check and wait
 for Continue instead of moving on.
 
+A button shown before a system permission prompt says Continue, never Allow
+or Grant (App Review guideline 5.1.1(iv)), here and in Settings › Keyboard &
+Permissions. With the microphone denied, the row says it is off and the page
+offers Open Settings instead.
+
 The switch page is the last. Its field takes focus as the page opens, so
 the keyboard is up with the globe key in view (with VoiceOver, after the
 title has been read). Above the field is the VoiceiQ keyboard's suggestion

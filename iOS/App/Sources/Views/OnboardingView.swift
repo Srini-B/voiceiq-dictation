@@ -188,7 +188,8 @@ struct OnboardingView: View {
                     Button("Open Settings", action: openAppSettings).buttonStyle(.primaryPill)
                     Button("Set up later", action: advance).buttonStyle(.secondaryPill)
                 } else {
-                    Button("Allow microphone", action: setup.requestMicrophone).buttonStyle(.primaryPill)
+                    // Continue, not Allow, before the system prompt (App Review 5.1.1(iv)).
+                    Button("Continue", action: setup.requestMicrophone).buttonStyle(.primaryPill)
                     Button("Not now", action: advance).buttonStyle(.secondaryPill)
                 }
             case .addKeyboard:
@@ -324,9 +325,9 @@ private struct MicrophonePage: View {
             DictationScene()
             Card {
                 SetupCheckRow(symbol: "mic",
-                              title: "Allow the microphone",
+                              title: "Dictate with your voice",
                               detail: status.micDenied
-                                  ? "The microphone is off. Turn it on in VoiceiQ’s page in Settings."
+                                  ? "The microphone is off. VoiceiQ can’t dictate or record without it."
                                   : "Used only while you dictate or record a meeting.",
                               state: status.micGranted ? .done("Allowed") : .todo)
             }
