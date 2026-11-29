@@ -639,9 +639,10 @@ for Continue instead of moving on.
 
 The switch page is the last. Its field takes focus as the page opens, so
 the keyboard is up with the globe key in view (with VoiceOver, after the
-title has been read). Title, field and status come first so they fit above
-the keyboard; a drawing of the VoiceiQ keyboard to look for follows. Its
-footer stays above the keyboard: Skip for
+title has been read). Above the field is the VoiceiQ keyboard's suggestion
+row to look for (`VoiceIQKeyboardDrawing(showsKeys: false)`), short enough
+that title, row, field and status fit above the keyboard on an iPhone SE.
+The page has no Done bar over the keyboard; its footer stays above it: Skip for
 now, then Start using VoiceiQ once the keyboard reports in; it doesn't move
 on by itself, so the field can be used to try dictating; with VoiceOver it
 announces "VoiceiQ keyboard is on". Until Full Access
@@ -656,11 +657,12 @@ row with cursor control, Paste last and the blue Dictate pill (`TalkMark`),
 and while recording, Cancel, the timer and Stop in one capsule over the red
 glow. `KeyboardSettingsWalkthrough` animates VoiceiQ's page in Settings
 (Keyboards, the VoiceiQ switch, Allow Full Access and its alert) in the
-app's own tokens. Open VoiceiQ Settings (`openAppSettings()`) opens VoiceiQ's
-own page through Settings' private address
-`settings-navigation://com.apple.Settings.Apps/<bundle ID>`, falling back to
-`UIApplication.openSettingsURLString`, which often lands on Settings' home
-page. The keyboard's `voiceiq://keyboard/settings` link opens the same way. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
+app's own tokens. Open VoiceiQ Settings (`openAppSettings()`) opens
+`UIApplication.openSettingsURLString`. The app carries an empty
+`Settings.bundle` because without one that URL often landed on Settings' home
+page. Settings' private addresses don't help: `settings-navigation://` has no
+handler for third-party apps, and `app-prefs:<bundle ID>` shows the home page
+(iOS 27 Simulator, 2026-11-29). The keyboard's `voiceiq://keyboard/settings` link opens the same way. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
 for the Try it card. The guides loop while on screen and hold one frame
 with Reduce Motion, with every caption shown as current. The drawings cap
 Dynamic Type at xLarge. Settings › Keyboard & Permissions and the Try it

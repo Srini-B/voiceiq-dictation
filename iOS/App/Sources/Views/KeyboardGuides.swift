@@ -473,6 +473,8 @@ struct VoiceIQKeyboardDrawing: View {
 
     var state: Mode
     var keyHeight: CGFloat = 38
+    /// Off: only the suggestion row, in a capsule of the keyboard's grey.
+    var showsKeys = true
 
     private static let backdrop = Theme.Colors.dynamic(light: 0xDFE1E6, dark: 0x17181A)
     private static let key = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : .white })
@@ -490,6 +492,15 @@ struct VoiceIQKeyboardDrawing: View {
     ]
 
     var body: some View {
+        if showsKeys { fullKeyboard } else {
+            suggestionRow
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Self.backdrop))
+                .animation(.easeInOut(duration: 0.25), value: state)
+        }
+    }
+
+    private var fullKeyboard: some View {
         GeometryReader { proxy in
             let gap: CGFloat = 6
             let unit = (proxy.size.width - 2 * Self.side - 9 * gap) / 10

@@ -131,7 +131,18 @@ struct OnboardingView: View {
                     .readableWidth(560)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .keyboardDismissable()
+            .scrollDismissesKeyboard(.interactively)
+            // Done above the keyboard, except on the last page: its own
+            // footer is there, and the bubble covered Skip for now.
+            .toolbar {
+                if !step.isLast {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { UIApplication.shared.endEditing() }
+                            .font(Theme.Fonts.label())
+                    }
+                }
+            }
             if !keyboardShown || step.isLast {
                 footer
                     .allowsHitTesting(!footerLocked)
@@ -224,18 +235,12 @@ struct OnboardingView: View {
 }
 
 /// VoiceiQ's page in the Settings app, where its Keyboards and permission
-/// switches are. The public URL often lands on Settings' home page instead
-/// (always on a new install in the Simulator), so this opens the page by
-/// Settings' own address first and falls back to the public URL.
+/// switches are. Without a Settings bundle iOS often opened Settings' home
+/// page instead; the empty `Settings.bundle` is what makes it land on
+/// VoiceiQ's page. (Settings' private `settings-navigation://` address fails
+/// for third-party apps, and `app-prefs:<bundle ID>` shows the home page.)
 @MainActor func openAppSettings() {
-    let fallback = URL(string: UIApplication.openSettingsURLString)!
-    guard let bundleID = Bundle.main.bundleIdentifier,
-          let page = URL(string: "settings-navigation://com.apple.Settings.Apps/\(bundleID)") else {
-        return UIApplication.shared.open(fallback)
-    }
-    UIApplication.shared.open(page) { opened in
-        if !opened { UIApplication.shared.open(fallback) }
-    }
+    UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
 }
 
 /// A round back button and a thin bar filled to the current page. The first
@@ -365,7 +370,7 @@ private struct AddKeyboardPage: View {
 }
 
 /// The field takes focus as the page opens, so the keyboard is up with its
-/// globe key in view; under the field, the VoiceiQ keyboard to look for.
+/// globe key in view; above the field, the VoiceiQ keyboard's row to look for.
 private struct SwitchKeyboardPage: View {
     @EnvironmentObject private var setup: SetupMonitor
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -374,11 +379,13 @@ private struct SwitchKeyboardPage: View {
 
     var body: some View {
         let status = setup.status
-        // Title, field and status first: with the keyboard up they are what
-        // fits above it. The drawing of what to look for comes after.
+        // Everything has to fit above the keyboard, an iPhone SE's too: so
+        // only the VoiceiQ keyboard's top row, the part that tells it apart.
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             StepTitle(title: Text("Hold \(Image(systemName: "globe")) to switch"),
-                      detail: Text("Then pick VoiceiQ. Its keyboard is drawn below."))
+                      detail: Text("Then pick VoiceiQ, the keyboard with this row."))
+            VoiceIQKeyboardDrawing(state: .idle, showsKeys: false)
+                .accessibilityHidden(true)
             TextField("Dictate here with VoiceiQ", text: $text, axis: .vertical)
                 .font(Theme.Fonts.body())
                 .lineLimit(1...3)
@@ -391,12 +398,10 @@ private struct SwitchKeyboardPage: View {
             // one line covers both.
             SetupCheckRow(symbol: "character.cursor.ibeam",
                           title: status.fullAccess ? "VoiceiQ keyboard is on" : "Waiting for VoiceiQ",
-                          detail: status.fullAccess ? "Tap its Dictate button and say something." : "On VoiceiQ and nothing ticks? Allow Full Access.",
+                          detail: status.fullAccess ? "Tap Dictate and say something." : "Nothing ticks? Allow Full Access.",
                           state: status.fullAccess ? .done("Ready") : .todo) {
                 Button("Settings", action: openAppSettings).buttonStyle(.compactSecondary)
             }
-            VoiceIQKeyboardDrawing(state: .idle, keyHeight: 26)
-                .accessibilityHidden(true)
             if UIDevice.isPad {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     GroupLabel(text: "Hardware keyboard")
