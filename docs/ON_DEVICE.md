@@ -23,7 +23,7 @@ Settings → Dictation → Speech has these choices, each saved on its own:
 | Tidy dictation | Sentences, Messages, Lists, As spoken | `tidyStyle` | Sentences |
 
 The second row shows only when Dictation is On device; the third only when
-writing is also Off. The second decides who writes an on-device transcript:
+writing is also Off, or is AssemblyAI with no key in use (then it is tidied too). The second decides who writes an on-device transcript:
 
 - **AssemblyAI**: the transcript goes to the writing model on AssemblyAI's
   LLM Gateway as text, never as audio, with the
