@@ -59,13 +59,15 @@ public enum ValidationGate {
         }
         let lines = before.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         var echo: Substring?
-        if let line = lines.dropLast().last(where: { words($0).count >= 4 && text.lowercased().hasPrefix($0.lowercased()) }) {
+        // A line the speaker said again stays; only its number can be the field's.
+        if let line = lines.dropLast().last(where: { words($0).count >= 4 && text.lowercased().hasPrefix($0.lowercased()) }),
+           !spoken(words(String(line.trimmingPrefix(listMarker))), in: transcript) {
             echo = text.prefix(line.count)
-        } else if lines.last?.wholeMatch(of: listMarker) != nil {
-            echo = text.prefixMatch(of: listMarker)?.0
+        } else if lines.last?.wholeMatch(of: listMarker) != nil, let marker = text.prefixMatch(of: listMarker)?.0,
+                  !spoken(words(String(marker)), in: transcript) {
+            echo = marker
         }
-        guard let echo, !spoken(words(String(echo)), in: transcript),
-              let next = text[echo.endIndex...].first, next.isWhitespace else { return text }
+        guard let echo, let next = text[echo.endIndex...].first, next.isWhitespace else { return text }
         let rest = text[echo.endIndex...].drop { $0.isWhitespace }
         return rest.isEmpty ? text : String(rest)
     }

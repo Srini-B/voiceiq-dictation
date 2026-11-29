@@ -59,6 +59,8 @@ public struct ScreenReads: Sendable {
     private struct Page {
         var window: FrontWindow
         var lines: [String]
+        /// Every line a read of it has shown. `lines` can hold fewer: a
+        /// page stops at `pageLimit`.
         var seen: Set<String>
     }
 
@@ -205,9 +207,11 @@ public struct ScreenReads: Sendable {
 
         var page = pages[index]
         let fresh = lines.filter { !page.seen.contains($0) }
-        page.lines += fresh
-        // A line dropped below stays seen: a page too long to hold would
-        // otherwise look new at every read and be read without rest.
+        // A line the limit dropped comes back when it is shown again, but
+        // is not new: a page too long to hold would otherwise look new at
+        // every read and be read without rest.
+        let held = Set(page.lines)
+        page.lines += lines.filter { !held.contains($0) }
         page.seen.formUnion(fresh)
         var size = page.lines.reduce(0) { $0 + $1.count + 1 }
         while size > Self.pageLimit, page.lines.count > 1 {

@@ -51,6 +51,11 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "[14] Note to self, renew the domain.\n[101] ",
                                                    transcript: "okay so I checked the invoice"),
                        "Okay, so I checked the invoice.")
+        // A line the speaker said again stays, without the number the writer copied with it.
+        XCTAssertEqual(ValidationGate.droppingEcho("[1] Ask Kalaivani for the invoice. Then send it to me.",
+                                                   before: "[1] Ask Kalaivani for the invoice.\n[2] ",
+                                                   transcript: "Ask Kalaivani for the invoice. Then send it to me."),
+                       "Ask Kalaivani for the invoice. Then send it to me.")
         // The next item of a list on a new line keeps the number the writer gave it.
         XCTAssertEqual(ValidationGate.droppingEcho("[4] Quick update.", before: "[3] Renew the domain.\n", transcript: "quick update"),
                        "[4] Quick update.")

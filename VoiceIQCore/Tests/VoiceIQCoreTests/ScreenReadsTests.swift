@@ -151,6 +151,9 @@ final class ScreenReadsTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(watched.reads.texts[1].count, 12_000)
         XCTAssertLessThanOrEqual(watched.asked.count, 8, "left alone for longer each time, like any page that stays the same")
+
+        let scrolled = watch([(0, mail, "target"), (1, chat, long + "\nKalaivani Sundaresan"), (4, chat, "Kalaivani Sundaresan")], until: 8)
+        XCTAssertEqual(scrolled.reads.texts[1].components(separatedBy: "\n").last, "Kalaivani Sundaresan", "a line the limit dropped comes back")
     }
 
     func testAWindowLookedAtStaysALookupWhenTheTargetCouldNotBeRead() {
