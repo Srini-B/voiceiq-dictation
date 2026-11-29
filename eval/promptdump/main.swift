@@ -39,7 +39,6 @@ struct Spec: Decodable {
     var switches: [Switch]?
     var keyUp: Double?
     var readSeconds: Double?
-    var heardAfter: Double?
     var captures: Bool?
 
     /// One view of a window: its number and title, as the window server
@@ -61,10 +60,9 @@ struct Spec: Decodable {
 /// collector drops it, and its text arrives `readSeconds` after it was asked
 /// for. The collector looks every `tick` seconds. After key-up nothing new
 /// is read; a page still being read is kept when it arrives before the
-/// prompt is built, `heardAfter` seconds after key-up (the transcript's
-/// arrival) plus the wait the app allows.
+/// wait the app allows from key-up ends.
 func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Double,
-                readSeconds: Double, heardAfter: Double) -> [String] {
+                readSeconds: Double) -> [String] {
     let tick = 0.25, shot = 0.15
     let ordered = switches.sorted { $0.at < $1.at }
     func page(at time: Double) -> Spec.Page? {
@@ -89,7 +87,7 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
         time += tick
     }
     finish(upTo: keyUp)
-    if reads.isReadingNewPage { finish(upTo: keyUp + heardAfter + ScreenReads.lastReadWait) }
+    if reads.waitsForRead(at: keyUp) { finish(upTo: keyUp + ScreenReads.lastReadWait) }
     return reads.texts
 }
 
@@ -122,7 +120,7 @@ if let reply = spec.reply {
 var screen = spec.screenText ?? []
 if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
     screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
-                        readSeconds: spec.readSeconds ?? 0.8, heardAfter: spec.heardAfter ?? 0.7)
+                        readSeconds: spec.readSeconds ?? 0.8)
 }
 if spec.captures == true {
     print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")

@@ -88,29 +88,84 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertLessThanOrEqual(watched.asked.count, 8, "left alone for longer each time")
     }
 
-    func testOnlyAPageNotHeldYetIsWorthWaitingFor() {
+    func testOnlyAPageNotHeldYetAndBegunJustNowIsWorthWaitingFor() {
         var reads = ScreenReads()
         XCTAssertEqual(reads.tick(front: mail, at: 0), mail)
         reads.finished(mail, text: "target", at: 0.4)
         XCTAssertNil(reads.tick(front: chat, at: 1))
-        XCTAssertFalse(reads.isReadingNewPage)
+        XCTAssertFalse(reads.waitsForRead(at: 1))
 
         XCTAssertEqual(reads.tick(front: chat, at: 1.5), chat)
-        XCTAssertTrue(reads.isReadingNewPage)
+        XCTAssertTrue(reads.waitsForRead(at: 1.7))
+        XCTAssertFalse(reads.waitsForRead(at: 3.5), "a read this slow will not arrive in time")
         reads.finished(chat, text: "Ioana 10:42", at: 1.9)
-        XCTAssertFalse(reads.isReadingNewPage)
+        XCTAssertFalse(reads.waitsForRead(at: 1.9))
 
         XCTAssertEqual(reads.tick(front: chat, at: 4), chat, "read again in case it was scrolled")
-        XCTAssertFalse(reads.isReadingNewPage)
+        XCTAssertFalse(reads.waitsForRead(at: 4.1))
     }
 
-    func testAReadThatFailsKeepsNothingAndNoWindowInFrontReadsNothing() {
+    func testAReadThatFailsKeepsNothing() {
         var reads = ScreenReads()
-        XCTAssertNil(reads.tick(front: nil, at: 0))
-        XCTAssertEqual(reads.tick(front: chat, at: 1), chat, "the first window that may be read")
-        reads.finished(chat, text: "", at: 1.4)
+        XCTAssertEqual(reads.tick(front: chat, at: 0), chat)
+        reads.finished(chat, text: "", at: 0.4)
 
         XCTAssertEqual(reads.texts, [])
+    }
+
+    func testAWindowIsALookupWhenNoneCouldBeReadAtTheStart() {
+        let watched = watch([(0, nil, ""), (1, chat, "Ioana 10:42")], until: 3)
+
+        XCTAssertEqual(watched.asked.first?.at, 1.5, "not read at once, as the target is")
+        XCTAssertEqual(watched.reads.texts, ["", "Ioana 10:42"])
+    }
+
+    func testATabBesideTheTargetIsNeverAddedToItsPage() {
+        let shared = (1...12).map { "menu \($0)" }.joined(separator: "\n")
+        let watched = watch([(0, mail, shared + "\nHi Meenal,"), (2, ticket, shared + "\nbooked on the 7am truck")], until: 4)
+
+        XCTAssertEqual(watched.reads.texts, [shared + "\nHi Meenal,", shared + "\nbooked on the 7am truck"])
+    }
+
+    func testAnotherTabOfAWindowWithARestlessTitleIsStillRead() {
+        let text = (1...10).map { "line \($0)" }.joined(separator: "\n")
+        let inbox = (0..<30).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: text) }
+        let other = FrontWindow(id: 2, title: "PAY-3187 - Jira")
+        let watched = watch([(0, mail, "target")] + inbox + [(31, other, "Assignee Thirunavukkarasu Vel")], until: 33)
+
+        XCTAssertEqual(watched.asked.last?.window, other)
+        XCTAssertEqual(watched.asked.last?.at, 31.5)
+    }
+
+    func testAWindowWhoseTitleNeverRestsIsReadOnceItHasBeenInFront() {
+        let spinner = (0..<40).map { (at: 1 + Double($0) * 0.25, window: Optional(FrontWindow(id: 2, title: "build \($0)")), text: "make: done") }
+        let watched = watch([(0, mail, "target")] + spinner, until: 11)
+
+        XCTAssertEqual(watched.asked.dropFirst().first?.at, 1.5)
+        XCTAssertEqual(watched.reads.texts, ["target", "make: done"])
+    }
+
+    func testAPageTooLongToHoldIsNotReadWithoutRest() {
+        let long = (1...400).map { "row \($0) of a sheet that is longer than a page may be" }.joined(separator: "\n")
+        let watched = watch([(0, mail, "target"), (1, chat, long)], until: 61)
+
+        XCTAssertLessThanOrEqual(watched.reads.texts[1].count, 12_000)
+        XCTAssertLessThanOrEqual(watched.asked.count, 8, "left alone for longer each time, like any page that stays the same")
+    }
+
+    func testAWindowLookedAtStaysALookupWhenTheTargetCouldNotBeRead() {
+        let fronts: [(at: Double, window: FrontWindow?, text: String)] = [
+            (0, mail, ""), (2, chat, "Ioana 10:42"), (5, mail, "Hi Meenal,"),
+        ]
+        XCTAssertEqual(watch(fronts, until: 4).reads.texts, ["", "Ioana 10:42"])
+        XCTAssertEqual(watch(fronts, until: 9).reads.texts, ["Hi Meenal,", "Ioana 10:42"], "read once it is back in front")
+    }
+
+    func testAFewNewLinesOnAPageAreKept() {
+        let list = (1...20).map { "contact \($0)" }.joined(separator: "\n")
+        let watched = watch([(0, mail, "target"), (1, chat, list + "\nNo contact selected"),
+                             (3, chat, list + "\nKalaivani Sundaresan")], until: 8)
+        XCTAssertEqual(watched.reads.texts[1].components(separatedBy: "\n").suffix(2), ["No contact selected", "Kalaivani Sundaresan"])
     }
 
     // MARK: - The prompt's share of each window
@@ -203,6 +258,30 @@ final class ScreenReadsTests: XCTestCase {
                        ["target", "Kalaivani Sundaresan"])
         XCTAssertEqual(screenLines(["target", "Sound\nLibrary\nSender"], spoken: "Send the order. Library hours are on it."), ["target"])
         XCTAssertEqual(screenLines(["target", "Sandhya Bharadwaj"], spoken: "Sandy called about the menu."), ["target"])
+    }
+
+    func testAWindowLeftOutDoesNotHideWhatALaterOneShows() {
+        XCTAssertEqual(screenLines(["target", "Kalpetta Cloudnest", "Kalpetta Cloudnest\nENG-2291"], spoken: "Book it under ENG-2291."),
+                       ["target", "Kalpetta Cloudnest", "ENG-2291"])
+    }
+
+    func testAWindowInAnotherScriptIsSentWhenItShowsAWordThatWasSaid() {
+        XCTAssertEqual(screenLines(["target", "张伟\n李明"], spoken: "请让张伟明天发送发票。"), ["target", "张伟", "李明"])
+        XCTAssertEqual(screenLines(["target", "கலைவாணி சுந்தரேசன்"], spoken: "கலைவானி நாளை அனுப்புவார்"), ["target", "கலைவாணி சுந்தரேசன்"])
+        XCTAssertEqual(screenLines(["target", "李明"], spoken: "请让张伟明天发送发票。"), ["target"])
+    }
+
+    func testOneWindowAloneIsCutFromTheTopWhateverWasSaid() {
+        let lines = screenLines([page("target", lines: 300)], spoken: "It is target-290.")
+        XCTAssertEqual(lines.first, "target-1 is the name on this line of the window")
+        XCTAssertFalse(lines.contains { $0.hasPrefix("target-290 ") })
+        XCTAssertEqual(lines, screenLines([page("target", lines: 300), "Paper Lanterns"], spoken: "It is target-290."),
+                       "and with a window that is left out")
+    }
+
+    func testOnlyLookupsStillGoOutAsNamesWhenTheTargetHasNoText() {
+        XCTAssertEqual(screenLines(["", "Kalaivani Sundaresan  9:02 AM\nsent the purchase order"], spoken: "Ask Kalivani for it."),
+                       ["Kalaivani Sundaresan"])
     }
 
     func testALineThatWasSaidIsSentFromTheBottomOfALongPage() {

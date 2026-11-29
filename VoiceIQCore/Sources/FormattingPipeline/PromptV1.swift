@@ -153,22 +153,28 @@ public enum PromptV1 {
     /// window that needs less than its share hands the rest on, the newest
     /// first. A window still over its share keeps the lines that hold
     /// something `spoken` (the transcript) says, then lines from the top, so
-    /// a name read off the bottom of a long page is sent.
+    /// a name read off the bottom of a long page is sent. When no other
+    /// window is sent, the first is cut from the top.
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
         var seen = Set<String>()
         var words = SpokenWords(spoken)
         let pages = captures.enumerated().map { index, capture -> [String] in
+            // A window that is left out has sent nothing, so what it showed
+            // is not yet `seen` for the windows after it.
+            var seenHere = seen
             let page = capture.components(separatedBy: .newlines).compactMap { line -> String? in
                 guard let clean = sanitizeLine(line, limit: 200) else { return nil }
-                guard index > 0 else { return seen.insert(clean).inserted ? clean : nil }
-                let spellings = words.spellings(in: clean).filter { seen.insert($0).inserted }.map { spelling in
+                guard index > 0 else { return seenHere.insert(clean).inserted ? clean : nil }
+                let spellings = words.spellings(in: clean).filter { seenHere.insert($0).inserted }.map { spelling in
                     spelling.split(separator: " ").map { word in
                         words.heard(as: word).map { "\(word) (RAW's \"\($0)\" is this)" } ?? String(word)
                     }.joined(separator: " ")
                 }
                 return spellings.isEmpty ? nil : spellings.joined(separator: "; ")
             }
-            return index == 0 || page.contains { words.namesSomethingSaid($0) } ? page : []
+            guard index == 0 || page.contains(where: { words.namesSomethingSaid($0) }) else { return [] }
+            seen = seenHere
+            return page
         }
         let needs = pages.map { $0.reduce(0) { $0 + $1.count + 1 } }
         let weights = pages.indices.map { $0 == 0 ? 2 : 1 }
@@ -181,8 +187,15 @@ public enum PromptV1 {
             spare -= more
         }
 
+        let isAlone = pages.dropFirst().allSatisfy(\.isEmpty)
         let kept = zip(pages, shares).map { page, share -> [String] in
             guard page.reduce(0, { $0 + $1.count + 1 }) > share else { return page }
+            // One window alone is cut from the top, as it was before other
+            // windows were read: its prompt stays what it was.
+            guard !isAlone else {
+                var used = 0
+                return Array(page.prefix { used += $0.count + 1; return used <= share })
+            }
             let scores = page.map { words.score($0) }
             var left = share, kept = Set<Int>()
             let said = page.indices.filter { scores[$0] > 0 }

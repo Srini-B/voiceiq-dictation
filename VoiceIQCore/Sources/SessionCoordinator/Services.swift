@@ -123,7 +123,8 @@ public final class FocusedFieldCapture: @unchecked Sendable, Equatable {
 /// ready, not at key-up.
 public final class ScreenTextCapture: Equatable, @unchecked Sendable {
     private let lock = NSLock()
-    private var held: (texts: [String], readingNewPage: Bool)
+    private var held: (texts: [String], readingNewPage: Bool) = ([], false)
+    private var waitsUntil: ContinuousClock.Instant?
 
     public init(_ texts: [String] = []) {
         held = (texts, false)
@@ -135,11 +136,17 @@ public final class ScreenTextCapture: Equatable, @unchecked Sendable {
         lock.withLock { held = (texts, readingNewPage) }
     }
 
-    /// Returns once no window is being read for the first time, and after
-    /// `ScreenReads.lastReadWait` at the latest.
+    /// Key-up: a window still being read for the first time is waited for
+    /// until `ScreenReads.lastReadWait` from now.
+    func ended() {
+        lock.withLock { waitsUntil = .now + .seconds(ScreenReads.lastReadWait) }
+    }
+
+    /// Returns once no window is being read for the first time, and at the
+    /// time `ended` set at the latest. That time is counted from key-up, so
+    /// a transcript that takes as long leaves nothing to wait for.
     public func settle() async {
-        let deadline = ContinuousClock.now + .seconds(ScreenReads.lastReadWait)
-        while lock.withLock({ held.readingNewPage }), ContinuousClock.now < deadline, !Task.isCancelled {
+        while let until = lock.withLock({ held.readingNewPage ? waitsUntil : nil }), ContinuousClock.now < until, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }

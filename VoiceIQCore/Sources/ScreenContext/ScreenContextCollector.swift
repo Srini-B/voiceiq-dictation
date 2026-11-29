@@ -48,12 +48,18 @@ public final class ScreenContextCollector {
 
     /// Key-up: nothing new is read. A window being read for the first time
     /// is still finished, since the prompt is built only once the transcript
-    /// is there (`ScreenTextCapture.settle`); any other read is stopped so
-    /// its OCR does not compete with the dictation.
+    /// is there (`ScreenTextCapture.settle`), and stopped when that wait is
+    /// over. Any other read, and one that has run too long to arrive in
+    /// time, is stopped now so its OCR does not compete with the dictation.
     public func stop() {
         watch?.cancel()
         watch = nil
-        if !reads.isReadingNewPage { cancel() }
+        guard reads.waitsForRead(at: Self.now) else { return cancel() }
+        capture.ended()
+        Task {
+            try? await Task.sleep(for: .seconds(ScreenReads.lastReadWait))
+            self.cancel()
+        }
     }
 
     /// The dictation was dropped: nothing more is read.
@@ -72,7 +78,7 @@ public final class ScreenContextCollector {
         }
         skipping = !allowed
         guard let window = reads.tick(front: allowed ? Self.frontWindow() : nil, at: Self.now) else { return }
-        capture.set(reads.texts, readingNewPage: reads.isReadingNewPage)
+        capture.set(reads.texts, readingNewPage: reads.waitsForRead(at: Self.now))
         // Holds the collector until the text is in, so a read still running
         // at key-up is kept after the coordinator lets the collector go.
         read = Task {
@@ -106,8 +112,9 @@ public final class ScreenContextCollector {
                 contentFilter: SCContentFilter(desktopIndependentWindow: window),
                 configuration: configuration
             )
-            // Checked again: the app in front can change during the awaits.
-            guard !Task.isCancelled, Self.mayRead(), Self.frontWindow()?.id == front.id else { return "" }
+            // Checked again: the app, the window or the tab in front can
+            // change during the awaits, and the picture is of what is there now.
+            guard !Task.isCancelled, Self.mayRead(), Self.frontWindow() == front else { return "" }
             return await ScreenText.read(image, vocabulary: vocabulary)
         } catch is CancellationError {
         } catch {

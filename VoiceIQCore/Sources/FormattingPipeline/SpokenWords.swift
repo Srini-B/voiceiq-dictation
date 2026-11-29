@@ -8,7 +8,13 @@ import Foundation
 /// in an identifier's place (`heard`). A name or term the speech model has
 /// not met is often heard as a sound-alike or as two or three words ("thiru
 /// navukarasu", "eng 4821"), so words also match by sound and run together.
+///
+/// All of that reads Latin letters. A word in another script (Tamil,
+/// Chinese, Cyrillic) is a spelling as it stands, since most such scripts
+/// have no capital to tell a name by, and it was said when the transcript
+/// has its first three characters, since a name takes its endings last.
 struct SpokenWords {
+    private let transcript: String
     private var said = Set<String>()
     private var sounds = Set<String>()
     /// The words the transcript writes with a capital inside a sentence,
@@ -29,6 +35,7 @@ struct SpokenWords {
     private var spelled: [String: Bool] = [:]
 
     init(_ transcript: String) {
+        self.transcript = transcript
         heard = transcript.split(whereSeparator: \.isWhitespace).map(Self.bare).filter { !$0.isEmpty }
         for start in heard.indices {
             var letters = ""
@@ -77,7 +84,11 @@ struct SpokenWords {
     /// the prompt the writing model wrote Sandhya in 12 of 12 calls
     /// (2026-11-30).
     mutating func namesSomethingSaid(_ line: String) -> Bool {
-        Self.terms(in: line).contains { term in
+        let saysNative = line.utf8.contains { $0 >= 128 } && line.split(whereSeparator: \.isWhitespace).contains { token in
+            let word = Self.bare(token)
+            return word.count >= 2 && Self.isNative(word) && transcript.contains(word.prefix(3))
+        }
+        return saysNative || Self.terms(in: line).contains { term in
             let whole = term.words.joined()
             if term.isIdentifier {
                 return wasSaid(whole) || term.words.filter { wasSaid($0) }.count >= 2
@@ -173,6 +184,7 @@ struct SpokenWords {
     }
 
     private func isSpelling(uncached token: String) -> Bool {
+        if Self.isNative(Substring(token)) { return true }
         guard let first = token.first, let term = Self.terms(in: token).first else { return false }
         if first.isUppercase {
             // "Kalpetta", "Ní", "PM"; not the "The", "In" or "I'll" that opens a sentence.
@@ -187,14 +199,26 @@ struct SpokenWords {
         }
     }
 
+    /// Whether `token` has a letter of a script other than Latin. Accented
+    /// Latin ("Ní", "Nguyễn") is read by `terms`.
+    private static func isNative(_ token: Substring) -> Bool {
+        token.unicodeScalars.contains { scalar in
+            scalar.value >= 0x0370 && !(0x1E00...0x1EFF).contains(scalar.value)
+                && !(0x2000...0x2BFF).contains(scalar.value) && scalar.properties.isAlphabetic
+        }
+    }
+
     /// A word without the quotes, brackets and sentence punctuation around
     /// it. A closing bracket that the word itself opens stays: "14.3(b)".
     private static func bare(_ token: Substring) -> Substring {
         var bare = token
         while let first = bare.first, opening.contains(first) { bare = bare.dropFirst() }
+        var unopened: [Character: Int] = [:]
         while let last = bare.last {
             if let opener = openers[last] {
-                guard bare.filter({ $0 == opener }).count < bare.filter({ $0 == last }).count else { break }
+                let count = unopened[last] ?? bare.filter { $0 == last }.count - bare.filter { $0 == opener }.count
+                guard count > 0 else { break }
+                unopened[last] = count - 1
             } else if !closing.contains(last) {
                 break
             }
