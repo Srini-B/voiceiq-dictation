@@ -40,8 +40,13 @@
   builds its graph at start. This costs the warm start for voice isolation
   users only: a cold voice-processing start measured 1.8–1.9 s
   (`capture start`) on the Mac mini, against about 0.3 s for a raw one. The
-  warm voice-processing start it replaces was not measured. Against that,
-  other audio ducked 30 dB all day and broken meetings.
+  warm voice-processing start it replaces was not measured. The start sound
+  and listening pill come at key-down, before the engine runs, so with the
+  setting on a dictation can lose up to about 2 s of speech at its start
+  and a short tap can record nothing (#209). Against that, other audio
+  ducked 30 dB all day and broken meetings for the same users. Release
+  note: Voice isolation delays the start of each dictation by up to about
+  2 s.
 - A dictation started while a meeting records gets
   `allowsVoiceProcessing = false` from `DictationController`'s audio factory
   and records raw, so it cannot duck the meeting's system track or change
@@ -59,7 +64,8 @@
   into it; the 20.2 s meeting's `mic.caf` held 9.6 s, silent from start to
   end, even after the dictation ended. `MicTap` reads the format once at
   attach and re-attaches only on a rate or channel-count change. Not
-  introduced by this change; tracked as a follow-up issue.
+  introduced by this change; tracked as #208 (a meeting started within 5 s
+  after such a dictation probably fails the same way, not measured).
 - With the setting on, a dictation during a meeting records raw but starts
   cold: the pool prewarms with voice processing allowed, so it keeps no
   graph. Left as is.
