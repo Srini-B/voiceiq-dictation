@@ -685,7 +685,10 @@ since a redo then would write over the change.
   or crashed fails at the next launch with a reason that names the cut-off
   step and a **Retry** button in its banner (also in the `…` menu). A cut-off
   recording takes its length from the longer of `mic.caf` and `system.caf`,
-  since only Stop records it.
+  since only Stop records it. A failed meeting that builds before 0.8.0
+  recovered with a length of 0 ("0 s") gets the same repair at the next
+  launch. A done one does not yet: saved before sync's first fetch, the
+  repair would count as an edit here and win over another device's edit.
 - `MeetingEngine.processing` maps each meeting being processed to its step
   (`.transcribing` or `.summarizing`). The Mac header shows a spinner with
   "Transcribing" or "Making notes" while old notes stay on screen; iOS shows
