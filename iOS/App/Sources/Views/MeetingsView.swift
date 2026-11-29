@@ -10,6 +10,8 @@ struct MeetingsView: View {
     /// The note being renamed, and the title typed so far.
     @State private var renaming: MeetingMeta?
     @State private var titleDraft = ""
+    /// The note a swipe is deleting, until the user confirms.
+    @State private var deleting: MeetingMeta?
     @State private var search = ""
     /// Each note's words for the search, read off the main thread when a search
     /// starts: nil until then, when titles alone match. Folder names are matched
@@ -140,6 +142,16 @@ struct MeetingsView: View {
         } message: {
             Text("Leave it empty to use the title from the notes.")
         }
+        // An alert, not a confirmation dialog: on iOS 27 the dialog drew as a
+        // popover with no background over the rows (see Discard below).
+        .alert("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { meta in
+            Button("Delete", role: .destructive) { delete([meta]) }
+            Button("Cancel", role: .cancel) {}
+        } message: { meta in
+            // An import has no audio.
+            Text("“\(rowTitle(meta))” and its transcript\(meta.importedFrom == nil ? " and audio" : "") are deleted.")
+        }
         .sheet(isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } })) {
             if let filing {
                 MeetingFolderPicker(model: folders, meeting: filing) { self.filing = nil }
@@ -205,19 +217,20 @@ struct MeetingsView: View {
             // Every row action is a swipe (as Home and Dictionary): the note's
             // own actions on the leading edge, Delete on the trailing one.
             .swipeActions(edge: .leading) {
-                Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.accent)
+                Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.swipeAccent)
                 // A redo running now would write over the new title.
                 if !model.meetings.isBusy(meta.id) {
                     Button("Rename", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
-                        .tint(Theme.Colors.inkSecondary)
                 }
             }
             // Not onDelete: the custom swipe above would take away its swipe.
             // Deleting mid-transcription would leave its AssemblyAI calls running
             // with nowhere to save (the Mac's More menu is disabled the same way).
-            .swipeActions(edge: .trailing) {
+            // It asks first, as the Mac does: deleting removes the only copy
+            // of the audio, so no full swipe deletes on its own.
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !model.meetings.isBusy(meta.id) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }
+                    Button("Delete", systemImage: "trash") { deleting = meta }.tint(.red)
                 }
             }
             .noteRow()

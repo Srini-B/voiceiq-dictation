@@ -52,7 +52,7 @@ struct DictionaryView: View {
                 Section {
                     ForEach(auto) { row($0) }
                 } header: { SettingsSectionHeader("Auto-learned") } footer: {
-                    Text("Learned from your fixes to dictations on the Mac and iPhone. Swipe to remove one.")
+                    Text("Learned from your fixes to dictations on the Mac and iPhone. Swipe left to remove one.")
                 }
             }
             Section {
@@ -124,7 +124,7 @@ struct DictionaryView: View {
                 store.toggleStar(id: entry.id)
                 reload()
             }
-            .tint(Theme.Colors.accent)
+            .tint(Theme.Colors.swipeAccent)
         }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) {

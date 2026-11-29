@@ -23,6 +23,9 @@ enum Theme {
         static let accent = VQ.Colors.accent
         static let accentSoft = VQ.Colors.accentSoft
         static let onAccent = VQ.Colors.onAccent
+        /// A swipe action's fill under the system's white label: the light
+        /// accent in both appearances, since white on the dark accent reads 2.8:1.
+        static let swipeAccent = VQ.Colors.dynamic(light: 0x2252BC, dark: 0x2252BC)
         /// Recording state only.
         static let recording = VQ.Colors.record
         static let success = VQ.Colors.success

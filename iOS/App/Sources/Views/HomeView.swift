@@ -38,8 +38,11 @@ struct HomeView: View {
                                 // Every row action is a swipe (as Dictionary and Notes).
                                 .swipeActions(edge: .leading) {
                                     if !record.displayText.isEmpty {
-                                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = record.displayText }
-                                            .tint(Theme.Colors.accent)
+                                        Button("Copy", systemImage: "doc.on.doc") {
+                                            UIPasteboard.general.string = record.displayText
+                                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                        }
+                                        .tint(Theme.Colors.swipeAccent)
                                     }
                                 }
                                 .swipeActions(edge: .trailing) {
@@ -212,7 +215,7 @@ private extension View {
     }
 }
 
-/// One dictation: time and app, the text, then its length and actions.
+/// One dictation: time and app, the text, then its length. Its actions are swipes.
 private struct DictationRow: View {
     let record: DictationRecord
     @Environment(\.backgroundProminence) private var prominence

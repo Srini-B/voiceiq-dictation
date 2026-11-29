@@ -166,6 +166,8 @@ struct DictionaryView: View {
                     .foregroundStyle(VQ.Colors.accent)
             }
         }
+        // The height first, so right-click works on the whole row.
+        .frame(minHeight: 40)
         .rowActions {
             Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
                 store.toggleStar(id: entry.id)
@@ -177,7 +179,6 @@ struct DictionaryView: View {
                 reload()
             }
         }
-        .frame(minHeight: 40)
     }
 
     private func subtitle(_ entry: DictionaryEntry) -> String? {

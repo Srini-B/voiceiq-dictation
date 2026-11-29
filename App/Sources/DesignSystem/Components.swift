@@ -87,11 +87,15 @@ struct RowMoreMenu<Items: View>: View {
         Menu { items } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VQ.Colors.muted)
+                // Secondary, not muted: it reads on the blue selection too (4.2:1).
+                .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        // A plain button menu, so the whole 22 point label is the target; a
+        // borderless menu shrinks it to the glyph.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("More")

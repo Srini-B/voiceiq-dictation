@@ -251,6 +251,7 @@ struct HistoryPane: View {
                 .controlSize(.small)
             }
         }
+        .padding(.vertical, 3)
         .rowActions {
             if audioExists(record) || record.rawTranscript != nil {
                 Button("Retry") { onRetry(record) }
@@ -261,7 +262,6 @@ struct HistoryPane: View {
                 reload()
             }
         }
-        .padding(.vertical, 3)
         .tag(record.id)
         .listRowBackground(ListSelectionBackground(selected: selection == record.id, focused: listFocused))
     }
@@ -315,6 +315,7 @@ struct HistoryPane: View {
                 .lineLimit(2)
             statusChip(record)
         }
+        .padding(.vertical, 5)
         .rowActions {
             Button("Copy") { copy(record) }
             if !record.isFromOtherDevice {
@@ -323,7 +324,6 @@ struct HistoryPane: View {
             Divider()
             Button("Delete", role: .destructive) { delete(record) }
         }
-        .padding(.vertical, 5)
         .tag(record.id)
         .listRowBackground(ListSelectionBackground(selected: selection == record.id, focused: listFocused))
     }

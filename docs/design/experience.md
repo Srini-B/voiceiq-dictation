@@ -201,7 +201,7 @@ One main window ("[App]" from menu → History/Dictionary), plus standard macOS 
 
 **History window** (default tab; 760×560, sidebar-less; segmented control History | Dictionary):
 - Header stats card (Wispr's proven gamification, kept subtle): total words · current streak · avg WPM. `numeric` style, four-color mini bar accents.
-- Search field; list grouped by day. Row = transcript first line (`bodyLarge`), target-app icon, duration, time, status chip when relevant ("Queued — offline", "Failed — Retry"). Hover actions (8% state layer): Copy · Insert again · Retry · Delete.
+- Search field; list grouped by day. Row = transcript first line (`bodyLarge`), target-app icon, duration, time, status chip when relevant ("Queued — offline", "Failed — Retry"). A ⋯ menu at the row's end (and the same menu on right-click): Copy · Retry Transcription · Delete.
 - Queued/failed items pinned in a banner at top: "2 recordings waiting — we'll keep trying." (never-lose-words made visible).
 - Row click → detail: full text with **Cleaned / Raw toggle** (raw transcript always preserved), audio player (while audio retained per retention setting), "Add words to Dictionary" quick action, metadata footer (model, duration, app).
 - Empty state: original four-color abstract mini-illustration + "Nothing here yet. Hold fn and say hello."

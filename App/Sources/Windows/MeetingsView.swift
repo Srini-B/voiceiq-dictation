@@ -196,7 +196,7 @@ struct MeetingsPane: View {
                     .lineLimit(1)
             }
         }
-        .rowActions { Menu("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
+        .rowActions { Section("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
         .tag(meeting.id)
         .listRowBackground(ListSelectionBackground(selected: selection == meeting.id, focused: listFocused))
     }

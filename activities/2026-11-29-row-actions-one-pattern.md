@@ -12,8 +12,10 @@ menu on Mac.
   Don't Prioritize, Delete. Home: Copy, Delete (Share stays on the
   dictation's page). Notes: Folders, Rename, Delete (Delete from #189). The
   ⋯ buttons on Home and Notes rows and every touch-and-hold row menu are gone.
-  Deleting a note from the list no longer asks first, as #189's swipe already
-  did.
+  Deleting a note still asks first, as on the Mac, since it removes the only
+  copy of the audio: its swipe has no full-swipe delete and opens the alert.
+  Swipe fills use the light accent in both appearances (white on the dark
+  accent read 2.8:1); Rename uses the system grey.
 - Mac. `RowMoreMenu` / `.rowActions` (App/Sources/DesignSystem/Components.swift):
   an always-visible ⋯ at the row's trailing edge holding every row action,
   with the same items on right-click. Dictionary: Prioritize, Delete (the ✕
@@ -24,4 +26,15 @@ menu on Mac.
 - The Dictionary hint now says to swipe right (iPhone) or use a word's ⋯ menu
   (Mac).
 - Always visible rather than on hover, so nothing depends on finding the
-  pointer's spot.
+  pointer's spot. The ⋯ is secondary-coloured so it reads on the blue
+  selection, and right-click covers the whole row.
+
+## Not covered
+
+- Transcript lines in a note (touch and hold on iPhone, right-click on Mac)
+  are lines of text, not list rows; they keep their menus for now.
+- Settings rows (the Mac's "Press Return after pasting" app list and its
+  minus buttons) are out of scope.
+- Rename and Delete for a note, and Delete for a dictation, are reachable on
+  iPhone only by a swipe; adding them to the note and dictation pages is a
+  follow-up.
