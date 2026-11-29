@@ -275,9 +275,8 @@ targets:
       - path: iOS/Keyboard/Sources
       - path: iOS/Keyboard/Resources
       # The shared design system (VQ tokens, the dictation waveform), compiled in:
-      # the keyboard links only VoiceIQBridge. The waveform reads the mic level's curve.
+      # the keyboard links only VoiceIQBridge.
       - path: VoiceIQCore/Sources/DesignSystem
-      - path: VoiceIQCore/Sources/AudioEngine/AudioLevelCurve.swift
       # Hex's keyboard (MIT), synced by scripts/sync-hex-keyboard.sh.
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*"]
@@ -323,7 +322,6 @@ targets:
       - iOS/Keyboard/Tests
       - path: iOS/Keyboard/Sources
       - path: VoiceIQCore/Sources/DesignSystem
-      - path: VoiceIQCore/Sources/AudioEngine/AudioLevelCurve.swift
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "TypingModel/**"]
     dependencies:

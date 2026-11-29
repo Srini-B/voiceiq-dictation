@@ -151,19 +151,6 @@ struct BrandMark: View {
     }
 }
 
-/// "VoiceiQ" with the icon's headphones in the Q.
-struct Wordmark: View {
-    var height: CGFloat = 26
-
-    var body: some View {
-        Image("Wordmark")
-            .resizable()
-            .scaledToFit()
-            .frame(height: height)
-            .accessibilityLabel("VoiceiQ")
-    }
-}
-
 // MARK: - Status
 
 struct StatusChip: View {
@@ -371,7 +358,7 @@ struct DurationChip: View {
     let seconds: Double
 
     var body: some View {
-        Label(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)), systemImage: "waveform")
+        Label(MeetingPlaybackBar.clock(max(1, seconds)), systemImage: "waveform")
             .labelStyle(.titleAndIcon)
             .font(Theme.Fonts.flex(12.5, weight: 500, style: .caption1).monospacedDigit())
             .foregroundStyle(Theme.Colors.inkSecondary)

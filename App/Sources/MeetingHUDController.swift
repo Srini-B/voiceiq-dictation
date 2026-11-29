@@ -30,6 +30,10 @@ final class MeetingHUDController {
     init(meetings: MeetingEngine, hud: PillHUDController) {
         self.meetings = meetings
         self.hud = hud
+        hud.model.meetingLevels = { [weak meetings] in
+            guard let meetings, let levels = meetings.liveLevels else { return nil }
+            return (meetings.micMuted ? nil : levels.mic, levels.call)
+        }
     }
 
     /// The pill state that stands in for the idle dot while a meeting records.

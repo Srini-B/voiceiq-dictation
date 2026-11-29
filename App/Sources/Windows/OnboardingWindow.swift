@@ -235,8 +235,12 @@ private struct WelcomeScreen: View {
     var body: some View {
         ScreenScaffold("Speak. It types.", "Press a key, say the thing, and polished text lands wherever your cursor is.") {
             VStack(spacing: VoiceIQUI.Spacing.m) {
-                WaveformView(level: demoLevel, processing: false)
-                    .frame(width: 200, height: 48)
+                // The pill as it dictates.
+                DictationWave(level: demoLevel)
+                    // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
+                    .frame(width: 103, height: 32)
+                    .padding(.horizontal, VoiceIQUI.Spacing.m)
+                    .frame(height: 48)
                     .background(Capsule().fill(VoiceIQUI.Colors.surface).vqFloatingShadow())
                 demoText
                     .frame(width: 420, height: 48)
@@ -287,10 +291,10 @@ private struct WelcomeScreen: View {
                 for char in Self.heardLine {
                     guard !Task.isCancelled else { return }
                     heardShown.append(char)
-                    demoLevel.value = Float.random(in: 0.35...0.8)
+                    demoLevel.rms = AudioLevelCurve.rms(fromLevel: Float.random(in: 0.35...0.8))
                     try? await Task.sleep(nanoseconds: 38_000_000)
                 }
-                demoLevel.value = 0.08
+                demoLevel.rms = AudioLevelCurve.rms(fromLevel: 0.08)
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 // "Writing": the clean line lands, correction already applied.
                 for char in Self.cleanLine {
@@ -513,8 +517,9 @@ private struct PermissionsScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 VStack(spacing: 0) {
                     PermissionRow(icon: "mic", title: "Microphone",
-                                  benefit: "Hears you while you dictate",
-                                  state: state(of: .microphone)) { allow(.microphone) }
+                                  benefit: micDenied ? "Off. Turn it on in System Settings to dictate" : "Hears you while you dictate",
+                                  state: state(of: .microphone),
+                                  actionTitle: micDenied ? "Open Settings" : "Continue") { allow(.microphone) }
                     if microphone {
                         // The old microphone screen's check: is sound actually
                         // arriving from the selected input?
@@ -582,6 +587,11 @@ private struct PermissionsScreen: View {
 
     private var hairline: some View {
         Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
+    }
+
+    /// Denied once: macOS won't ask again, so the row says where to fix it.
+    private var micDenied: Bool {
+        !microphone && [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
     }
 
     private func isGranted(_ permission: SetupPermission) -> Bool {
@@ -678,7 +688,8 @@ private struct PermissionsScreen: View {
 }
 
 /// One checklist row: an icon tile, the permission's name and what it buys,
-/// and Allow → Waiting… → ✓ Allowed on the right.
+/// and Continue → Waiting… → ✓ Allowed on the right. The button before a
+/// system prompt says Continue, never Allow (App Review 5.1.1(iv)).
 private struct PermissionRow: View {
     enum Status { case needed, waiting, allowed }
 
@@ -690,6 +701,7 @@ private struct PermissionRow: View {
     let benefit: String
     let state: Status
     var optional = false
+    var actionTitle = "Continue"
     let action: () -> Void
 
     var body: some View {
@@ -724,7 +736,7 @@ private struct PermissionRow: View {
         switch state {
         case .needed:
             Button(action: action) {
-                Text("Allow")
+                Text(actionTitle)
                     .font(label)
                     .foregroundStyle(optional ? VQ.Colors.ink : VQ.Colors.onAccent)
                     .padding(.horizontal, 14)
