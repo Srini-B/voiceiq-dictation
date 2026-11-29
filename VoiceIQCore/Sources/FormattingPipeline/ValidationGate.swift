@@ -172,25 +172,50 @@ public enum ValidationGate {
         let all = words(transcript)
         let heard = all.prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
-        guard let said = openingNumber(all) else { return false }
+        // After a filler the number counts only as a sentence of its own
+        // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
+        let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
+            .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
+        guard let said = openingNumber(all) ?? afterFiller else { return false }
         return repeated.contains { Int($0) == said }
     }
 
     /// Whether the speaker said `line`: its words open the transcript
     /// (`spoken`) or one of its sentences, in order. A line of four words
     /// or more may have one that the speech model heard differently
-    /// ("Kalivani", "five" for "5").
+    /// ("Kalivani", "five" for "5"). The writer also adds the small words
+    /// speech leaves out ("Invoice due Friday" is "The invoice is due
+    /// Friday."), so a line whose longer words are all there was said too.
     private static func said(_ line: [String], in transcript: String) -> Bool {
         if spoken(line, in: transcript) { return true }
-        return transcript.split(whereSeparator: { ".!?\n".contains($0) }).contains { sentence in
-            var heard = words(String(sentence)).prefix(line.count + 2)
-            let found = line.filter { word in
-                guard let index = heard.firstIndex(of: word) else { return false }
-                heard = heard[(index + 1)...]
-                return true
-            }
-            return found.count >= line.count - (line.count < 4 ? 0 : 1)
+        let long = line.filter { $0.count >= 4 }
+        return sentences(in: transcript).contains { sentence in
+            let heard = words(String(sentence)).prefix(line.count + 2)
+            return found(line, in: heard) >= line.count - (line.count < 4 ? 0 : 1)
+                || long.count >= 2 && found(long, in: heard) == long.count
         }
+    }
+
+    /// The transcript's sentences. A mark inside a word ("2.31.0") ends none.
+    private static func sentences(in transcript: String) -> [Substring] {
+        var sentences: [Substring] = [], start = transcript.startIndex
+        for index in transcript.indices where ".!?\n".contains(transcript[index]) {
+            let next = transcript.index(after: index)
+            guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
+            sentences.append(transcript[start..<index])
+            start = next
+        }
+        return sentences + [transcript[start...]]
+    }
+
+    /// How many of `words` are in `heard`, each after the one before.
+    private static func found(_ words: [String], in heard: ArraySlice<String>) -> Int {
+        var heard = heard
+        return words.filter { word in
+            guard let index = heard.firstIndex(of: word) else { return false }
+            heard = heard[(index + 1)...]
+            return true
+        }.count
     }
 
     /// Whether the text is a numbered list of the writer's own: its second
@@ -203,17 +228,19 @@ public enum ValidationGate {
     }
 
     /// The number the words open with, to 999: "five", "twenty five", "one
-    /// hundred and four", "12".
-    private static func openingNumber(_ words: [String]) -> Int? {
+    /// hundred and four", "12". With `whole`, only when they are nothing else.
+    private static func openingNumber(_ words: [String], whole: Bool = false) -> Int? {
         var total: Int?
         for word in words.prefix(5) {
-            if total == nil, let digits = Int(word) { return digits }
+            if total == nil, let digits = Int(word) { return !whole || words.count == 1 ? digits : nil }
             if word == "hundred", let units = total, units < 10 {
                 total = units * 100
             } else if word == "and", let sum = total, sum % 100 == 0 {
                 continue
             } else if let value = numberWords[word] ?? tens[word], total.map({ $0 % (value < 10 ? 10 : 100) == 0 }) ?? true {
                 total = (total ?? 0) + value
+            } else if whole {
+                return nil
             } else {
                 break
             }

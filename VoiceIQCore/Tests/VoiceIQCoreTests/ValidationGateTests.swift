@@ -70,11 +70,13 @@ final class ValidationGateTests: XCTestCase {
 
     /// An earlier line or a number that can be the speaker's stays.
     func testKeepsALineSaidAgainAndANumberThatWasSaid() {
-        let notes = "Ask Kalaivani for the invoice.\nSend invoice to Kalaivani\nCall the bank.\n"
+        let notes = "Ask Kalaivani for the invoice.\nSend invoice to Kalaivani\nThe invoice is due Friday.\nVersion 2.31.0 is ready.\nCall the bank.\n"
         for (text, transcript) in [
             ("Ask Kalaivani for the invoice. Then send it to me.", "Ask Kalivani for the invoice. Then send it to me."),
             ("Ask Kalaivani for the invoice. Then send it to me.", "Okay so here is the thing for today. Ask Kalaivani for the invoice. Then send it to me."),
             ("Send invoice to Kalaivani before Friday, and copy the bank.", "send invoice to Kalivani before Friday and copy the bank"),
+            ("The invoice is due Friday. Please call me.", "Invoice due Friday. Please call me."),
+            ("Version 2.31.0 is ready. Ship it.", "Okay so here is the thing for today. Version 2.31.0 is ready. Ship it."),
         ] {
             XCTAssertEqual(ValidationGate.droppingEcho(text, before: notes, transcript: transcript), text)
         }
@@ -85,6 +87,7 @@ final class ValidationGateTests: XCTestCase {
             ("1. Call the bank.\n2. Renew the domain.\n3. Email Priya.", "call the bank renew the domain and email Priya"),
             ("100. That is how many signed up.", "One hundred. That is how many signed up."),
             ("25. That is how many signed up.", "Twenty five. That is how many signed up."),
+            ("100. That is how many signed up.", "Okay, one hundred. That is how many signed up."),
         ] {
             XCTAssertEqual(ValidationGate.droppingEcho(text, before: "[3] Renew the domain.\n[4] ", transcript: transcript), text)
         }

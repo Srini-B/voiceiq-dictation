@@ -312,9 +312,11 @@ def retime(case: dict, audio_seconds: float) -> None:
     """
     key_up = round(audio_seconds + 0.5, 1)
     before, after = case["keyUp"] - 1.5, max(0.0, key_up - 1.5)
-    for switch in case["switches"]:
+    for index, switch in enumerate(case["switches"]):
         left = case["keyUp"] - switch["at"]
-        switch["at"] = round(max(after, key_up - left) if left <= 1.5 else switch["at"] * after / before, 1)
+        at = round(max(after, key_up - left) if left <= 1.5 else switch["at"] * after / before, 1)
+        # The window in front at key-down stays the first, also in a clip shorter than 1.5 s.
+        switch["at"] = max(at, 0.1) if index and switch["at"] > 0 else at
     case["keyUp"] = key_up
 
 

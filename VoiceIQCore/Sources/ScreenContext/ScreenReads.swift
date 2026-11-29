@@ -168,8 +168,12 @@ public struct ScreenReads: Sendable {
             unchanged = 0
             retitled = .no
             due = now.flatMap { isTarget($0) ? nil : time + Self.settle }
-        } else if shown?.title != title, case .no = retitled {
-            retitled = .since(time)
+        } else if shown?.title != title {
+            // Each change restarts the half second, as another tab would.
+            switch retitled {
+            case .no, .since: retitled = .since(time)
+            case .read, .same: break
+            }
         }
         title = shown?.title
         guard let window = front, var due, reading == nil else { return nil }

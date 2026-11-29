@@ -40,7 +40,7 @@ def echoed(case: dict, written: str) -> bool:
     line = lines[-1]
     candidates = [line] + [s for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()][-1:]
     out, heard = norm(written), norm(case["transcript"])
-    if any(len(norm(earlier).split()) >= 4 and out.startswith(norm(earlier)) for earlier in lines[:-1]):
+    if any(len(norm(earlier).split()) >= 4 and out.startswith(norm(earlier)) and norm(earlier) not in heard for earlier in lines[:-1]):
         return True
     for text in candidates:
         if norm(text) and out.startswith(norm(text)) and not heard.startswith(norm(text)):

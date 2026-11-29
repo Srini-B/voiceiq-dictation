@@ -181,6 +181,11 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertEqual(watched.asked.last?.at, 40.5)
         XCTAssertEqual(watched.reads.texts, ["target", "Rasmussen Logistics ApS\nKowalczyk Brand"])
 
+        let third = FrontWindow(id: 3, title: "Invoice 77233.pdf")
+        let flipped = watch([(0, mail, "target"), (1, first, "Rasmussen Logistics ApS"), (40, second, "Kowalczyk Brand"),
+                             (40.25, third, "Halvorsen AS")], until: 42)
+        XCTAssertEqual(flipped.asked.last?.at, 40.75, "half a second after the last of them came to the front")
+
         let inbox = (0..<60).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: "Ioana 10:42") }
         let counted = watch([(0, mail, "target")] + inbox, until: 61)
         XCTAssertLessThanOrEqual(counted.asked.count, 9, "at most one read more than under a title that stays")

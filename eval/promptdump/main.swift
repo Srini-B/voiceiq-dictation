@@ -76,7 +76,7 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
     func finish(upTo time: Double) {
         guard let read = running, read.asked + readSeconds <= time else { return }
         let seen = page(at: read.asked + shot)
-        let text = seen.map { FrontWindow(id: $0.window, title: $0.title) } == read.window ? seen!.lines.joined(separator: "\n") : ""
+        let text = reads.isReading(seen.map { FrontWindow(id: $0.window, title: $0.title) }) ? seen!.lines.joined(separator: "\n") : ""
         reads.finished(read.window, text: text, at: read.asked + readSeconds)
         running = nil
     }
