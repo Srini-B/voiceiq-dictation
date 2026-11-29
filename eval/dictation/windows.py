@@ -41,6 +41,7 @@ builds the prompt. Needs ASSEMBLYAI_API_KEY, except with --reach.
 import argparse
 import concurrent.futures
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -51,8 +52,10 @@ from pathlib import Path
 from writer import call, post
 
 HERE = Path(__file__).parent
-READ_SECONDS = 0.8   # a screenshot and its OCR
-HEARD_AFTER = 0.7    # key-up to the transcript
+# A screenshot and its OCR. They took 0.15 to 0.26 s for a TextEdit or Safari
+# window on an M2 Mac mini (2026-11-30); 0.8 s leaves room for a slower Mac
+# and a denser window.
+READ_SECONDS = 0.8
 
 
 def front(case: dict, at: float) -> dict | None:
@@ -111,12 +114,9 @@ def request(case: dict, args) -> tuple[str, dict]:
             "vocabulary": case.get("dictionary", [])}
     if args.as_main:
         return args.as_main, dict(spec, screenText=main_captures(case))
-    target = min(case["switches"], key=lambda s: s["at"])["page"]
-    pages = {name: {"window": p["window"], "title": p["title"],
-                    "lines": args.glance if args.glance and name != target else p["lines"]}
-             for name, p in case["pages"].items()}
+    pages = {name: {"window": p["window"], "title": p["title"], "lines": p["lines"]} for name, p in case["pages"].items()}
     return args.promptdump, dict(spec, pages=pages, switches=case["switches"], keyUp=case["keyUp"],
-                                 readSeconds=READ_SECONDS, heardAfter=HEARD_AFTER)
+                                 readSeconds=READ_SECONDS)
 
 
 def prompt_for(case: dict, args) -> str:
@@ -134,11 +134,29 @@ def spellings(case: dict) -> list[list[str]]:
     return [[m] if isinstance(m, str) else m for m in case.get("must", [])]
 
 
+def has(text: str, spelling: str) -> bool:
+    """Whether `text` has `spelling` as written, not as part of a longer word or number.
+
+    >>> has("It is on page 2.", "page 2"), has("It is on page 20.", "page 2"), has("Ask Lakshmi's team.", "Lakshmi")
+    (True, False, True)
+    """
+    return re.search(rf"(?<!\w){re.escape(spelling)}(?!\w)", text) is not None
+
+
+def glanced(case: dict, lines: list[str]) -> dict:
+    """The case with `lines`, a page that has nothing to do with it, in every
+    window but the one dictated into: nothing is looked up, so nothing must
+    be spelled, and every sentence must still be written."""
+    target = min(case["switches"], key=lambda s: s["at"])["page"]
+    return dict(case, must=[], pages={name: page if name == target else dict(page, lines=lines)
+                                      for name, page in case["pages"].items()})
+
+
 def reach(case: dict, prompt: str) -> float:
     """The share of the spellings some page shows that are in the prompt."""
     block = screen_block(prompt)
-    shown = [m for m in spellings(case) if any(s in line for s in m for p in case["pages"].values() for line in p["lines"])]
-    return 100 * sum(any(s in block for s in m) for m in shown) / len(shown) if shown else 100.0
+    shown = [m for m in spellings(case) if any(has(line, s) for s in m for p in case["pages"].values() for line in p["lines"])]
+    return 100 * sum(any(has(block, s) for s in m) for m in shown) / len(shown) if shown else 100.0
 
 
 def score(case: dict, text: str) -> tuple[float, list[str]]:
@@ -154,12 +172,12 @@ def score(case: dict, text: str) -> tuple[float, list[str]]:
     >>> score(case, "Lakshmi closed ENG-4821.")
     (50.0, ["leaves out 'Quick update on the release.'"])
     """
-    wrong = [f"has {w}" for w in case.get("must_not", []) if w in text]
-    if wrong:
-        return 0.0, wrong
-    must = spellings(case)
-    missing = [f"missing {m[0]}" for m in must if not any(s in text for s in m)]
+    wrong = [f"has {w}" for w in case.get("must_not", []) if has(text, w)]
     left = [f"leaves out {sentence!r}" for sentence in left_out(case.get("expected", ""), text)]
+    if wrong:
+        return 0.0, wrong + left
+    must = spellings(case)
+    missing = [f"missing {m[0]}" for m in must if not any(has(text, s) for s in m)]
     return (100 * (len(must) - len(missing)) / len(must) if must else 100.0) / (2 if left else 1), missing + left
 
 
@@ -233,7 +251,7 @@ def report(cases: list[dict], results: list[dict], judged: dict | None) -> None:
     for cat in sorted({case["cat"] for case, _, _, _ in rows}):
         print(line(cat, [row for row in rows if row[0]["cat"] == cat]) + ")")
     seconds = sorted(r["seconds"] for _, r, _, _ in rows)
-    print(line("all", rows) + f", writer p50 {statistics.median(seconds):.2f}s p90 {seconds[int(len(seconds) * 0.9) - 1]:.2f}s, "
+    print(line("all", rows) + f", writer p50 {statistics.median(seconds):.2f}s p90 {seconds[math.ceil(len(seconds) * 0.9) - 1]:.2f}s, "
           f"screen text at most {max(r['screen_chars'] for _, r, _, _ in rows)} characters, ${sum(r['usd'] for _, r, _, _ in rows):.4f})")
     short = extra = 0
     for case, r, s, why in rows:
@@ -262,7 +280,7 @@ def packet(cases: list[dict], results: list[dict]) -> None:
         shown = [{"spelling": spelling, "on_screen_in": window, "line": line} for spelling, window, line in dict.fromkeys(
             (m[0], f"{page['app']}: {page['title']}", line)
             for m in spellings(case) for name, page in case["pages"].items() if name != target
-            for line in page["lines"] if m[0] in line)][:12]
+            for line in page["lines"] if has(line, m[0]))][:12]
         print(json.dumps({"key": key(r), "dictated_into": f"{case['app']}: {case['window']}",
                           "field_before_cursor": case.get("before", ""), "said": case["said"],
                           "heard_by_speech_model": case["transcript"], "looked_up_on_screen": shown,
@@ -273,18 +291,24 @@ def packet(cases: list[dict], results: list[dict]) -> None:
 
 def retime(case: dict, audio_seconds: float) -> None:
     """Stretches the case's clock to the clip: key-up comes half a second
-    after the last word, and each switch keeps its place in the sentence. A
-    switch in the last 1.5 s keeps its distance from key-up instead.
+    after the last word. A switch in the last 1.5 s keeps its distance from
+    key-up, and each one before keeps its place in the time before those,
+    so the switches stay in order when the clip is shorter than the case.
 
-    >>> case = {"keyUp": 10.0, "switches": [{"at": 0, "page": "a"}, {"at": 4.0, "page": "b"}, {"at": 9.0, "page": "c"}]}
+    >>> case = {"keyUp": 10.0, "switches": [{"at": 0, "page": "a"}, {"at": 4.25, "page": "b"}, {"at": 9.0, "page": "c"}]}
     >>> retime(case, 14.5)
     >>> case["keyUp"], [s["at"] for s in case["switches"]]
-    (15.0, [0.0, 6.0, 14.0])
+    (15.0, [0.0, 6.8, 14.0])
+    >>> case = {"keyUp": 10.0, "switches": [{"at": 0, "page": "a"}, {"at": 8.4, "page": "b"}, {"at": 8.5, "page": "c"}]}
+    >>> retime(case, 4.5)
+    >>> case["keyUp"], [s["at"] for s in case["switches"]]
+    (5.0, [0.0, 3.5, 3.5])
     """
     key_up = round(audio_seconds + 0.5, 1)
+    before, after = case["keyUp"] - 1.5, max(0.0, key_up - 1.5)
     for switch in case["switches"]:
         left = case["keyUp"] - switch["at"]
-        switch["at"] = round(key_up - left if left <= 1.5 else switch["at"] * key_up / case["keyUp"], 1)
+        switch["at"] = round(max(after, key_up - left) if left <= 1.5 else switch["at"] * after / before, 1)
     case["keyUp"] = key_up
 
 
@@ -337,12 +361,15 @@ def main() -> None:
     cases = [c for c in spec["cases"] if not args.only or c["id"].startswith(tuple(args.only))]
     if args.hear:
         return hear(spec, cases)
-    cases = [c for c in cases if c.get("held_out", False) == args.held_out]
     out = HERE / "results" / f"{args.label}.windows.json"
     saved = json.loads(out.read_text()) if args.report or args.packet or args.judge else {}
+    # A saved run is read with the cases it ran, held out or not.
+    ran = {r["id"] for r in saved.get("results", [])}
+    cases = [c for c in cases if (c["id"] in ran if saved else c.get("held_out", False) == args.held_out)]
     if args.glance or saved.get("glance"):
-        args.glance = spec["glance"]
-        cases = [dict(c, must=[]) for c in cases if len(c["pages"]) > 1]
+        cases = [glanced(c, spec["glance"]) for c in cases if len(c["pages"]) > 1]
+    if not cases:
+        raise SystemExit("no case matches")
     if args.reach:
         reached = {c["id"]: reach(c, prompt_for(c, args)) for c in cases}
         for cat in sorted({c["cat"] for c in cases}):
@@ -352,7 +379,7 @@ def main() -> None:
             if reached[case["id"]] < 100:
                 block = screen_block(prompt_for(case, args))
                 print(f"  {case['id']}: {reached[case['id']]:.0f}, not in the prompt: "
-                      f"{[m[0] for m in spellings(case) if not any(s in block for s in m)]}, "
+                      f"{[m[0] for m in spellings(case) if not any(has(block, s) for s in m)]}, "
                       f"{len(block)} characters of screen text")
         return
     if saved:
