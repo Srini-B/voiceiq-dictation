@@ -26,9 +26,10 @@ public struct FrontWindow: Hashable, Sendable {
 /// A title that differs from one already known only in a few digits or
 /// symbols (an unread count, a spinner) is that title, so such a window
 /// settles and is held like one whose title stays. The page under it can
-/// still be another ("Invoice 77231", "Invoice 77232"), so a lookup is read
-/// again half a second after such a change, until one of those reads shows
-/// nothing new.
+/// still be another ("Notes 2026-11-29", "Notes 2026-11-22"), so the window
+/// is read again half a second after such a change. A read that shows
+/// mostly other lines is another page, kept under its own title; one that
+/// shows the same page ends this, and the title is a count or a clock.
 ///
 /// It keeps the target's page and the most recent lookup pages. A read of a
 /// page already held (the same window and title, or the same window showing
@@ -79,8 +80,8 @@ public struct ScreenReads: Sendable {
     private enum Kept { case nothing, newPage, grew, same }
 
     /// What a title that changed a little (`known`) has done to the reads of
-    /// the lookup in front: nothing yet, brought the next one forward, or
-    /// brought forward one that showed nothing new, after which the title
+    /// the window in front: nothing yet, brought the next one forward, or
+    /// brought forward one that showed the same page, after which the title
     /// is a count or a clock and is not followed.
     private enum Retitled { case no, since(TimeInterval), read, same }
 
@@ -139,7 +140,8 @@ public struct ScreenReads: Sendable {
     /// differs from that one only as a count or a spinner does.
     private func known(_ window: FrontWindow) -> FrontWindow {
         let windows = pages.map(\.window) + [target, front].compactMap { $0 }
-        return windows.first { $0.id == window.id && Self.differsLittle($0.title, window.title) } ?? window
+        return windows.first { $0 == window }
+            ?? windows.first { $0.id == window.id && Self.differsLittle($0.title, window.title) } ?? window
     }
 
     /// Whether two titles are the same but for a few digits or symbols:
@@ -176,9 +178,10 @@ public struct ScreenReads: Sendable {
             }
         }
         title = shown?.title
-        guard let window = front, var due, reading == nil else { return nil }
-        if case .since(let changed) = retitled { due = min(due, changed + Self.settle) }
-        guard time >= due else { return nil }
+        guard let window = front, reading == nil else { return nil }
+        var due = due
+        if case .since(let changed) = retitled { due = min(due ?? .infinity, changed + Self.settle) }
+        guard let due, time >= due else { return nil }
         if case .since = retitled { retitled = .read }
         reading = window
         readingSince = time
@@ -189,19 +192,29 @@ public struct ScreenReads: Sendable {
     /// The read `tick` asked for ended; `text` is empty when it failed.
     public mutating func finished(_ window: FrontWindow, text: String, at time: TimeInterval) {
         reading = nil
-        let kept = keep(text, from: window)
+        // The title the window has now, when it is known by another (`known`).
+        let shown = window == front ? FrontWindow(id: window.id, title: title ?? window.title) : window
+        let (kept, window) = keep(text, from: window, shown: shown)
+        if window == shown { front = shown }
+        if case .read = retitled, window == front { retitled = window == shown && kept == .newPage ? .no : .same }
         guard window == front, !isTarget(window) else { return }
         let showedMore = kept == .newPage || kept == .grew
-        if case .read = retitled { retitled = showedMore ? .no : .same }
         unchanged = showedMore ? 0 : unchanged + 1
         due = time + min(Self.rest * pow(2, Double(max(0, unchanged - 2))), Self.longestRest)
     }
 
-    /// Keeps what a read showed.
-    private mutating func keep(_ text: String, from window: FrontWindow) -> Kept {
+    /// Keeps what a read showed, and says under which window: `shown`, the
+    /// window by its title of the moment, when the page held under the
+    /// title it is known by shows mostly other lines.
+    private mutating func keep(_ text: String, from window: FrontWindow, shown: FrontWindow) -> (Kept, FrontWindow) {
         let lines = text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard !lines.isEmpty else { return .nothing }
+        guard !lines.isEmpty else { return (.nothing, window) }
+        var window = window
+        if shown != window, let page = pages.first(where: { $0.window == window }),
+           Double(lines.filter(page.seen.contains).count) < Self.samePageShare * Double(lines.count) {
+            window = shown
+        }
 
         // Another title of the target's window holds what the target's page
         // does not show: the rest is the target's, and is sent with it. When
@@ -211,7 +224,7 @@ public struct ScreenReads: Sendable {
         guard !own.isEmpty else {
             pages[0].window = window
             target = window
-            return .same
+            return (.same, window)
         }
 
         var index = pages.firstIndex { $0.window == window }
@@ -237,7 +250,7 @@ public struct ScreenReads: Sendable {
             }
             // The oldest lookup makes room; the target stays.
             if pages.count > limit { pages.remove(at: holdsTarget ? 1 : 0) }
-            return .newPage
+            return (.newPage, window)
         }
 
         var page = pages[index]
@@ -263,6 +276,6 @@ public struct ScreenReads: Sendable {
         // scroll changes more. The few lines are kept too (a contact's
         // name in a pane that was empty), but only a scroll brings the
         // next read sooner.
-        return fresh.count * 10 > lines.count ? .grew : .same
+        return (fresh.count * 10 > lines.count ? .grew : .same, window)
     }
 }

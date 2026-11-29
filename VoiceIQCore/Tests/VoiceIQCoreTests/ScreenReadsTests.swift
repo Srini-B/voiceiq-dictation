@@ -179,7 +179,7 @@ final class ScreenReadsTests: XCTestCase {
         let first = FrontWindow(id: 3, title: "Invoice 77231.pdf"), second = FrontWindow(id: 3, title: "Invoice 77232.pdf")
         let watched = watch([(0, mail, "target"), (1, first, "Rasmussen Logistics ApS"), (40, second, "Kowalczyk Brand")], until: 42)
         XCTAssertEqual(watched.asked.last?.at, 40.5)
-        XCTAssertEqual(watched.reads.texts, ["target", "Rasmussen Logistics ApS\nKowalczyk Brand"])
+        XCTAssertEqual(watched.reads.texts, ["target", "Rasmussen Logistics ApS", "Kowalczyk Brand"])
 
         let third = FrontWindow(id: 3, title: "Invoice 77233.pdf")
         let flipped = watch([(0, mail, "target"), (1, first, "Rasmussen Logistics ApS"), (40, second, "Kowalczyk Brand"),
@@ -189,6 +189,21 @@ final class ScreenReadsTests: XCTestCase {
         let inbox = (0..<60).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: "Ioana 10:42") }
         let counted = watch([(0, mail, "target")] + inbox, until: 61)
         XCTAssertLessThanOrEqual(counted.asked.count, 9, "at most one read more than under a title that stays")
+        XCTAssertEqual(counted.reads.texts, ["target", "Ioana 10:42"])
+    }
+
+    func testAnotherDayOfTheNotesDictatedIntoIsALookupAndACountInTheirTitleIsNot() {
+        let today = FrontWindow(id: 4, title: "Notes 2026-11-29"), lastWeek = FrontWindow(id: 4, title: "Notes 2026-11-22")
+        let watched = watch([(0, today, "Standup\nLedger rounding"), (3, lastWeek, "Standup\nAoibheann joins on Monday\nVendor call moved"),
+                             (8, today, "Standup\nLedger rounding")], until: 12)
+        XCTAssertEqual(watched.asked.map(\.window.id).count, watched.asked.count)
+        XCTAssertEqual(watched.asked[1].at, 3.5)
+        XCTAssertEqual(watched.reads.texts, ["Standup\nLedger rounding", "Aoibheann joins on Monday\nVendor call moved"])
+
+        let inbox = (0..<40).map { (at: Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: "Hi Meenal,") }
+        let counted = watch(inbox, until: 40)
+        XCTAssertEqual(counted.asked.map(\.at), [0, 1.5], "read once more to see it is the same page, then left alone")
+        XCTAssertEqual(counted.reads.texts, ["Hi Meenal,"])
     }
 
     func testATabOfTheWindowDictatedIntoHoldsOnlyWhatTheTargetDoesNotShow() {
