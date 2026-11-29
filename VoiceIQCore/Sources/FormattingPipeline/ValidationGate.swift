@@ -38,7 +38,10 @@ public enum ValidationGate {
     /// windows in the prompt (36 calls, GPT-6 Luna): the writer opened with
     /// another line's number in 6, where it opened with the field's own in
     /// 4 of 36 with one window. A signed build inserted the line above the
-    /// cursor once in three such dictations.
+    /// cursor once in three such dictations. Neither is dropped when it can
+    /// be the speaker's: a line said again, with a word heard differently
+    /// or after another sentence; a sentence that only begins as an earlier
+    /// line does; and the first number of a list the text goes on with.
     public static func droppingEcho(_ text: String, before: String, transcript: String) -> String {
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
@@ -61,10 +64,11 @@ public enum ValidationGate {
         var echo: Substring?
         // A line the speaker said again stays; only its number can be the field's.
         if let line = lines.dropLast().last(where: { words($0).count >= 4 && text.lowercased().hasPrefix($0.lowercased()) }),
-           !spoken(words(String(line.trimmingPrefix(listMarker))), in: transcript) {
+           let end = line.last, ".!?…".contains(end) || text.dropFirst(line.count).first == "\n",
+           !said(words(String(line.trimmingPrefix(listMarker))), in: transcript) {
             echo = text.prefix(line.count)
         } else if lines.last?.wholeMatch(of: listMarker) != nil, let marker = text.prefixMatch(of: listMarker)?.0,
-                  !spoken(words(String(marker)), in: transcript) {
+                  !spoken(words(String(marker)), in: transcript), !opensAList(text) {
             echo = marker
         }
         guard let echo, let next = text[echo.endIndex...].first, next.isWhitespace else { return text }
@@ -160,16 +164,64 @@ public enum ValidationGate {
 
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
-    /// A number also counts when the transcript's first word is that number
-    /// spoken ("three" written "3."); "okay, one more thing" after "[1] " does not.
+    /// A number also counts when the transcript opens with that number
+    /// spoken ("three" written "3.", "one hundred" written "100."); "okay,
+    /// one more thing" after "[1] " does not.
     private static func spoken(_ repeated: [String], in transcript: String) -> Bool {
         guard !repeated.isEmpty else { return false }
         let all = words(transcript)
         let heard = all.prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
-        guard let first = all.first, let said = numberWords[first] ?? Int(first) else { return false }
+        guard let said = openingNumber(all) else { return false }
         return repeated.contains { Int($0) == said }
     }
+
+    /// Whether the speaker said `line`: its words open the transcript
+    /// (`spoken`) or one of its sentences, in order. A line of four words
+    /// or more may have one that the speech model heard differently
+    /// ("Kalivani", "five" for "5").
+    private static func said(_ line: [String], in transcript: String) -> Bool {
+        if spoken(line, in: transcript) { return true }
+        return transcript.split(whereSeparator: { ".!?\n".contains($0) }).contains { sentence in
+            var heard = words(String(sentence)).prefix(line.count + 2)
+            let found = line.filter { word in
+                guard let index = heard.firstIndex(of: word) else { return false }
+                heard = heard[(index + 1)...]
+                return true
+            }
+            return found.count >= line.count - (line.count < 4 ? 0 : 1)
+        }
+    }
+
+    /// Whether the text is a numbered list of the writer's own: its second
+    /// numbered line has the number after the first's.
+    private static func opensAList(_ text: String) -> Bool {
+        let numbers = text.split(separator: "\n").compactMap { line in
+            line.drop(while: \.isWhitespace).prefixMatch(of: listMarker).flatMap { Int($0.2) }
+        }
+        return numbers.count > 1 && numbers[1] == numbers[0] + 1
+    }
+
+    /// The number the words open with, to 999: "five", "twenty five", "one
+    /// hundred and four", "12".
+    private static func openingNumber(_ words: [String]) -> Int? {
+        var total: Int?
+        for word in words.prefix(5) {
+            if total == nil, let digits = Int(word) { return digits }
+            if word == "hundred", let units = total, units < 10 {
+                total = units * 100
+            } else if word == "and", let sum = total, sum % 100 == 0 {
+                continue
+            } else if let value = numberWords[word] ?? tens[word], total.map({ $0 % (value < 10 ? 10 : 100) == 0 }) ?? true {
+                total = (total ?? 0) + value
+            } else {
+                break
+            }
+        }
+        return total
+    }
+
+    private static let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
 
     private static let numberWords: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,

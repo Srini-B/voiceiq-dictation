@@ -68,6 +68,28 @@ final class ValidationGateTests: XCTestCase {
                        "Note to self, renew the domain. It expires on Friday.")
     }
 
+    /// An earlier line or a number that can be the speaker's stays.
+    func testKeepsALineSaidAgainAndANumberThatWasSaid() {
+        let notes = "Ask Kalaivani for the invoice.\nSend invoice to Kalaivani\nCall the bank.\n"
+        for (text, transcript) in [
+            ("Ask Kalaivani for the invoice. Then send it to me.", "Ask Kalivani for the invoice. Then send it to me."),
+            ("Ask Kalaivani for the invoice. Then send it to me.", "Okay so here is the thing for today. Ask Kalaivani for the invoice. Then send it to me."),
+            ("Send invoice to Kalaivani before Friday, and copy the bank.", "send invoice to Kalivani before Friday and copy the bank"),
+        ] {
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: notes, transcript: transcript), text)
+        }
+        XCTAssertEqual(ValidationGate.droppingEcho("Ask Kalaivani for the invoice. Quick update.", before: notes, transcript: "quick update"),
+                       "Quick update.", "a line nobody said is still the field's")
+
+        for (text, transcript) in [
+            ("1. Call the bank.\n2. Renew the domain.\n3. Email Priya.", "call the bank renew the domain and email Priya"),
+            ("100. That is how many signed up.", "One hundred. That is how many signed up."),
+            ("25. That is how many signed up.", "Twenty five. That is how many signed up."),
+        ] {
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: "[3] Renew the domain.\n[4] ", transcript: transcript), text)
+        }
+    }
+
     /// Words the speaker said, or that only look like the field's end, stay.
     func testKeepsASpokenRepeatAndLookalikes() {
         XCTAssertEqual(ValidationGate.droppingEcho("Hi Omar, it looks better.", before: "Hi Omar, ",
