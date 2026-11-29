@@ -34,3 +34,10 @@ in the Space.
 
 Meetings still need AssemblyAI. The Mac does not ask for consent: it ships by
 direct download, outside App Review.
+
+## Follow-up: Mac first-run key step
+
+The release's pass 1 on a signed build of main found the Mac first-run window
+still opening with "Bring your own key." It now reads "Use your own AssemblyAI
+account (optional)", says dictation works on the Mac without a key, and
+"Skip, dictate on device" starts the free model's download.

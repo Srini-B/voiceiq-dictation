@@ -323,7 +323,7 @@ private struct APIKeyScreen: View {
     private var showingField: Bool { !storedKeyExists || replacing }
 
     var body: some View {
-        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI.") {
+        ScreenScaffold(localModel == nil ? "Use your own AssemblyAI account." : "Use your own AssemblyAI account (optional).", subtitle) {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
@@ -367,7 +367,7 @@ private struct APIKeyScreen: View {
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.error)
                     }
-                    Link("Sign up at AssemblyAI ($50 free credit)", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
+                    Link("Sign up at AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
                     Link("Copy your key from the AssemblyAI dashboard", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
@@ -380,9 +380,10 @@ private struct APIKeyScreen: View {
                         showingField ? validate() : onNext()
                     }
                     if showingField {
-                        // Don't wall off mic/accessibility setup behind the key —
-                        // the menu bar nudges toward Settings → Advanced until one exists.
-                        Button("I'll add it later", action: onNext)
+                        // Don't wall off mic/accessibility setup behind the key.
+                        // Skipping starts the free model, so the Try it screen
+                        // can dictate without a key.
+                        Button(skipTitle, action: skip)
                             .buttonStyle(.plain)
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
@@ -397,6 +398,33 @@ private struct APIKeyScreen: View {
         .onChange(of: key) { _, value in
             if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
         }
+    }
+
+    /// The free on-device model this Mac would use without a key, if it can run one.
+    private var localModel: LocalModelStore? {
+        LocalModelSupport.isAvailable ? .store(for: SettingsStore().localSpeechModel) : nil
+    }
+
+    private var subtitle: String {
+        let key = "With your own AssemblyAI key, AssemblyAI transcribes in the cloud. The key is stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI."
+        guard localModel != nil else { return "VoiceiQ dictates with AssemblyAI on this Mac. \(key)" }
+        return "Without a key, VoiceiQ dictates on this Mac with a free on-device model, and your voice never leaves it. \(key)"
+    }
+
+    private var skipTitle: String {
+        guard let localModel else { return "I'll add it later" }
+        if localModel.state == .ready { return "Skip, dictate on device" }
+        return "Skip, dictate on device (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)) download)"
+    }
+
+    /// Without a key, dictation runs on device: fetch the model now, so it is
+    /// ready by the Try it screen. Settings → Dictation shows its progress.
+    private func skip() {
+        if let localModel, !KeychainStore.hasModelKey {
+            if case .notDownloaded = localModel.state { localModel.download() }
+            if case .failed = localModel.state { localModel.download() }
+        }
+        onNext()
     }
 
     private func validate() {
