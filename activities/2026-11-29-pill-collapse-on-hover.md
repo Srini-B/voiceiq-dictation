@@ -17,10 +17,17 @@ VoiceiQ is inactive, so Cancel's tooltip names ⌘Esc.
 waveform on the pill: one-sided while dictating, double-sided for a meeting.
 Dictation draws `OneSidedLiveWaveform` (PR #180, shared with the iPhone
 keyboard) from the mic level every 100 ms; the meeting pill draws the
-meeting window's split bars (`LiveWaveBars`, you above, the call below, the
-red dot for now) from `MeetingEngine.liveLevels`, which replaces its record
-mark; muted and collapsed, it still adds a red slashed mic (Fable on #179:
+meeting window's split bars (`LiveWaveBars`, you above, the call below)
+from `MeetingEngine.liveLevels`, which replaces its record mark; muted and collapsed, it still adds a red slashed mic (Fable on #179:
 grey dots alone read like a quiet mic). Processing keeps its 5-bar working animation.
+
+**No red dot, capsule while recording (cyron, same day).** He asked to drop
+the red dot beside every live waveform and for the meeting tab's live
+waveform to take the player's capsule instead of a full-width strip.
+`LiveMeetingWaveform` (Mac and iPhone) now draws in the playback pill's
+capsule (`meetingCapsule()`) and neither it nor the meeting pill draws the
+dot. The Mac recording card loses its red tint; the red mark beside
+"Recording" stays.
 
 **Meeting player.** The same report said the redesigned meeting page showed
 only a Play icon. Main already shows the playback bar under the header; the

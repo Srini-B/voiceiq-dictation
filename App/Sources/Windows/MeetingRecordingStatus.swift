@@ -2,7 +2,8 @@ import SwiftUI
 import VoiceIQCore
 
 /// What the notes pane shows while its meeting records: a red mark with the
-/// running time, Discard, and the live waveform of both sides of the call.
+/// running time, Discard, and the live waveform of both sides of the call in
+/// the same capsule as the player that replaces it when the recording ends.
 struct MeetingRecordingStatus: View {
     @ObservedObject var engine: MeetingEngine
     let since: Date
@@ -22,8 +23,6 @@ struct MeetingRecordingStatus: View {
             }
             LiveMeetingWaveform(engine: engine, style: .voiceIQ, hearsCall: true)
         }
-        .padding(VoiceIQUI.Spacing.m)
-        .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(VQ.Colors.record.opacity(0.08)))
     }
 
     /// "0:07", "12:40", "1:02:05".

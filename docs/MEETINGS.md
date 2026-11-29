@@ -727,8 +727,9 @@ figures.
 
 - **While recording**, `LiveMeetingWaveform` reads `MeetingEngine.liveLevels`
   (each track's last buffer RMS, from `SoundClock`) ten times a second. It keeps
-  the last 400 readings, with the newest at the right edge next to a red dot,
-  and older ones scroll off to the left. RMS maps from −60 dBFS (flat) to
+  the last 400 readings, with the newest at the right edge, and older ones
+  scroll off to the left. It sits in the player's capsule, so the waveform
+  keeps its shape when the recording ends (no red dot, 2026-11-29). RMS maps from −60 dBFS (flat) to
   −15 dBFS (full). On the Mac, Mute my mic draws your side as dots on the line,
   and the legend reads Muted. iPhone records the room on its mic alone, so its
   waveform has no call side and draws the room both ways from the line.
@@ -749,8 +750,8 @@ figures.
 
 ## The pill in screen shares
 
-The pill shows the meeting's live waveform (you above the line, the call below,
-the red dot for now) while a meeting records, and the recording clock when
+The pill shows the meeting's live waveform (you above the line, the call below)
+while a meeting records, and the recording clock when
 the pointer is on it. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,

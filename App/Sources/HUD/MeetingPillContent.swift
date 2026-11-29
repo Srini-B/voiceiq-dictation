@@ -118,7 +118,7 @@ struct PillChip: View {
 }
 
 /// Recording: the meeting window's live waveform, you above the line and the
-/// call below with the red dot for now, and on hover the elapsed time, mute,
+/// call below, and on hover the elapsed time, mute,
 /// Discard and Stop. A muted mic draws as dots on your side and, collapsed, a red slashed mic.
 /// The timer is a `TimelineView` over the start date, so no published tick is needed.
 /// Discard asks first, in the pill; moving the pointer off the pill answers Keep.

@@ -120,7 +120,7 @@ private struct WaveBars: View {
 }
 
 /// The recording card's waveform: you above the line, the call below, newest
-/// at the right with a dot for now, scrolling left as the meeting goes on.
+/// at the right, scrolling left as the meeting goes on, in the playback pill's capsule.
 public struct LiveMeetingWaveform: View {
     @ObservedObject var engine: MeetingEngine
     let style: WaveformStyle
@@ -147,12 +147,12 @@ public struct LiveMeetingWaveform: View {
                 .padding(.vertical, 4)
             }
             WaveBars(bars: history, trailing: true)
-                .padding(.trailing, VQWave.nowInset)
-                .overlay(alignment: .trailing) {
-                    Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
-                }
+                .padding(.vertical, 6)
         }
-        .frame(height: 56)
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        // The playback pill's capsule, so the waveform keeps its shape when the recording ends.
+        .meetingCapsule()
         .task {
             while !Task.isCancelled {
                 sample()
@@ -192,8 +192,7 @@ public struct LiveMeetingWaveform: View {
 }
 
 /// The meeting waveform's live bars alone, for the Mac meeting pill: you
-/// above the line and the call below, newest at the right beside the red dot
-/// for now, scrolling left. Dictation's one-sided version is `OneSidedLiveWaveform`.
+/// above the line and the call below, newest at the right, scrolling left. Dictation's one-sided version is `OneSidedLiveWaveform`.
 public struct LiveWaveBars: View {
     /// Read every 100 ms, 0 to 1. A nil `you` is a muted mic.
     let sample: @MainActor () -> (you: Float?, call: Float)
@@ -206,10 +205,6 @@ public struct LiveWaveBars: View {
 
     public var body: some View {
         WaveBars(bars: history, trailing: true)
-            .padding(.trailing, VQWave.nowInset)
-            .overlay(alignment: .trailing) {
-                Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
-            }
             // Restarted when Reduce Motion changes: the loop keeps the value it began with.
             .task(id: reduceMotion) {
                 while !Task.isCancelled {
@@ -227,6 +222,17 @@ public struct LiveWaveBars: View {
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// The meeting player's floating capsule: surface (raised in dark), hairline ring, the one shadow.
+    func meetingCapsule() -> some View {
+        background {
+            Capsule().fill(VQ.Colors.surface)
+                .overlay(Capsule().strokeBorder(VQ.Colors.hairline, lineWidth: 1))
+                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+        }
     }
 }
 
