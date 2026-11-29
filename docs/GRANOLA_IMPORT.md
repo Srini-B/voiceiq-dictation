@@ -20,7 +20,8 @@ their date range and titles), how many changed in Granola and will be
 updated, and how many will be skipped, with the reasons. The button reads
 **Import N meetings**, **Update N meetings** or **Import N, update M**. With
 nothing to import it reads **Nothing to import**, or **Done** when meetings
-imported by 0.8.0 still need their baseline saved (see below). After
+imported by 0.8.0 still need their baseline saved (see below); then it is
+the only button, so the baselines are saved either way. After
 the import, the same section shows how many meetings were new, updated and
 skipped.
 
@@ -63,8 +64,11 @@ timestamps, so imported meetings have none. Granola has no other bulk export.
   its `document_created` time to the millisecond (`created:<ms>`, hashed),
   so a title changed in Granola updates the meeting instead of adding a
   second one. The export has no duration or attendees to add to that
-  fingerprint. VoiceiQ 0.8.0 used the title and creation time for such rows;
-  a meeting it imported that way is still found.
+  fingerprint. Two such rows from the same millisecond with different titles
+  (a date with no time does this) are told apart: the later one keeps the
+  title-based fingerprint VoiceiQ 0.8.0 used. A meeting 0.8.0 imported that
+  way is still found, until its title changes in Granola; then the next
+  import adds it again under the new fingerprint.
 - **Summary.** Text before the first heading becomes the summary. With none,
   the summary reads "Imported from Granola." Each `#` heading, or a line that
   is all bold, starts a section of bullet items; a nested bullet becomes an
@@ -121,7 +125,7 @@ they update like the others.
   of the user's devices. The ids of deleted imports are kept in
   `deleted-imports.json` beside the meeting folders and synced through the
   iCloud key-value store as `deletedImports.v1` (16 bytes an id, up to
-  4,000 ids) by `MeetingFolderSync`. Ids are only ever added. A device that
+  1,250 ids; past that, new deletions stay on the device that made them) by `MeetingFolderSync`. Ids are only ever added. A device that
   receives the meeting's deletion through meeting sync records the id too.
   A device that imports before either reaches it can bring the meeting back
   once.

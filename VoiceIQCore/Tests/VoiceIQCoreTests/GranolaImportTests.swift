@@ -236,6 +236,21 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(store.list().map { $0.displayTitle(notes: try? store.loadNotes(id: $0.id)) }, ["Team weekly"])
     }
 
+    /// Two rows without an id from the same moment are two meetings when
+    /// their titles differ, and one when the row is simply repeated.
+    func testRowsWithoutAnIDFromTheSameMomentAreToldApartByTitle() throws {
+        let export = try GranolaImport.csvExport([("notes.csv", Data("""
+            document_title,document_created,summary,notes,transcript
+            Standup,2026-10-02,First.,,
+            Retro,2026-10-02,Second.,,
+            Standup,2026-10-02,First.,,
+
+            """.utf8))])
+        XCTAssertEqual(export.meetings.map(\.title), ["Standup", "Retro"])
+        XCTAssertEqual(Set(export.meetings.map(\.id)).count, 2)
+        XCTAssertEqual(export.skipped.map(\.reason), ["Appears earlier in the export"])
+    }
+
     /// Imported by 0.8.0, whose fingerprint for a row without an id had the
     /// title in it: still found, not imported a second time.
     @MainActor

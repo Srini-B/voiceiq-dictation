@@ -173,7 +173,14 @@ public enum GranolaImport {
                 switch columns.meeting(row) {
                 case .failure(let reason):
                     skipped.append(GranolaSkip(place: place, title: columns.value("document_title", row), reason: reason.text))
-                case .success(let meeting):
+                case .success(var meeting):
+                    // Rows without an id created in the same millisecond, with
+                    // different titles: the later one keeps 0.8.0's fingerprint.
+                    if seen.contains(meeting.id.uuid.uuidString), let legacy = meeting.legacyDocumentID {
+                        meeting.documentID = legacy
+                        meeting.legacyDocumentID = nil
+                    }
+                    if let legacy = meeting.legacyDocumentID { seen.insert(meetingID(documentID: legacy).uuid.uuidString) }
                     guard seen.insert(meeting.id.uuid.uuidString).inserted else {
                         skipped.append(GranolaSkip(place: place, title: meeting.title, reason: "Appears earlier in the export"))
                         continue
@@ -475,7 +482,10 @@ public enum GranolaImport {
         let work = plan.new.count + plan.updated.count
         let here = store.meetingFolders()
         var deleted = store.deletedImports
-        for (index, meeting) in (plan.new + plan.updated + plan.unchanged).enumerated() {
+        // Unchanged meetings are read again only to save a missing baseline.
+        let unchanged = plan.recordsBaselines ? plan.unchanged : []
+        report.unchanged = plan.unchanged.count - unchanged.count
+        for (index, meeting) in (plan.new + plan.updated + unchanged).enumerated() {
             if index % 10 == 0 { progress(min(index, work)); await Task.yield() }
             let place = meeting.createdAt.formatted(date: .abbreviated, time: .shortened)
             // Deleted since the preview: never brought back.

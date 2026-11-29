@@ -51,7 +51,7 @@ public struct GranolaImportSection<Header: View>: View {
             preview(plan)
         case .importing(let done, let total):
             ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                Text("Importing \(done) of \(total) meetings…")
+                Text(total == 0 ? "Saving…" : "Importing \(done) of \(total) meetings…")
             }
         case .finished(let report):
             Label(headline(report), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -82,7 +82,10 @@ public struct GranolaImportSection<Header: View>: View {
         skipped(plan.skipped, unchanged: plan.unchanged.count)
         if !plan.updated.isEmpty { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
         HStack {
-            Button("Cancel") { step = .idle }
+            // With only baselines to save, the one way out saves them.
+            if !plan.new.isEmpty || !plan.updated.isEmpty || !plan.recordsBaselines {
+                Button("Cancel") { step = .idle }
+            }
             Spacer()
             Button(action(plan)) { run(plan) }
                 .buttonStyle(.borderedProminent)
@@ -91,7 +94,7 @@ public struct GranolaImportSection<Header: View>: View {
         }
     }
 
-    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ." }
+    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything Granola removed is removed here too." }
 
     private func meetings(_ count: Int) -> String { count == 1 ? "1 meeting" : "\(count) meetings" }
 
@@ -134,7 +137,7 @@ public struct GranolaImportSection<Header: View>: View {
                 if unchanged > 0 {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(meetings(unchanged)) already in VoiceiQ")
-                        Text("Nothing changed in Granola since the last import, or only what you've changed here")
+                        Text("Unchanged in Granola, or changed only where you've edited them in VoiceiQ")
                             .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

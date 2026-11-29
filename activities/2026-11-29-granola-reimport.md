@@ -29,6 +29,36 @@ for example a newer export with the same meetings plus new ones. In 0.8.0:
   millisecond. Meetings 0.8.0 imported under the old fingerprint are still
   matched.
 
+## Review rounds
+
+Codex and a Fable 5.2 review added, before merge:
+
+- A part Granola emptied (a transcript removed) is emptied here too, so the
+  baseline always describes Granola's version or the user's.
+- A file without the summary and notes columns, or the transcript column,
+  leaves that part of existing meetings alone.
+- Naming a speaker other than yourself protects the transcript: the import
+  numbers Granola's speakers by first appearance.
+- A meeting deleted after the preview, or deleted on another device and
+  received through meeting sync, is not brought back.
+- An update cut short after its notes write is finished by the next import.
+- Meetings imported by 0.8.0 save their baseline even when an export has
+  nothing new; the preview then has one button.
+- Deleted-import ids go up whenever this device has any; the cap is 20 KB
+  (1,250 ids) so the key-value store stays within 1 MB.
+- Rows without an id from the same millisecond with different titles stay
+  two meetings.
+
+Declined: a cross-device race for rows without a document_id that 0.8.0
+imported; such rows don't occur in Granola's export.
+
+## Verification
+
+- 2786b21 on the Mac mini (Xcode 27): `swift test` 385 tests, 0 failures;
+  unsigned VoiceIQ and VoiceIQiOS (universal Simulator) builds succeeded.
+  The Settings section was rendered in four states and checked.
+- The final head passed GitHub CI (App build, iOS build, VoiceIQCore tests).
+
 ## Decisions
 
 - Meetings imported by 0.8.0 have no baseline. A part that differs from the
