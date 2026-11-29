@@ -24,14 +24,18 @@ end).
   where the row's shortcuts sit otherwise. Between them `LevelWave` takes all
   the room, followed by the elapsed time. The grey capsule behind the strip
   is gone.
-- `LevelWave` replaces `LevelGlow`: the meeting waveform's bars (3 pt on a
-  5 pt pitch) in `VQ.Colors.accent`, mirrored about the centre line, newest
-  at the right, older ones scrolling left; slots with no level yet are faint
-  dots. Same data (`SharedStore.levelBars`) and the same 0.06 s timer and
-  plain `Shape`, which is what draws on a device.
+- `LevelWave` replaces `LevelGlow`. Following cyron's follow-up ("keep the
+  same waveform design from meeting section, but just one sided on ios and
+  macOS when dictation"), it is the meeting waveform drawn one-sided:
+  `OneSidedLiveWaveform` (VoiceIQCore/Sources/DesignSystem/VQWaveform.swift),
+  shared with the Mac pill. 3 pt bars on a 5 pt pitch (`VQWave`, which the
+  meeting waveform now reads too) in `VQ.Colors.accent` rise from a faint
+  baseline, newest at the right beside the red dot for now, older ones
+  scrolling left. Same data (`SharedStore.levelBars`), the same 0.06 s timer
+  and plain shapes, which is what draws on a device.
 - The elapsed time counts on its own timer instead of `Text(timerInterval:)`.
-- The keyboard compiles the shared VQ tokens
-  (`VoiceIQCore/Sources/DesignSystem`, project.yml) because it links only
+- The keyboard compiles the shared DesignSystem folder (VQ tokens and the
+  waveform; `VoiceIQCore/Sources/DesignSystem`, project.yml) because it links only
   VoiceIQBridge. `KeyboardPalette.recording` is now `VQ.Colors.record`.
 
 ## Release

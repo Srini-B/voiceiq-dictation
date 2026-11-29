@@ -74,8 +74,8 @@ private struct WaveBars: View {
     /// Live: the newest bar sits at the right edge and older ones scroll off to the left.
     var trailing = false
 
-    static let width: CGFloat = 3
-    static let pitch: CGFloat = 5
+    static let width = VQWave.barWidth
+    static let pitch = VQWave.pitch
 
     var body: some View {
         Canvas { context, size in
@@ -140,9 +140,9 @@ public struct LiveMeetingWaveform: View {
                 .padding(.vertical, 4)
             }
             WaveBars(bars: history, trailing: true)
-                .padding(.trailing, 14)
+                .padding(.trailing, VQWave.nowInset)
                 .overlay(alignment: .trailing) {
-                    Circle().fill(VQ.Colors.record).frame(width: 8, height: 8)
+                    Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
                 }
         }
         .frame(height: 56)

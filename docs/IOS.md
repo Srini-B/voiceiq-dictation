@@ -823,14 +823,14 @@ shortcut row, at the row's height (the keyboard does not grow): Cancel (x)
 at the left end and a red Stop at the right end, where the row's shortcuts
 sit otherwise, and between them VoiceiQ's live waveform followed by the
 elapsed time. The waveform takes all the room between the buttons, so
-nothing covers it, and it does not depend on the time showing. It uses the
-meeting waveform's bars (3 pt wide on a 5 pt pitch, `VQ.Colors.accent`),
-mirrored about the centre line: silence is a dot, the loudest speech fills
-the row's height. The newest level is at the right edge and older ones
-scroll off to the left; slots with no level yet are faint dots
-(`VQ.Colors.faint`). Colours and spacing come from the shared VQ tokens
-(`VoiceIQCore/Sources/DesignSystem/VQ.swift`, compiled into the keyboard,
-which links only VoiceIQBridge). The app keeps the levels (`LevelBars`:
+nothing covers it, and it does not depend on the time showing. It is the
+meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
+`VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
+pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
+from a faint baseline, silence a nub, the loudest speech the row's height,
+the newest at the right beside the red dot for now, older ones scrolling
+off to the left. The DesignSystem folder (VQ tokens and the waveform) is
+compiled into the keyboard, which links only VoiceIQBridge. The app keeps the levels (`LevelBars`:
 one per mic level it writes, at most every 0.06 s, smoothed with a fast
 attack and slow release, newest 256 kept) and publishes them as
 `SharedStore.levelBars`; the keyboard redraws every 0.06 s. A keyboard that
@@ -839,7 +839,7 @@ dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
 shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
 bar stands at the latest level. The time counts on its own 0.5 s timer.
-The bars are a plain `Shape` on a 0.06 s timer: a `Canvas` inside
+The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).
 
