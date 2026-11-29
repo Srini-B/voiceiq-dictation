@@ -447,17 +447,7 @@ private struct MeetingDetail: View {
                     if !gone {
                         section("Audio") {
                             // The waveform bar from the playback work, on the page instead of a card.
-                            if audio.isAvailable {
-                                MeetingPlaybackBar(audio: audio, style: .theme)
-                                ShareLink(item: audio, preview: SharePreview(audio.name)) {
-                                    Label("Download", systemImage: "arrow.down.circle")
-                                }
-                                .buttonStyle(.compactSecondary)
-                            } else {
-                                Text("The audio isn't on this \(UIDevice.current.localizedModel).")
-                                    .font(Theme.Fonts.footnote())
-                                    .foregroundStyle(Theme.Colors.muted)
-                            }
+                            RecordingAudioControls(audio: audio)
                         }
                     }
                     if !transcript.isEmpty { transcriptContent }
