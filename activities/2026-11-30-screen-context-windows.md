@@ -260,11 +260,29 @@ So the writer drops it on main too, and the looked-at windows' names make
 it worse. In a mail draft neither build lost it (0 of 16). Four other
 dictations of that kind, into the notes and the mail draft, lost a fact
 in 1 of 64 calls here, 0 of 64 on main with one window and 3 of 64 on
-main with the tabs. Ten other wordings and orders of the names were tried
-on the live clip (other labels, the shorter introduction, the names after
-the window dictated into or in one block with it, a sentence that lists
-what was said). None reached main's rate: the best two lost the opening
-in 5 of 12 and 11 of 24 calls. Not fixed. The eval has no such case
+main with the tabs.
+
+What was tried on the live clip, 12 to 24 calls each, none of it in the
+code. Other wordings of the label, the shorter introduction, and the
+names after the window dictated into still lost the opening sentence in
+5 of 12 to 22 of 24 calls. Three forms lost the numbers no more often
+than main does, and each costs something else:
+
+- No label over the names, or the label under them: 4 or 5 of 16. On the
+  tuned cases the unlabelled prompt left out an opening sentence in 5 of
+  75 calls; the labelled one left out none of 100 when it was scored.
+- The names in one block with the window dictated into: 2 of 16. Another
+  dictation of this kind then lost its ticket number in 5 of 12 calls,
+  and a third had its date rewritten from the invoice ("December 14" for
+  "the 14th").
+- Only the two identifiers the transcript has differently, and no names:
+  3 of 16 as a block, 0 of 16 as a sentence ("RAW's "ZEP4410" is
+  ZEP-4410"). A person's or a company's name in the block brought the
+  loss back (13 to 16 of 16), whether or not it had been said. Sending
+  only what can be paired with the transcript would leave out a name the
+  speech model mangled past pairing, which many of the cases test.
+
+Not fixed. The eval has no such case
 yet; it gets some, and the change is not merged until they are measured.
 
 ## What the reviews found
