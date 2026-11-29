@@ -104,6 +104,16 @@ struct RowMoreMenu<Items: View>: View {
 }
 
 extension View {
+    /// The data panes' search field shape. A plain TextField in a custom
+    /// capsule gets no system focus ring, so focus draws a 2 pt accent ring
+    /// (the `accent` token, not the darker dark AccentColor asset).
+    func searchCapsule(focused: Bool) -> some View {
+        padding(.horizontal, VoiceIQUI.Spacing.s)
+            .frame(height: 32)
+            .background(Capsule().fill(VQ.Colors.fill))
+            .overlay(Capsule().strokeBorder(VQ.Colors.accent, lineWidth: 2).opacity(focused ? 1 : 0))
+    }
+
     /// A ⋯ button at the row's trailing edge and the same items on right-click.
     func rowActions<Items: View>(@ViewBuilder _ items: @escaping () -> Items) -> some View {
         HStack(spacing: VoiceIQUI.Spacing.xs) {

@@ -16,6 +16,7 @@ struct DictionaryView: View {
     @State private var newMisspelling = ""
     @State private var search = ""
     @FocusState private var focusedField: AddField?
+    @FocusState private var searchFocused: Bool
     private enum AddField { case term, heardAs }
     /// Transient feedback under the add row / in the footer ("Already in your
     /// dictionary", "Imported 12 words") — silence on a failed action reads as
@@ -55,12 +56,11 @@ struct DictionaryView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(VQ.Colors.muted)
             TextField("Search your dictionary", text: $search)
+                .focused($searchFocused)
                 .textFieldStyle(.plain)
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
         }
-        .padding(.horizontal, VoiceIQUI.Spacing.s)
-        .frame(height: 32)
-        .background(Capsule().fill(VQ.Colors.fill))
+        .searchCapsule(focused: searchFocused)
         .padding(.horizontal, VQ.Spacing.page)
     }
 

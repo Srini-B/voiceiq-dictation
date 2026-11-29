@@ -127,7 +127,7 @@ is for the other large-title pages.
 | Component | Description |
 |---|---|
 | Page title | Display style, with an optional one-line muted summary below it. |
-| Search capsule | Fill, with a magnifier and muted placeholder text. |
+| Search capsule | Fill, with a magnifier and muted placeholder text. On the Mac, focus draws a 2-point `accent` ring (6.2:1 on fill in light, 5.6:1 in dark), since the plain field gets no system ring. |
 | Note row | Meta, then a title (headline, two lines), then a muted two-line preview. Below that sits a duration chip. A hairline runs below the row. |
 | Row actions | One pattern per platform (cyron, 2026-11-29). iPhone and iPad: every action on a list row is a swipe, leading for the row's own actions (Prioritize, Copy, Rename, Folders) and trailing for Delete; no ⋯ on rows and no long-press menus. Mac: an always-visible ⋯ at the row's trailing edge (`RowMoreMenu`, `.rowActions`) holds every action, and right-click shows the same menu; no ✕ on rows. |
 | Day header | Caption style in muted text. |

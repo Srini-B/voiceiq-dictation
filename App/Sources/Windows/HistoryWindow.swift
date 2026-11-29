@@ -17,6 +17,7 @@ struct HistoryPane: View {
     @AppStorage("historyStatsPeriod") private var statsPeriod = HistoryStore.StatsPeriod.allTime
     @State private var selection: String?
     @FocusState private var listFocused: Bool
+    @FocusState private var searchFocused: Bool
     @State private var showAllAttention = false
     @State private var confirmingDiscardAll = false
     @Environment(\.colorScheme) private var scheme
@@ -115,13 +116,12 @@ struct HistoryPane: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(VQ.Colors.muted)
             TextField("Search your dictations", text: $query)
+                .focused($searchFocused)
                 .textFieldStyle(.plain)
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
                 .onChange(of: query) { _, _ in reloadRecords() }
         }
-        .padding(.horizontal, VoiceIQUI.Spacing.s)
-        .frame(height: 32)
-        .background(Capsule().fill(VQ.Colors.fill))
+        .searchCapsule(focused: searchFocused)
     }
 
     // MARK: - List
