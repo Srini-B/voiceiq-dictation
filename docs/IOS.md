@@ -673,7 +673,7 @@ card reuse them, and the Keyboard & Permissions page uses the same
 (Google Sans Flex, bundled in `Resources/Fonts`, registered through
 `UIAppFonts`). `Components.swift` holds the shared pieces: `PillButtonStyle`
 (`.primaryPill`, `.secondaryPill`, compact variants), `Card`, `GroupLabel`,
-`BrandMark`, `Wordmark`, `StatusChip`, `CheckLine`, and
+`BrandMark`, `StatusChip`, `CheckLine`, and
 `.keyboardDismissable()` (a Done button above the keyboard plus interactive
 scroll dismissal). Every CTA uses a pill style. The launch screen shows the
 app mark (`LaunchMark`, `LaunchBackground`). The brand image sets are

@@ -447,9 +447,9 @@ struct DictationScene: View {
                 .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 .id(phase == .typed)
                 .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.Colors.surface))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1))
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.Colors.surface))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1))
             VoiceIQKeyboardDrawing(state: keyboardState)
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -473,8 +473,6 @@ struct VoiceIQKeyboardDrawing: View {
 
     var state: Mode
     var keyHeight: CGFloat = 38
-    /// The globe and mic iOS draws under a keyboard on Face ID iPhones.
-    var showsGlobe = false
 
     private static let backdrop = Theme.Colors.dynamic(light: 0xDFE1E6, dark: 0x17181A)
     private static let key = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : .white })
@@ -516,22 +514,10 @@ struct VoiceIQKeyboardDrawing: View {
                     }
                 }
                 .padding(.horizontal, Self.side)
-                if showsGlobe {
-                    HStack {
-                        Image(systemName: "globe")
-                        Spacer()
-                        Image(systemName: "mic")
-                    }
-                    .font(.system(size: 20))
-                    .foregroundStyle(Self.label)
-                    .padding(.horizontal, 22)
-                    .frame(height: 38)
-                } else {
-                    Spacer().frame(height: 8)
-                }
+                Spacer().frame(height: 8)
             }
         }
-        .frame(height: 44 + 4 * keyHeight + 3 * rowGap + (showsGlobe ? 38 : 8))
+        .frame(height: 44 + 4 * keyHeight + 3 * rowGap + 8)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Self.backdrop))
         .animation(.easeInOut(duration: 0.25), value: state)
     }
