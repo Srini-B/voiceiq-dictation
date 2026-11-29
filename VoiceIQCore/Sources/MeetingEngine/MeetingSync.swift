@@ -34,8 +34,9 @@ public actor MeetingSync {
     private var fetchStarted: Date?
     /// The current fetch could not read the zone, so it may have missed deletes.
     private var zoneFetchFailed = false
-    /// `MeetingStore.measureDoneMeetings` has run in this process.
+    /// `MeetingStore.measureDoneMeetings` has run in this process, or is running.
     private var measured = false
+    private var measuring = false
 
     private init() {}
 
@@ -44,12 +45,9 @@ public actor MeetingSync {
     }
 
     public func start() {
-        guard observers.isEmpty else { return }
-        // Without sync no other device's edit can be overwritten.
-        guard !CloudSync.isDisabledForTests else { Task { await measureDoneMeetings() }; return }
+        guard observers.isEmpty, !CloudSync.isDisabledForTests else { return }
         guard HistorySync.hasContainerEntitlement else {
             Log.meeting.info("meeting sync: no iCloud container entitlement, meetings stay on this device")
-            Task { await measureDoneMeetings() }
             return
         }
         observers = [
@@ -143,8 +141,32 @@ public actor MeetingSync {
         return await MainActor.run { body(store) }
     }
 
+    /// Done meetings at 0 s take their tracks' length, after their iCloud
+    /// copies are read: a fetch the engine reports can have asked the server
+    /// nothing, and a repair saved over an unfetched edit from another device
+    /// would win the conflict. A read that fails leaves it for the next fetch.
     private func measureDoneMeetings() async {
-        guard !measured else { return }
+        guard !measured, !measuring, engine != nil else { return }
+        measuring = true
+        defer { measuring = false }
+        let ids = await onMain { $0.unmeasuredDoneMeetings() }.map(Self.recordID)
+        if !ids.isEmpty {
+            let started = generation
+            let database = CKContainer(identifier: HistorySync.containerID).privateCloudDatabase
+            guard let results = try? await database.records(for: ids), generation == started else { return }
+            for (_, result) in results {
+                switch result {
+                case .success(let record):
+                    guard let meeting = Self.meeting(from: record) else { return }
+                    let fields = Self.systemFields(of: record)
+                    _ = await onMain { $0.applyFromCloud(meeting, systemFields: fields) }
+                case .failure(let error as CKError) where error.code == .unknownItem:
+                    break  // never uploaded: nothing to overwrite
+                case .failure:
+                    return
+                }
+            }
+        }
         measured = true
         await onMain { $0.measureDoneMeetings() }
     }

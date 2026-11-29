@@ -168,10 +168,15 @@ public final class MeetingStore: @unchecked Sendable {
         }.max()
     }
 
-    /// A finished meeting that builds before 0.8.0 recovered with a length of
-    /// 0 ("0 s") and then retried takes its tracks' length. Run once sync has
-    /// fetched, or when sync is off, so the repair, which uploads like any
-    /// edit here, cannot win over another device's newer edit.
+    /// Finished meetings that builds before 0.8.0 recovered with a length of
+    /// 0 ("0 s") and that have tracks to measure.
+    func unmeasuredDoneMeetings() -> [MeetingID] {
+        list().filter { $0.status == .done && $0.durationSeconds == 0 && $0.importedFrom == nil && (trackLength(id: $0.id) ?? 0) > 0 }.map(\.id)
+    }
+
+    /// Gives each of `unmeasuredDoneMeetings` its tracks' length. The repair
+    /// uploads like any edit here, so `MeetingSync` runs it only after it has
+    /// read those meetings' iCloud copies.
     func measureDoneMeetings() {
         for var meta in list() where meta.status == .done && meta.durationSeconds == 0 && meta.importedFrom == nil {
             guard let length = trackLength(id: meta.id), length > 0 else { continue }
