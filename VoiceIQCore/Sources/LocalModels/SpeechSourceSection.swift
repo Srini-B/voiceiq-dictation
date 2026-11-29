@@ -93,7 +93,7 @@ public struct SpeechSourceSection<Header: View>: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(dictationLocal ? "Dictation uses the checked model, in the language picked under it."
                                             : "Not used while Dictation is set to AssemblyAI.")
-                        LocalModelFooter(localEnabled: dictationLocal, selection: localModel)
+                        LocalModelFooter(localEnabled: dictationLocal, selection: localModel, hasKey: hasKey)
                     }
                 }
             }

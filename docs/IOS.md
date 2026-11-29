@@ -1107,7 +1107,7 @@ runs. Everything needs Full Access.
 | `[transcription] timing:` and `[session] timing` debug log lines | Same lines, in the app's debug log file |
 | Microphone picker | Microphone: Automatic, iPhone or Bluetooth (see the voice session section) |
 | History, retry, crash recovery, retention | Same. The detail shows Pipeline, the seconds from Stop to the text being ready (`DictationRecord.pipelineSeconds`, as on the Mac; absent for dictations synced from the Mac), the cost and one row per stage and model (stage, model, call count when above one, summed cost; `UsageLine.lines` over `UsageStore.records(forSession:)`), and Copy turns into "Copied" with a checkmark and a success haptic for 1.5 s |
-| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same |
+| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same, hidden from Settings while no AssemblyAI key is stored |
 | Advanced: Writing model | Same, plus the session log |
 | Language picker in Settings › Dictation | Same, in Settings › Dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |

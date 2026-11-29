@@ -185,7 +185,7 @@ device. The key card shows such a key as "Not in use" with "Review and use",
 which opens the same sheet. `storedAPIKey()` reads the key whatever the
 consent, for that card only. Removing the key clears consent. A
 device-only key saved by a build from before the sheet keeps working
-(`keepConsentForDeviceOnlyKey`, at launch), so with a key stored nothing
+(`keepConsentForDeviceOnlyKey`, at launch and each time the app comes to the foreground), so with a key stored nothing
 changes. The Mac needs no consent.
 
 Notes still need AssemblyAI. Without a key the Notes tab shows "Notes use your

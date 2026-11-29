@@ -198,27 +198,23 @@ struct LocalModelRow: View {
 public struct LocalModelFooter: View {
     private let localEnabled: Bool
     @ObservedObject private var store: LocalModelStore
-    @State private var hasKey = KeychainStore.hasModelKey
+    private let hasKey: Bool
 
-    public init(localEnabled: Bool, selection: LocalSpeechModel) {
+    public init(localEnabled: Bool, selection: LocalSpeechModel, hasKey: Bool) {
         self.localEnabled = localEnabled
+        self.hasKey = hasKey
         _store = ObservedObject(wrappedValue: .store(for: selection))
     }
 
     public var body: some View {
-        Group {
-            if localEnabled {
-                if store.state == .ready {
-                    Text(Self.firstRunNote)
-                } else if hasKey {
-                    Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
-                } else {
-                    Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
-                }
+        if localEnabled {
+            if store.state == .ready {
+                Text(Self.firstRunNote)
+            } else if hasKey {
+                Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
+            } else {
+                Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
         }
     }
 

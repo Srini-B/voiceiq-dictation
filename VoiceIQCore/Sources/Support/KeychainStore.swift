@@ -112,7 +112,8 @@ public enum KeychainStore {
             query[kSecAttrSynchronizable as String] = kCFBooleanFalse
             query[kSecMatchLimit as String] = kSecMatchLimitOne
             if SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess {
-                UserDefaults.standard.set(Date(), forKey: consentKey)
+                // Posts the change, so views and waiting notes already up see the key.
+                recordAssemblyAIConsent()
                 Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
                 return
             }

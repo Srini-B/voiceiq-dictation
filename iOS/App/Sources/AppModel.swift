@@ -532,7 +532,14 @@ final class AppModel: ObservableObject {
         }
         needsForeground = false
         // Again here: at launch the Keychain may not have been readable yet.
+        #if DEBUG
+        // The seeded key is device-only; keeping consent for it would undo the seed.
+        if !ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
+            KeychainStore.keepConsentForDeviceOnlyKey()
+        }
+        #else
         KeychainStore.keepConsentForDeviceOnlyKey()
+        #endif
         setup.refresh()
         session.refreshActivity()
         drainCommands()
