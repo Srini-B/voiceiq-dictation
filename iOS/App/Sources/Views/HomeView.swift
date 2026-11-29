@@ -47,6 +47,8 @@ struct HomeView: View {
                                 }
                                 .swipeActions(edge: .trailing) {
                                     Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
+                                        // The list's accent tint would turn it blue (#189).
+                                        .tint(.red)
                                 }
                         }
                     } header: {

@@ -131,6 +131,8 @@ struct DictionaryView: View {
                 store.remove(id: entry.id)
                 reload()
             }
+            // The list's accent tint would turn it blue (#189).
+            .tint(.red)
         }
     }
 

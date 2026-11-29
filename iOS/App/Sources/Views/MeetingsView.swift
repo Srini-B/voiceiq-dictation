@@ -223,13 +223,15 @@ struct MeetingsView: View {
                     Button("Rename", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
                 }
             }
-            // Not onDelete: the custom swipe above would take away its swipe.
+            // Not onDelete: Apple documents that a custom swipe takes away its swipe
+            // (iOS 27.0 still offered it, but nothing promises that).
             // Deleting mid-transcription would leave its AssemblyAI calls running
             // with nowhere to save (the Mac's More menu is disabled the same way).
             // It asks first, as the Mac does: deleting removes the only copy
             // of the audio, so no full swipe deletes on its own.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !model.meetings.isBusy(meta.id) {
+                    // Red, as the list's accent tint would otherwise turn it blue.
                     Button("Delete", systemImage: "trash") { deleting = meta }.tint(.red)
                 }
             }
