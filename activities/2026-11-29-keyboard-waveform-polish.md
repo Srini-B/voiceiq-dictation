@@ -25,7 +25,7 @@ and line. They differ in what they're fed:
 
 ## What changed
 
-- `OneSidedLiveWaveform` turns each level back into its RMS
+- `LiveDictationWaveform` (was `OneSidedLiveWaveform`) turns each level back into its RMS
   (`AudioLevelCurve.rms(fromLevel:)`) and draws it on the meeting scale
   (`VQWave.height(rms:)`). The Mac pill uses the same view, so it changes
   the same way and the two still match. `AudioLevelCurve.swift` is compiled
@@ -37,15 +37,18 @@ and line. They differ in what they're fed:
   waveform. The bars now run to the waveform's right edge. The Mac pill and
   meeting player PR removes it from the live meeting waveform.
 - The bars' right edge snaps to whole points.
-- Silence is the line alone. cyron called the collapsed Mac pill "Ugly":
-  in its small dark capsule a quiet room drew a row of 3 pt nubs, each
-  standing apart above the line. On the two-sided meeting waveform the
-  same nub lies across the line and disappears into it. A bar under a
-  fifth of the height (about −51 dBFS, `VQWave.silence`) is no longer
-  drawn; a first cut that skipped only bars shorter than 3 pt still drew
-  a −55 dBFS room as dots in the 104×32 pill, and the line is 1 pt in
-  `VQ.Colors.faint` (half a point at half opacity before), so it alone
-  shows the waveform is listening.
+- Centred, both ways, no line. Shown the collapsed Mac pill with bars on a
+  baseline, cyron asked: "no underline, make it center vertically so that
+  it goes both ways based on meeting/dictation". Each bar now grows both
+  ways from the middle, as the meeting waveform draws your side when there
+  is no call side, and there is no line. That replaces the one-sided
+  design of #180, so the view is renamed `LiveDictationWaveform`.
+- Silence is a faint nub in the middle. An accent nub standing above a
+  baseline drew a quiet room as a row of dots (cyron on the Mac pill:
+  "Ugly"); with no line at all, a silent pill would be empty. A window
+  under a fifth of the height (about −51 dBFS, `VQWave.silence`) is drawn
+  as a 3 pt nub in `VQ.Colors.faint`; louder windows are accent bars at
+  least a fifth of the height.
 - Keyboard: 5 pt above and below the waveform in the row (4 pt in
   landscape), the shared levels checked 30 times a second instead of every
   0.06 s so the bars step left evenly every 100 ms, and the time in medium

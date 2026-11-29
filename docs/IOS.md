@@ -824,16 +824,16 @@ at the left end and a red Stop at the right end, where the row's shortcuts
 sit otherwise, and between them VoiceiQ's live waveform followed by the
 elapsed time. The waveform takes all the room between the buttons, so
 nothing covers it, and it does not depend on the time showing. It is the
-meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
+meeting waveform's own side with no line (`LiveDictationWaveform` in
 `VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
-pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
-from a faint line on the live meeting waveform's scale
+pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent`, each
+growing both ways from the middle on the live meeting waveform's scale
 (`VQWave.height(rms:)`: −15 dBFS full height, so steady speech stands at
 about two thirds, and the mic level, which saturates near −21 dBFS, draws
-at most 87%; a bar under a fifth of the height, about −51 dBFS
-(`VQWave.silence`), is not drawn, so silence is the 1 pt line alone), the newest at the right
-edge with no now-dot (cyron removed it from every waveform, 2026-11-29),
-older ones scrolling off to the left. The view turns each mic level back into its RMS
+at most 87%). A window under a fifth of the height, about −51 dBFS
+(`VQWave.silence`), is silence: a faint 3 pt nub in the middle. The newest
+bar is at the right edge with no now-dot (cyron removed it from every
+waveform, 2026-11-29), older ones scrolling off to the left. The view turns each mic level back into its RMS
 (`AudioLevelCurve.rms(fromLevel:)`): the level's own curve saturates near
 −21 dBFS and drew steady talk as a row of full bars. The DesignSystem
 folder (VQ tokens and the waveform) and `AudioLevelCurve.swift` are

@@ -3,7 +3,7 @@ import SwiftUI
 import VoiceIQBridge
 
 /// The recording strip's waveform, between Cancel and Stop: the shared
-/// `OneSidedLiveWaveform` (the meeting waveform, one-sided, the same as the
+/// `LiveDictationWaveform` (the meeting waveform's own side, the same as the
 /// Mac pill's) fed with the app's `LevelBars`, so a keyboard that appears
 /// mid-dictation shows the dictation so far.
 ///
@@ -21,7 +21,7 @@ struct LevelWave: View {
     private let clock = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        OneSidedLiveWaveform(levels: levels)
+        LiveDictationWaveform(levels: levels)
             .onAppear(perform: advance)
             .onReceive(clock) { _ in advance() }
     }
