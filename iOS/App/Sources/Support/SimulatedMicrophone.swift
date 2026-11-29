@@ -10,7 +10,7 @@ import VoiceIQCore
 /// Sendable by hand: its state is touched only on the main thread (the
 /// coordinator, the main run loop's timer, and `stop`, which hops there).
 final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
-    var onLevel: (@Sendable (Float) -> Void)?
+    var onRMS: (@Sendable (Float) -> Void)?
     var onFirstAudio: (@Sendable () -> Void)?
     var onDeviceChange: (@Sendable (String) -> Void)?
     var onWriteFailure: (@Sendable () -> Void)?
@@ -35,26 +35,26 @@ final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
 
     func start(writingTo url: URL) throws {
         target = url
-        // The file's own loudness, 50 ms at a time and looping, so the
-        // keyboard's waveform follows real speech.
+        // The file's own loudness, 100 ms at a time as the microphone meters
+        // it, looping, so the keyboard's waveform follows real speech.
         let buffer = (try? Self.converted(source)).flatMap { $0 }
-        let levels = buffer.map(Self.levels) ?? [0.3]
+        let levels = buffer.map(Self.windowRMS) ?? [0.02]
         levelIndex = 0
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
             if levelIndex == 0 { onFirstAudio?() }
-            onLevel?(levels[levelIndex % levels.count])
+            onRMS?(levels[levelIndex % levels.count])
             levelIndex += 1
         }
     }
 
-    private static func levels(_ buffer: AVAudioPCMBuffer) -> [Float] {
-        guard let samples = buffer.int16ChannelData?[0] else { return [0.3] }
-        let chunk = 800, count = Int(buffer.frameLength)
+    private static func windowRMS(_ buffer: AVAudioPCMBuffer) -> [Float] {
+        guard let samples = buffer.int16ChannelData?[0] else { return [0.02] }
+        let chunk = 1_600, count = Int(buffer.frameLength)
         return stride(from: 0, to: count, by: chunk).map { start in
             let end = min(start + chunk, count)
             let sum = (start..<end).reduce(Float(0)) { $0 + pow(Float(samples[$1]) / 32_768, 2) }
-            return AudioLevelCurve.level(fromRMS: sqrt(sum / Float(end - start)))
+            return sqrt(sum / Float(end - start))
         }
     }
 

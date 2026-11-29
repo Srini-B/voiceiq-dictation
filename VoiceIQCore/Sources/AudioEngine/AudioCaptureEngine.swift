@@ -22,7 +22,7 @@ import VoiceIQObjC
 /// share it. State they all touch is guarded by `stateLock`; the graph and
 /// writer change only on the caller's start/stop sequence and on `queue`.
 public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
-    public var onLevel: (@Sendable (Float) -> Void)?
+    public var onRMS: (@Sendable (Float) -> Void)?
     public var onFirstAudio: (@Sendable () -> Void)?
     public var onDeviceChange: (@Sendable (String) -> Void)?
     public var onWriteFailure: (@Sendable () -> Void)?
@@ -754,7 +754,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         peakLevel = max(peakLevel, level)
         meteringDidRun = true
         stateLock.unlock()
-        onLevel?(level)
+        onRMS?(windowRMS)
     }
 
     /// RMS of channel 0, whatever the sample format. Returns nil only when the
