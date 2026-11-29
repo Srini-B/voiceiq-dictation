@@ -537,18 +537,33 @@ Rules added 2026-11-26 after a Fable judge scored the notes
 
 - Every task with an owner goes in `actions`, one entry per task, even when a
   section covers its topic. A decision someone will make later is their
-  action; a next step the whole group agreed to is an action with no owner.
+  action; a next step the whole group took on ("we'll all…", "each of us")
+  is one action owned by "Everyone", in the notes' language (changed
+  2026-11-29; it had no owner and often read "Complete individual work").
+  A "we" meaning the team, or a step one person then takes, is not a group
+  step.
 - The speaker who says "I'll" owns the task, by name, never by role. A task
   keeps only its own spoken deadline.
 - `notes` keeps every problem or concern someone raised and nothing nobody
   said. A call of a few minutes gets a short summary and only the sections
   that add something.
 - When the notes come back with no action items but the transcript has a
-  line with "I'll", "I will", "I can" or "I'm going to", the request is sent
-  once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
+  line with "I'll", "I will", "I can" or "I'm going to", or a group line
+  ("we're all", "we'll each", "each of us", "everyone will", added 2026-11-29), the request is
+  sent once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
 - When `byElimination` names a far-side voice the notes left unnamed, the
   notes are written once more with that name (`MeetingEngine.writeNotes`), so
   the voice's tasks carry it.
+
+Rules added 2026-11-29 after the AMI baseline
+([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
+
+- A risk is only something that might go wrong. A price, cost, budget or
+  target that was only stated sits with its goal or scope, or in `notes`,
+  not under "Risks"; a doubt or problem someone stated about it ("we are over
+  budget") stays a risk.
+- A question or concern is credited only to the person whose own line
+  raises it, never to someone who only answered it.
 
 Fixes from 2026-10-29:
 
