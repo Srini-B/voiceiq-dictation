@@ -264,7 +264,7 @@ extension MeetingSync: CKSyncEngineDelegate {
             for deletion in event.deletions {
                 // A delete from another device wins over an edit here that has not gone up.
                 syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(deletion.recordID)])
-                if let id = Self.meetingID(deletion.recordID) { await onMain { $0.deleteFromCloud(id: id) } }
+                if let id = Self.meetingID(deletion.recordID) { await onMain { $0.deleteFromCloud(id: id, deletedThere: true) } }
             }
             syncEngine.state.add(pendingRecordZoneChanges: changedHere)
             if !event.modifications.isEmpty || !event.deletions.isEmpty {
