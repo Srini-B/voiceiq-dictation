@@ -215,7 +215,7 @@ final class SettingsSyncTests: XCTestCase {
                          "pauseMediaWhileDictating", "meetingMarkdownFolder", "hasCompletedOnboarding",
                          "mobileOnboardingDone", "transcriptionSource", "cleanupSource", "onDeviceSpeechModel",
                          "onDeviceSpeechLanguage", "writingModelOverride", "audioRetentionDays", "transcriptRetentionDays", CloudSync.disabledKey, "DebugDataFolder",
-                         SettingsSync.ledgerKey]
+                         SettingsSync.ledgerKey, SettingsSync.changedAtKey]
         XCTAssertTrue(shared.isDisjoint(with: perDevice), "\(shared.intersection(perDevice))")
 
         let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9)),

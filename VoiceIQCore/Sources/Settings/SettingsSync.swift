@@ -227,8 +227,12 @@ public final class SettingsSync {
     private var settling: Task<Void, Never>?
     /// When each change waiting to settle was last seen: it is stamped then,
     /// so a change from another device during the wait still wins if it is
-    /// later.
-    private var changedAt: [String: Date] = [:]
+    /// later. Kept in defaults, so a quit during the wait keeps it too.
+    nonisolated static let changedAtKey = "settingsSync.changedAt"
+    private var changedAt: [String: Date] {
+        get { SettingsStore.defaults.dictionary(forKey: Self.changedAtKey) as? [String: Date] ?? [:] }
+        set { SettingsStore.defaults.set(newValue.isEmpty ? nil : newValue, forKey: Self.changedAtKey) }
+    }
 
     private init() {}
 
@@ -288,9 +292,11 @@ public final class SettingsSync {
             let now = Self.read()
             guard now != lastRead else { return }
             let seen = Date()
+            var pending = changedAt
             for (key, value) in now where lastRead[key].map({ $0 != value }) ?? true {
-                changedAt[key] = seen
+                pending[key] = seen
             }
+            changedAt = pending
             lastRead = now
             settling?.cancel()
             settling = Task { @MainActor in
@@ -322,7 +328,7 @@ public final class SettingsSync {
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
                                          existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt,
                                          changedAt: changedAt)
-        changedAt = [:]
+        if !changedAt.isEmpty { changedAt = [:] }
 
         for setting in SharedSetting.here {
             if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }
