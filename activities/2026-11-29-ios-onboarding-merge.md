@@ -49,7 +49,8 @@ Verification:
   `backAction` fixed it.
 - Page 4 on the 18 Pro: the keyboard opens by itself; title, row, field,
   status and Skip for now sit above it. On the SE the status detail was
-  clipped; the last page's spacing went from 16 to 12 pt.
+  clipped; with the last page's spacing cut from 16 to 12 pt it fits
+  on one line above Skip for now (a7d16d50).
 - All four titles on one line; page 1's Continue and the denied-microphone
   notice checked.
 - Fable 5.2 review over four rounds (80, 88, 84, 92), each round's
