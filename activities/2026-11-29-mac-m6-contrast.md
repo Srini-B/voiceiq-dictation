@@ -8,7 +8,10 @@ findings, checked against main after #178:
    `App/Sources` and in the shared Settings sections in VoiceIQCore (on-device
    models, Speech, Granola import) is now `VQ.Colors.muted`, and form footers
    and toggle subtitles set muted explicitly. On a selected History row the
-   chips and the discard ✕ follow the row's primary text, as its meta does.
+   chips follow the row's primary text, as its meta does. The one `.secondary` left in
+   `App/Sources` is the row ⋯ menu (`RowMoreMenu`), on purpose: it doesn't know
+   the selection, and `.secondary` reads on the blue selection (4.2:1) and as a
+   glyph on white (3.95:1, above the 3:1 for graphics).
    Muted's light value moved from #6E727C to #686C76: the old value read
    4.45:1 on the grouped page and 4.19:1 on a Settings card; the new one reads
    4.86:1 and 4.57:1 (5.26:1 on white). This also applies on the iPhone.
