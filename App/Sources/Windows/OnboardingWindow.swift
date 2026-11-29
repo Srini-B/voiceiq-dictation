@@ -398,8 +398,13 @@ private struct APIKeyScreen: View {
                     // it starts the free model, so Try it can dictate without
                     // a key. Side by side when they fit, stacked otherwise.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: VoiceIQUI.Spacing.s) { actions }
-                        VStack(spacing: VoiceIQUI.Spacing.s) { actions }
+                        HStack(spacing: VoiceIQUI.Spacing.s) { skipButton; mainButton }
+                        VStack(spacing: VoiceIQUI.Spacing.s) { mainButton; skipButton }
+                    }
+                    if showingField, !storedKeyExists, let downloadNote {
+                        Text(downloadNote)
+                            .font(VoiceIQUI.TypeScale.labelSmall())
+                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                 }
             }
@@ -413,10 +418,13 @@ private struct APIKeyScreen: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
+    @ViewBuilder private var skipButton: some View {
         if showingField {
             SecondaryButton(title: skipTitle, action: skip)
         }
+    }
+
+    private var mainButton: some View {
         PrimaryButton(title: showingField ? "Save & continue" : "Continue",
                       disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
             showingField ? validate() : onNext()
@@ -438,8 +446,14 @@ private struct APIKeyScreen: View {
         // Replacing a stored key: skipping keeps it, and nothing downloads.
         if storedKeyExists { return "Keep the current key" }
         guard let localModel else { return "I'll add it later" }
-        if localModel.state == .ready { return "Skip, dictate on device" }
-        return "Skip, dictate on device (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)) download)"
+        return "Skip, dictate on device"
+    }
+
+    /// Under the buttons, so the skip button stays short enough to sit beside
+    /// Save & continue.
+    private var downloadNote: String? {
+        guard let localModel, localModel.state != .ready else { return nil }
+        return "Skipping downloads the free model (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)))."
     }
 
     /// Without a key, dictation runs on device: fetch the model now, so it is
