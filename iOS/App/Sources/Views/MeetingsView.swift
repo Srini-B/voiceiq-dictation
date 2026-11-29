@@ -235,7 +235,7 @@ struct MeetingsView: View {
             // with nowhere to save (the Mac's More menu is disabled the same way).
             .swipeActions(edge: .trailing) {
                 if !model.meetings.isBusy(meta.id) {
-                    // The list's accent tint would turn it blue, despite the role.
+                    // The app's accent tint would turn it blue, despite the role.
                     Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }.tint(.red)
                 }
             }
