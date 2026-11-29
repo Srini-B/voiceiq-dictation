@@ -17,5 +17,10 @@ Speed is shared with meetings.
 **Not changed.** Assign Speakers' per-speaker "Play this line" buttons stay
 small: they play a few seconds of one turn, not a recording.
 
-**Verification.** See PR for the Mac and iPhone builds, package tests and
-screenshots.
+**Review fixes (Fable 5.2, 78/100).** Short dictations blended between levels
+instead of flat runs of bars; only meeting waveforms are cached, so browsing
+dictations doesn't evict a long meeting; the VoiceOver step is a tenth of a
+short recording instead of 15 s.
+
+**Verification.** CI (package tests, Mac and iPhone builds) green. Mac and
+iPhone captures: pending.

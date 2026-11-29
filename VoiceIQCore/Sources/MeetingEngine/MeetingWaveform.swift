@@ -48,11 +48,20 @@ public struct MeetingLoudness: Sendable, Equatable {
     /// `count` bars across the meeting, each the root mean square of its
     /// stretch. The loudest moment would draw steady talk as a solid block, and
     /// the mean would hide someone who speaks a tenth of a long call. The RMS
-    /// keeps steady talk below full height and still shows a short turn.
+    /// keeps steady talk below full height and still shows a short turn. With
+    /// fewer levels than bars, as in a short dictation, each bar blends its two
+    /// nearest levels, so the shape doesn't draw as flat runs of equal bars.
     func bars(_ count: Int) -> [WaveBar] {
         let length = max(you.count, call?.count ?? 0)
         guard length > 0 else { return Array(repeating: WaveBar(you: 0, call: call == nil ? nil : 0), count: count) }
         func level(_ values: [Float], _ index: Int) -> Float {
+            if length < count {
+                let at = max(0, (Double(index) + 0.5) * Double(length) / Double(count) - 0.5)
+                let low = Int(at), high = min(low + 1, length - 1)
+                func value(_ i: Int) -> Float { i < values.count ? values[i] : 0 }
+                let blend = Float(at - Double(low))
+                return value(low) * (1 - blend) + value(high) * blend
+            }
             let start = index * length / count, end = max(start + 1, (index + 1) * length / count)
             guard start < values.count else { return 0 }
             let stretch = values[start..<min(end, values.count)]
@@ -84,8 +93,7 @@ private struct WaveBars: View {
     var played: Int?
     /// Live: the newest bar sits at the right edge and older ones scroll off to the left.
     var trailing = false
-    /// A dictation: one side, bars standing on a baseline at the bottom, as
-    /// dictation's live waveform draws them.
+    /// A dictation: one side, bars standing on a baseline at the bottom.
     var oneSided = false
 
     static let width = VQWave.barWidth
@@ -246,7 +254,7 @@ public struct MeetingPlaybackBar: View {
     static let spacing: CGFloat = 6
     #endif
 
-    /// Most recently read waveforms, so selecting a recording again doesn't read its audio again.
+    /// Most recently read meeting waveforms, so selecting one again doesn't read both tracks again.
     @MainActor private static var cache: [RecordedAudio.Source: MeetingLoudness] = [:]
     @MainActor private static var cacheOrder: [RecordedAudio.Source] = []
 
@@ -298,15 +306,20 @@ public struct MeetingPlaybackBar: View {
             loudness = nil
             guard let source = audio.source else { return }
             if let cached = Self.cache[source] { loudness = cached; return }
+            // Only meetings are kept: a dictation reads in milliseconds, and
+            // browsing dictations must not push out a long meeting's waveform.
+            let keep: Bool
+            if case .meeting = source { keep = true } else { keep = false }
             let reader = Task.detached(priority: .utility) { try MeetingLoudness.read(source) }
             // Choosing another recording stops this read, not only its result.
             let read = await withTaskCancellationHandler { try? await reader.value } onCancel: { reader.cancel() }
             guard !Task.isCancelled, let read else { return }
+            loudness = read
+            guard keep else { return }
             Self.cache[source] = read
             Self.cacheOrder.removeAll { $0 == source }
             Self.cacheOrder.append(source)
             if Self.cacheOrder.count > 8 { Self.cache[Self.cacheOrder.removeFirst()] = nil }
-            loudness = read
         }
         .onAppear { player.rate = Float(rate) }
         .onChange(of: audio.source) { _, _ in player.stop() }
@@ -366,7 +379,9 @@ public struct MeetingPlaybackBar: View {
         .accessibilityLabel("Playback position")
         .accessibilityValue("\(Self.clock(progress * duration)) of \(Self.clock(duration))")
         .accessibilityAdjustableAction { direction in
-            seek(to: player.position + (direction == .increment ? 15 : -15), of: duration)
+            // A tenth of a short dictation, so one swipe doesn't jump to an end.
+            let step = max(1, min(15, duration / 10))
+            seek(to: player.position + (direction == .increment ? step : -step), of: duration)
         }
     }
 

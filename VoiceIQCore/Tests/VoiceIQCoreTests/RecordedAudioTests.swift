@@ -86,6 +86,13 @@ final class RecordedAudioTests: XCTestCase {
         XCTAssertLessThan(bar.you ?? 1, 0.5)
         XCTAssertEqual(bar.call ?? 0, 0.75, accuracy: 0.001)
         XCTAssertEqual(MeetingLoudness(you: [0, 0], call: nil, duration: 1).bars(2).map { $0.you }, [0, 0])
+        // A short dictation spread over more bars ramps between its levels
+        // instead of repeating each one ([0, 0, 1, 1]).
+        let ramp = MeetingLoudness(you: [0, 1], call: nil, duration: 0.2).bars(4).map { $0.you ?? -1 }
+        XCTAssertEqual(ramp[0], 0, accuracy: 0.001)
+        XCTAssertEqual(ramp[1], 0.25, accuracy: 0.001)
+        XCTAssertEqual(ramp[2], 0.75, accuracy: 0.001)
+        XCTAssertEqual(ramp[3], 1, accuracy: 0.001)
     }
 
     /// The longer track sets the length; an empty system track still mixes.
