@@ -4,7 +4,8 @@
 Usage: score.py CLIPS/references.json OFF.json ON.json [takes.jsonl]
 OFF.json and ON.json are OnDeviceEval outputs ({"texts": {id: text}}) for
 the app's recordings of each clip with the setting off and on; the same
-on-device model transcribes both, so only the capture differs.
+on-device model transcribes both, so only the capture differs. A clip with
+no transcript in a condition is scored as an empty transcript there.
 takes.jsonl, one object per dictation: {"id", "vp": bool, "capture_start_ms",
 "first_buffer_ms", "frames", "failed": bool}, read from the app's log.
 """
@@ -29,13 +30,15 @@ def main() -> None:
     groups = defaultdict(lambda: {"off": ([], []), "on": ([], [])})
     better = worse = same = 0
     for clip_id, ref in sorted(refs.items()):
-        if any(clip_id not in texts for texts in runs.values()):
-            print(f"missing {clip_id}")
-            continue
+        # A take with no transcript (a silent take keeps no audio) counts as
+        # an empty transcript, so a condition's failures stay in its WER.
+        for label, texts in runs.items():
+            if clip_id not in texts:
+                print(f"missing {label} {clip_id}: scored as empty")
         noise = clip_id.split("-", 1)[1]
         wers = {}
         for label, texts in runs.items():
-            hyp = norm(texts[clip_id])
+            hyp = norm(texts.get(clip_id, ""))
             for key in (noise, "all"):
                 groups[key][label][0].append(norm(ref))
                 groups[key][label][1].append(hyp)
