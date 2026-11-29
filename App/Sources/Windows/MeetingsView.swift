@@ -204,7 +204,8 @@ struct MeetingsPane: View {
             }
         }
         .rowActions {
-            Button("Rename…") { askRename(meeting) }
+            // As the header's More menu: the engine's later saves would drop a title set while it works.
+            Button("Rename…") { askRename(meeting) }.disabled(engine.isBusy(meeting.id))
             if case .failed = meeting.status {
                 Button("Retry") { engine.retry(id: meeting.id) }.disabled(engine.isBusy(meeting.id))
             } else {

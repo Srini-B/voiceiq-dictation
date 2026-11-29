@@ -6,8 +6,9 @@ with the meeting's own actions, reusing the detail header's More menu:
 Rename…, Redo notes (Retry for a failed meeting), the Folders section, then
 Delete…, which asks first. Rename and Delete act on the row's meeting, not
 the selection, through `dialogID`; the header's More menu sets the same
-target for the selected meeting. Delete and Redo notes are disabled while
-the meeting records or processes.
+target for the selected meeting. Rename, Delete and Redo notes are disabled
+while the meeting records or processes, as the header's More menu is: the
+engine's later saves of that meeting would drop a title set meanwhile.
 
 Verification: CI, and Mac captures of the menu on a row that isn't selected,
 with the Rename and Delete dialogs.
