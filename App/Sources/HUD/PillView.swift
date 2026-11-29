@@ -25,12 +25,15 @@ struct PillView: View {
     /// Control can't hover, so they always get them.
     private var expanded: Bool { hovering || assistive }
     private var assistive: Bool { voiceOver || switchControl }
+    /// One KVO subscription for the app, not one per redraw.
+    private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
+        .receive(on: RunLoop.main)
 
     var body: some View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
-            .onReceive(NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled).receive(on: RunLoop.main)) { switchControl = $0 }
+            .onReceive(Self.switchControlChanges) { switchControl = $0 }
             // A replaced pill never reports the pointer leaving, so a new kind
             // of pill starts collapsed; the pointer opens it again.
             .onChange(of: model.state) { old, new in

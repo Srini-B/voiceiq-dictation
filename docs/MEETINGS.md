@@ -719,7 +719,7 @@ design tokens (`VQ.Colors`, [redesign spec](design/redesign-2026-11.md)). Each
 app passes a `WaveformStyle` with only its type scale: `.voiceIQ` on the Mac
 (`MeetingRecordingStatus.swift`) and `.theme` on iPhone (`MeetingsView.swift`).
 Bars above the centre line are you and bars below are the call. Live, your side
-is `accent`, the call `ink2`, and `record` marks only the "now" dot. In
+is `accent` and the call `ink2`; no live waveform draws red. In
 playback, played bars are `ink` (you) and `ink2` (the call), unplayed bars are
 `faint`, and the centre line is `faint` at half strength. The player is a
 capsule: `surface` (raised in dark mode) with a `hairline` ring and the one floating shadow, times at meta size in tabular
