@@ -217,7 +217,7 @@ struct TalkKeyGlyph: View {
                 if recording {
                     RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: size * 0.26, height: size * 0.26)
                 } else {
-                    TalkMark(height: (size * 0.45).rounded()).foregroundStyle(.white)
+                    TalkMark(height: (size * 0.45).rounded()).foregroundStyle(Theme.Colors.onAccent)
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: recording)
