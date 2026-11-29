@@ -639,7 +639,8 @@ for Continue instead of moving on.
 
 A button shown before a system permission prompt says Continue, never Allow
 or Grant (App Review guideline 5.1.1(iv)), here and in Settings › Keyboard &
-Permissions. With the microphone denied, the row says it is off and the page
+Permissions, and onboarding's microphone page has no Not now: the only way on
+is through the system prompt. With the microphone denied, the row says it is off and the page
 offers Open Settings instead.
 
 The switch page is the last. Its field takes focus as the page opens, so
@@ -663,11 +664,13 @@ and while recording, Cancel, the timer and Stop in one capsule over the red
 glow. `KeyboardSettingsWalkthrough` animates VoiceiQ's page in Settings
 (Keyboards, the VoiceiQ switch, Allow Full Access and its alert) in the
 app's own tokens. Open VoiceiQ Settings (`openAppSettings()`) opens
-`UIApplication.openSettingsURLString`. The app carries an empty
-`Settings.bundle` because without one that URL often landed on Settings' home
-page. Settings' private addresses don't help: `settings-navigation://` has no
-handler for third-party apps, and `app-prefs:<bundle ID>` shows the home page
-(iOS 27 Simulator, 2026-11-29). The keyboard's `voiceiq://keyboard/settings` link opens the same way. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
+`UIApplication.openSettingsURLString`. In the iOS 27 Simulator that lands on
+Settings' home page, not VoiceiQ's page; an empty `Settings.bundle` was added
+as an attempt to fix it and made no difference there (2026-11-29). A real
+iPhone is unchecked; if a TestFlight device shows no difference either, the
+bundle goes. Settings' private addresses don't help: `settings-navigation://`
+has no handler for third-party apps, and `app-prefs:<bundle ID>` shows the
+home page. Page 3 names the path, Apps › VoiceiQ › Keyboards. The keyboard's `voiceiq://keyboard/settings` link opens the same way. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
 for the Try it card. The guides loop while on screen and hold one frame
 with Reduce Motion, with every caption shown as current. The drawings cap
 Dynamic Type at xLarge. Settings › Keyboard & Permissions and the Try it

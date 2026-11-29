@@ -478,12 +478,8 @@ struct VoiceIQKeyboardDrawing: View {
 
     private static let backdrop = Theme.Colors.dynamic(light: 0xDFE1E6, dark: 0x17181A)
     private static let key = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : .white })
-    /// The keyboard's blue (`KeyboardPalette.accent`), a shade off the app's in dark.
-    private static let accent = Theme.Colors.dynamic(light: 0x2252BC, dark: 0x5786F0)
     private static let label = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : .black })
     private static let stripText = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.58) : UIColor(white: 0, alpha: 0.67) })
-    /// The keyboard's recording red (`KeyboardPalette.recording`).
-    private static let recordingRed = Color(red: 0.92, green: 0.26, blue: 0.21)
 
     private let rows: [[String]] = [
         ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
@@ -552,9 +548,9 @@ struct VoiceIQKeyboardDrawing: View {
                         .foregroundStyle(Self.label)
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity)
-                    pill(fill: Self.recordingRed) { Image(systemName: "stop.fill").foregroundStyle(.white) }
+                    pill(fill: Theme.Colors.recording) { Image(systemName: "stop.fill").foregroundStyle(.white) }
                 }
-                .background(RecordingGlow(color: Self.recordingRed))
+                .background(RecordingGlow(color: Theme.Colors.recording))
                 .background(Capsule().fill(Color(.secondarySystemFill)))
                 .clipShape(Capsule())
                 .transition(.opacity)
@@ -578,7 +574,7 @@ struct VoiceIQKeyboardDrawing: View {
                             Text(word).font(.system(size: 15)).foregroundStyle(Self.stripText).frame(maxWidth: .infinity)
                         }
                     }
-                    pill(fill: Self.accent) { TalkMark(height: 20).foregroundStyle(.white) }
+                    pill(fill: Theme.Colors.accent) { TalkMark(height: 20).foregroundStyle(Theme.Colors.onAccent) }
                         .scaleEffect(state == .pressing ? 0.97 : 1)
                         .overlay(TouchDot(visible: state == .pressing, size: 40))
                 }

@@ -188,9 +188,10 @@ struct OnboardingView: View {
                     Button("Open Settings", action: openAppSettings).buttonStyle(.primaryPill)
                     Button("Set up later", action: advance).buttonStyle(.secondaryPill)
                 } else {
-                    // Continue, not Allow, before the system prompt (App Review 5.1.1(iv)).
+                    // Continue, not Allow, and no way past without the system
+                    // prompt (App Review 5.1.1(iv)); the prompt itself offers
+                    // Don't Allow, and a denial gets Open Settings / Set up later.
                     Button("Continue", action: setup.requestMicrophone).buttonStyle(.primaryPill)
-                    Button("Not now", action: advance).buttonStyle(.secondaryPill)
                 }
             case .addKeyboard:
                 if status.keyboardAdded {
@@ -236,10 +237,11 @@ struct OnboardingView: View {
 }
 
 /// VoiceiQ's page in the Settings app, where its Keyboards and permission
-/// switches are. Without a Settings bundle iOS often opened Settings' home
-/// page instead; the empty `Settings.bundle` is what makes it land on
-/// VoiceiQ's page. (Settings' private `settings-navigation://` address fails
-/// for third-party apps, and `app-prefs:<bundle ID>` shows the home page.)
+/// switches are. In the iOS 27 Simulator it opens Settings' home page, with
+/// or without the empty `Settings.bundle` added as an attempt to fix that; a
+/// real iPhone is unchecked. Settings' private `settings-navigation://`
+/// address fails for third-party apps, and `app-prefs:<bundle ID>` also shows
+/// the home page, so page 3 names the path: Apps › VoiceiQ › Keyboards.
 @MainActor func openAppSettings() {
     UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
 }
@@ -387,7 +389,8 @@ private struct SwitchKeyboardPage: View {
             StepTitle(title: Text("Hold \(Image(systemName: "globe")) to switch"),
                       detail: Text("Then pick VoiceiQ, the keyboard with this row."))
             VoiceIQKeyboardDrawing(state: .idle, showsKeys: false)
-                .accessibilityHidden(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("VoiceiQ’s top row: cursor control, paste, suggestions and a blue Dictate button.")
             TextField("Dictate here with VoiceiQ", text: $text, axis: .vertical)
                 .font(Theme.Fonts.body())
                 .lineLimit(1...3)

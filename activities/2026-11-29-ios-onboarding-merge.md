@@ -19,16 +19,21 @@ What changed:
   cursor control, Paste last and blue Dictate pill with `TalkMark`
   (from PR #178), the letter keys, and while recording, Cancel, the timer
   and Stop in one capsule over the red level glow.
-- `openAppSettings()` opens `settings-navigation://com.apple.Settings.Apps/<bundle ID>`,
-  a private Settings address (fine for TestFlight), and falls back to the
-  public URL.
+- Open VoiceiQ Settings: Settings' private addresses don't work for a
+  third-party app (`settings-navigation://` has no handler; `app-prefs:` shows
+  Settings' home page). The app now carries an empty `Settings.bundle`, the
+  usual fix for the public URL landing on the home page, but in the iOS 27
+  Simulator it still lands there. Not fixed until a TestFlight device shows
+  otherwise; page 3 keeps the Apps › VoiceiQ › Keyboards path line.
 - The switch page focuses its field as it opens, so the keyboard and its
-  globe key are up; the footer stays above the keyboard and becomes Start
-  using VoiceiQ once the keyboard reports Full Access. It is the last page
-  and doesn't move on by itself.
+  globe key are up. Above the field it shows only the VoiceiQ keyboard's top
+  row, so title, row, field and status fit above the keyboard; the footer
+  stays visible and becomes Start using VoiceiQ once the keyboard reports
+  Full Access. It is the last page and doesn't move on by itself.
 - App Review rejected a build under 5.1.1(iv): a custom screen before the
   permission prompt had an "Allow" button. Every button before a system
-  prompt now says Continue: iPhone onboarding's microphone page, Settings ›
+  prompt now says Continue, and the microphone page drops Not now, so the
+  only way on is the system prompt: iPhone onboarding's microphone page, Settings ›
   Keyboard & Permissions, and the Mac first-run permission rows (microphone,
   Accessibility, Screen Recording). A denied microphone shows a short notice
   and Open Settings (Mac: the row's button becomes Open Settings).
@@ -38,14 +43,14 @@ What changed:
 
 Verification:
 
-- VoiceIQiOS builds unsigned for the iPhone 18 Pro Simulator (iOS 27) on the
-  Mac mini. The first build hit a Swift type-checker crash ("failed to produce
-  diagnostic") from a method reference in a ternary with nil; a typed
-  `backAction` property fixed it.
-- Fable 5.2 review, first round 80/100. Fixed: the last page didn't fit above
-  the keyboard (title, field and status now come first, the drawing is
-  shorter); VoiceOver announcement on the last page; the focus task now
-  respects cancellation; the drawing's emoji key, glow direction and feather,
-  dark-mode blue and key metrics; the Settings link from the keyboard uses the
-  same deep link; dead code (TalkKeyGlyph's recording look, Wordmark).
-- Simulator screenshots and video: in the PR.
+- Mac mini, iPhone 18 Pro and iPhone SE Simulators (iOS 27), test mode with
+  sync off. VoiceIQCore tests: 375 passed. The first build hit a Swift
+  type-checker crash from a method reference in a ternary with nil; a typed
+  `backAction` fixed it.
+- Page 4 on the 18 Pro: the keyboard opens by itself; title, row, field,
+  status and Skip for now sit above it. On the SE the status detail was
+  clipped; the last page's spacing went from 16 to 12 pt.
+- All four titles on one line; page 1's Continue and the denied-microphone
+  notice checked.
+- Fable 5.2 review over four rounds (80, 88, 84, then final), each round's
+  findings fixed.
