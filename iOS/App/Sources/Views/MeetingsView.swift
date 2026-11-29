@@ -631,7 +631,9 @@ private struct MeetingDetail: View {
             if step == nil { load() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "sync", note.userInfo?[MeetingStore.idKey] as? String == meta.id.uuid.uuidString { load() }
+            // A delete from the list too, so iPad's open note closes instead of staying on screen.
+            let changed = note.object as? String == "sync" || note.userInfo?[MeetingStore.deletedFromCloudKey] as? Bool == true
+            if changed, note.userInfo?[MeetingStore.idKey] as? String == meta.id.uuid.uuidString { load() }
         }
     }
 
