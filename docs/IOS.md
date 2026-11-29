@@ -619,7 +619,7 @@ no microphone it stays in VoiceiQ with a banner and,
 Onboarding saves its page in `MobileSettings.onboardingPage`,
 so a trip to Settings resumes on the same page.
 
-Onboarding (`OnboardingView`, 0.9.0) has four pages, each one benefit and
+Onboarding (`OnboardingView`, 0.8.0) has four pages, each one benefit and
 the permission behind it, with no separate intro slides: the microphone
 ("Talk. VoiceiQ types.", over `DictationScene`, VoiceiQ's keyboard
 dictating a reply), the API key, adding the keyboard in Settings, and

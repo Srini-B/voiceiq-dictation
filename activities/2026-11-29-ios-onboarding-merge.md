@@ -1,4 +1,4 @@
-# 2026-11-29: iPhone onboarding, intro merged into setup (0.9.0)
+# 2026-11-29: iPhone onboarding, intro merged into setup (0.8.0)
 
 Why: cyron's review of the onboarding from PR #176. The three intro slides
 repeated what the setup pages said; their titles wrapped to two lines; the
@@ -52,5 +52,5 @@ Verification:
   clipped; the last page's spacing went from 16 to 12 pt.
 - All four titles on one line; page 1's Continue and the denied-microphone
   notice checked.
-- Fable 5.2 review over four rounds (80, 88, 84, then final), each round's
+- Fable 5.2 review over four rounds (80, 88, 84, 92), each round's
   findings fixed.

@@ -58,7 +58,7 @@ enum MobileSettings {
     /// The onboarding page the user last reached. iOS can end the app while
     /// they are in Settings turning on the keyboard, so setup resumes here
     /// instead of starting over. A new key for the four-page onboarding
-    /// (0.9.0): the old six-page numbers would land on the wrong page.
+    /// (0.8.0): the old six-page numbers would land on the wrong page.
     static var onboardingPage: Int {
         get { defaults.integer(forKey: "mobileOnboardingPage") }
         set {
