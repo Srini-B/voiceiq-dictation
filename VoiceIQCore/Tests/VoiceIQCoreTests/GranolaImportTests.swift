@@ -221,8 +221,8 @@ final class GranolaImportTests: XCTestCase {
     func testARowWithoutAnIDRenamedInGranolaIsTheSameMeeting() async throws {
         func export(_ title: String) throws -> GranolaExport {
             try GranolaImport.csvExport([("notes.csv", Data("""
-                document_title,document_created,summary
-                \(title),2026-10-02T09:30:00.250Z,Weekly sync notes.
+                document_title,document_created,summary,notes,transcript
+                \(title),2026-10-02T09:30:00.250Z,Weekly sync notes.,,
 
                 """.utf8))])
         }
@@ -240,7 +240,7 @@ final class GranolaImportTests: XCTestCase {
     /// title in it: still found, not imported a second time.
     @MainActor
     func testARowWithoutAnIDImportedBy080IsStillFound() async throws {
-        let csv = "document_title,document_created,summary\nWeekly sync,2026-10-02T09:30:00.250Z,Weekly sync notes.\n"
+        let csv = "document_title,document_created,summary,notes,transcript\nWeekly sync,2026-10-02T09:30:00.250Z,Weekly sync notes.,,\n"
         var old = try GranolaImport.csvExport([("notes.csv", Data(csv.utf8))])
         old.meetings[0].documentID = "Weekly sync|2026-10-02T09:30:00.250Z"
         old.meetings[0].legacyDocumentID = nil
@@ -264,11 +264,35 @@ final class GranolaImportTests: XCTestCase {
         try store.delete(id: hiring)
         // As after iCloud confirmed the delete and dropped it from its queue.
         store.pendingDeletes = []
+        // Deleted on another device, as iCloud delivers it.
+        store.deleteFromCloud(id: customer, deletedThere: true)
 
         let plan = GranolaImport.plan(try GranolaImport.read(try fixture("granola-export")), store: store)
         XCTAssertTrue(plan.new.isEmpty)
-        XCTAssertEqual(plan.skipped.last?.title, "Hiring sync")
+        XCTAssertEqual(plan.skipped.suffix(2).map(\.title), ["Hiring sync", "Customer call, Northwind"])
         XCTAssertEqual(plan.skipped.last?.reason, "You deleted it in VoiceiQ")
+    }
+
+    /// A file without the transcript column says nothing about transcripts:
+    /// the ones here stay, and a later full export still updates them.
+    @MainActor
+    func testAFileWithoutTheTranscriptColumnLeavesTranscriptsAlone() async throws {
+        _ = try await importFixture()
+        let csv = """
+            document_id,document_title,document_created,summary,notes
+            0b7e6d2a-1c3f-4e5a-9b8c-7d6e5f4a3b21,Atlas planning,2026-10-25T12:34:40.866Z,Revised.,
+
+            """
+        let partial = try GranolaImport.csvExport([("notes.csv", Data(csv.utf8))])
+        XCTAssertEqual(partial.meetings.map(\.id), [planning])
+        _ = await GranolaImport.run(GranolaImport.plan(partial, store: store), store: store)
+        XCTAssertEqual(try store.loadNotes(id: planning).summary, "Revised.")
+        XCTAssertEqual(try store.loadTranscript(id: planning).count, 2)
+
+        var full = try GranolaImport.read(try fixture("granola-export"))
+        full.meetings[0].transcript = "Me: Newer."
+        _ = await GranolaImport.run(GranolaImport.plan(full, store: store), store: store)
+        XCTAssertEqual(try store.loadTranscript(id: planning).map(\.text), ["Newer."])
     }
 
     /// Deleted after the preview was made, before Import was clicked.

@@ -18,6 +18,11 @@ public struct GranolaMeeting: Equatable, Sendable {
     /// For a row with no `document_id`: the fingerprint VoiceiQ 0.8.0 used,
     /// with the title in it, so a meeting it imported is still found.
     public var legacyDocumentID: String?
+    /// Whether the file had the summary and notes columns, and the
+    /// transcript column. A part the file leaves out is not taken as
+    /// emptied in Granola when the meeting is already here.
+    public var hasNotesColumns = true
+    public var hasTranscriptColumn = true
 
     /// The same for the same Granola note on every device and every import,
     /// so a repeat import or iCloud never makes a second copy.
@@ -222,7 +227,9 @@ public enum GranolaImport {
                 documentID: hasID ? text("document_id") : "created:\(Int64((date.timeIntervalSince1970 * 1000).rounded()))",
                 title: title, createdAt: date, summary: text("summary"), notes: text("notes"),
                 transcript: text("transcript"), workspace: text("workspace_name"),
-                legacyDocumentID: hasID ? nil : "\(title)|\(created)")
+                legacyDocumentID: hasID ? nil : "\(title)|\(created)",
+                hasNotesColumns: index["summary"] != nil && index["notes"] != nil,
+                hasTranscriptColumn: index["transcript"] != nil)
             guard !meeting.summary.isEmpty || !meeting.notes.isEmpty || !meeting.transcript.isEmpty else {
                 return .failure(Reason(text: "No notes, summary or transcript"))
             }
@@ -467,7 +474,7 @@ public enum GranolaImport {
         var report = GranolaImportReport(imported: 0, updated: 0, unchanged: 0, skipped: plan.skipped)
         let work = plan.new.count + plan.updated.count
         let here = store.meetingFolders()
-        let deleted = store.deletedImports
+        var deleted = store.deletedImports
         for (index, meeting) in (plan.new + plan.updated + plan.unchanged).enumerated() {
             if index % 10 == 0 { progress(min(index, work)); await Task.yield() }
             let place = meeting.createdAt.formatted(date: .abbreviated, time: .shortened)
@@ -496,6 +503,12 @@ public enum GranolaImport {
             }
             // Gone since the preview some other way, as when iCloud signed out: only new ones are made.
             guard index < plan.new.count else { report.unchanged += 1; continue }
+            // Read again before each one: a deletion may have arrived from iCloud meanwhile.
+            deleted = store.deletedImports
+            guard !deleted.contains(meeting.id.uuid.uuidString) else {
+                report.skipped.append(GranolaSkip(place: place, title: meeting.title, reason: "You deleted it in VoiceiQ"))
+                continue
+            }
             do {
                 // Each save queues an upload, which reads the files when it
                 // goes, so the meeting goes up whole after the last one.
@@ -542,14 +555,17 @@ public enum GranolaImport {
         // user's edit, so it stays.
         let last = old.importBaseline
         var refresh = Refresh(old: old, meta: old)
-        refresh.meta.importBaseline = theirs
+        // A part the file leaves out keeps the baseline it had.
+        refresh.meta.importBaseline = ImportBaseline(
+            notes: meeting.hasNotesColumns ? theirs.notes : last?.notes ?? theirs.notes,
+            transcript: meeting.hasTranscriptColumn ? theirs.transcript : last?.transcript ?? theirs.transcript)
         // Granola's version, removals included, so the new baseline always
         // describes a part that is either Granola's or the user's.
-        if here.notes != theirs.notes, here.notes == last?.notes {
+        if meeting.hasNotesColumns, here.notes != theirs.notes, here.notes == last?.notes {
             refresh.notes = .some(notes)
             refresh.meta.title = meeting.title
         }
-        if here.transcript != theirs.transcript, here.transcript == last?.transcript {
+        if meeting.hasTranscriptColumn, here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript
         }
         return refresh

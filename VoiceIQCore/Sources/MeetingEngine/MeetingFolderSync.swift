@@ -20,8 +20,9 @@ public final class MeetingFolderSync {
     /// The store holds 1 MB in total and the dictionary may use most of it.
     static let maxBytes = 64_000
     static let deletedImportsKey = "deletedImports.v1"
-    /// 16 bytes an id: 10,000 deleted imports.
-    static let deletedImportsMaxBytes = 160_000
+    /// 16 bytes an id: 4,000 deleted imports, within the 1 MB the store
+    /// shares with the dictionary and the folder list.
+    static let deletedImportsMaxBytes = 64_000
 
     private let store = MeetingStore()
     private(set) var started = false
@@ -49,7 +50,7 @@ public final class MeetingFolderSync {
         }
         NotificationCenter.default.addObserver(forName: .gtDeletedImportsDidChange, object: nil, queue: .main) { note in
             guard note.object as? String != "sync" else { return }
-            Task { @MainActor in MeetingFolderSync.shared.reconcileDeletedImports() }
+            Task { @MainActor in MeetingFolderSync.shared.reconcileDeletedImports(localEdit: true) }
         }
         cloud.synchronize()
         reconcile(because: "start")
@@ -100,7 +101,7 @@ public final class MeetingFolderSync {
     }
 
     /// Both sides get every id either has: a deleted import is never undeleted.
-    private func reconcileDeletedImports() {
+    private func reconcileDeletedImports(localEdit: Bool = false) {
         let local = store.deletedImports
         let cloud = NSUbiquitousKeyValueStore.default
         let stored = cloud.data(forKey: Self.deletedImportsKey)
@@ -112,6 +113,11 @@ public final class MeetingFolderSync {
         let merged = local.union(remote ?? [])
         if merged != local { store.saveDeletedImports(merged, fromSync: true) }
         guard merged != remote else { return }
+        // Until the first download finishes, iCloud shows no value even when
+        // it holds one; only a deletion made just now may go up before then
+        // (as in WritingRulesSync). Each device keeps its own copy, so ids
+        // overwritten that way go up again from the device that has them.
+        guard remote != nil || localEdit else { return }
         let data = Self.encodeIDs(merged)
         guard data.count <= Self.deletedImportsMaxBytes else {
             Log.meeting.error("deleted imports sync: too many for iCloud key-value storage, kept on this device")

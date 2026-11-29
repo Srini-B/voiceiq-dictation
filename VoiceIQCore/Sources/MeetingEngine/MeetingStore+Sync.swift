@@ -248,12 +248,17 @@ extension MeetingStore {
         try save(meeting.meta, id: id, name: "meta.json", fromSync: true)
     }
 
-    /// Deleted on another device. The audio goes with it, and a retry of it
-    /// that is still out is not applied.
-    func deleteFromCloud(id: MeetingID) {
+    /// Deleted on another device (`deletedThere`), or gone with the iCloud
+    /// account. The audio goes with it, and a retry of it that is still out
+    /// is not applied. An imported meeting deleted there is remembered, so a
+    /// later import here does not bring it back.
+    func deleteFromCloud(id: MeetingID, deletedThere: Bool = false) {
         failedImports.remove(id.uuid.uuidString)
         heldUploads[id.uuid.uuidString] = nil
         guard let folder = folder(for: id) else { return }
+        if deletedThere, (try? load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")))?.importedFrom != nil {
+            deletedImports.insert(id.uuid.uuidString)
+        }
         try? FileManager.default.removeItem(at: folder)
         Self.notifyChanged(id, fromSync: true)
     }

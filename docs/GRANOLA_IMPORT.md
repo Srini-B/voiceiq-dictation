@@ -97,6 +97,8 @@ sections, decisions, action items, typed notes), and the transcript.
   such as notes written again with Redo notes or a transcript turn edited
   by hand, keeps the user's version, even when Granola changed it too.
   A part Granola emptied (a transcript removed) is emptied here the same way.
+  A file without the `summary` and `notes` columns, or without
+  `transcript`, leaves that part of existing meetings alone.
   Naming a speaker other than yourself counts as changing the transcript:
   Granola's speakers are numbered by first appearance, so a newer
   transcript could put that name on someone else.
@@ -119,8 +121,12 @@ they update like the others.
   of the user's devices. The ids of deleted imports are kept in
   `deleted-imports.json` beside the meeting folders and synced through the
   iCloud key-value store as `deletedImports.v1` (16 bytes an id, up to
-  10,000 ids) by `MeetingFolderSync`. Ids are only ever added. A device that
-  imports before the deletion reaches it can bring the meeting back once.
+  4,000 ids) by `MeetingFolderSync`. Ids are only ever added. A device that
+  receives the meeting's deletion through meeting sync records the id too.
+  A device that imports before either reaches it can bring the meeting back
+  once.
+- The export has no modification time, so importing an older export after a
+  newer one puts back the older version of parts not changed in VoiceiQ.
 - A row that appears twice in the export is imported once.
 - Rows are skipped, with the reason shown, when their date cannot be read,
   they have no summary, notes or transcript, or they have the wrong number of
