@@ -225,7 +225,7 @@ final class AppModel: ObservableObject {
         case .alreadyDone: return "Couldn't find this recording"
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
-        case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key and credit in Settings" : "Download the free speech model in Settings › Speech model"
+        case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
         }
@@ -366,7 +366,7 @@ final class AppModel: ObservableObject {
         if case .downloading = LocalModelStore.store(for: SettingsStore().localSpeechModel).state {
             return "The speech model is still downloading"
         }
-        return "Download the free speech model in \(place) to dictate"
+        return "Set up the speech model in \(place) to dictate"
     }
 
     /// Keeps the user in the app, on the screen that fixes the problem,
@@ -531,6 +531,8 @@ final class AppModel: ObservableObject {
             SessionDiagnostics.note(String(format: "app opened %.0fs into processing", Date().timeIntervalSince(since)))
         }
         needsForeground = false
+        // Again here: at launch the Keychain may not have been readable yet.
+        KeychainStore.keepConsentForDeviceOnlyKey()
         setup.refresh()
         session.refreshActivity()
         drainCommands()

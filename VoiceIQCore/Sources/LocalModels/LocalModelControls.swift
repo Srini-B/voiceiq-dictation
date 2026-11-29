@@ -198,6 +198,7 @@ struct LocalModelRow: View {
 public struct LocalModelFooter: View {
     private let localEnabled: Bool
     @ObservedObject private var store: LocalModelStore
+    @State private var hasKey = KeychainStore.hasModelKey
 
     public init(localEnabled: Bool, selection: LocalSpeechModel) {
         self.localEnabled = localEnabled
@@ -205,14 +206,19 @@ public struct LocalModelFooter: View {
     }
 
     public var body: some View {
-        if localEnabled {
-            if store.state == .ready {
-                Text(Self.firstRunNote)
-            } else if KeychainStore.hasModelKey {
-                Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
-            } else {
-                Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
+        Group {
+            if localEnabled {
+                if store.state == .ready {
+                    Text(Self.firstRunNote)
+                } else if hasKey {
+                    Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
+                } else {
+                    Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
+                }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
         }
     }
 
@@ -232,6 +238,7 @@ public struct LocalAudioPrivacyRow: View {
     private let cloudDescription: String
     @State private var localEnabled = SettingsStore().localTranscriptionEnabled
     @State private var model = SettingsStore().localSpeechModel
+    @State private var hasKey = KeychainStore.hasModelKey
 
     /// `provider` names the cloud provider; `cloudDescription` is the row's
     /// text while on-device transcription is off.
@@ -241,11 +248,14 @@ public struct LocalAudioPrivacyRow: View {
     }
 
     public var body: some View {
-        Content(store: .store(for: model), localEnabled: localEnabled, provider: provider, cloudDescription: cloudDescription)
+        Content(store: .store(for: model), localEnabled: localEnabled, hasKey: hasKey, provider: provider, cloudDescription: cloudDescription)
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
                 switch note.object as? String {
-                case "transcriptionSource", KeychainStore.Secret.assemblyAI.settingKey:
+                case "transcriptionSource":
                     localEnabled = SettingsStore().localTranscriptionEnabled
+                case KeychainStore.Secret.assemblyAI.settingKey:
+                    localEnabled = SettingsStore().localTranscriptionEnabled
+                    hasKey = KeychainStore.hasModelKey
                 case "onDeviceSpeechModel": model = SettingsStore().localSpeechModel
                 default: break
                 }
@@ -255,6 +265,7 @@ public struct LocalAudioPrivacyRow: View {
     private struct Content: View {
         @ObservedObject var store: LocalModelStore
         let localEnabled: Bool
+        let hasKey: Bool
         let provider: String
         let cloudDescription: String
 
@@ -266,7 +277,7 @@ public struct LocalAudioPrivacyRow: View {
             let name = store.displayName
             guard localEnabled else { return cloudDescription }
             // Without a key nothing can go to the provider.
-            guard KeychainStore.hasModelKey else {
+            guard hasKey else {
                 return store.state == .ready ? "Transcribed on device by \(name); never sent" : "Never sent; download \(name) to dictate"
             }
             return store.state == .ready

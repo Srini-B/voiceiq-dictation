@@ -309,9 +309,7 @@ final class DictationController {
             engineActive = true
             if !DictationRoute.isAvailable {
                 // New-user path: dictation can't work yet — say exactly where to go.
-                onStatusChange?(LocalModelSupport.isAvailable
-                                ? "Download the free speech model in Settings → Dictation"
-                                : "Add your AssemblyAI key in Settings → Advanced")
+                onStatusChange?(Self.noSpeechModelStatus)
                 onStatusItemState?(.attention)
             } else if !KeystrokeAccess.mayPost {
                 // The key and AX insertion work; ⌘V, Return and typing don't.
@@ -387,9 +385,15 @@ final class DictationController {
         } else if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             onStatusChange?("Allow microphone access in System Settings to dictate")
         } else {
-            onStatusChange?("Add your API key in Settings → Advanced")
+            onStatusChange?(Self.noSpeechModelStatus)
         }
         onStatusItemState?(.attention)
+    }
+
+    /// No key and no on-device model: the free model where the Mac can run it.
+    private static var noSpeechModelStatus: String {
+        LocalModelSupport.isAvailable ? "Download the free speech model in Settings → Dictation"
+                                      : "Add your AssemblyAI key in Settings → Advanced"
     }
 
     func applyHotkeySettings() {

@@ -54,13 +54,15 @@ struct SettingsView: View {
     @EnvironmentObject private var setup: SetupMonitor
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: SettingsSection?
+    @State private var hasKey = KeychainStore.hasModelKey
 
     var body: some View {
         ListDetailNavigation {
             List(selection: $selection) {
                 Section { ForEach(SettingsSection.primary) { row($0) } }
                 Section {
-                    ForEach(SettingsSection.secondary) { row($0) }
+                    // AssemblyAI's prices mean nothing without an AssemblyAI key.
+                    ForEach(SettingsSection.secondary.filter { $0 != .cost || hasKey }) { row($0) }
                 } footer: {
                     VStack(spacing: Theme.Spacing.xs) {
                         Text(versionText)
@@ -80,6 +82,9 @@ struct SettingsView: View {
             .groupedBackground()
             .navigationTitle("Settings")
             .onAppear { setup.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+            }
         } detail: {
             if let selection {
                 selection.page

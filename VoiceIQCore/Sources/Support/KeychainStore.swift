@@ -97,6 +97,8 @@ public enum KeychainStore {
     public static func recordAssemblyAIConsent() {
         UserDefaults.standard.set(Date(), forKey: consentKey)
         NotificationCenter.default.post(name: .gtSettingDidChange, object: Secret.assemblyAI.settingKey)
+        // A stored key just became usable: meetings waiting for one go.
+        if storedAPIKey() != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
     /// A key that only this device holds was saved here by a build from

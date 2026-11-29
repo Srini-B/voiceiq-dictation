@@ -175,6 +175,7 @@ a key there first shows `AssemblyAIConsentSheet`, which lists what goes to
 AssemblyAI (dictation audio, dictation text with its writing context, Notes
 audio and questions) and saves the key only after "Agree and use AssemblyAI".
 
+Replacing a key on a device that already agreed saves it without the sheet.
 Consent is per device: `KeychainStore.hasAssemblyAIConsent`, a date in this
 device's own defaults (`assemblyAIConsentAt`), never synced. On the iPhone and
 iPad, `KeychainStore.loadAPIKey()`, which every AssemblyAI call and
@@ -193,7 +194,9 @@ a note recorded without a key waits and is transcribed once one is added.
 
 On the Mac, the menu bar says "Download the free speech model in Settings →
 Dictation" (Apple silicon) until a key or the model is there, and the
-first-run window stays until either is.
+first-run window comes back on launch until either is, unless the user
+finished it once. With no key, iPhone Settings hides Cost, which lists
+AssemblyAI's prices.
 
 On the Mac the model runs in the `VoiceiQLocalSpeech` helper process
 (`LocalSpeechHelper`). On iOS it runs in the app (`LocalSpeechInference`), and

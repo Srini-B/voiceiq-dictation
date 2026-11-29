@@ -202,7 +202,8 @@ where you were typing.
   sends you back to the app you were in. After that the mic starts in place,
   and the session shows in the Dynamic Island until you end it.
 - **Same settings as the Mac.** AssemblyAI with your own key (stored in the iOS
-  Keychain, under Settings › API Key), dictionary, writing rules, History and
+  Keychain, under Settings › Speech model; optional, since without one the
+  iPhone dictates on device), dictionary, writing rules, History and
   Cost.
 - **Meetings are a recorder (Notes on iPhone).** Record in the app, stop, and the notes are
   written with the same pipeline as on the Mac. The iPhone records the room

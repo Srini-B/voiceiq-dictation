@@ -90,10 +90,12 @@ private struct OnDeviceCard: View {
         }
     }
 
-    /// Picks on-device dictation, which an earlier AssemblyAI choice would
-    /// otherwise override, and fetches the model if it is missing.
+    /// Picks on-device dictation over an earlier AssemblyAI choice, and
+    /// fetches the model if it is missing.
     private func use() {
-        settings.setDictationSource(.onDevice)
+        // Only over an AssemblyAI choice: left unchosen, the source goes back
+        // to AssemblyAI when a key is added later.
+        if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
         onDevice = true
         if store.state != .ready { store.download() }
     }
@@ -138,7 +140,7 @@ private struct KeyCard: View {
                  ? "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to AssemblyAI."
                  : stored
                  ? "Your own AssemblyAI account transcribes and writes your dictations and notes. Your key is stored in this \(UIDevice.current.localizedModel)'s Keychain and only ever sent to AssemblyAI."
-                 : "Use your own AssemblyAI account (optional). It adds cloud transcription, the writing step and Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in this \(UIDevice.current.localizedModel)'s Keychain and is only ever sent to AssemblyAI.")
+                 : "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in this \(UIDevice.current.localizedModel)'s Keychain and is only ever sent to AssemblyAI.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -290,9 +292,9 @@ struct AssemblyAIConsentSheet: View {
                         .foregroundStyle(Theme.Colors.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text. With dictation set to On device, only the text is sent.", done: true)
-                        CheckLine(title: "Dictation text and its context", detail: "To write it by your writing rules: the text, your Dictionary terms, the app's name and the text around the cursor.", done: true)
-                        CheckLine(title: "Notes", detail: "A note's audio, for its transcript and summary, and the questions you ask about it.", done: true)
+                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text. With dictation set to On device, the audio is sent only when the on-device model can't transcribe it.", done: true)
+                        CheckLine(title: "Dictation text and its context", detail: "To write it by your writing rules: the text, your custom rules and Dictionary terms, the app's name and the text around the cursor.", done: true)
+                        CheckLine(title: "Notes", detail: "A note's audio, your Dictionary terms and, with Calendar on, the event's title and invitees, for its transcript and summary; and the questions you ask about it.", done: true)
                     }
                     Text("AssemblyAI handles this data under its own terms and privacy policy. VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop. Without a key, or until you agree here, nothing is sent to AssemblyAI.")
                         .font(Theme.Fonts.footnote())

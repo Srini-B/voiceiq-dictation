@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Simulator checks: a key no one agreed to here, as one synced from
         // another device arrives. A relaunch keeps consent for it, since
         // it is device-only.
-        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
+        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey"), KeychainStore.storedAPIKey() == nil {
             KeychainStore.saveAPIKey("debug-unconsented-key")
         }
         #endif
