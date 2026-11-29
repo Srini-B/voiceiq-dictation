@@ -576,7 +576,7 @@ in the foreground or the background at that moment.
 On an iPad, which has no Dynamic Island, iPadOS shows the Live Activity as a
 banner for a few seconds when it starts and then hides it. It stays on the
 Lock Screen only. An app cannot keep the banner on screen, so the Control
-Center toggle is the in-session indicator and the way to stop. On iPad, Home, onboarding's Try it page and
+Center toggle is the in-session indicator and the way to stop. On iPad, Home, onboarding's switch page and
 Settings › Dictation show these steps in a "Hardware keyboard" card in place
 of the Action button section.
 
@@ -616,40 +616,50 @@ no microphone it stays in VoiceiQ with a banner and,
   the setup sheet. The keyboard cannot report this through the App Group,
   which needs Full Access.
 
-Onboarding saves its page in `MobileSettings.onboardingStep`,
+Onboarding saves its page in `MobileSettings.onboardingPage`,
 so a trip to Settings resumes on the same page.
 
-Onboarding (`OnboardingView`) starts with three intro slides
-(`IntroSlides`: dictation in any app, the keyboard, meeting notes), each
-with a small looping scene drawn in SwiftUI. Setup follows, one page per
-step: the API key, the microphone, adding the keyboard in Settings,
-switching to it with the globe key, and a Try it field. Each page's
+Onboarding (`OnboardingView`, 0.9.0) has four pages, each one benefit and
+the permission behind it, with no separate intro slides: the microphone
+("Talk. VoiceiQ types.", over `DictationScene`, VoiceiQ's keyboard
+dictating a reply), the API key, adding the keyboard in Settings, and
+switching to it with the globe key. Page titles stay on one line, shrinking
+to fit except at the accessibility text sizes. Each page's
 `Step.isDone(_:)` reads `SetupStatus`: microphone granted (and Live
 Activities on, so the card about them on that page can be read), keyboard added
 (`AppleKeyboards`), and Full Access, which the keyboard proves by running
-(`keyboardSeenAt`), so the switch page's "in use" and "Full Access" checks
-tick together. When a page's step becomes done while it shows, or is
+(`keyboardSeenAt`). When a page's step becomes done while it shows, or is
 already done when the user moves forward onto it, the page shows its check,
 plays the success haptic and moves on after about a second and a half,
 with no Continue on screen meanwhile; the footer then ignores taps for 0.6 s
 so a late tap can't press the next page's button. Back onto a page that is
 already done stays there and offers Continue; Back onto one that is not done
 moves on once it is. With VoiceOver on, pages announce the check and wait
-for Continue instead of moving on. Until Full Access is confirmed, the
-switch page's checklist carries a line pointing to Allow Full Access: iOS
-gives the app no reliable sign of which keyboard is up, so it is not timed.
+for Continue instead of moving on.
+
+The switch page is the last. Its field takes focus as the page opens, so
+the keyboard is up with the globe key in view, and the page shows the
+VoiceiQ keyboard to look for. Its footer stays above the keyboard: Skip for
+now, then Start using VoiceiQ once the keyboard reports in; it doesn't move
+on by itself, so the field can be used to try dictating. Until Full Access
+is confirmed, its status line points to Allow Full Access: iOS gives the
+app no reliable sign of which keyboard is up, so it is not timed.
 
 The keyboard guides live in `KeyboardGuides.swift`.
-`KeyboardSettingsWalkthrough` animates VoiceiQ's page in Settings
+`VoiceIQKeyboardDrawing` draws the VoiceiQ keyboard from the keyboard's own
+sizes and colours (`KeyboardView`, `FullKeyboardPalette`): the suggestion
+row with cursor control, Paste last and the blue Dictate pill (`TalkMark`),
+and while recording, Cancel, the timer and Stop in one capsule over the red
+glow. `KeyboardSettingsWalkthrough` animates VoiceiQ's page in Settings
 (Keyboards, the VoiceiQ switch, Allow Full Access and its alert) in the
-app's own tokens, and Open VoiceiQ Settings opens that page
-(`UIApplication.openSettingsURLString`). `GlobeSwitchDemo` animates holding
-the globe key and picking VoiceiQ; on the switch page it hides while the
-practice field has focus, since the real keyboard is then on screen, and
-once Full Access is confirmed. Both loop while on screen and hold one
-frame with Reduce Motion, with every caption shown as current. The drawings
-cap Dynamic Type at xLarge; the intro slides scroll when large text needs
-it. Settings › Keyboard & Permissions and the Try it
+app's own tokens. Open VoiceiQ Settings (`openAppSettings()`) opens VoiceiQ's
+own page through Settings' private address
+`settings-navigation://com.apple.Settings.Apps/<bundle ID>`, falling back to
+`UIApplication.openSettingsURLString`, which often lands on Settings' home
+page. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
+for the Try it card. The guides loop while on screen and hold one frame
+with Reduce Motion, with every caption shown as current. The drawings cap
+Dynamic Type at xLarge. Settings › Keyboard & Permissions and the Try it
 card reuse them, and the Keyboard & Permissions page uses the same
 `SetupCheckRow` checklist as onboarding.
 
