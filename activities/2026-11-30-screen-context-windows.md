@@ -146,11 +146,14 @@ for it.
 
 ## Known gaps
 
-- A said name that sounds like another name on a looked-at window is
-  written as the screen's: "I spoke to Sandy" became "Sandhya" in 12 of 12
-  calls with a calendar that showed Sandhya Bharadwaj. Main does the same
-  when it has read that window (12 of 12). The held-out control for it
-  passes here only because its "Sandy" opens the sentence.
+- A said name that sounds like another name on a looked-at window can be
+  written as the screen's. With a calendar that showed Sandhya Bharadwaj,
+  "I spoke to Sandy" became "Sandhya" in 12 of 12 calls here and 0 of 12
+  on main. "Sandy from the wedding party called" became "Sandhya" in 12
+  of 12 on main and 0 of 12 here, where a five-letter name that opens a
+  sentence does not bring its window in. Karen beside a window's Kiran,
+  and Rita beside Reetha, stayed as said in 8 of 8 calls on both, in
+  either position.
 - A name that opens a sentence has only its sound to mark it as a name,
   and counts only from six letters ("Kalivani will send it" finds
   Kalaivani; a five-letter name there does not find its window). A review
