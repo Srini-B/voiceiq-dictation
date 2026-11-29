@@ -259,12 +259,16 @@ public enum MeetingNotesPrompt {
     }
 
     /// Lines where a speaker commits to doing something ("I'll", "I will",
-    /// "I can", "I'm going to"), in transcript order.
+    /// "I can", "I'm going to"), or the group does ("we're all", "we'll
+    /// each", "each of us"), in transcript order. MEASURED 2026-11-29: on
+    /// AMI ES2004a the only task was "we're all gonna go off and do our
+    /// individual things", the "I'll" lines were icebreaker chatter, and the
+    /// retry came back empty in 2 of 3 runs.
     static func commitments(in transcript: [TranscriptSegment]) -> [TranscriptSegment] {
         transcript.filter { $0.text.contains(commitment) }
     }
 
-    nonisolated(unsafe) private static let commitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b/#
+    nonisolated(unsafe) private static let commitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b|\bwe(?:'ll|’ll| will|'re|’re| are) (?:all|each)\b|\beach of us\b/#
 
     /// What to add to the request when the reply has no action items but the
     /// transcript holds commitments; nil when nothing is missing.
