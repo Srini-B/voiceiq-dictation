@@ -586,14 +586,16 @@ Fixes from 2026-10-29:
   transcript, the notes and the chat all read the corrected words. Speakers
   and timestamps are unchanged.
 - **No delete while busy.** A meeting that is recording, transcribing or
-  writing notes can't be deleted, on the Mac (the More menu is disabled)
+  writing notes can't be deleted, on the Mac (the More menu and the row's ⋯
+  menu disable Delete…)
   or on iPhone (no swipe to delete), so its AssemblyAI calls never run on with
   nowhere to save.
 
 ## Renaming a meeting
 
 A meeting's title comes from its notes (the notes model writes one), else
-the calendar event, else its start time. **Rename…** in the Mac's `…` menu,
+the calendar event, else its start time. **Rename…** in the Mac's `…` menu or a row's ⋯ menu (disabled while the
+meeting is busy),
 or Rename on a swipe right on a note's row or Rename… in an open note's
 More menu on iPhone and iPad, sets the user's own
 title (`MeetingStore.renameMeeting(id:title:)`, kept in

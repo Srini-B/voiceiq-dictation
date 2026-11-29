@@ -79,7 +79,9 @@ struct MeetingsPane: View {
             if note.object as? String == "sync" { reload() }
         }
         .onChange(of: folders.filter) { _, _ in showFirstIfHidden() }
-        .confirmationDialog("Delete this meeting?", isPresented: $confirmingDelete) {
+        // Named: from a row's ⋯ menu the detail pane may show another meeting.
+        .confirmationDialog("Delete \u{201C}\(meetings.first { $0.id == dialogID }.map(title) ?? "this meeting")\u{201D}?",
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive, action: remove)
         }
         .alert("Rename Meeting", isPresented: $renaming) {
@@ -206,8 +208,10 @@ struct MeetingsPane: View {
         .rowActions {
             // As the header's More menu: the engine's later saves would drop a title set while it works.
             Button("Rename…") { askRename(meeting) }.disabled(engine.isBusy(meeting.id))
-            if case .failed = meeting.status {
-                Button("Retry") { engine.retry(id: meeting.id) }.disabled(engine.isBusy(meeting.id))
+            if case .failed(let reason) = meeting.status {
+                // Not for a discarded recording whose files stayed behind, as the banner.
+                Button("Retry") { engine.retry(id: meeting.id) }
+                    .disabled(engine.isBusy(meeting.id) || reason == MeetingEngine.undeletedReason)
             } else {
                 Button("Redo notes") { engine.regenerateNotes(id: meeting.id) }
                     .disabled(meeting.status != .done || engine.isBusy(meeting.id))
@@ -499,7 +503,8 @@ struct MeetingsPane: View {
         reload()
     }
     private func renameMeeting() {
-        guard let meeting = meetings.first(where: { $0.id == dialogID }),
+        // A waiting meeting can start processing while the alert is open; its next save would drop the title.
+        guard let meeting = meetings.first(where: { $0.id == dialogID }), !engine.isBusy(meeting.id),
               titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != title(meeting) else { return }
         try? store.renameMeeting(id: meeting.id, title: titleDraft)
         meetings = store.list()
