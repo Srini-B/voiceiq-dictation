@@ -106,6 +106,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Voice isolation). On iOS the app also puts the session in `.voiceChat`
     /// mode while a dictation records.
     private var graphUsesVoiceProcessing = false
+    /// False records raw whatever the setting: a dictation during a meeting,
+    /// whose voice processing would turn the meeting's system track down and
+    /// change its mic's buffers. Set before `start`.
+    public var allowsVoiceProcessing = true
     /// Inputs where voice processing failed to build, delivered no audio, or
     /// kept reconfiguring: they record raw until relaunch. Process-wide, as
     /// each dictation takes a new engine. Follows Hex's remembered fallback
@@ -124,16 +128,19 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// engine.start(). Safe to call repeatedly; cheap when already warm.
     public func prewarm() {
         guard !isPrewarmed else { return }
+        // Never hold a voice-processing graph idle. Prepared and not started,
+        // it already turned other audio down about 30 dB and changed the
+        // input's buffers under a meeting's mic, which then recorded nothing
+        // (Mac mini, Jump Desktop Audio, 2026-11-29). It is built at start.
+        guard !wantsVoiceProcessing() else {
+            Log.audio.info("prewarm skipped: voice isolation builds its graph at start")
+            return
+        }
         do {
             try buildEngine(reason: "prewarm", start: false)
             isPrewarmed = true
             prewarmedDevice = AudioDeviceQuery.defaultInputDevice()
-            // start() compares this with the device's own format. Voice
-            // processing reports its own (4 channels on a 2-channel input),
-            // so a processed graph keeps the device's.
-            prewarmedFormat = graphUsesVoiceProcessing
-                ? prewarmedDevice.flatMap(AudioDeviceQuery.inputFormat(of:))
-                : engine.map { AudioDeviceQuery.InputFormat($0.inputNode.outputFormat(forBus: 0)) }
+            prewarmedFormat = engine.map { AudioDeviceQuery.InputFormat($0.inputNode.outputFormat(forBus: 0)) }
         } catch {
             // Prewarm is an optimization, never a failure mode — the session's
             // own start() will build fresh and report any real problem.
@@ -486,7 +493,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Voice processing for the next graph: the setting is on and this input
     /// has not fallen back to raw.
     private func wantsVoiceProcessing() -> Bool {
-        guard SettingsStore().voiceIsolation, let device = AudioDeviceQuery.defaultInputDevice() else { return false }
+        guard allowsVoiceProcessing, SettingsStore().voiceIsolation, let device = AudioDeviceQuery.defaultInputDevice() else { return false }
         Self.fallbackLock.lock()
         defer { Self.fallbackLock.unlock() }
         return !Self.voiceProcessingFallback.contains(device)
