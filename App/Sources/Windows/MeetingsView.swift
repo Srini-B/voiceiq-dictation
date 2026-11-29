@@ -259,7 +259,8 @@ struct MeetingsPane: View {
                 HStack(spacing: VoiceIQUI.Spacing.s) {
                     Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
                         .font(VoiceIQUI.TypeScale.body())
-                        .foregroundStyle(tint)
+                        // `error` on its own 10% wash reads 3.44:1 in light; `recordText` reads 5.67:1 (5.09:1 dark).
+                        .foregroundStyle(waiting ? Color.secondary : VQ.Colors.recordText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     // The reasons say "Press Retry"; More (…) has it too.
