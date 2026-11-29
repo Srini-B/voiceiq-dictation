@@ -50,11 +50,12 @@ public enum FieldKind: String, Codable, Sendable {
     /// This kind, for a field in the app `bundleID` (or on the web page
     /// `page`): a document in a chat app, or in a field where VoiceiQ
     /// presses Return after the text, is a chat; in a code editor or a
-    /// terminal, code.
+    /// terminal, code. `page` is a URL, or the host and path alone as
+    /// `BrowserPageURL` reads them ("app.slack.com/client/T0").
     public func inApp(_ bundleID: String?, page: String? = nil, returnSends: Bool = false) -> FieldKind {
         guard self == .document else { return self }
         if let bundleID, Self.codeApps.contains(bundleID) || bundleID.hasPrefix("com.jetbrains.") { return .code }
-        let host = page.flatMap { URL(string: $0)?.host?.lowercased() }
+        let host = page.flatMap { URL(string: $0.contains("://") ? $0 : "https://" + $0)?.host?.lowercased() }
         let chat = returnSends || bundleID.map(Self.chatApps.contains) == true
             || host.map { host in Self.chatPages.contains { host == $0 || host.hasSuffix("." + $0) } } == true
         return chat ? .chat : self
