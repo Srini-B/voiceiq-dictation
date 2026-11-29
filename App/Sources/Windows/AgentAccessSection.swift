@@ -17,10 +17,17 @@ struct AgentAccessSection: View {
         Section {
             Toggle("Let coding agents read History and meetings", isOn: $enabled)
                 .onChange(of: enabled) { _, on in settings.setAgentAccessEnabled(on) }
+                // The switch is saved in the real settings: the next normal launch would act on it.
+                .disabled(!AgentServer.writesAgentConfigs)
             LabeledContent("Status") {
                 Text(status).foregroundStyle(isFailed ? VoiceIQUI.Colors.error : VQ.Colors.muted)
             }
-            if enabled {
+            if !AgentServer.writesAgentConfigs {
+                Text("Test mode: VoiceiQ doesn't change Claude Code, Codex or Amp settings, and this switch is locked."
+                     + (FileLayout.testDataFolder != nil ? " The local server doesn't start with a test data folder." : ""))
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VQ.Colors.muted)
+            } else if enabled {
                 ForEach(AgentClient.allCases) { client in
                     LabeledContent(client.name) {
                         HStack {
@@ -116,6 +123,7 @@ struct AgentAccessSection: View {
 
     /// Reads each agent's config off the main thread: `~/.claude.json` can be large.
     private func refreshStatuses() {
+        guard AgentServer.writesAgentConfigs else { return }
         Task {
             statuses = await Task.detached(priority: .userInitiated) {
                 let key = AgentServer.accessKey() ?? ""

@@ -171,6 +171,19 @@ test -s /Users/Shared/voiceiq-pre-test.plist && defaults delete io.blue.voiceiq 
 | `DebugDisableCloudSync` | None of the five syncs starts: meetings and History (CloudKit), the Dictionary, writing rules and meeting folders (iCloud key-value storage). The AssemblyAI key stays on the device too: it goes under the service `io.blue.voiceiq.sync-off` (the agent access key keeps its own) (unless `DebugDataFolder` names a test service), and the app neither reads nor saves nor deletes the synced iCloud Keychain copy, so a run with only this switch starts without the owner's key. | Mac, iPhone |
 | `DebugDataFolder` | An absolute path that replaces ~/Library/Application Support/VoiceiQ for everything the app stores. VoiceiQ's keys go to the Keychain under the service `io.blue.voiceiq.test:<path>` instead of `io.blue.voiceiq`, so a new folder starts with no AssemblyAI or agent access key, never sees the synced iCloud Keychain key, and saves keys on this device only, like a fresh install, and the real keys aren't read or changed. Enter the AssemblyAI key in the test app's Settings for a run that needs one, or put it in ~/.config/voiceiq/apikey.dev before launch (the app moves it into the test service and deletes the file). | Mac |
 
+With either default set, coding agent access (Settings › Advanced) leaves the
+Claude Code, Codex and Amp configs alone: `AgentServer.writesAgentConfigs` is
+false, so turning access on or off neither adds VoiceiQ to ~/.claude.json,
+~/.codex/config.toml or ~/.config/amp/settings.json nor removes it. Those files
+are in the real home folder, outside the test data folder; on 2026-11-29 a test
+copy wrote into them on the Mac mini. Settings says "Test mode: VoiceiQ doesn't
+change Claude Code, Codex or Amp settings, and this switch is locked." in place of the per-agent rows,
+the copy buttons and New Key…. With only `DebugDisableCloudSync` set, the local
+server still runs with the real access key; with `DebugDataFolder` set it
+doesn't start. The switch is locked in test mode: it is saved in the real
+settings, so a change made in a test run would be acted on at the next normal
+launch.
+
 Both are read once, at launch, from the app's own defaults domain, so
 `defaults delete <domain>` turns them off too. Check the menu lines after a
 reset. Each is logged (`iCloud sync off: DebugDisableCloudSync is set`,
@@ -208,10 +221,10 @@ default. Two things never catch up:
   in-progress playback renders.
 - The prepared-model cache. With `DebugDataFolder` set the copy does not clear
   it at launch, and it does not start the agent server or touch the user's
-  agent configs (~/.claude.json and the others). Its Settings still act on the
-  shared state when clicked: the Coding agents buttons (Set Up, Update,
-  Remove) change the real agent configs, writing the test key into them, and
-  deleting a model clears the shared cache. Leave them alone in a test copy.
+  agent configs (~/.claude.json and the others). In builds after 0.8.0 the
+  Coding agents rows are hidden, the switch is locked and the configs aren't
+  written (see above). Deleting a model in its Settings still clears the
+  shared cache, so leave that alone in a test copy.
 
 Start the data folder empty, or copy the whole real folder. Never copy
 history.sqlite alone: its rows hold absolute paths to recordings, and a delete,
