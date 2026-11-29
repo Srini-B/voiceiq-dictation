@@ -6,7 +6,7 @@
 #   UPLOAD=none scripts/release-ios.sh     # everything except the upload
 #   TEST_NOTES_FILE=notes.txt scripts/release-ios.sh   # TestFlight "What to Test"
 #   SKIP_TESTS=1 scripts/release-ios.sh
-#   TESTFLIGHT_PUBLIC=0 scripts/release-ios.sh   # skip the public group
+#   TESTFLIGHT_PUBLIC=1 scripts/release-ios.sh   # also the public group (default below)
 #
 # The build number is CURRENT_PROJECT_VERSION, shared with the Mac app; the
 # script stops if TestFlight already has it. asc signs in with the ASC_KEY_ID,
@@ -149,13 +149,14 @@ if [[ "$UPLOAD" == asc ]]; then
   fi
   # asc first checks what Beta App Review needs (Test Information, export
   # compliance), then adds the build to the external group and submits it, or
-  # reuses the build's earlier submission on a rerun. Testers on the public link get it once Apple
-  # approves. A failure here leaves the build on "$GROUP" and the release goes
-  # on; rerun this command once the cause is fixed.
+  # reuses the build's earlier submission on a rerun. Testers on the public
+  # link get it once Apple approves. A failure here leaves the build on
+  # "$GROUP" and the release goes on; rerun this command once it is fixed.
   if [[ "$TESTFLIGHT_PUBLIC" != 1 ]]; then
     echo "  Not sending build $BUILD to \"$PUBLIC_GROUP\" (TESTFLIGHT_PUBLIC is not 1)"
-  elif ! asc ${asc_auth[@]+"${asc_auth[@]}"} publish testflight --app "$APP_ID" --build-number "$BUILD" --platform IOS \
-      --group "$PUBLIC_GROUP" --submit --confirm --timeout 15m --output table; then
+  elif ! asc ${asc_auth[@]+"${asc_auth[@]}"} publish testflight --app "$APP_ID" \
+      --build-number "$BUILD" --platform IOS --group "$PUBLIC_GROUP" \
+      --submit --confirm --timeout 15m --output table; then
     echo "::error title=TestFlight public group::Build $BUILD is on \"$GROUP\" but was not added to \"$PUBLIC_GROUP\" or submitted for Beta App Review; see the asc error above (docs/RELEASING.md)"
   fi
   asc ${asc_auth[@]+"${asc_auth[@]}"} testflight groups list --app "$APP_ID" --output table

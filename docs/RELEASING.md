@@ -227,9 +227,10 @@ Notarization uses the App Store Connect API key when `ASC_KEY_ID`,
 both extensions for the App Store, uploads the build, and waits until App Store
 Connect has processed it. The internal group "VoiceiQ Internal" has automatic
 distribution, so a processed build reaches its testers without another step.
-The script then adds the build to the external group "VoiceiQ Public", whose public link anyone can join, and submits it for
-Beta App Review; its testers get the build once Apple approves it
-([Public TestFlight group](#public-testflight-group)).
+Once `TESTFLIGHT_PUBLIC` in the script is `1` (it ships as `0`), the script
+then adds the build to the external group "VoiceiQ Public", whose public link
+anyone can join, and submits it for Beta App Review; its testers get the
+build once Apple approves it ([Public TestFlight group](#public-testflight-group)).
 
 ```bash
 ./scripts/release-ios.sh                 # upload with asc (default)
@@ -258,8 +259,8 @@ The script performs this sequence:
    rejects `get-task-allow`.
 6. Uploads with `asc publish testflight --upload-only --wait` and sets What to
    Test from `TEST_NOTES_FILE`.
-7. Runs `asc publish testflight --build-number BUILD --group "VoiceiQ Public"
-   --submit --confirm`, which adds the build to the external group and submits
+7. When `TESTFLIGHT_PUBLIC` is `1`, runs `asc publish testflight --build-number
+   BUILD --group "VoiceiQ Public" --submit --confirm`, which adds the build to the external group and submits
    it for Beta App Review. A failure here is reported (a GitHub error
    annotation in CI) but does not fail the release, because the build is
    already on "VoiceiQ Internal". With `UPLOAD=xcode` the script runs
@@ -358,8 +359,8 @@ needs is listed in [IOS.md](IOS.md#apple-developer-setup).
 1. Install the TestFlight build on a physical iPhone. Add the keyboard, allow
    Full Access, dictate in two apps (the second without a bounce), end the
    session from the Dynamic Island, and record a short meeting.
-2. Check that the build reached "VoiceiQ Public" and its Beta App Review
-   state: `asc testflight review submissions list --build-id BUILD_ID`.
+2. When `TESTFLIGHT_PUBLIC` is `1`, check that the build reached "VoiceiQ
+   Public" and its Beta App Review state: `asc testflight review submissions list --build-id BUILD_ID`.
 
 ### Public TestFlight group
 
@@ -373,12 +374,13 @@ Every release goes to the group, the same as "VoiceiQ Internal", once
 `TESTFLIGHT_PUBLIC` in `release-ios.sh` is `1`. It stays `0` until `main` has
 the free on-device default (AssemblyAI key optional, with its consent screen)
 and the onboarding "Continue" fix, so the first build Beta App Review sees has
-both; the change that lands the second of them turns it on.
-`TESTFLIGHT_PUBLIC=0 scripts/release-ios.sh` skips the group for one run.
+both; the change that lands the second of them turns it on. An environment
+variable overrides it for one run (`TESTFLIGHT_PUBLIC=1` or `=0`). A release
+dispatched from a branch follows the value on that branch.
 
-`asc publish testflight --submit` checks before it changes anything that App
-Store Connect has what Beta App Review needs, and names the missing fields
-and the asc command to set each:
+Beta App Review needs the following. Before it changes anything,
+`asc publish testflight --submit` checks the rows it can and names each
+missing field with the asc command that sets it:
 
 | Requirement | Where it is set |
 | --- | --- |
@@ -387,6 +389,9 @@ and the asc command to set each:
 | Review notes | Test Information → Beta App Review Information. The app has no sign-in, but reviewers need an AssemblyAI API key to dictate, so the notes must say how they get one |
 | Export compliance | `ITSAppUsesNonExemptEncryption` is `false` in the iOS Info.plist, so builds never wait on the compliance question |
 | What to Test | Set per build from `TEST_NOTES_FILE` (step 6) |
+
+asc checks every row except "Review notes" and "What to Test": a build without
+them is still submitted, and App Review may reject it.
 
 The group was created once with:
 
