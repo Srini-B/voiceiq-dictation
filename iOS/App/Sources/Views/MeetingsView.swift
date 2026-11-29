@@ -10,8 +10,6 @@ struct MeetingsView: View {
     /// The note being renamed, and the title typed so far.
     @State private var renaming: MeetingMeta?
     @State private var titleDraft = ""
-    /// The note the ⋯ menu is deleting, until the user confirms.
-    @State private var deleting: MeetingMeta?
     @State private var search = ""
     /// Each note's words for the search, read off the main thread when a search
     /// starts: nil until then, when titles alone match. Folder names are matched
@@ -142,16 +140,6 @@ struct MeetingsView: View {
         } message: {
             Text("Leave it empty to use the title from the notes.")
         }
-        // An alert, not a confirmation dialog: on iOS 27 the dialog drew as a
-        // popover with no background over the rows (see Discard below).
-        .alert("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-               presenting: deleting) { meta in
-            Button("Delete", role: .destructive) { delete([meta]) }
-            Button("Cancel", role: .cancel) {}
-        } message: { meta in
-            // An import has no audio.
-            Text("“\(rowTitle(meta))” and its transcript\(meta.importedFrom == nil ? " and audio" : "") are deleted.")
-        }
         .sheet(isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } })) {
             if let filing {
                 MeetingFolderPicker(model: folders, meeting: filing) { self.filing = nil }
@@ -206,28 +194,23 @@ struct MeetingsView: View {
         })
     }
 
-    @ViewBuilder private func actions(_ meta: MeetingMeta) -> some View {
-        Button("Rename…", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
-            .disabled(model.meetings.isBusy(meta.id))
-        Menu("Folders", systemImage: "folder") { MeetingFolderToggles(model: folders, meeting: meta.id) }
-        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = meta }
-            .disabled(model.meetings.isBusy(meta.id))
-            // The menu's ink2 tint would grey its icon; the system red, as its title.
-            .tint(.red)
-    }
-
     private func row(_ meta: MeetingMeta) -> some View {
-        MeetingRow(meta: meta, folders: folders.names(of: meta.id)) { actions(meta) }
+        MeetingRow(meta: meta, folders: folders.names(of: meta.id))
             // A hidden link, so the list adds no chevron (as Home). The id
             // gives each note its own detail state in the split view.
             .background {
                 NavigationLink("") { MeetingDetail(meta: meta, folders: folders).id(meta.id) }
                     .opacity(0)
             }
-            .contextMenu { actions(meta) }
-            // The iPhone's stand-in for the Mac's hover button.
+            // Every row action is a swipe (as Home and Dictionary): the note's
+            // own actions on the leading edge, Delete on the trailing one.
             .swipeActions(edge: .leading) {
                 Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.accent)
+                // A redo running now would write over the new title.
+                if !model.meetings.isBusy(meta.id) {
+                    Button("Rename", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
+                        .tint(Theme.Colors.inkSecondary)
+                }
             }
             // Not onDelete: the custom swipe above would take away its swipe.
             // Deleting mid-transcription would leave its AssemblyAI calls running
@@ -392,11 +375,9 @@ private struct RecorderCard: View {
     }
 }
 
-private struct MeetingRow<Actions: View>: View {
+private struct MeetingRow: View {
     let meta: MeetingMeta
     let folders: [String]
-    /// The ⋯ menu's items, the same as the row's context menu.
-    @ViewBuilder let actions: Actions
     /// `.increased` while the row is selected in the iPad split view.
     @Environment(\.backgroundProminence) private var prominence
 
@@ -425,26 +406,11 @@ private struct MeetingRow<Actions: View>: View {
                 Spacer(minLength: 0)
                 status
             }
-            // The length and the ⋯ button under the text, as on a Home row.
-            HStack {
-                // An import has no length to show (Granola's export has none).
-                if meta.importedFrom == nil, meta.durationSeconds >= 1 {
-                    DurationChip(seconds: meta.durationSeconds)
-                }
-                Spacer()
-                Menu { actions } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(selected ? Theme.Colors.onAccent.opacity(0.8) : Theme.Colors.muted)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
-                .tint(Theme.Colors.inkSecondary)
-                .accessibilityLabel("Actions")
+            // The length under the text, as on a Home row. An import has no
+            // length to show (Granola's export has none).
+            if meta.importedFrom == nil, meta.durationSeconds >= 1 {
+                DurationChip(seconds: meta.durationSeconds).padding(.top, 2)
             }
-            .padding(.top, 2)
         }
         .padding(.vertical, 14)
     }
