@@ -136,8 +136,12 @@ public struct LiveMeetingWaveform: View {
         HStack(spacing: 10) {
             if hearsCall {
                 VStack(alignment: .leading, spacing: 0) {
-                    Label(muted ? "Muted" : "You", systemImage: muted ? "mic.slash.fill" : "mic.fill")
-                        .foregroundStyle(muted ? VQ.Colors.muted : VQ.Colors.accent)
+                    // Sized for the longer word, so muting doesn't move the waveform.
+                    ZStack(alignment: .leading) {
+                        Label("Muted", systemImage: "mic.slash.fill").hidden()
+                        Label(muted ? "Muted" : "You", systemImage: muted ? "mic.slash.fill" : "mic.fill")
+                            .foregroundStyle(muted ? VQ.Colors.muted : VQ.Colors.accent)
+                    }
                     Spacer(minLength: 0)
                     Label("Call", systemImage: "speaker.wave.2.fill").foregroundStyle(VQ.Colors.ink2)
                 }

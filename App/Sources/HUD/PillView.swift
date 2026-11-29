@@ -98,7 +98,9 @@ struct PillView: View {
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                     DictationWave(level: model.level)
-                        .frame(width: 104, height: 32)
+                        // Bars stand on a baseline, so lift it: speech then sits mid-capsule, not low.
+                        .padding(.bottom, 8)
+                        .frame(width: 104, height: 36)
                     if expanded && locked {
                         HStack(spacing: VQ.Spacing.xs) {
                             cancelButton
