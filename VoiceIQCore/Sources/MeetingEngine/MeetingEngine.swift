@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Network
@@ -220,6 +221,12 @@ import VoiceIQSpeech
             let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
             meta.failedStep = step
             if meta.waitsForService != nil { meta.waitsForService = step }
+            // Only Stop sets the length; a recording cut off keeps its tracks' length.
+            if meta.status == .recording, let folder = store.folder(for: meta.id) {
+                meta.durationSeconds = ["mic.caf", "system.caf"].compactMap { name in
+                    (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
+                }.max() ?? 0
+            }
             meta.status = .failed(Self.interruptedReason(meta.status))
             meta.endedAt = meta.endedAt ?? meta.startedAt.addingTimeInterval(meta.durationSeconds)
             try? store.save(meta: meta)

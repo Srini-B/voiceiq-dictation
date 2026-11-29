@@ -45,6 +45,19 @@ final class MeetingRenameTests: XCTestCase {
         XCTAssertEqual(transcribing.failedStep, .transcript)
     }
 
+    /// Only Stop records the length, so a recording the app died on listed as
+    /// "0 s" (release smoke test, 2026-11-29). It takes the longer track's.
+    @MainActor func testARecordingInterruptedAtLaunchTakesItsTracksLength() throws {
+        let meeting = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceReferenceDate: 800_000_000), status: .recording)
+        let folder = try store.create(meta: meeting)
+        try writeTrack("mic.caf", seconds: 12, in: folder)
+        try writeTrack("system.caf", seconds: 20, in: folder)
+        _ = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() }, hasKey: { false })
+        let recovered = try meta(meeting.id)
+        XCTAssertEqual(recovered.durationSeconds, 20, accuracy: 0.01)
+        XCTAssertEqual(recovered.endedAt, meeting.startedAt.addingTimeInterval(20))
+    }
+
     func testARenameOutlivesRedoNotesAndEmptyPutsTheNotesTitleBack() throws {
         let id = try finishedMeeting()
         try store.renameMeeting(id: id, title: "  Q3 pricing with Priya \n")
@@ -94,8 +107,13 @@ final class MeetingRenameTests: XCTestCase {
     private func writeSystemTrack(seconds: Double, soundAt: Int? = nil, level: Int16 = 1_000) throws -> URL {
         let folder = root.appendingPathComponent("call", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try writeTrack("system.caf", seconds: seconds, in: folder, soundAt: soundAt, level: level)
+        return folder
+    }
+
+    private func writeTrack(_ name: String, seconds: Double, in folder: URL, soundAt: Int? = nil, level: Int16 = 1_000) throws {
         let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: TrackAudio.sampleRate, channels: 1, interleaved: true)!
-        let file = try AVAudioFile(forWriting: folder.appendingPathComponent("system.caf"), settings: format.settings,
+        let file = try AVAudioFile(forWriting: folder.appendingPathComponent(name), settings: format.settings,
                                    commonFormat: .pcmFormatInt16, interleaved: true)
         let frames = AVAudioFrameCount(seconds * TrackAudio.sampleRate)
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
@@ -104,7 +122,6 @@ final class MeetingRenameTests: XCTestCase {
         samples.update(repeating: 0, count: Int(frames))
         if let soundAt { samples[soundAt] = level }
         try file.write(from: buffer)
-        return folder
     }
 
     func testOnlyALongCallWithAQuietSystemTrackIsUnheard() throws {
