@@ -111,6 +111,17 @@ asc --profile voiceiq profiles download --id PROFILE_ID --output VoiceiQ-macOS.p
 
 Name the installed file `<UUID>.provisionprofile` (the UUID inside the profile).
 
+**Key sync (iCloud Keychain).** Both apps list the keychain group
+`G8K3545FJ2.io.blue.voiceiq.keys`, after their own group, in
+`keychain-access-groups`. The AssemblyAI key syncs between them through it
+(`KeychainStore`). The profiles allow it through their `G8K3545FJ2.*`
+keychain groups. Check this with `security cms -D -i <file> | grep -A3 keychain-access-groups`.
+`scripts/release.sh` and `scripts/release-ios.sh` stop when the signed app
+lacks the group. Without the group the key stays on each device, and nothing
+else reports it. Rolling back to a build without the group loses the synced
+key on that device: older builds read only the device item, which the
+migration removed. The user enters the key again.
+
 **History sync (CloudKit).** Set up on 2026-10-14; nothing more is needed
 for a release. For reference, or to redo it:
 

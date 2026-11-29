@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
         FormattingSettingsMigration.removeLiveTranscriptionSettings()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
+        KeychainStore.followSyncedKey()
         let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
         transcription = AssemblyAITranscriptionService(client: client)
         historyStore = try? HistoryStore.standard()

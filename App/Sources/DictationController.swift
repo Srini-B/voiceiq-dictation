@@ -50,6 +50,7 @@ final class DictationController {
 
     init() {
         KeychainStore.migrateDevKeyFileIfPresent()
+        KeychainStore.followSyncedKey()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
         let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })

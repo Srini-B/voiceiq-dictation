@@ -116,6 +116,9 @@ for bundle in "$app" "$app"/PlugIns/*.appex; do
     || fail "$(basename "$bundle") lacks the App Group"
   [[ "$(entitlement get-task-allow)" != true ]] || fail "$(basename "$bundle") has get-task-allow"
 done
+# Without it the AssemblyAI key silently stops syncing with the Mac (KeychainStore).
+[[ "$(codesign -d --entitlements - --xml "$app" 2>/dev/null)" == *G8K3545FJ2.io.blue.voiceiq.keys* ]] \
+  || fail "VoiceiQ.app lacks the keychain group G8K3545FJ2.io.blue.voiceiq.keys"
 
 # Exporting an App Store IPA registers a build upload for this number that
 # stays "awaiting upload". Clear it so asc can upload the same number, and so

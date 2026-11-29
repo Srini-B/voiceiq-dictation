@@ -200,6 +200,9 @@ targets:
         # History sync (final text), shared with the Mac app's container.
         com.apple.developer.icloud-services: [CloudKit]
         com.apple.developer.icloud-container-identifiers: [iCloud.io.blue.voiceiq]
+        # The AssemblyAI key, shared with the Mac app through iCloud Keychain
+        # (.keys). The app's own group stays first: the default for new items.
+        keychain-access-groups: [G8K3545FJ2.io.blue.voiceiq.ios, G8K3545FJ2.io.blue.voiceiq.keys]
     dependencies:
       - package: VoiceIQCore
         product: VoiceIQCore
