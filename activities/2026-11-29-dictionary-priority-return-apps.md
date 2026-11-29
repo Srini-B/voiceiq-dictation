@@ -27,3 +27,17 @@ iPhone Settings › Return to Apps page was of no use to users.
   the page are removed, and their stored data is cleared on launch. Saved
   custom return links are no longer used: with no page left to fix a wrong
   one, the built-in table is the safer default.
+
+## Verification
+
+- CI green on 4f20e237 (VoiceIQCore tests, App build, iOS build); 377 VoiceIQCore
+  tests pass on the Mac mini, and unsigned Mac and iOS builds succeed there.
+- iPhone Simulator (iOS 27, no iCloud), main vs the branch: Return to Apps is
+  gone from Settings; Dictionary shows "Prioritized" and the hint under the add
+  fields; touch and hold offers Prioritize / Don't Prioritize and moves the word
+  to the top; swipe to delete still removes a word; `hostReturn.records` is
+  cleared on launch. Returning to the host app after dictation was not
+  exercised (the keyboard could not be raised under automation).
+- Mac Dictionary pane rendered offscreen from the real view sources at the
+  detail column's minimum width: "Prioritized" label and the right-click menu.
+

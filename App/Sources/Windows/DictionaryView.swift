@@ -205,11 +205,23 @@ struct DictionaryView: View {
     }
 
     private var footer: some View {
+        VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
+            if DictionaryStore.prioritizingMatters(entries) {
+                Text("Right-click a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                    .foregroundStyle(VQ.Colors.muted)
+            }
+            footerRow
+        }
+        .padding(.horizontal, VQ.Spacing.page)
+        .padding(.vertical, VoiceIQUI.Spacing.s)
+    }
+
+    private var footerRow: some View {
         HStack {
-            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")\(DictionaryStore.prioritizingMatters(entries) ? " · Right-click a word to prioritize it. Each dictation uses about 100 words, prioritized ones first." : "")")
+            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")")
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                 .foregroundStyle(feedback == nil ? VQ.Colors.muted : VoiceIQUI.Colors.primary)
-                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Import CSV…", action: importCSV)
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
@@ -220,8 +232,6 @@ struct DictionaryView: View {
                 .disabled(entries.isEmpty)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, VQ.Spacing.page)
-        .padding(.vertical, VoiceIQUI.Spacing.s)
     }
 
     // MARK: - Actions
