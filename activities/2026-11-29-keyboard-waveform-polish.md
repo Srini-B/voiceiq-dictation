@@ -82,7 +82,9 @@ dictation pill now all draw one track the same way.
 #179's owner called the idle pill, a row of 3 pt nubs, its weakest state.
 Silence is now a 2 pt dot (`VQWave.idleDot`) in the faint colour (80%
 opacity read nearly empty in the dark pill: 2.32:1 peak, Fable 5.2),
-and the dot row fades out over the outer fifth at each end, so an idle
+and the dot row fades out over the outer fifth at the old end and to 35% at
+the newest end (a pause right after speech must still show the waveform
+listening), so an idle
 waveform reads as a soft centred row, not a dotted rule. Speech bars are not
 faded. The player draws a one-track silent bar as the same 2 pt dot, in its
 played or unplayed colour. The slot row is centred in its frame and bar

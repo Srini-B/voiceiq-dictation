@@ -51,8 +51,11 @@ public struct LiveDictationWaveform: View {
             // dotted rule (the Mac pill's weakest state).
             CentredBars(heights: shown, silent: true)
                 .fill(VQ.Colors.faint)
+                // The newest end fades only to 35%, so a pause straight after
+                // speech still shows the waveform listening.
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
-                                             .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+                                             .init(color: .black, location: 0.78),
+                                             .init(color: .black.opacity(0.35), location: 1)],
                                      startPoint: .leading, endPoint: .trailing))
             CentredBars(heights: shown, silent: false).fill(VQ.Colors.accent)
         }
