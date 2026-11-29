@@ -381,8 +381,9 @@ private struct SwitchKeyboardPage: View {
     var body: some View {
         let status = setup.status
         // Everything has to fit above the keyboard, an iPhone SE's too: so
-        // only the VoiceiQ keyboard's top row, the part that tells it apart.
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+        // only the VoiceiQ keyboard's top row, the part that tells it apart,
+        // and tighter spacing than the other pages.
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             StepTitle(title: Text("Hold \(Image(systemName: "globe")) to switch"),
                       detail: Text("Then pick VoiceiQ, the keyboard with this row."))
             VoiceIQKeyboardDrawing(state: .idle, showsKeys: false)
