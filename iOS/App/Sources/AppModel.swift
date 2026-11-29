@@ -544,6 +544,7 @@ final class AppModel: ObservableObject {
         drainCommands()
         DictionaryBridge.appBecameActive()
         WritingRulesSync.shared.refresh()
+        SettingsSync.shared.refresh()
         Task { await HistorySync.shared.refresh() }
         Task { await MeetingSync.shared.refresh() }
         MeetingFolderSync.shared.refresh()

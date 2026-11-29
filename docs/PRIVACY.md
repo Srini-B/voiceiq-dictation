@@ -170,7 +170,10 @@ provider's terms. It is off by default; details in
   "heard as" spellings, which words are prioritized, and when entries were added or deleted) is
   kept in your own iCloud account, in VoiceiQ's key-value storage, so the Mac
   and iPhone apps share it. Your custom writing rules are kept there too, for the
-  same reason. The final text of each finished dictation, with
+  same reason, and so are your settings (which speech model, cleanup and
+  language you use, and which options are on), so your devices match and a
+  reinstall gets them back. Consent to send audio to AssemblyAI is not:
+  each device asks for its own. The final text of each finished dictation, with
   its time, length, app name and device name, is kept in your own iCloud
   account too (VoiceiQ's private CloudKit database), so History is the same
   on both. Audio, the "as heard" transcript and errors never go to iCloud.
