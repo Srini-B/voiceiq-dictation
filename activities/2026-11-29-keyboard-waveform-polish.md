@@ -63,13 +63,20 @@ and line. They differ in what they're fed:
 Not changed: the dark-mode blue between the keys (#5786F0) and the waveform
 (#7098F5). PR #178 (redesign leftovers) unifies it on `VQ.Colors.accent`.
 
-## Known limit
+## Loud speech (review round 3)
 
-The mic level saturates near −21 dBFS, which is 0.87 on the meeting scale,
-so speech louder than that stands at a flat 87%. The Simulator's `say`
-phrase is −12 to −17 dBFS throughout, so both its keyboard capture and the
-meeting waveform fed the same audio draw flat tops. Showing loud speech's
-own shape would need the capture to report its RMS alongside the level.
+The first cut turned the mic level back into its RMS. The level saturates
+near −21 dBFS (0.87 on the meeting scale), so every louder window drew the
+same bar: on the Simulator's `say` phrase 34 of 45 keyboard bars were one
+height, and Fable 5.2 scored the parity 86. The captures now report each
+100 ms window's RMS (`AudioCapturing.onRMS`, renamed from `onLevel`, whose
+listeners apply `AudioLevelCurve` themselves, so silence detection and the
+noise floor see the same level as before). `DictationCoordinator`
+publishes it as `micRMS`; the iPhone app stores `VQWave.height(rms:)` in
+`LevelBars`, and the keyboard draws the heights as is. The Mac pill still
+draws the level through `LiveDictationWaveform(levels:)` until #179 samples
+`micRMS`. The Simulator microphone meters 100 ms windows, as a device does,
+instead of 50 ms.
 
 ## Verification
 

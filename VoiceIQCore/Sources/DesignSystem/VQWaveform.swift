@@ -30,25 +30,29 @@ public enum VQWave {
 /// both ways from the middle as loud as the voice was, on the meeting's
 /// scale (cyron, 2026-11-29: "no underline, make it center vertically so
 /// that it goes both ways"). Silence is a faint nub in the middle, so the
-/// waveform still shows it is listening. The newest level is at the right
+/// waveform still shows it is listening. The newest bar is at the right
 /// edge, with no now-dot, and older ones scroll off to the left. The caller
-/// samples the mic levels (`AudioLevelCurve`, newest last) about every
-/// 100 ms, as the meeting waveform does, and passes new ones to redraw.
-/// Reduce Motion stops the scroll: every bar stands at the latest level.
+/// samples the mic about every 100 ms, as the meeting waveform does, and
+/// passes the bars' heights (`VQWave.height(rms:)` of each window's RMS,
+/// newest last) to redraw. Reduce Motion stops the scroll: every bar stands
+/// at the latest height.
 ///
 /// Plain shapes, no `Canvas`: in the iPhone keyboard a `Canvas` inside a
 /// `TimelineView` drew nothing on a device (0.6.22).
 public struct LiveDictationWaveform: View {
-    public var levels: [Float]
+    public var heights: [Float]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(levels: [Float]) { self.levels = levels }
+    public init(heights: [Float]) { self.heights = heights }
+
+    /// From mic levels (`AudioLevelCurve`), for the Mac pill until it samples
+    /// `DictationCoordinator.micRMS` (#179 then deletes this). The level
+    /// saturates near −21 dBFS, so loud speech draws at a flat 87%.
+    public init(levels: [Float]) {
+        heights = levels.map { VQWave.height(rms: AudioLevelCurve.rms(fromLevel: $0)) }
+    }
 
     public var body: some View {
-        // The mic level's curve saturates near −21 dBFS and lifts quiet speech
-        // to mid-height, which drew steady talk as a solid row of full bars.
-        // Its inverse gives back the RMS the meeting waveform reads.
-        let heights = levels.map { VQWave.height(rms: AudioLevelCurve.rms(fromLevel: $0)) }
         let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
         ZStack {
             CentredBars(levels: shown, silent: true).fill(VQ.Colors.faint)

@@ -831,7 +831,8 @@ private struct MicCheck: View {
             }
         }
         let engine = AudioCaptureEngine()
-        engine.onLevel = { value in
+        engine.onRMS = { rms in
+            let value = AudioLevelCurve.level(fromRMS: rms)
             Task { @MainActor in
                 level = value
                 meterTicks += 1

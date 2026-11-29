@@ -300,10 +300,11 @@ final class VoiceSession: ObservableObject {
         publish(force: true)
     }
 
-    func setLevel(_ level: Float) {
+    /// One bar of the keyboard's waveform, 0 to 1 (`VQWave.height(rms:)`).
+    func setLevel(_ height: Float) {
         guard isActive, dictationPhase == .recording else { return }
-        bars.append(level)
-        store.levelBars = bars.levels
+        bars.append(height)
+        store.levelBars = bars.heights
     }
 
     private func clearDictationTrace() {

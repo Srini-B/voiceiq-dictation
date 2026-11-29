@@ -344,23 +344,24 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// The keyboard's recording waveform: one microphone level per 100 ms window
-/// the app samples, newest last, as the meeting waveform keeps its bars. The
+/// The keyboard's recording waveform: one bar height (0 to 1, the meeting
+/// scale of the mic's window RMS) per 100 ms window the app samples, newest
+/// last, as the meeting waveform keeps its bars. The
 /// app keeps it, so a keyboard that appears in the middle of a dictation shows
 /// what came before instead of starting empty.
 public struct LevelBars: Sendable {
     public static let capacity = 256
-    public private(set) var levels: [Float] = []
+    public private(set) var heights: [Float] = []
 
     public init() {}
 
-    /// Each level as is, unsmoothed, as the meeting waveform draws its own:
+    /// Each height as is, unsmoothed, as the meeting waveform draws its own:
     /// smoothing held the bars up between words.
     public mutating func append(_ level: Float) {
         // `SharedStore.levelBars` traps converting a NaN.
         guard level.isFinite else { return }
-        levels.append(min(max(level, 0), 1))
-        if levels.count > Self.capacity { levels.removeFirst(levels.count - Self.capacity) }
+        heights.append(min(max(level, 0), 1))
+        if heights.count > Self.capacity { heights.removeFirst(heights.count - Self.capacity) }
     }
 }
 

@@ -828,30 +828,31 @@ meeting waveform's own side with no line (`LiveDictationWaveform` in
 `VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
 pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent`, each
 growing both ways from the middle on the live meeting waveform's scale
-(`VQWave.height(rms:)`: −15 dBFS full height, so steady speech stands at
-about two thirds, and the mic level, which saturates near −21 dBFS, draws
-at most 87%). A window under a fifth of the height, about −51 dBFS
-(`VQWave.silence`), is silence: a faint 3 pt nub in the middle. The newest
-bar is at the right edge with no now-dot (cyron removed it from every
-waveform, 2026-11-29), older ones scrolling off to the left. The view turns each mic level back into its RMS
-(`AudioLevelCurve.rms(fromLevel:)`): the level's own curve saturates near
-−21 dBFS and drew steady talk as a row of full bars. The DesignSystem
-folder (VQ tokens and the waveform) and `AudioLevelCurve.swift` are
-compiled into the keyboard, which links only VoiceIQBridge. The waveform
-has 5 pt above and below it in the row (4 pt in landscape). The app keeps
-the levels (`LevelBars`: one per 100 ms mic window, unsmoothed as the
-meeting waveform's, newest 256 kept) and publishes them as
-`SharedStore.levelBars`; the keyboard checks for new ones 30 times a second
-and redraws when one arrives (under Reduce Motion, when every bar stands at
-the latest level, at most twice a second). The strip keeps Cancel left and
-Stop right in right-to-left languages too. A keyboard that
-appears mid-dictation, after an app switch or after being hidden, shows the
-dictation so far instead of starting empty. There is no live text: the words
-arrive once the dictation is written. While the text is written the strip
-shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
-bar stands at the latest level (in the shared view). The time counts on its
-own 0.5 s timer.
-The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
+(`VQWave.height(rms:)`: −60 dBFS and quieter flat, −15 dBFS full
+height, so steady speech stands at about two thirds and louder speech keeps
+its shape). A window under a fifth of the height, about −51 dBFS
+(`VQWave.silence`), is silence: a faint 3 pt nub in the middle, as is a
+slot with no bar yet, so the waveform spans its width from the first frame.
+The newest bar is at the right edge with no now-dot (cyron removed it from
+every waveform, 2026-11-29), older ones scrolling off to the left. The
+heights come from each 100 ms metering window's RMS
+(`AudioCapturing.onRMS`, published as `DictationCoordinator.micRMS`), not
+from the mic level: `AudioLevelCurve` saturates near −21 dBFS and drew
+loud speech as a row of equal bars. The DesignSystem folder (VQ tokens and
+the waveform) and `AudioLevelCurve.swift` are compiled into the keyboard,
+which links only VoiceIQBridge. The waveform has 5 pt above and below it in
+the row (4 pt in landscape). The app keeps the heights (`LevelBars`: one
+per 100 ms window, unsmoothed as the meeting waveform's, newest 256 kept)
+and publishes them as `SharedStore.levelBars`; the keyboard checks for new
+ones 30 times a second and redraws when one arrives (under Reduce Motion,
+when every bar stands at the latest height, at most twice a second). The
+strip keeps Cancel left and Stop right in right-to-left languages too. A
+keyboard that appears mid-dictation, after an app switch or after being
+hidden, shows the dictation so far instead of starting empty. There is no
+live text: the words arrive once the dictation is written. While the text
+is written the strip shows only a spinner with "Writing…". The time counts
+on its own 0.5 s timer.
+The bars are plain shapes redrawn on a timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).
 
