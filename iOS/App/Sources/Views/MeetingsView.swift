@@ -10,11 +10,24 @@ struct MeetingsView: View {
     /// The note being renamed, and the title typed so far.
     @State private var renaming: MeetingMeta?
     @State private var titleDraft = ""
+    /// Notes are transcribed only by AssemblyAI, so without a key the list
+    /// says so above the recorder.
+    @State private var hasKey = KeychainStore.hasModelKey
+    @State private var addingKey = false
 
     var body: some View {
         ListDetailNavigation {
             List {
                 NextMeetingSection()
+                if !hasKey {
+                    Section {
+                        NoKeyCard { addingKey = true }
+                            .listRowInsets(EdgeInsets(top: Theme.Spacing.s, leading: Theme.Spacing.page,
+                                                      bottom: 0, trailing: Theme.Spacing.page))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
                 Section {
                     RecorderCard(meetings: model.meetings)
                         .listRowInsets(EdgeInsets(top: Theme.Spacing.s, leading: Theme.Spacing.page,
@@ -82,6 +95,16 @@ struct MeetingsView: View {
             .onReceive(model.meetings.$processing) { _ in reload() }
             .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
                 if note.object as? String == "sync" { reload() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+            }
+            .sheet(isPresented: $addingKey) {
+                NavigationStack {
+                    KeysView().toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { addingKey = false } }
+                    }
+                }
             }
         } placeholder: {
             DetailPlaceholder(systemImage: "doc.text", title: "No note selected")
@@ -721,5 +744,23 @@ private struct MeetingDetail: View {
 struct HardTopEdge: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) { content.scrollEdgeEffectStyle(.hard, for: .top) } else { content }
+    }
+}
+
+/// Without an AssemblyAI key: what Notes need, plainly, and where to add it.
+private struct NoKeyCard: View {
+    let addKey: () -> Void
+
+    var body: some View {
+        Card {
+            Text("Notes use your own AssemblyAI account")
+                .font(Theme.Fonts.headline())
+                .foregroundStyle(Theme.Colors.ink)
+            Text("AssemblyAI transcribes and summarizes notes, with your own AssemblyAI key. Dictation doesn't need one. You can record now; a note is transcribed once you add a key.")
+                .font(Theme.Fonts.footnote())
+                .foregroundStyle(Theme.Colors.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Add your AssemblyAI key", action: addKey).buttonStyle(.compactPrimary)
+        }
     }
 }

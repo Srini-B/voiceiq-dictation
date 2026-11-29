@@ -6,7 +6,8 @@ import VoiceIQBridge
 import VoiceIQCore
 
 struct SetupStatus: Equatable {
-    /// An AssemblyAI key, or the on-device model the settings pick, downloaded.
+    /// Dictation can run: an AssemblyAI key, or the on-device model the
+    /// settings pick, downloaded (`DictationRoute`).
     var hasKey: Bool
     var micGranted: Bool
     var micDenied: Bool

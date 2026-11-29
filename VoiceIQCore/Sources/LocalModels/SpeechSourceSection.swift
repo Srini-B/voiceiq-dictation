@@ -61,6 +61,8 @@ public struct SpeechSourceSection<Header: View>: View {
         } footer: {
             if !LocalModelSupport.isAvailable {
                 Text(LocalModelSupport.requirement)
+            } else if !dictationLocal, !KeychainStore.hasModelKey {
+                Text("AssemblyAI needs your own AssemblyAI key. Without one, pick On device.")
             } else if anyOnDevice {
                 Text(cleanupNote)
             }
@@ -68,7 +70,8 @@ public struct SpeechSourceSection<Header: View>: View {
         .onChange(of: localModel) { _, model in settings.setLocalSpeechModel(model) }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
-            case "transcriptionSource": dictationSource = settings.dictationSource
+            // An unchosen source follows whether a key is stored.
+            case "transcriptionSource", KeychainStore.Secret.assemblyAI.settingKey: dictationSource = settings.dictationSource
             case "cleanupSource": cleanupSource = settings.cleanupSource
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "onDeviceSpeechModel": localModel = settings.localSpeechModel

@@ -105,7 +105,9 @@ Build the app (see Development below), move `VoiceiQ.app` into
 **Applications**, and launch it. Setup takes about two minutes and the app walks
 you through it:
 
-1. **Paste an AssemblyAI API key** — [sign up](https://www.assemblyai.com/dashboard/signup)
+1. **Paste an AssemblyAI API key (optional)** — without one, dictation runs on
+   your Mac with a free on-device model (Apple silicon; download it in
+   Settings → Dictation), and meetings wait for a key. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your macOS Keychain and only ever sent to AssemblyAI. You can change it

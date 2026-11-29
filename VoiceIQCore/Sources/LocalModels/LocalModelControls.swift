@@ -208,8 +208,10 @@ public struct LocalModelFooter: View {
         if localEnabled {
             if store.state == .ready {
                 Text(Self.firstRunNote)
-            } else {
+            } else if KeychainStore.hasModelKey {
                 Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
+            } else {
+                Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
             }
         }
     }
@@ -242,7 +244,8 @@ public struct LocalAudioPrivacyRow: View {
         Content(store: .store(for: model), localEnabled: localEnabled, provider: provider, cloudDescription: cloudDescription)
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
                 switch note.object as? String {
-                case "transcriptionSource": localEnabled = SettingsStore().localTranscriptionEnabled
+                case "transcriptionSource", KeychainStore.Secret.assemblyAI.settingKey:
+                    localEnabled = SettingsStore().localTranscriptionEnabled
                 case "onDeviceSpeechModel": model = SettingsStore().localSpeechModel
                 default: break
                 }
@@ -262,6 +265,10 @@ public struct LocalAudioPrivacyRow: View {
         private var value: String {
             let name = store.displayName
             guard localEnabled else { return cloudDescription }
+            // Without a key nothing can go to the provider.
+            guard KeychainStore.hasModelKey else {
+                return store.state == .ready ? "Transcribed on device by \(name); never sent" : "Never sent; download \(name) to dictate"
+            }
             return store.state == .ready
                 ? "Transcribed on device by \(name); sent to \(provider) only if that fails"
                 : "\(name) unavailable, so sent to \(provider)"

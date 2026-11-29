@@ -225,7 +225,7 @@ final class AppModel: ObservableObject {
         case .alreadyDone: return "Couldn't find this recording"
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
-        case .blocked: return "Check your API key and AssemblyAI credit in Settings"
+        case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key and credit in Settings" : "Download the free speech model in Settings › Speech model"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
         }
@@ -355,9 +355,18 @@ final class AppModel: ObservableObject {
     /// onboarding: the key deleted, or the microphone switched off in Settings
     /// (iOS then ends the app, so this is read fresh on the next launch).
     private func setupBlocker() -> String? {
-        if !DictationRoute.isAvailable { return "Add an API key in VoiceiQ" }
+        if !DictationRoute.isAvailable { return Self.speechModelMissing(in: "VoiceiQ") }
         if AVAudioApplication.shared.recordPermission != .granted { return "Allow the microphone in VoiceiQ" }
         return nil
+    }
+
+    /// No key and the on-device model not ready: dictation waits for the
+    /// free model, which `place` offers.
+    private static func speechModelMissing(in place: String) -> String {
+        if case .downloading = LocalModelStore.store(for: SettingsStore().localSpeechModel).state {
+            return "The speech model is still downloading"
+        }
+        return "Download the free speech model in \(place) to dictate"
     }
 
     /// Keeps the user in the app, on the screen that fixes the problem,
@@ -365,7 +374,7 @@ final class AppModel: ObservableObject {
     private func showSetupProblem() {
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
-            banner = "Add an API key to dictate"
+            banner = Self.speechModelMissing(in: "Settings › Speech model")
         case .undetermined:
             banner = "Allow the microphone to dictate"
             setup.requestMicrophone()
@@ -707,7 +716,7 @@ final class AppModel: ObservableObject {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return "API key rejected. Check it in VoiceiQ."
+            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."
