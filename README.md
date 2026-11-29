@@ -284,8 +284,8 @@ Transcript text is logged as `private` and never appears in those logs.
 | --- | --- | --- |
 | Command | `./scripts/release.sh` | `./scripts/release-ios.sh` |
 | Signing | Developer ID Application | Apple Distribution + three App Store profiles |
-| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal"; also "VoiceiQ Public" after Beta App Review once `TESTFLIGHT_PUBLIC` is 1) |
-| Publish | `./scripts/publish-github-release.sh`: GitHub Release with the Sparkle appcast | Automatic to the internal group |
+| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal", and for releases from `main` "VoiceiQ Public" after Beta App Review) |
+| Publish | `./scripts/publish-github-release.sh`: GitHub Release with the Sparkle appcast | Automatic to the internal group, and to the public group after Beta App Review |
 | Credentials | `APPLE_ID`, app-specific password, team ID | asc API key (`scripts/setup-asc.sh`, once) or a signed-in Xcode |
 
 Pushing a new `MARKETING_VERSION` (and a higher `CURRENT_PROJECT_VERSION`) in

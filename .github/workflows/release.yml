@@ -24,6 +24,10 @@ on:
         description: Build and verify only; upload and publish nothing
         type: boolean
         default: true
+      testflight_public:
+        description: Also send the iPhone build to "VoiceiQ Public" and Beta App Review (main only)
+        type: boolean
+        default: true
 
 concurrency:
   group: release
@@ -107,6 +111,10 @@ jobs:
           UPLOAD: ${{ env.DRY_RUN && 'none' || 'asc' }}
           TEST_NOTES_FILE: build/release-notes/ios.txt
           SKIP_TESTS: "1" # the macos job runs them
+          # Only main's releases go public.
+          TESTFLIGHT_PUBLIC: >-
+            ${{ (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch'
+            && !inputs.testflight_public)) && '0' || '1' }}
         run: scripts/release-ios.sh
 
   macos:
