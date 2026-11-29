@@ -628,7 +628,7 @@ public enum MeetingFailure: Error, Equatable {
     static let keysPlace = "Settings → Advanced"
     static let listName = "Meetings", noun = "Meeting"
     #else
-    static let keysPlace = "API Key"
+    static let keysPlace = "Settings › Speech model"
     static let listName = "Notes", noun = "Note"
     #endif
 
@@ -657,7 +657,7 @@ public enum MeetingFailure: Error, Equatable {
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
         case MeetingFailure.noKey:
-            return "Add your AssemblyAI API key in \(keysPlace) to \(notes ? "write notes" : "transcribe meetings"). \(saved) once a key is added."
+            return "\(listName) use your own AssemblyAI account. Add your AssemblyAI key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is added."
         case let error as TranscriptionError:
             switch error {
             case .auth:

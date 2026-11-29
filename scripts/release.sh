@@ -84,6 +84,11 @@ if [[ "$(codesign -d --entitlements :- "$APP_PATH" 2>/dev/null)" == *get-task-al
   echo "error: get-task-allow is present in the Release app." >&2
   exit 1
 fi
+# Without it the AssemblyAI key silently stops syncing with the iPhone (KeychainStore).
+if [[ "$(codesign -d --entitlements :- "$APP_PATH" 2>/dev/null)" != *G8K3545FJ2.io.blue.voiceiq.keys* ]]; then
+  echo "error: the Release app lacks the keychain group G8K3545FJ2.io.blue.voiceiq.keys." >&2
+  exit 1
+fi
 SPARKLE="$APP_PATH/Contents/Frameworks/Sparkle.framework"
 for helper in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do
   [[ "$(codesign -dv "$helper" 2>&1)" == *"TeamIdentifier=G8K3545FJ2"* ]] || {

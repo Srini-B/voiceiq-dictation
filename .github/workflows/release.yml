@@ -3,7 +3,7 @@ name: Release
 # Releases the Mac and iPhone apps together when a push to main changes
 # MARKETING_VERSION in project.yml (scripts/ci-plan-release.sh):
 #
-#   plan ─▶ notes ─┬▶ ios   (archive, TestFlight upload, What to Test)
+#   plan ─▶ notes ─┬▶ ios   (archive, TestFlight internal and public groups)
 #                  └▶ macos (build, notarize, DMG and ZIP) ─┐
 #                                                           ▼
 #                     publish (GitHub release v<version>, Sparkle appcast, tag)
@@ -84,7 +84,10 @@ jobs:
           name: release-notes
           path: build/release-notes
       - name: Install tools
-        run: brew install xcodegen asc
+        run: |
+          brew install xcodegen
+          scripts/install-asc.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: App Store Connect key
         env:
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
@@ -113,7 +116,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install tools
-        run: brew install xcodegen asc
+        run: |
+          brew install xcodegen
+          scripts/install-asc.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: App Store Connect key
         env:
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}

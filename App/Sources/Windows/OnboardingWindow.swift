@@ -326,7 +326,7 @@ private struct APIKeyScreen: View {
     private var showingField: Bool { !storedKeyExists || replacing }
 
     var body: some View {
-        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Mac's Keychain and only ever sent to AssemblyAI.") {
+        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI.") {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
@@ -366,7 +366,7 @@ private struct APIKeyScreen: View {
                             .frame(maxWidth: 320)
                     }
                     if saveFailed {
-                        Text("Couldn't save to your Mac's Keychain — try again.")
+                        Text("Couldn't save to your Keychain — try again.")
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.error)
                     }
@@ -392,6 +392,13 @@ private struct APIKeyScreen: View {
                     }
                 }
             }
+        }
+        // A key that syncs in from the iPhone completes this step too.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if note.object as? String == "apiKey", !validating, key.isEmpty { storedKeyExists = KeychainStore.hasModelKey }
+        }
+        .onChange(of: key) { _, value in
+            if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
         }
     }
 

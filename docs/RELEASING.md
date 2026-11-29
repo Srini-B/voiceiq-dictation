@@ -111,6 +111,17 @@ asc --profile voiceiq profiles download --id PROFILE_ID --output VoiceiQ-macOS.p
 
 Name the installed file `<UUID>.provisionprofile` (the UUID inside the profile).
 
+**Key sync (iCloud Keychain).** Both apps list the keychain group
+`G8K3545FJ2.io.blue.voiceiq.keys`, after their own group, in
+`keychain-access-groups`. The AssemblyAI key syncs between them through it
+(`KeychainStore`). The profiles allow it through their `G8K3545FJ2.*`
+keychain groups. Check this with `security cms -D -i <file> | grep -A3 keychain-access-groups`.
+`scripts/release.sh` and `scripts/release-ios.sh` stop when the signed app
+lacks the group. Without the group the key stays on each device, and nothing
+else reports it. Rolling back to a build without the group loses the synced
+key on that device: older builds read only the device item, which the
+migration removed. The user enters the key again.
+
 **History sync (CloudKit).** Set up on 2026-10-14; nothing more is needed
 for a release. For reference, or to redo it:
 
@@ -227,6 +238,11 @@ Notarization uses the App Store Connect API key when `ASC_KEY_ID`,
 both extensions for the App Store, uploads the build, and waits until App Store
 Connect has processed it. The internal group "VoiceiQ Internal" has automatic
 distribution, so a processed build reaches its testers without another step.
+Once `TESTFLIGHT_PUBLIC` in the script is `1` (it ships as `0`), the script
+then adds the build to the external group "VoiceiQ Public", whose public link
+anyone can join, and submits it for Beta App Review; its testers get the
+build once Apple approves it
+([Public TestFlight group](#public-testflight-group)).
 
 ```bash
 ./scripts/release-ios.sh                 # upload with asc (default)
@@ -253,10 +269,15 @@ The script performs this sequence:
    `build/ios/export/VoiceiQ.ipa`.
 5. Verifies every bundle's signature, checks for the shared App Group, and
    rejects `get-task-allow`.
-6. Uploads with `asc publish testflight --upload-only --wait` and lists the
-   TestFlight groups, then sets What to Test from `TEST_NOTES_FILE`. With
-   `UPLOAD=xcode` it runs `xcodebuild -exportArchive` with the `upload`
-   destination instead.
+6. Uploads with `asc publish testflight --upload-only --wait` and sets What to
+   Test from `TEST_NOTES_FILE`.
+7. When `TESTFLIGHT_PUBLIC` is `1`, runs `asc publish testflight --build-number
+   BUILD --group "VoiceiQ Public" --submit --confirm`, which adds the build to
+   the external group and submits it for Beta App Review. A failure here is
+   reported (a GitHub error annotation in CI) but does not fail the release,
+   because the build is already on "VoiceiQ Internal". With `UPLOAD=xcode` the script runs
+   `xcodebuild -exportArchive` with the `upload` destination instead of
+   steps 6 and 7, and the build goes to "VoiceiQ Internal" only.
 
 ### One-time setup on a release Mac
 
@@ -291,9 +312,17 @@ and TestFlight go through asc with the App Store Connect team API key
 
 | Item | Location |
 | --- | --- |
-| asc | `brew install asc` (`/opt/homebrew/bin/asc`), telemetry disabled |
+| asc | `scripts/install-asc.sh` (`~/.local/bin/asc`, on PATH ahead of Homebrew), telemetry disabled |
 | Private key | `~/.asc/keys/AuthKey_<KEY_ID>.p8` (0600) |
 | asc profile `voiceiq` | `~/.asc/config.json` (0600). The login keychain cannot be written from SSH or agent sessions, so asc keeps it in its config file. |
+
+asc is pinned to one release in `scripts/install-asc.sh` (`ASC_VERSION` and
+the SHA-256 of each macOS binary), which CI and `setup-asc.sh` both use;
+`release-ios.sh` refuses any other version. Homebrew is not used because the
+GitHub runner image's formula lagged several releases behind. To upgrade,
+read the release notes from the installed version up for changes to the
+commands the scripts use, update the version and hashes from
+`asc_<version>_checksums.txt`, and rerun `setup-asc.sh` on the Mac mini.
 
 Check it with `asc --profile voiceiq apps view --id APP_ID`, where `APP_ID` is
 the value in `scripts/release-ios.sh`. To set up
@@ -342,5 +371,48 @@ needs is listed in [IOS.md](IOS.md#apple-developer-setup).
 1. Install the TestFlight build on a physical iPhone. Add the keyboard, allow
    Full Access, dictate in two apps (the second without a bounce), end the
    session from the Dynamic Island, and record a short meeting.
-2. External testers need Beta App Review: create an external group and run
-   `asc publish testflight --app APP_ID --build-id BUILD_ID --group "<group>" --submit --confirm`.
+2. When `TESTFLIGHT_PUBLIC` is `1`, check that the build reached "VoiceiQ
+   Public" and its Beta App Review state:
+   `asc testflight review submissions list --build-id BUILD_ID`.
+
+### Public TestFlight group
+
+"VoiceiQ Public" is an external group with its public link and tester
+feedback on. Anyone with the link can install builds Apple has approved for
+it, up to 10,000 testers. Each release's build goes through Beta App Review
+before the group gets it: usually within a day for the first build of a
+version, and often at once for later builds of an approved version.
+
+Every release goes to the group, the same as "VoiceiQ Internal", once
+`TESTFLIGHT_PUBLIC` in `release-ios.sh` is `1`. It stays `0` until `main` has
+the free on-device default (AssemblyAI key optional, with its consent screen)
+and the onboarding "Continue" fix, so the first build Beta App Review sees has
+both; the change that lands the second of them turns it on. An environment
+variable overrides it for one run (`TESTFLIGHT_PUBLIC=1` or `=0`). A release
+dispatched from a branch follows the value on that branch.
+
+Beta App Review needs the following. Before it changes anything,
+`asc publish testflight --submit` checks the rows it can and names each
+missing field with the asc command that sets it:
+
+| Requirement | Where it is set |
+| --- | --- |
+| Beta app description and feedback email | TestFlight → Test Information, or `asc testflight app-localizations update` |
+| Review contact first and last name, phone and email | TestFlight → Test Information, or `asc testflight review edit` |
+| Review notes | Test Information → Beta App Review Information. The app has no sign-in, but reviewers need an AssemblyAI API key to dictate, so the notes must say how they get one |
+| Export compliance | `ITSAppUsesNonExemptEncryption` is `false` in the iOS Info.plist, so builds never wait on the compliance question |
+| What to Test | Set per build from `TEST_NOTES_FILE` (step 6) |
+
+asc checks every row except "Review notes" and "What to Test": a build without
+them is still submitted, and App Review may reject it.
+
+The group was created once with:
+
+```bash
+asc --profile voiceiq testflight groups create --app APP_ID --name "VoiceiQ Public" \
+  --public-link-enabled --feedback-enabled
+```
+
+The public link is in the group's `publicLink` attribute
+(`asc --profile voiceiq testflight groups list --app APP_ID --external --output json`)
+and starts accepting testers once a build is approved.

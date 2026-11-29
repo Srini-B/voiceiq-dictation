@@ -372,7 +372,7 @@ struct MeetingsPane: View {
                 .help("Write the notes again with the speaker names you set")
             }
             // Play is the bar under the header.
-            RecordingAudioButtons(audio: audio, play: false) { exported = $0 }
+            RecordingAudioButtons(audio: audio) { exported = $0 }
                 .buttonStyle(CircleButtonStyle())
             // Icon-only when narrow, so the folder menu keeps its words.
             if wide {
