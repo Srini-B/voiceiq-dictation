@@ -11,7 +11,9 @@ import VoiceIQBridge
 /// `TimelineView` version drew nothing in the keyboard, though it drew in the
 /// Simulator. The keyboard's other live views already update this way.
 struct LevelWave: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var levels: [Float] = []
+    @State private var shownAt = Date.distantPast
 
     /// Checked this often, so each level the app adds every 100 ms shows within
     /// a frame or two and the bars step left as evenly as the meeting waveform's.
@@ -25,7 +27,11 @@ struct LevelWave: View {
     }
 
     private func advance() {
+        // Under Reduce Motion every bar stands at the latest level, so take a
+        // new one only twice a second, as the Mac pill does.
+        let now = Date()
+        guard !reduceMotion || now.timeIntervalSince(shownAt) >= 0.5 else { return }
         let latest = SharedStore.shared.levelBars
-        if latest != levels { levels = latest }
+        if latest != levels { levels = latest; shownAt = now }
     }
 }

@@ -350,7 +350,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
 /// what came before instead of starting empty.
 public struct LevelBars: Sendable {
     public static let capacity = 256
-    public private(set) var heights: [Float] = []
+    public private(set) var levels: [Float] = []
 
     public init() {}
 
@@ -359,8 +359,8 @@ public struct LevelBars: Sendable {
     public mutating func append(_ level: Float) {
         // `SharedStore.levelBars` traps converting a NaN.
         guard level.isFinite else { return }
-        heights.append(min(max(level, 0), 1))
-        if heights.count > Self.capacity { heights.removeFirst(heights.count - Self.capacity) }
+        levels.append(min(max(level, 0), 1))
+        if levels.count > Self.capacity { levels.removeFirst(levels.count - Self.capacity) }
     }
 }
 

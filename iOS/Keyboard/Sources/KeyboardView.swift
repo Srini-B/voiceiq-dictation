@@ -249,9 +249,8 @@ private struct RecordingStrip: View {
                 )
                 // The key's edge, as on the cursor-control key Cancel stands in for.
                 .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
-                // The waveform takes the row whether or not the time shows. The
-                // same room above the tallest bar as below the line centres it
-                // between the buttons.
+                // The waveform takes the row whether or not the time shows, with
+                // even room above and below it between the buttons.
                 LevelWave()
                     .padding(.vertical, compact ? 4 : 5)
                     .frame(maxWidth: .infinity)
@@ -269,6 +268,8 @@ private struct RecordingStrip: View {
                     action: model.micTapped
                 )
             }
+            // Cancel at the left end and Stop at the right in every language.
+            .environment(\.layoutDirection, .leftToRight)
         } else {
             HStack(spacing: VQ.Spacing.xs) {
                 if model.holdsDraft {

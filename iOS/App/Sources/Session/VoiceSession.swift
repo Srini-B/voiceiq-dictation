@@ -303,7 +303,7 @@ final class VoiceSession: ObservableObject {
     func setLevel(_ level: Float) {
         guard isActive, dictationPhase == .recording else { return }
         bars.append(level)
-        store.levelBars = bars.heights
+        store.levelBars = bars.levels
     }
 
     private func clearDictationTrace() {

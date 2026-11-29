@@ -829,7 +829,8 @@ meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
 pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
 from a faint line on the live meeting waveform's scale
 (`VQWave.height(rms:)`: −15 dBFS full height, so steady speech stands at
-about two thirds; a bar under a fifth of the height, about −51 dBFS
+about two thirds, and the mic level, which saturates near −21 dBFS, draws
+at most 87%; a bar under a fifth of the height, about −51 dBFS
 (`VQWave.silence`), is not drawn, so silence is the 1 pt line alone), the newest at the right
 edge with no now-dot (cyron removed it from every waveform, 2026-11-29),
 older ones scrolling off to the left. The view turns each mic level back into its RMS
@@ -841,7 +842,9 @@ has 5 pt above and below it in the row (4 pt in landscape). The app keeps
 the levels (`LevelBars`: one per 100 ms mic window, unsmoothed as the
 meeting waveform's, newest 256 kept) and publishes them as
 `SharedStore.levelBars`; the keyboard checks for new ones 30 times a second
-and redraws when one arrives. A keyboard that
+and redraws when one arrives (under Reduce Motion, when every bar stands at
+the latest level, at most twice a second). The strip keeps Cancel left and
+Stop right in right-to-left languages too. A keyboard that
 appears mid-dictation, after an app switch or after being hidden, shows the
 dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
