@@ -50,7 +50,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 | onAccent | #FFFFFF | #0B1430 | Text on accent |
 | record | #E5484D | #FF5F5F | Recording only |
 | recordSoft | #FDE8E8 | #3A1A1B | Halo around the recording key |
-| recordFill | #C4343A | same | Stop buttons under white text (white on record reads under 4.5:1) |
+| recordFill | #C4343A | same | Stop buttons and the recording Talk key, under white (white on record reads under 3:1 in dark) |
 | recordText | #B3282E | #FF5F5F | Red text or tint on a pale wash, such as a muted mic |
 | success | #1C8C52 | #4CC38A | Allowed, saved |
 | warning | #B25E09 | #F0A44B | Needs attention |

@@ -25,6 +25,8 @@ enum Theme {
         static let onAccent = VQ.Colors.onAccent
         /// Recording state only.
         static let recording = VQ.Colors.record
+        /// The recording Talk key and the keyboard guide's Stop pill, under white.
+        static let recordingFill = VQ.Colors.recordFill
         static let success = VQ.Colors.success
         static let pending = VQ.Colors.warning
 

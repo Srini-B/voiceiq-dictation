@@ -159,56 +159,40 @@ struct HistoryPane: View {
 
     private var recordList: some View {
         List(selection: $selection) {
+            // Headings are rows, not Section headers: macOS pins the top
+            // Section's header, clips it under the search field and draws a
+            // rule under it, which read as a doubled line (cyron), as Meetings found.
             if !attention.isEmpty {
-                Section {
-                    // Capped shelf: attention must never bury the timeline of words.
-                    ForEach(showAllAttention ? attention : Array(attention.prefix(3)), id: \.id) { record in
-                        attentionRow(record)
+                attentionHeader
+                    .padding(.top, VoiceIQUI.Spacing.xs)
+                    .selectionDisabled()
+                    .listRowSeparator(.hidden)
+                // Capped shelf: attention must never bury the timeline of words.
+                let shown = showAllAttention ? attention : Array(attention.prefix(3))
+                ForEach(shown, id: \.id) { record in
+                    // The heading sets the group off; no rule above its first row.
+                    attentionRow(record).listRowSeparator(record.id == shown.first?.id ? .hidden : .automatic, edges: .top)
+                }
+                if attention.count > 3 {
+                    Button(showAllAttention ? "Show less" : "Show \(attention.count - 3) more") {
+                        showAllAttention.toggle()
                     }
-                    if attention.count > 3 {
-                        Button(showAllAttention ? "Show less" : "Show \(attention.count - 3) more") {
-                            showAllAttention.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(VQ.Colors.accent)
-                        .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                    }
-                } header: {
-                    HStack(spacing: VoiceIQUI.Spacing.xxs) {
-                        Circle().fill(VQ.Colors.warning).frame(width: 6, height: 6)
-                        Text("Needs attention (\(attention.count))")
-                            .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Discard All") {
-                            confirmingDiscardAll = true
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(VQ.Colors.accent)
-                        .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                        .confirmationDialog(
-                            "Discard all \(attention.count) recordings that need attention? Their audio will be deleted.",
-                            isPresented: $confirmingDiscardAll
-                        ) {
-                            Button("Discard \(attention.count) Recordings", role: .destructive) {
-                                for record in attention {
-                                    store.delete(id: record.id, removeFolder: true)
-                                }
-                                reload()
-                            }
-                        }
-                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(VQ.Colors.accent)
+                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                    .selectionDisabled()
                 }
             }
             ForEach(groupedTimeline, id: \.day) { group in
-                Section {
-                    ForEach(group.items, id: \.id) { record in
-                        row(record)
-                    }
-                } header: {
-                    Text(group.day)
-                        .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                        .foregroundStyle(.secondary)
+                Text(group.day)
+                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, VoiceIQUI.Spacing.xs)
+                    .selectionDisabled()
+                    .listRowSeparator(.hidden)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(group.items, id: \.id) { record in
+                    row(record).listRowSeparator(record.id == group.items.first?.id ? .hidden : .automatic, edges: .top)
                 }
             }
         }
@@ -221,6 +205,34 @@ struct HistoryPane: View {
         .onCopyCommand {
             guard let text = selected?.displayText, !text.isEmpty else { return [] }
             return [NSItemProvider(object: text as NSString)]
+        }
+    }
+
+    private var attentionHeader: some View {
+        HStack(spacing: VoiceIQUI.Spacing.xxs) {
+            Circle().fill(VQ.Colors.warning).frame(width: 6, height: 6)
+            Text("Needs attention (\(attention.count))")
+                .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Discard All") {
+                confirmingDiscardAll = true
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(VQ.Colors.accent)
+            .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+            .confirmationDialog(
+                "Discard all \(attention.count) recordings that need attention? Their audio will be deleted.",
+                isPresented: $confirmingDiscardAll
+            ) {
+                Button("Discard \(attention.count) Recordings", role: .destructive) {
+                    for record in attention {
+                        store.delete(id: record.id, removeFolder: true)
+                    }
+                    reload()
+                }
+            }
         }
     }
 

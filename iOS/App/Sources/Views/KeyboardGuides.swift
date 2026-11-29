@@ -548,7 +548,7 @@ struct VoiceIQKeyboardDrawing: View {
                         .foregroundStyle(Self.label)
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity)
-                    pill(fill: Theme.Colors.recording) { Image(systemName: "stop.fill").foregroundStyle(.white) }
+                    pill(fill: Theme.Colors.recordingFill) { Image(systemName: "stop.fill").foregroundStyle(.white) }
                 }
                 .background(RecordingGlow(color: Theme.Colors.recording))
                 .background(Capsule().fill(Color(.secondarySystemFill)))
