@@ -40,3 +40,20 @@ menu on Mac.
 - Settings rows (the Mac's "Press Return after pasting" app list and its
   minus buttons) are out of scope.
 
+
+## Verification
+
+- On the Mac mini at c4285ae9: `swift test` 377 tests, 0 failures; unsigned
+  VoiceIQ and VoiceIQiOS builds exit 0. CI green on each pushed head.
+- iPhone 18 Pro and iPad Simulators (iOS 27, no iCloud), main vs the branch:
+  every swipe tapped. Prioritize moves the word to the top, Copy fills the
+  pasteboard, Delete is red and removes the row; the Notes Delete opens the
+  alert and a fast full swipe only reveals it; Rename and Folders open their
+  alert and sheet; the note page's Rename… and Delete… update the iPad list
+  beside it at once. The Rename swipe showed the list's pale accent in dark
+  mode; fe829b5b gives it a fixed dark grey.
+- Mac Dictionary, History and Meetings rendered from the real view sources
+  (offscreen harness, scratch data folder), light and dark, unselected and
+  focused and unfocused selection: the ⋯ reads on the selection, covers no
+  text (titles truncate about 30 pt sooner), opens from anywhere in its
+  22 pt frame, and right-click on a row's empty area opens the same menu.
