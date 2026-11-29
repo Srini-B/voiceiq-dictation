@@ -116,6 +116,7 @@ final class ValidationGateTests: XCTestCase {
         let open = "Thanks for the update. I think we should"
         XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open), "Push the launch.")
         XCTAssertEqual(ValidationGate.continuingSentence(". The launch moves.", before: open), "the launch moves.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Alice tomorrow.", before: "Please invite Priya and"), "Alice tomorrow.")
         // "that", "to", "will" and "with" can end a sentence.
         XCTAssertEqual(ValidationGate.continuingSentence(". She'll call back tomorrow.", before: "She's the one I spoke with"), ". She'll call back tomorrow.")
         XCTAssertEqual(ValidationGate.continuingSentence(". Let's move on.", before: "I agree with that"), ". Let's move on.")

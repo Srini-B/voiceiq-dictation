@@ -93,11 +93,9 @@ public enum ValidationGate {
 
     /// The written text without a sentence end the writer put before it
     /// when the text before the cursor stops on a word that needs more
-    /// after it: after "I think we should", ". Push the launch" is "Push
-    /// the launch". The words are those `PromptV1.fieldSection` names,
-    /// without "to", "that", "will" and "with", which can end a sentence
-    /// ("I agree with that", "She's the one I spoke with"). The first word is lowercased only when it is never a
-    /// name (`SurroundingText`'s rule).
+    /// after it (`needsMore`): after "I think we should", ". Push the
+    /// launch" is "Push the launch". The first word is lowercased only
+    /// when it is never a name (`SurroundingText`'s rule).
     public static func continuingSentence(_ text: String, before: String) -> String {
         let last = before.trimmingCharacters(in: .whitespaces).split(separator: " ").last.map { $0.lowercased() } ?? ""
         guard needsMore.contains(last), let mark = text.first, ".!?".contains(mark) else { return text }
@@ -105,7 +103,17 @@ public enum ValidationGate {
         return rest.isEmpty ? text : SurroundingText.lowercasingFirstWord(rest)
     }
 
-    private static let needsMore: Set<String> = ["should", "the", "a", "an", "and"]
+    /// The words that need more after them. `PromptV1.fieldSection` gives
+    /// the writer this list, so the prompt and `continuingSentence` name
+    /// the same words. "To", "that", "will" and "with" are not in it: each
+    /// can end a sentence ("I agree with that", "She's the one I spoke
+    /// with"), and after one the writer decides. MEASURED 2026-11-29
+    /// (eval/dictation/sentence.py, 48 fields × 5 on GPT-6 Luna): with
+    /// "with" in the list this check dropped 17 sentence ends, every one
+    /// after a whole sentence. "Should" can end a sentence too ("Yes, we
+    /// should"). It stays because the writer has put a stop between "I
+    /// think we should" and "Push the launch".
+    static let needsMore = ["should", "the", "a", "an", "and"]
 
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
