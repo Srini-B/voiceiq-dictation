@@ -198,7 +198,10 @@ a note recorded without a key waits and is transcribed once one is added.
 On the Mac, the menu bar says "Download the free speech model in Settings →
 Dictation" (Apple silicon) until a key or the model is there, and the
 first-run window comes back on launch until either is, unless the user
-finished it once. With no key, iPhone Settings hides Cost, which lists
+finished it once. Its key step reads "Use your own AssemblyAI account
+(optional)" and says dictation works on the Mac without one; "Skip, dictate
+on device" starts the model's download, so it is usually ready by the Try it
+step. On an Intel Mac, which can't run the model, the step says so: there a key is needed to dictate, and "I'll add it later" only moves on. With no key, iPhone Settings hides Cost, which lists
 AssemblyAI's prices.
 
 On the Mac the model runs in the `VoiceiQLocalSpeech` helper process
