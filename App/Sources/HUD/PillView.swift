@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import VoiceIQCore
 
@@ -10,6 +11,8 @@ struct PillView: View {
     @ObservedObject var model: PillModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
+    @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
@@ -21,12 +24,13 @@ struct PillView: View {
     /// on the pill, then the grip, time and buttons. VoiceOver and Switch
     /// Control can't hover, so they always get them.
     private var expanded: Bool { hovering || assistive }
-    private var assistive: Bool { voiceOver || NSWorkspace.shared.isSwitchControlEnabled }
+    private var assistive: Bool { voiceOver || switchControl }
 
     var body: some View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
+            .onReceive(NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled).receive(on: RunLoop.main)) { switchControl = $0 }
             // A replaced pill never reports the pointer leaving, so a new kind
             // of pill starts collapsed; the pointer opens it again.
             .onChange(of: model.state) { old, new in

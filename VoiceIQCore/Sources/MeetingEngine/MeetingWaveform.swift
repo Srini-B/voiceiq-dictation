@@ -210,7 +210,8 @@ public struct LiveWaveBars: View {
             .overlay(alignment: .trailing) {
                 Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
             }
-            .task {
+            // Restarted when Reduce Motion changes: the loop keeps the value it began with.
+            .task(id: reduceMotion) {
                 while !Task.isCancelled {
                     let level = sample()
                     let bar = WaveBar(you: level.you, call: level.call)

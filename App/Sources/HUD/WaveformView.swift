@@ -92,7 +92,8 @@ struct DictationWave: View {
 
     var body: some View {
         OneSidedLiveWaveform(levels: history)
-            .task {
+            // Restarted when Reduce Motion changes: the loop keeps the value it began with.
+            .task(id: reduceMotion) {
                 while !Task.isCancelled {
                     let latest = level.value
                     // Reduce Motion stops the scroll: every bar stands at the latest level,
