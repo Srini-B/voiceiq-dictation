@@ -137,3 +137,29 @@ struct WaveformView: View {
         .frame(height: Self.maxHeight)
     }
 }
+
+/// Dictation's live waveform on the pill: the mic level every 100 ms, as the
+/// meeting waveform samples, drawn one-sided (`OneSidedLiveWaveform`).
+struct DictationWave: View {
+    let level: LevelSource
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var history: [Float] = []
+
+    var body: some View {
+        OneSidedLiveWaveform(levels: history)
+            .task {
+                while !Task.isCancelled {
+                    let latest = level.value
+                    // Reduce Motion stops the scroll: every bar stands at the latest level.
+                    if reduceMotion {
+                        history = Array(repeating: latest, count: 30)
+                    } else {
+                        history.append(latest)
+                        if history.count > 30 { history.removeFirst(history.count - 30) }
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}

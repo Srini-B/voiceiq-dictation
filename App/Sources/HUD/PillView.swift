@@ -90,7 +90,8 @@ struct PillView: View {
                             .font(VoiceIQUI.TypeScale.numeric())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
-                    WaveformView(level: model.level, processing: false)
+                    DictationWave(level: model.level)
+                        .frame(width: 80, height: 28)
                     if expanded && locked {
                         HStack(spacing: VQ.Spacing.xs) {
                             cancelButton
@@ -138,7 +139,7 @@ struct PillView: View {
         case let .meetingRecording(since, micMuted):
             // As wide as its content: at a fixed 340 pt the label clipped to "Recording m…" (live-call probe).
             pillSurface(collapsible: true) {
-                MeetingRecordingContent(since: since, micMuted: micMuted, expanded: expanded)
+                MeetingRecordingContent(since: since, micMuted: micMuted, expanded: expanded, levels: model.meetingLevels)
             }
 
         case .meetingEnding(let until):

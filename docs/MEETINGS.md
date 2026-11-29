@@ -309,7 +309,7 @@ measured on a live call.
 my mic** under Stop recording, and the pill, when the pointer is on it, has a
 mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the pill reads "Mic muted" on hover and shows a slashed mic otherwise. **Unmute my mic** records your voice again.
+the pill reads "Mic muted" on hover, and its waveform draws your side as dots. **Unmute my mic** records your voice again.
 Every recording starts unmuted. Hex has the same switch (`6118eb82`).
 
 **Discard.** A recording you don't want can be thrown away instead of
@@ -749,8 +749,9 @@ figures.
 
 ## The pill in screen shares
 
-The pill shows a record mark and waveform while a meeting records, and the
-recording clock when the pointer is on it. When you share
+The pill shows the meeting's live waveform (you above the line, the call below,
+the red dot for now) while a meeting records, and the recording clock when
+the pointer is on it. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,
 key `hidePillFromScreenSharing`, default on) keeps it out of other apps'

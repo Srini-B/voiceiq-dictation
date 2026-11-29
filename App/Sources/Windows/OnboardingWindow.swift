@@ -235,8 +235,11 @@ private struct WelcomeScreen: View {
     var body: some View {
         ScreenScaffold("Speak. It types.", "Press a key, say the thing, and polished text lands wherever your cursor is.") {
             VStack(spacing: VoiceIQUI.Spacing.m) {
-                WaveformView(level: demoLevel, processing: false)
-                    .frame(width: 200, height: 48)
+                // The pill as it dictates: the meeting waveform's bars, one-sided.
+                DictationWave(level: demoLevel)
+                    .frame(width: 80, height: 28)
+                    .padding(.horizontal, VoiceIQUI.Spacing.m)
+                    .frame(height: 48)
                     .background(Capsule().fill(VoiceIQUI.Colors.surface).shadow(color: .black.opacity(0.15), radius: 10, y: 2))
                 demoText
                     .frame(width: 420, height: 48)

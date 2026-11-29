@@ -47,4 +47,7 @@ final class PillModel: ObservableObject {
     /// the anchor points at instead of floating in the panel's middle.
     @Published var anchor: Double = SettingsStore().pillAnchor
     let level = LevelSource()
+    /// The recording meeting's mic and call levels (`MeetingEngine.liveLevels`),
+    /// mic nil while muted, read by the meeting pill's waveform; set by `MeetingHUDController`.
+    var meetingLevels: @MainActor () -> (mic: Float?, call: Float)? = { nil }
 }

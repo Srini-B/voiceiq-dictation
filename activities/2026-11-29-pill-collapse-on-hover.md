@@ -6,12 +6,20 @@ asked for the waveform alone, with the controls shown when the pill expands on
 hover, and no key hint.
 
 **What.** Listening, hands-free, processing and meeting-recording pills hug
-their waveform (a meeting keeps its record mark, and a slashed mic when muted).
+their waveform.
 Resting the pointer 120 ms expands the pill; its buttons take clicks 300 ms
 later, because at the right anchor Stop grows in under the pointer (Fable on
 #179). A new kind of pill starts collapsed. VoiceOver and Switch Control keep
 it expanded. The key hint is gone; the pill's panel now shows tooltips while
 VoiceiQ is inactive, so Cancel's tooltip names ⌘Esc.
+
+**Waveform (cyron, same day).** He then asked for the meeting section's
+waveform on the pill: one-sided while dictating, double-sided for a meeting.
+Dictation draws `OneSidedLiveWaveform` (PR #180, shared with the iPhone
+keyboard) from the mic level every 100 ms; the meeting pill draws the
+meeting window's split bars (`LiveWaveBars`, you above, the call below, the
+red dot for now) from `MeetingEngine.liveLevels`, which replaces its record
+mark. Processing keeps its 5-bar working animation.
 
 **Meeting player.** The same report said the redesigned meeting page showed
 only a Play icon. Main already shows the playback bar under the header; the

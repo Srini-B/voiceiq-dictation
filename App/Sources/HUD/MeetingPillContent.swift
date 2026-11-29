@@ -117,8 +117,9 @@ struct PillChip: View {
     }
 }
 
-/// Recording: the record mark and working bars, and on hover the elapsed
-/// time, mute, Discard and Stop. A muted mic shows even when not hovered.
+/// Recording: the meeting window's live waveform, you above the line and the
+/// call below with the red dot for now, and on hover the elapsed time, mute,
+/// Discard and Stop. A muted mic draws as dots on your side.
 /// The timer is a `TimelineView` over the start date, so no published tick is needed.
 /// Discard asks first, in the pill; moving the pointer off the pill answers Keep.
 /// The question is laid over the recording row, which keeps its width: the
@@ -130,6 +131,8 @@ struct MeetingRecordingContent: View {
     let micMuted: Bool
     /// The pointer is on the pill: show the time and the buttons.
     let expanded: Bool
+    /// Read live, not captured: the waveform keeps the closure it started with.
+    let levels: @MainActor () -> (mic: Float?, call: Float)?
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -149,9 +152,6 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var recording: some View {
-        Image(systemName: "record.circle")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(VoiceIQUI.Colors.error)
         if expanded {
             TimelineView(.periodic(from: since, by: 1)) { context in
                 Text(Self.clock(context.date.timeIntervalSince(since)))
@@ -159,14 +159,12 @@ struct MeetingRecordingContent: View {
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
             }
         }
-        // One colour, the window meter's green: red bars beside the record mark read as a warning (Fable, M6).
-        WaveformView(processing: true, tint: VQ.Colors.accent)
-        if expanded { controls } else if micMuted {
-            Image(systemName: "mic.slash.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VoiceIQUI.Colors.error)
-                .accessibilityLabel("Mic muted")
+        LiveWaveBars { [levels] in
+            let level = levels() ?? (0, 0)
+            return (you: level.mic.map { MeetingLoudness.live(rms: $0) }, call: MeetingLoudness.live(rms: level.call))
         }
+        .frame(width: 96, height: 28)
+        if expanded { controls }
     }
 
     @ViewBuilder

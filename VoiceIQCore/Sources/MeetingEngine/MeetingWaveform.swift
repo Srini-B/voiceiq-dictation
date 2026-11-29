@@ -56,6 +56,13 @@ public struct MeetingLoudness: Sendable, Equatable {
     static func height(dB: Double, floor: Double, full: Double) -> Float {
         Float(min(max((dB - floor) / (full - floor), 0), 1))
     }
+
+    /// A live track level (`MeetingEngine.liveLevels`) as a bar height. Live
+    /// RMS is not levelled: speech at a laptop mic sits near −30 dBFS, a quiet
+    /// call side near −50, so the scale starts lower than playback's.
+    public static func live(rms: Float) -> Float {
+        height(dB: 20 * log10(Double(max(rms, 0.000_001))), floor: -60, full: -15)
+    }
 }
 
 /// One bar: your side and the call's, 0 to 1.
@@ -169,13 +176,8 @@ public struct LiveMeetingWaveform: View {
 
     private func sample() {
         let levels = engine.liveLevels ?? (0, 0)
-        // Live RMS is not levelled: speech at a laptop mic sits near −30 dBFS,
-        // a quiet call side near −50, so the scale starts lower than playback's.
-        func height(_ rms: Float) -> Float {
-            MeetingLoudness.height(dB: 20 * log10(Double(max(rms, 0.000_001))), floor: -60, full: -15)
-        }
-        history.append(WaveBar(you: muted ? nil : height(levels.mic),
-                               call: hearsCall ? height(levels.call) : nil))
+        history.append(WaveBar(you: muted ? nil : MeetingLoudness.live(rms: levels.mic),
+                               call: hearsCall ? MeetingLoudness.live(rms: levels.call) : nil))
         if history.count > 400 { history.removeFirst(history.count - 400) }
     }
 
@@ -186,6 +188,43 @@ public struct LiveMeetingWaveform: View {
         }
         let you = muted ? "Your mic is muted" : "You: \(hearing(\.you))"
         return hearsCall ? "\(you). Call: \(hearing { $0.call })" : hearing(\.you)
+    }
+}
+
+/// The meeting waveform's live bars alone, for the Mac meeting pill: you
+/// above the line and the call below, newest at the right beside the red dot
+/// for now, scrolling left. Dictation's one-sided version is `OneSidedLiveWaveform`.
+public struct LiveWaveBars: View {
+    /// Read every 100 ms, 0 to 1. A nil `you` is a muted mic.
+    let sample: @MainActor () -> (you: Float?, call: Float)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var history: [WaveBar] = []
+
+    public init(sample: @escaping @MainActor () -> (you: Float?, call: Float)) {
+        self.sample = sample
+    }
+
+    public var body: some View {
+        WaveBars(bars: history, trailing: true)
+            .padding(.trailing, VQWave.nowInset)
+            .overlay(alignment: .trailing) {
+                Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
+            }
+            .task {
+                while !Task.isCancelled {
+                    let level = sample()
+                    let bar = WaveBar(you: level.you, call: level.call)
+                    // Reduce Motion stops the scroll: every bar stands at the latest level.
+                    if reduceMotion {
+                        history = Array(repeating: bar, count: 60)
+                    } else {
+                        history.append(bar)
+                        if history.count > 120 { history.removeFirst(history.count - 120) }
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 
