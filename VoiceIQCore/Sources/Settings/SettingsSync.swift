@@ -135,6 +135,8 @@ struct SettingsSyncPlan: Equatable {
     ///   - cloudSeen: iCloud's first download has finished, so `remote` is
     ///     what iCloud holds.
     ///   - launchedAt: when this launch started the sync.
+    ///   - changedAt: when a change to a setting was first seen, if earlier
+    ///     than `now`; such a change is stamped then.
     ///
     /// A value that differs from the record changed here since then and is
     /// stamped `now`, or just after the time it replaces when this device's
@@ -156,7 +158,7 @@ struct SettingsSyncPlan: Equatable {
     /// settings never go up: absent already means the default.
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
                      remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
-                     cloudSeen: Bool, launchedAt: Date) -> SettingsSyncPlan {
+                     cloudSeen: Bool, launchedAt: Date, changedAt: [String: Date] = [:]) -> SettingsSyncPlan {
         // A key added to the shared list in a later build is stamped as a
         // change the first time an install with a record sees it set; give it
         // a baseline of its own before then if that build ships an update.
@@ -169,7 +171,7 @@ struct SettingsSyncPlan: Equatable {
             let previous = ledger[key]
             guard previous.map({ $0.value != value }) ?? (value != nil) else { continue }
             let after = previous.map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
-            local[key] = SyncedSetting(value: value, updatedAt: max(now, after))
+            local[key] = SyncedSetting(value: value, updatedAt: max(changedAt[key] ?? now, after))
         }
 
         var merged = local, apply: [String: SyncedValue?] = [:], upload: [String: SyncedSetting] = [:]
@@ -223,6 +225,10 @@ public final class SettingsSync {
     /// while the iPhone records; only a change to one of these counts.
     private var lastRead: [String: SyncedValue?] = [:]
     private var settling: Task<Void, Never>?
+    /// When each change waiting to settle was last seen: it is stamped then,
+    /// so a change from another device during the wait still wins if it is
+    /// later.
+    private var changedAt: [String: Date] = [:]
 
     private init() {}
 
@@ -281,6 +287,10 @@ public final class SettingsSync {
             scheduled = false
             let now = Self.read()
             guard now != lastRead else { return }
+            let seen = Date()
+            for (key, value) in now where lastRead[key].map({ $0 != value }) ?? true {
+                changedAt[key] = seen
+            }
             lastRead = now
             settling?.cancel()
             settling = Task { @MainActor in
@@ -310,7 +320,9 @@ public final class SettingsSync {
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
         let cloudSeen = defaults.bool(forKey: Self.cloudSeenKey)
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
-                                         existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt)
+                                         existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt,
+                                         changedAt: changedAt)
+        changedAt = [:]
 
         for setting in SharedSetting.here {
             if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }

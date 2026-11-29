@@ -79,6 +79,23 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(mac.value("dictationLanguage"), .string("ta"))
     }
 
+    /// A change waiting to settle is stamped when it was made, so a later
+    /// change from another device during the wait still wins.
+    func testAChangeWaitingToSettleLosesToALaterOneFromAnotherDevice() {
+        var mac = Device(), phone = Device()
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        mac.settings["dictationLanguage"] = .string("hi")
+        phone.settings["dictationLanguage"] = .string("ta")
+        sync(&phone, at: 10.5)
+        let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                         now: Date(timeIntervalSince1970: 11), existingInstall: false, cloudSeen: true,
+                                         launchedAt: .distantPast,
+                                         changedAt: ["dictationLanguage": Date(timeIntervalSince1970: 10)])
+        XCTAssertEqual(plan.apply["dictationLanguage"], .some(.string("ta")))
+        XCTAssertTrue(plan.upload.isEmpty)
+    }
+
     func testGoingBackToTheDefaultSyncs() {
         var mac = Device(), phone = Device()
         sync(&mac, at: 1)
