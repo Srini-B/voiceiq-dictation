@@ -127,6 +127,13 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertEqual(watched.reads.texts, [shared + "\nHi Meenal,", shared + "\nbooked on the 7am truck"])
     }
 
+    func testATargetReadLateIsNotAddedToATabThatSharesItsLines() {
+        let shared = (1...12).map { "menu \($0)" }.joined(separator: "\n")
+        let watched = watch([(0, mail, ""), (2, ticket, shared + "\nbooked on the 7am truck"), (5, mail, shared + "\nHi Meenal,")], until: 8)
+
+        XCTAssertEqual(watched.reads.texts, [shared + "\nHi Meenal,", shared + "\nbooked on the 7am truck"])
+    }
+
     func testAnotherTabOfAWindowWithARestlessTitleIsStillRead() {
         let text = (1...10).map { "line \($0)" }.joined(separator: "\n")
         let inbox = (0..<30).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: text) }

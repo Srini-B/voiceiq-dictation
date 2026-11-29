@@ -181,7 +181,8 @@ public struct ScreenReads: Sendable {
 
         var index = pages.firstIndex { $0.window == window }
         let retitled = index == nil
-        if index == nil {
+        // The target's own page is never another's, read first or late.
+        if index == nil, window != target {
             let held = pages.map { page in
                 page.window.id == window.id && !isTarget(page.window) ? lines.filter(page.seen.contains).count : 0
             }
