@@ -57,6 +57,10 @@ public struct GranolaImportPlan: Sendable {
     /// with nothing to bring across.
     public var unchanged: [GranolaMeeting]
     public var skipped: [GranolaSkip]
+    /// Some unchanged meetings, imported before 0.8.1, still need what this
+    /// export holds saved as their baseline, so Granola's later changes can
+    /// come across.
+    public var recordsBaselines = false
     public var total: Int { new.count + updated.count + unchanged.count + skipped.count }
 }
 
@@ -436,10 +440,12 @@ public enum GranolaImport {
                 if here[old] != nil || deleted.contains(old.uuid.uuidString) { meeting.documentID = legacy }
             }
             if let folder = here[meeting.id] {
-                if refresh(meeting, folder: folder, store: store)?.replacesContent == true {
+                let refresh = refresh(meeting, folder: folder, store: store)
+                if refresh?.replacesContent == true {
                     plan.updated.append(meeting)
                 } else {
                     plan.unchanged.append(meeting)
+                    if let refresh, refresh.meta != refresh.old { plan.recordsBaselines = true }
                 }
             } else if deleted.contains(meeting.id.uuid.uuidString) {
                 plan.skipped.append(GranolaSkip(place: meeting.createdAt.formatted(date: .abbreviated, time: .shortened),
@@ -469,7 +475,9 @@ public enum GranolaImport {
             if let folder = here[meeting.id] ?? store.folder(for: meeting.id) {
                 guard let refresh = refresh(meeting, folder: folder, store: store) else { report.unchanged += 1; continue }
                 do {
-                    if let notes = refresh.notes { try store.save(notes: notes, id: meeting.id) }
+                    if let notes = refresh.notes {
+                        if let notes { try store.save(notes: notes, id: meeting.id) } else { try store.removeNotes(id: meeting.id) }
+                    }
                     if let transcript = refresh.transcript { try store.save(transcript: transcript, id: meeting.id) }
                     // Last, so an update cut short is found and finished next time.
                     if refresh.meta != refresh.old { try store.save(meta: refresh.meta) }
@@ -506,7 +514,9 @@ public enum GranolaImport {
     struct Refresh {
         var old: MeetingMeta
         var meta: MeetingMeta
-        var notes: MeetingNotes?
+        /// Set to replace the notes; `.some(nil)` when Granola has none now.
+        var notes: MeetingNotes??
+        /// Set to replace the transcript, empty when Granola has none now.
         var transcript: [TranscriptSegment]?
         var replacesContent: Bool { notes != nil || transcript != nil }
     }
@@ -524,11 +534,13 @@ public enum GranolaImport {
         let last = old.importBaseline
         var refresh = Refresh(old: old, meta: old)
         refresh.meta.importBaseline = theirs
-        if let notes, here.notes != theirs.notes, here.notes == last?.notes {
-            refresh.notes = notes
+        // Granola's version, removals included, so the new baseline always
+        // describes a part that is either Granola's or the user's.
+        if here.notes != theirs.notes, here.notes == last?.notes {
+            refresh.notes = .some(notes)
             refresh.meta.title = meeting.title
         }
-        if !transcript.isEmpty, here.transcript != theirs.transcript, here.transcript == last?.transcript {
+        if here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript
         }
         return refresh
@@ -569,6 +581,14 @@ extension MeetingStore {
             (try? Data(contentsOf: deletedImportsURL)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
         }
         set { saveDeletedImports(newValue) }
+    }
+
+    /// Granola removed what the notes came from.
+    func removeNotes(id: MeetingID) throws {
+        let url = try requiredFolder(id).appendingPathComponent("notes.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+        Self.notifyChanged(id)
     }
 
     func saveDeletedImports(_ ids: Set<String>, fromSync: Bool = false) {

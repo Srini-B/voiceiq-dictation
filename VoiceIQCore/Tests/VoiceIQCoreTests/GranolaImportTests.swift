@@ -166,6 +166,16 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(third.updated.map(\.id), [hiring])
         _ = await GranolaImport.run(third, store: store)
         XCTAssertEqual(try store.loadNotes(id: hiring).notes, ["Two offers out"])
+
+        // A transcript removed in Granola goes here too, and one added back later still comes across.
+        export.meetings[0].transcript = ""
+        _ = await GranolaImport.run(GranolaImport.plan(export, store: store), store: store)
+        XCTAssertEqual(try store.loadTranscript(id: planning), [])
+        export.meetings[0].transcript = "Me: Back again."
+        let fifth = GranolaImport.plan(export, store: store)
+        XCTAssertEqual(fifth.updated.map(\.id), [planning])
+        _ = await GranolaImport.run(fifth, store: store)
+        XCTAssertEqual(try store.loadTranscript(id: planning).map(\.text), ["Back again."])
     }
 
     /// Imported before baselines were kept: a part that differs from the
@@ -181,9 +191,11 @@ final class GranolaImportTests: XCTestCase {
         export.meetings[0].summary = "Changed in Granola."
         let plan = GranolaImport.plan(export, store: store)
         XCTAssertTrue(plan.updated.isEmpty)
+        XCTAssertTrue(plan.recordsBaselines, "the import must be able to run to save the baseline")
         _ = await GranolaImport.run(plan, store: store)
         XCTAssertEqual(try store.loadNotes(id: planning).summary, "Quarterly planning for the Atlas launch.")
         XCTAssertNotNil(store.list().first { $0.id == planning }?.importBaseline)
+        XCTAssertFalse(GranolaImport.plan(export, store: store).recordsBaselines)
     }
 
     /// A row without a document id is known by when it was created, so a

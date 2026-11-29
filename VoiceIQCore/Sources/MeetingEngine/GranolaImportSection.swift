@@ -87,7 +87,7 @@ public struct GranolaImportSection<Header: View>: View {
             Button(action(plan)) { run(plan) }
                 .buttonStyle(.borderedProminent)
                 .tint(VQ.Colors.accentFill)
-                .disabled(plan.new.isEmpty && plan.updated.isEmpty)
+                .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
         }
     }
 
@@ -97,7 +97,7 @@ public struct GranolaImportSection<Header: View>: View {
 
     private func action(_ plan: GranolaImportPlan) -> String {
         switch (plan.new.count, plan.updated.count) {
-        case (0, 0): return "Nothing to import"
+        case (0, 0): return plan.recordsBaselines ? "Done" : "Nothing to import"
         case (let new, 0): return "Import \(meetings(new))"
         case (0, let updated): return "Update \(meetings(updated))"
         case (let new, let updated): return "Import \(new), update \(updated)"

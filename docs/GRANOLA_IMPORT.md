@@ -18,7 +18,9 @@ account export. The import needs no Granola login and no audio.
 The preview shows how many meetings the export holds, how many are new (with
 their date range and titles), how many changed in Granola and will be
 updated, and how many will be skipped, with the reasons. The button reads
-**Import N meetings**, **Update N meetings** or **Import N, update M**. After
+**Import N meetings**, **Update N meetings** or **Import N, update M**. With
+nothing to import it reads **Nothing to import**, or **Done** when meetings
+imported by 0.8.0 still need their baseline saved (see below). After
 the import, the same section shows how many meetings were new, updated and
 skipped.
 
@@ -94,6 +96,7 @@ sections, decisions, action items, typed notes), and the transcript.
   VoiceiQ since: Granola's version replaces it. A part changed in VoiceiQ,
   such as notes written again with Redo notes or a transcript turn edited
   by hand, keeps the user's version, even when Granola changed it too.
+  A part Granola emptied (a transcript removed) is emptied here the same way.
 - **Skipped.** Nothing changed in Granola, or only parts the user changed in
   VoiceiQ. Importing the same export twice changes nothing.
 - An update never touches the title given with Rename (`userTitle`), the
