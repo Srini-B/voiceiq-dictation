@@ -167,7 +167,6 @@ struct HistoryPane: View {
                     .padding(.top, VoiceIQUI.Spacing.xs)
                     .selectionDisabled()
                     .listRowSeparator(.hidden)
-                    .accessibilityAddTraits(.isHeader)
                 // Capped shelf: attention must never bury the timeline of words.
                 let shown = showAllAttention ? attention : Array(attention.prefix(3))
                 ForEach(shown, id: \.id) { record in
@@ -215,6 +214,7 @@ struct HistoryPane: View {
             Text("Needs attention (\(attention.count))")
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Button("Discard All") {
                 confirmingDiscardAll = true
