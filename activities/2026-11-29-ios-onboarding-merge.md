@@ -9,12 +9,14 @@ never on screen; and the Try it page added nothing.
 
 What changed:
 
-- Three pages instead of three slides and five setup pages: the microphone
-  ("Talk. VoiceiQ types.", with VoiceiQ's keyboard dictating a reply),
-  adding the keyboard, and switching to it. `IntroSlides.swift` is gone.
-  The API key page went too (cyron, 2026-11-29): dictation works without a
-  key since #184, and the key lives in Settings, where #186's sync fills it.
-  The saved page moved to a new key (`mobileOnboardingPage`).
+- Four pages instead of three slides and five setup pages: the microphone
+  ("Talk. VoiceiQ types.", with VoiceiQ's keyboard dictating a reply), the
+  free on-device model, adding the keyboard, and switching to it.
+  `IntroSlides.swift` is gone. No API key page (cyron, 2026-11-29): the key
+  lives in Settings, where #186's sync fills it. The model page replaced it
+  after Codex review noted that without a key and without the model nothing
+  can transcribe, and on-device models never download by themselves. The
+  saved page moved to a new key (`mobileOnboardingPage`).
 - Titles stay on one line, shrinking to fit below the accessibility sizes.
 - `VoiceIQKeyboardDrawing` copies the real keyboard: the suggestion row's
   cursor control, Paste last and blue Dictate pill with `TalkMark`

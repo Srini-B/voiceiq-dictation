@@ -1,9 +1,11 @@
 import SwiftUI
+import VoiceIQCore
 
-/// Three pages, each one benefit and the permission behind it: the microphone
-/// (with VoiceiQ's keyboard dictating), the keyboard in Settings, and
-/// switching to it. No API key: dictation runs on the device without one, and
-/// a key goes in Settings (or arrives from the Mac through iCloud Keychain).
+/// Four pages, each one benefit and what it needs: the microphone (with
+/// VoiceiQ's keyboard dictating), the free on-device speech model, the
+/// keyboard in Settings, and switching to it. No API key: dictation runs on
+/// the device without one, and a key goes in Settings (or arrives from the
+/// Mac through iCloud Keychain, which ticks the model page by itself).
 /// Each page watches `SetupMonitor`: when what it asks for is done, it shows
 /// the check and moves on by itself; the last page stays, with its field to
 /// dictate into. The page is saved as the user
@@ -26,9 +28,10 @@ struct OnboardingView: View {
     /// covered the field the scroll view had just brought into view. The last
     /// page keeps them, since its keyboard opens by itself.
     @State private var keyboardShown = false
+    @ObservedObject private var speechModel = LocalModelStore.store(for: SettingsStore().localSpeechModel)
 
     enum Step: Int, CaseIterable {
-        case microphone, addKeyboard, switchKeyboard
+        case microphone, speech, addKeyboard, switchKeyboard
 
         /// Whether what this page asks for is done. Pages the user finishes by
         /// tapping Continue are never done on their own.
@@ -37,6 +40,9 @@ struct OnboardingView: View {
             // The Live Activities card shares the page; while it shows, the
             // page waits for Continue so the card can be read.
             case .microphone: return status.micGranted && status.liveActivitiesEnabled
+            // Something can transcribe: the on-device model downloaded, or a
+            // key that synced in from the Mac.
+            case .speech: return status.hasKey || !LocalModelSupport.isAvailable
             case .addKeyboard: return status.keyboardAdded
             // The keyboard reports in only once it has run with Full Access,
             // so one signal proves both.
@@ -58,6 +64,8 @@ struct OnboardingView: View {
             keyboardShown = false
         }
         .onAppear { setup.refresh() }
+        // A finished download makes dictation available; SetupStatus reads it.
+        .onChange(of: speechModel.state == .ready) { _, _ in setup.refresh() }
         // A page whose setup is done when the user moves forward onto it, or
         // that gets done while it shows, checks off and moves on. Back onto a
         // done page stays put, so Back is never undone. With VoiceOver the
@@ -160,6 +168,7 @@ struct OnboardingView: View {
         Group {
             switch step {
             case .microphone: MicrophonePage()
+            case .speech: SpeechPage()
             case .addKeyboard: AddKeyboardPage()
             case .switchKeyboard: SwitchKeyboardPage()
             }
@@ -186,6 +195,15 @@ struct OnboardingView: View {
                     // prompt (App Review 5.1.1(iv)); the prompt itself offers
                     // Don't Allow, and a denial gets Open Settings / Set up later.
                     Button("Continue", action: setup.requestMicrophone).buttonStyle(.primaryPill)
+                }
+            case .speech:
+                if status.hasKey {
+                    continueButton
+                } else if case .downloading = speechModel.state {
+                    // The download carries on in the background.
+                    Button("Continue", action: advance).buttonStyle(.primaryPill)
+                } else {
+                    Button("Set up later", action: advance).buttonStyle(.secondaryPill)
                 }
             case .addKeyboard:
                 if status.keyboardAdded {
@@ -329,6 +347,18 @@ private struct MicrophonePage: View {
             }
             LiveActivitiesOffCard()
         }
+    }
+}
+
+/// The free on-device model, so dictation works with no account.
+private struct SpeechPage: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            StepTitle(title: Text("Dictate for free"),
+                      detail: Text("One download and VoiceiQ works on this \(UIDevice.current.localizedModel), with no account."))
+            OnDeviceCard()
+        }
+        .cellularDownloadAlert()
     }
 }
 
