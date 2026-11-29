@@ -169,6 +169,11 @@ final class GranolaImportTests: XCTestCase {
         _ = await GranolaImport.run(third, store: store)
         XCTAssertEqual(try store.loadNotes(id: hiring).notes, ["Two offers out"])
 
+        // Ids saved for repeated turns, as Redo notes saves them, are not an edit.
+        var withIDs = try store.loadStoredTranscript(id: planning)
+        withIDs[0].savedID = withIDs[0].id
+        try store.save(transcript: withIDs, id: planning)
+
         // A transcript removed in Granola goes here too, and one added back later still comes across.
         export.meetings[0].transcript = ""
         _ = await GranolaImport.run(GranolaImport.plan(export, store: store), store: store)

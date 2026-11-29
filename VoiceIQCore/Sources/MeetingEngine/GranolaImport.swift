@@ -591,6 +591,8 @@ public enum GranolaImport {
     /// put a name on someone else. "you" is always the note's owner.
     private static func transcriptDigest(_ transcript: [TranscriptSegment], names: [String: String]) -> String {
         let names = names.filter { $0.key != MeetingSpeaker.you && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        // Ids saved for repeated turns (as Redo notes does) are not an edit; changed words are.
+        let transcript = transcript.map { segment in var segment = segment; segment.savedID = nil; return segment }
         return names.isEmpty ? digest(transcript) : digest(NamedTranscript(transcript: transcript, names: names))
     }
 
