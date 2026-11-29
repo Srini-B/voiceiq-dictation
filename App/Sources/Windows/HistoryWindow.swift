@@ -299,7 +299,7 @@ struct HistoryPane: View {
                 }
                 if let duration = record.durationSeconds {
                     Text("·")
-                    Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
+                    Text(MeetingPlaybackBar.clock(duration))
                 }
                 if let cost = costs[record.id] {
                     Text("·")

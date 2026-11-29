@@ -29,6 +29,12 @@ capsule (`meetingCapsule()`) and neither it nor the meeting pill draws the
 dot. The Mac recording card loses its red tint; the red mark beside
 "Recording" stays.
 
+**Follow-ups from #182.** The playback bar now draws `meetingCapsule()`, so
+the live and played capsules share one definition. Recording lengths in the
+History list, the dictation meta line and the iPhone duration chip use the
+player's `MeetingPlaybackBar.clock` (rounds down), so a 24.8 s dictation
+reads 0:24 everywhere instead of 0:25 in the list and 0:24 in the player.
+
 **Meeting player.** The same report said the redesigned meeting page showed
 only a Play icon. Main already shows the playback bar under the header; the
 redesign preview he saw was captured before that bar reached the branch. No

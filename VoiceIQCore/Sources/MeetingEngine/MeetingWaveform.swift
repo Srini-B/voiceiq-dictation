@@ -347,12 +347,7 @@ public struct MeetingPlaybackBar: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(height: 48)
-        // A floating capsule: surface (raised in dark), hairline ring, the one shadow.
-        .background {
-            Capsule().fill(VQ.Colors.surface)
-                .overlay(Capsule().strokeBorder(VQ.Colors.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
-        }
+        .meetingCapsule()
         .task(id: audio.source) {
             loudness = nil
             guard let source = audio.source else { return }
@@ -471,7 +466,8 @@ public struct MeetingPlaybackBar: View {
         loudness?.bars(count) ?? Array(repeating: WaveBar(you: 0, call: nil), count: count)
     }
 
-    /// "0:07", "12:40", "1:02:05".
+    /// "0:07", "12:40", "1:02:05", rounded down. Every recording length uses it,
+    /// so a list, a meta line and the player never disagree by a second.
     public static func clock(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds))
         let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)

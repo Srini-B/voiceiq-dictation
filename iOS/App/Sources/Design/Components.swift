@@ -321,7 +321,7 @@ struct DurationChip: View {
     let seconds: Double
 
     var body: some View {
-        Label(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)), systemImage: "waveform")
+        Label(MeetingPlaybackBar.clock(seconds), systemImage: "waveform")
             .labelStyle(.titleAndIcon)
             .font(Theme.Fonts.flex(12.5, weight: 500, style: .caption1).monospacedDigit())
             .foregroundStyle(Theme.Colors.inkSecondary)

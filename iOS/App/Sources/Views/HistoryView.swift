@@ -103,7 +103,7 @@ struct HistoryDetail: View {
         var parts = [record.startedAt.formatted(date: .abbreviated, time: .shortened)]
         if let app = AppNames.name(for: record) { parts.append(app) }
         if let seconds = record.durationSeconds, seconds > 0 {
-            parts.append(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
+            parts.append(MeetingPlaybackBar.clock(seconds))
         }
         return parts.joined(separator: " · ")
     }
