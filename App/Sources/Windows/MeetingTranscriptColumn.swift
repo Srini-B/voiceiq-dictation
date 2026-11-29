@@ -172,7 +172,7 @@ struct MeetingTranscriptColumn: View {
             ]))
             if let start = first.start {
                 out.append(NSAttributedString(string: "  " + MeetingNotesPrompt.clock(start), attributes: [
-                    .font: time, .foregroundColor: NSVQ.Colors.mutedLabelColor, .paragraphStyle: head, Self.segmentKey: first.id,
+                    .font: time, .foregroundColor: NSColor(VQ.Colors.muted), .paragraphStyle: head, Self.segmentKey: first.id,
                 ]))
             }
             out.append(NSAttributedString(string: "\n", attributes: [.font: nameFont, .paragraphStyle: head, Self.segmentKey: first.id]))
@@ -189,7 +189,7 @@ struct MeetingTranscriptColumn: View {
                     ]))
                 }
                 words.append(NSAttributedString(string: segment.text + "\n", attributes: [
-                    .font: body, .foregroundColor: entry.aside ? NSVQ.Colors.mutedLabelColor : NSColor.labelColor,
+                    .font: body, .foregroundColor: entry.aside ? NSColor(VQ.Colors.muted) : NSColor.labelColor,
                     .paragraphStyle: style, Self.segmentKey: segment.id,
                 ]))
                 highlight(words)
