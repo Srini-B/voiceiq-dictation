@@ -49,6 +49,12 @@ and line. They differ in what they're fed:
   under a fifth of the height (about −51 dBFS, `VQWave.silence`) is drawn
   as a 3 pt nub in `VQ.Colors.faint`; louder windows are accent bars at
   least a fifth of the height.
+- A slot with no level yet draws as silence, so the waveform spans its
+  width from the first frame instead of growing in from the right.
+- Under Reduce Motion, where every bar stands at the latest level, the
+  keyboard takes a new level at most twice a second, as the Mac pill does.
+  The recording strip keeps Cancel left and Stop right in right-to-left
+  languages.
 - Keyboard: 5 pt above and below the waveform in the row (4 pt in
   landscape), the shared levels checked 30 times a second instead of every
   0.06 s so the bars step left evenly every 100 ms, and the time in medium

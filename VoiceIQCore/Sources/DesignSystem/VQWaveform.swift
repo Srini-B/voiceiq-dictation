@@ -71,9 +71,13 @@ private struct CentredBars: Shape {
         let width = VQWave.barWidth
         // Whole points, so a bar's edges stay crisp wherever the row ends.
         let right = rect.maxX.rounded(.down)
-        for (age, level) in levels.reversed().enumerated() {
+        // Every slot to the left edge: one with no level yet is silence, so
+        // the waveform spans its width from the first frame, as the meeting's line does.
+        let newest = levels.reversed() as [Float]
+        for age in 0... {
             let x = right - width - CGFloat(age) * VQWave.pitch
             guard x >= rect.minX else { break }
+            let level = age < newest.count ? newest[age] : 0
             guard (level < VQWave.silence) == silent else { continue }
             let height = silent ? width : max(width, rect.height * CGFloat(min(level, 1)))
             path.addRoundedRect(in: CGRect(x: x, y: rect.midY - height / 2, width: width, height: height),
@@ -82,3 +86,7 @@ private struct CentredBars: Shape {
         return path
     }
 }
+
+/// The view's name before it was centred. PR #179 renames its one call and
+/// deletes this when it merges main.
+public typealias OneSidedLiveWaveform = LiveDictationWaveform
