@@ -21,7 +21,7 @@ esac
 [[ "$(uname -s)" == Darwin ]] || { echo "error: this installs the macOS build of asc" >&2; exit 1; }
 
 dir="${1:-$HOME/.local/bin}"
-if echo "$sha256  $dir/asc" | shasum -a 256 -c - >/dev/null 2>&1; then
+if [[ -x "$dir/asc" ]] && echo "$sha256  $dir/asc" | shasum -a 256 -c - >/dev/null 2>&1; then
   echo "✓ asc $ASC_VERSION is already in $dir"
   exit 0
 fi

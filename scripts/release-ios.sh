@@ -16,8 +16,9 @@
 # Steps: preflight → scripts/test.sh → build number → scripts/archive-ios.sh →
 # verify signatures → upload → wait for processing → What to Test → public
 # group and Beta App Review. The "VoiceiQ Internal" TestFlight group has
-# automatic distribution and picks the build up; the external "VoiceiQ Public"
-# group (public link) gets it once Beta App Review approves it. See
+# automatic distribution and picks the build up. Once TESTFLIGHT_PUBLIC is 1,
+# the external "VoiceiQ Public" group (public link) gets it after Beta App
+# Review approves it. See
 # docs/RELEASING.md "iPhone (TestFlight)".
 
 set -euo pipefail

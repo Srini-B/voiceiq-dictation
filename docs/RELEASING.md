@@ -230,7 +230,8 @@ distribution, so a processed build reaches its testers without another step.
 Once `TESTFLIGHT_PUBLIC` in the script is `1` (it ships as `0`), the script
 then adds the build to the external group "VoiceiQ Public", whose public link
 anyone can join, and submits it for Beta App Review; its testers get the
-build once Apple approves it ([Public TestFlight group](#public-testflight-group)).
+build once Apple approves it
+([Public TestFlight group](#public-testflight-group)).
 
 ```bash
 ./scripts/release-ios.sh                 # upload with asc (default)
@@ -260,10 +261,10 @@ The script performs this sequence:
 6. Uploads with `asc publish testflight --upload-only --wait` and sets What to
    Test from `TEST_NOTES_FILE`.
 7. When `TESTFLIGHT_PUBLIC` is `1`, runs `asc publish testflight --build-number
-   BUILD --group "VoiceiQ Public" --submit --confirm`, which adds the build to the external group and submits
-   it for Beta App Review. A failure here is reported (a GitHub error
-   annotation in CI) but does not fail the release, because the build is
-   already on "VoiceiQ Internal". With `UPLOAD=xcode` the script runs
+   BUILD --group "VoiceiQ Public" --submit --confirm`, which adds the build to
+   the external group and submits it for Beta App Review. A failure here is
+   reported (a GitHub error annotation in CI) but does not fail the release,
+   because the build is already on "VoiceiQ Internal". With `UPLOAD=xcode` the script runs
    `xcodebuild -exportArchive` with the `upload` destination instead of
    steps 6 and 7, and the build goes to "VoiceiQ Internal" only.
 
@@ -360,7 +361,8 @@ needs is listed in [IOS.md](IOS.md#apple-developer-setup).
    Full Access, dictate in two apps (the second without a bounce), end the
    session from the Dynamic Island, and record a short meeting.
 2. When `TESTFLIGHT_PUBLIC` is `1`, check that the build reached "VoiceiQ
-   Public" and its Beta App Review state: `asc testflight review submissions list --build-id BUILD_ID`.
+   Public" and its Beta App Review state:
+   `asc testflight review submissions list --build-id BUILD_ID`.
 
 ### Public TestFlight group
 

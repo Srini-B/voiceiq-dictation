@@ -27,7 +27,7 @@ KEY_DIR="$HOME/.asc/keys"
 "$(dirname "$0")/install-asc.sh" "$HOME/.local/bin"
 [[ "$(command -v asc)" == "$HOME/.local/bin/asc" ]] || {
   echo "error: ~/.local/bin/asc is not the first asc on PATH (found: $(command -v asc || echo none))." >&2
-  echo "Put ~/.local/bin first on PATH, or remove the other one (brew uninstall asc)." >&2
+  echo "Put ~/.local/bin first on PATH." >&2
   exit 1
 }
 asc telemetry disable >/dev/null
