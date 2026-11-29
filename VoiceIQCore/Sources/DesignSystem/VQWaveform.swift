@@ -10,6 +10,8 @@ public enum VQWave {
     /// Dictation bars under this height, 0 to 1 (about −51 dBFS on the scale
     /// below), are silence: a faint nub, not an accent bar, at every size.
     public static let silence: Float = 0.2
+    /// Silence's dot, smaller than a bar so a quiet row reads as rest.
+    public static let idleDot: CGFloat = 2
 
     /// A live bar's height, 0 to 1, for a buffer's RMS: the live meeting
     /// waveform's scale. −60 dBFS and quieter is a nub and −15 fills, so
@@ -43,7 +45,14 @@ public struct LiveDictationWaveform: View {
     public var body: some View {
         let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
         ZStack {
-            CentredBars(heights: shown, silent: true).fill(VQ.Colors.faint)
+            // Silence: small soft dots that fade out toward both ends, so an
+            // idle waveform reads as a calm, deliberate row rather than a
+            // dotted rule (the Mac pill's weakest state).
+            CentredBars(heights: shown, silent: true)
+                .fill(VQ.Colors.faint.opacity(0.8))
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
+                                             .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+                                     startPoint: .leading, endPoint: .trailing))
             CentredBars(heights: shown, silent: false).fill(VQ.Colors.accent)
         }
         // Time runs left to right in every language, as the bars are drawn.
@@ -74,9 +83,15 @@ private struct CentredBars: Shape {
             guard x >= rect.minX else { break }
             let share = age < newest.count ? newest[age] : 0
             guard (share < VQWave.silence) == silent else { continue }
-            let height = silent ? width : max(width, rect.height * CGFloat(min(share, 1)))
-            // Top on a whole point: a 3 pt nub centred in an even frame sat on
-            // a half point and blurred at 3x.
+            if silent {
+                // A 2 pt dot centred in the 3 pt slot.
+                let dot = VQWave.idleDot
+                path.addEllipse(in: CGRect(x: x + (width - dot) / 2, y: (rect.midY - dot / 2).rounded(), width: dot, height: dot))
+                continue
+            }
+            let height = max(width, rect.height * CGFloat(min(share, 1)))
+            // Top on a whole point: centred in an even frame it sat on a
+            // half point and blurred at 3x.
             path.addRoundedRect(in: CGRect(x: x, y: (rect.midY - height / 2).rounded(), width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
