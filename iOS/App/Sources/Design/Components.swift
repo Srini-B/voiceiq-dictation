@@ -399,7 +399,7 @@ struct TalkKey: View {
         Button(action: action) {
             ZStack {
                 RoundedRectangle(cornerRadius: VQ.Radius.talkKey, style: .continuous)
-                    .fill(recording ? Theme.Colors.recording : Theme.Colors.accent)
+                    .fill(recording ? VQ.Colors.recordFill : Theme.Colors.accent)
                 if recording {
                     RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white).frame(width: 18, height: 18)
                 } else {
