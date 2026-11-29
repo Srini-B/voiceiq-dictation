@@ -147,8 +147,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written),
                                                        before: context.focusedField?.surroundingText?.before ?? "", transcript: raw)
-            let text = EmailLayout.apply(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
-                                         customRules: settings.customWritingRules)
+            let numbered = ValidationGate.restoringListNumber(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                              before: context.focusedField?.surroundingText?.before ?? "",
+                                                              transcript: raw)
+            let text = EmailLayout.apply(numbered, customRules: settings.customWritingRules)
             // "" is the writer's no-speech answer; an answer that was only
             // artifacts ("CLEAN:") is a writer failure, tidied below.
             if text.isEmpty {

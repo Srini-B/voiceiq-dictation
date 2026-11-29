@@ -149,7 +149,7 @@ def dictation_text(raw: str) -> str | None:
     # As PromptV1.dictationAnswer: the joined stream can carry unflagged
     # working before the answer, so the answer is the last answer
     # object that ends the reply.
-    for start in reversed([m.start() for m in re.finditer(r'\{\s*"(?:text|start)"\s*:', body)]):
+    for start in reversed([m.start() for m in re.finditer(r'\{\s*"text"\s*:', body)]):
         try:
             value = json.loads(body[start:])
         except ValueError:

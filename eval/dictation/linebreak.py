@@ -17,13 +17,12 @@ break is accepted. The report lists every miss; --packet prints the cases for
 the judge (Claude Fable 5.2), who scores the field text itself.
 
 Usage:
-  linebreak.py LABEL [--rounds 3] [--model gpt-6-luna] [--promptdump PATH] [--schema app|text] [--prompt-from PATH]
+  linebreak.py LABEL [--rounds 3] [--model gpt-6-luna] [--promptdump PATH] [--prompt-from PATH]
   linebreak.py LABEL --report            # scores results/LABEL.linebreak.json again
   linebreak.py LABEL --packet            # JSON lines for the judge
   linebreak.py LABEL --judge FILE        # the judge's {key: score} beside the placement score
---schema text --prompt-from MAIN_PROMPTDUMP sends main's prompt and answer
-schema (no "start"), to compare; the reply is still read and fitted by this
-build. Needs ASSEMBLYAI_API_KEY.
+--prompt-from MAIN_PROMPTDUMP sends main's prompt, to compare; the reply is
+still read and fitted by this build. Needs ASSEMBLYAI_API_KEY.
 """
 import argparse
 import concurrent.futures
@@ -33,11 +32,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from writer import SCHEMA, call
+from writer import call
 
 HERE = Path(__file__).parent
-TEXT_ONLY = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"],
-             "additionalProperties": False}
 
 
 def started(case: dict, inserted: str) -> str:
@@ -76,11 +73,9 @@ def run(case: dict, round_: int, args) -> dict:
                "screenText": ["\n".join(filter(None, [case["window"], case["before"], case["after"]]))]}
     prompt = subprocess.run([args.prompt_from or args.promptdump], input=json.dumps(request).encode(), capture_output=True,
                             check=True).stdout.decode()
-    schema = SCHEMA if args.schema == "app" else TEXT_ONLY
     for attempt in range(6):
         try:
-            _, seconds, usage = call(prompt, args.model, "none" if args.model.startswith("gpt-6") else None,
-                                     "gateway", schema=schema)
+            _, seconds, usage = call(prompt, args.model, "none" if args.model.startswith("gpt-6") else None, "gateway")
             break
         except RuntimeError as error:  # the gateway's per-minute limit, after writer.call's own retries
             if not str(error).startswith("429") or attempt == 5:
@@ -135,7 +130,6 @@ def main() -> None:
     ap.add_argument("label")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--model", default="gpt-6-luna")
-    ap.add_argument("--schema", choices=["app", "text"], default="app")
     ap.add_argument("--promptdump", default=str(HERE.parent / "promptdump" / "promptdump"))
     ap.add_argument("--prompt-from", help="another build's promptdump for the prompt only, such as main's")
     ap.add_argument("--report", action="store_true")

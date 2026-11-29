@@ -31,7 +31,8 @@ public enum LineStart: String, CaseIterable, Sendable {
 }
 
 /// What a line break does in a field, for whether a dictation may start a
-/// new line there. Unknown (nil) gets only the layout's own breaks.
+/// new line there. Unknown (nil) gets only the layout's own breaks (the
+/// next item of a list), as before VoiceiQ told fields apart.
 public enum FieldKind: String, Codable, Sendable {
     /// One line only (a search box, a subject, an address): never a line
     /// break before the dictation.
@@ -39,8 +40,8 @@ public enum FieldKind: String, Codable, Sendable {
     /// A code editor or a terminal: a new line would leave a comment's
     /// marker behind or run a command, so none goes in before the dictation.
     case code
-    /// A chat composer, where Return sends: only the layout's own breaks
-    /// (the next item of a list), never one the writing model asks for.
+    /// A chat composer, where Return sends: no line break before the
+    /// dictation.
     case chat
     /// A document, a note or a mail body: the dictation may start a new line
     /// or paragraph.
@@ -58,9 +59,6 @@ public enum FieldKind: String, Codable, Sendable {
             || host.map { host in Self.chatPages.contains { host == $0 || host.hasSuffix("." + $0) } } == true
         return chat ? .chat : self
     }
-
-    /// Whether the layout's own line breaks (a list's next item) go in.
-    var takesLayoutBreaks: Bool { self == .chat || self == .document }
 
     /// Mac and iPhone apps where Return sends a message.
     static let chatApps: Set<String> = [
@@ -97,7 +95,7 @@ public enum FieldKind: String, Codable, Sendable {
 /// follows a finished list goes after a blank line; anything that continues
 /// the line before it gets a space. The writing model shapes the text; this
 /// decides the gap, so it holds on every insert path whatever the model did.
-enum FieldLayout {
+public enum FieldLayout {
     enum Line: Equatable {
         case listItem, quote, tableRow, heading, prose, blank
     }
@@ -129,48 +127,56 @@ enum FieldLayout {
 
     /// What goes between the text before the cursor and the dictation: "",
     /// " ", a line break, or a blank line. The layout's own break comes
-    /// first; a break the writing model `asked` for goes in only where
-    /// `askedGap` allows it, in a field known to be a document. A field of
-    /// one line, a code editor and a terminal get no line break at all.
+    /// first, in a document or a field of unknown kind; a field of one line,
+    /// a chat where Return sends, a code editor and a terminal get no line
+    /// break at all. In a document, `startGap` may then start the
+    /// dictation on a new line or paragraph.
     static func leadingGap(before: String, after: String, text: String, asked: LineStart, kind: FieldKind?) -> String {
         let gap = layoutGap(before: before, text: text)
         if gap.contains(where: \.isNewline) {
-            guard let kind, !kind.takesLayoutBreaks else { return gap }
+            guard kind != nil, kind != .document else { return gap }
             return SurroundingText.needsSpace(after: before, and: text.first) ? " " : ""
         }
-        guard asked != .sameLine, kind == .document else { return gap }
-        return askedGap(before: before, after: after, text: text, asked: asked) ?? gap
+        guard kind == .document else { return gap }
+        return startGap(before: before, after: after, text: text, asked: asked) ?? gap
     }
 
-    /// The line break the writing model asked for, where one may go: the
-    /// cursor ends a line of prose, with nothing after it on that line, and
-    /// the dictation starts with a capital, a digit or a mark, not a
-    /// lowercase continuation. After a finished sentence, a lead-in
-    /// ("Agenda:"), a greeting ("Hi Priya,") or a sign-off ("Thanks,") it
-    /// is the break asked for, a paragraph spaced like the field's; after a
-    /// title (the field's one line) or an entry of a list without markers
-    /// ("Passport" under "Charger"), one line break. Nil anywhere else, such
-    /// as after a line that stops mid-sentence, and after a comment line,
-    /// which the new line would not be part of.
-    private static func askedGap(before: String, after: String, text: String, asked: LineStart) -> String? {
+    /// Where a dictation in a document starts a new line or paragraph. Only
+    /// where the cursor ends a line of prose, with nothing after it on that
+    /// line, and the dictation does not start lowercase; never after a
+    /// comment line, which the new line would not be part of. Whatever the
+    /// writing model `asked`: the body after a greeting that opens the field
+    /// ("Hi Priya,") and a sign-off ("Thanks, Arun") after the body go after
+    /// a blank line, and the name under a sign-off line ("Thanks,") on the
+    /// next line. Where the model asked for a break: after a finished
+    /// sentence or a lead-in ("Agenda:"), the break asked for; after a title
+    /// (the field's one line) or an entry of a list without markers
+    /// ("Passport" under "Charger"), one line break. A paragraph is a blank
+    /// line, or one line break in a field whose paragraphs are single lines.
+    private static func startGap(before: String, after: String, text: String, asked: LineStart) -> String? {
         guard let next = text.first, !next.isLowercase,
               after.drop(while: { $0 == " " || $0 == "\t" }).first.map(\.isNewline) ?? true else { return nil }
         let field = String(before.reversed().drop { $0 == " " || $0 == "\t" }.reversed())
-        let fieldLines = lines(field)
-        guard let previous = field.last, !previous.isNewline,
-              let line = fieldLines.last?.drop(while: { $0 == " " || $0 == "\t" }),
+        let fieldLines = lines(field).map { $0.drop { $0 == " " || $0 == "\t" } }
+        guard let previous = field.last, !previous.isNewline, let line = fieldLines.last,
               kind(of: line) == .prose, !commentMarkers.contains(where: line.hasPrefix) else { return nil }
-        let words = line.split(separator: " ")
-        let greeting = previous == "," && words.count <= 4
-            && words.first.map { greetings.contains($0.lowercased().trimmingCharacters(in: .punctuationCharacters)) } == true
-        if endsSentence(line) || previous == ":" || greeting {
-            // A field whose paragraphs are single lines gets no blank line.
-            let paragraph = field.contains("\n") && !field.contains("\n\n") ? "\n" : "\n\n"
-            return asked == .newLine ? "\n" : paragraph
-        }
-        let earlier = fieldLines.dropLast().last?.drop(while: { $0 == " " || $0 == "\t" })
-        let listed = earlier.map { isEntry($0) || $0.hasSuffix(":") } ?? true
+        let paragraph = field.contains("\n") && !field.contains("\n\n") ? "\n" : "\n\n"
+        let earlier = fieldLines.dropLast().last { !$0.isEmpty }
+        let opensParagraph = fieldLines.dropLast().last.map(\.isEmpty) ?? true
+        if previous == ",", earlier == nil, startsWith(line, greetings, within: 4) { return asked == .newLine ? "\n" : paragraph }
+        if previous == ",", earlier != nil, opensParagraph, startsWith(line, signOffs, within: 3) { return "\n" }
+        if endsSentence(line), earlier != nil || field.count > 40, isSignOff(text) { return paragraph }
+        guard asked != .sameLine else { return nil }
+        if endsSentence(line) || previous == ":" { return asked == .newLine ? "\n" : paragraph }
+        let listed = fieldLines.dropLast().last.map { isEntry($0) || $0.hasSuffix(":") } ?? true
         return isEntry(line) && listed ? "\n" : nil
+    }
+
+    /// Whether `line` has at most `count` words and starts with one of `words`.
+    private static func startsWith(_ line: Substring, _ words: Set<String>, within count: Int) -> Bool {
+        let split = line.split(separator: " ")
+        return split.count <= count
+            && split.first.map { words.contains($0.lowercased().trimmingCharacters(in: .punctuationCharacters)) } == true
     }
 
     /// A short line that starts with a capital and ends without a mark or a
@@ -183,11 +189,16 @@ enum FieldLayout {
         return !SurroundingText.midSentenceWords.contains(lastWord) || words.count == 1
     }
 
+    /// A mail's sign-off on its own: "Thanks, Arun.", "Best regards,\nMeera", "Cheers!".
+    public static func isSignOff(_ text: String) -> Bool {
+        text.range(of: signOff, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static let signOff = #"^(?:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)[,.!]?(?:\s+[\p{L}.'’-]+){0,3}[.!]?$"#
     private static let commentMarkers = ["//", "/*", "*", "#", "--", ";", "%", "<!--"]
-    /// First words of a greeting or a sign-off line.
-    private static let greetings: Set<String> = [
-        "hi", "hello", "hey", "dear", "greetings", "good", "hiya", "namaste", "vanakkam",
-        "thanks", "thank", "regards", "best", "cheers", "sincerely", "warm", "warmly", "kind", "yours", "love",
+    private static let greetings: Set<String> = ["hi", "hello", "hey", "dear", "greetings", "good", "hiya", "namaste", "vanakkam"]
+    private static let signOffs: Set<String> = [
+        "thanks", "thank", "regards", "best", "cheers", "sincerely", "warm", "warmly", "kind", "yours", "love", "many",
     ]
 
     /// The layout's own gap, from the lines before the cursor and the dictation's first line.

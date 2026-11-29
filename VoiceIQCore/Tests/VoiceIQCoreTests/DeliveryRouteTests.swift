@@ -255,18 +255,23 @@ final class DeliveryRouteTests: XCTestCase {
                        "\n\nThis is a separate paragraph.")
     }
 
-    /// A written text that starts with the line break the writing model
-    /// asked for starts a new line or paragraph only in a document, at the
-    /// end of a finished line, a greeting, a title or a list's entry; in a
-    /// chat, a code editor, a one-line field, mid-sentence or mid-line it
-    /// goes on the same line, and without a readable field it goes in
-    /// without the break.
+    /// In a document, a mail's body after its greeting and its sign-off go
+    /// after a blank line whatever the writing model asked; a line break it
+    /// asked for goes in at the end of a finished line, a title or a list's
+    /// entry. In a chat, a code editor, a one-line field, mid-sentence or
+    /// mid-line the text goes on the same line, and without a readable field
+    /// it goes in without the break.
     func testAWrittenTextStartsANewLineOnlyWhereTheFieldTakesIt() {
         func fit(_ before: String, _ text: String, after: String = "", _ kind: FieldKind? = .document) -> String {
             SurroundingText(before: before, after: after, kind: kind).fitted(text)
         }
         XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck."), "\n\nThanks for the deck.")
-        XCTAssertEqual(fit("Thanks,", "\nArun"), "\nArun")
+        XCTAssertEqual(fit("Hi Priya,", "Thanks for the deck."), "\n\nThanks for the deck.")
+        XCTAssertEqual(fit("Hi Priya,\n\nThe venue is booked.", "Thanks, Arun."), "\n\nThanks, Arun.")
+        XCTAssertEqual(fit("Hi Priya,\n\nThe venue is booked.\n\nThanks,", "Arun"), "\nArun")
+        XCTAssertEqual(fit("Hi Priya,\n\nThe venue is booked.", "They need a headcount."), " They need a headcount.")
+        XCTAssertEqual(fit("Hi Priya,", "Thanks for the deck.", nil), " Thanks for the deck.")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), " - Eggs")
         XCTAssertEqual(fit("Agenda:", "\n\nBudget review"), "\n\nBudget review")
         XCTAssertEqual(fit("Vendor call", "\nThey can deliver by March."), "\nThey can deliver by March.")
         XCTAssertEqual(fit("Packing\nPassport\nCharger", "\n\nSunscreen"), "\nSunscreen")

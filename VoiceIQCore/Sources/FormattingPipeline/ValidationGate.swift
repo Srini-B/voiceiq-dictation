@@ -55,10 +55,11 @@ public enum ValidationGate {
     /// transcript, followed by a pause mark, decides it. After a finished
     /// sentence, a break stays only for a sign-off ("Thanks, Arun") or the
     /// next of a run of labelled lines ("Wednesday: ..." under
-    /// "Tuesday: ..."); anything else said there goes on the same line.
-    /// MEASURED 2026-11-29 (eval/dictation/linebreak.py, 55 cases × 3):
-    /// GPT-6 Luna asked for a new paragraph after a finished sentence that
-    /// the dictation went on from in 8 of 165 calls.
+    /// "Tuesday: ..."), or a new subject the speaker marks ("Separately,");
+    /// anything else said there goes on the same line. MEASURED 2026-11-29
+    /// (eval/dictation/linebreak.py, 55 cases × 3): without this, GPT-6 Luna
+    /// asked for a new paragraph after a finished sentence that the
+    /// dictation went on from in 8 of 165 calls; with it, 0.
     public static func checkedStart(_ start: LineStart, text: String, before: String, transcript: String) -> LineStart {
         let range = NSRange(transcript.startIndex..., in: transcript)
         if let match = spokenBreak.firstMatch(in: transcript, range: range),
@@ -71,7 +72,8 @@ public enum ValidationGate {
         guard let last = line.last(where: { !$0.isWhitespace && !closing.contains($0) }), ".!?…".contains(last)
         else { return start }
         let labelled = { (text: Substring) in text.range(of: #"^\s*[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,2}: \S"#, options: .regularExpression) != nil }
-        if text.range(of: signOff, options: [.regularExpression, .caseInsensitive]) != nil
+        if FieldLayout.isSignOff(text)
+            || text.range(of: newSubject, options: [.regularExpression, .caseInsensitive]) != nil
             || labelled(line) && labelled(Substring(text)) { return start }
         return .sameLine
     }
@@ -79,8 +81,22 @@ public enum ValidationGate {
     nonisolated(unsafe) private static let spokenBreak = try! NSRegularExpression(
         pattern: #"^\W*(?:(?:um|uh|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
 
-    /// "Thanks, Arun.", "Best regards,\nMeera", "Cheers!"
-    private static let signOff = #"^(?:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)[,.!]?(?:\s+[\p{L}.'’-]+){0,3}[.!]?$"#
+    /// A new subject the speaker marks as one: "Separately, ...".
+    private static let newSubject = #"^(?:separately|on (?:another|a different|a separate|an unrelated) note|moving on|unrelated|next steps)\b"#
+
+    /// The number of a list's next item that the writer left out: after
+    /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
+    /// is "3. Rent a car.", which the layout then puts on its own line. Only
+    /// when RAW opens with that number and a pause mark.
+    public static func restoringListNumber(_ text: String, before: String, transcript: String) -> String {
+        let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
+        guard let item = line.firstMatch(of: #/^\s*(\d{1,3})([.)]) \S/#), let number = Int(item.1),
+              let first = text.first, !first.isNumber,
+              let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;]/#),
+              (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
+        return "\(number + 1)\(item.2) " + text.prefix(1).uppercased() + text.dropFirst()
+    }
+
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number

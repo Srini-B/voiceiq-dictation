@@ -69,12 +69,13 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("[1]", before: "[1] ", transcript: "okay"), "[1]")
     }
 
-    /// The writer's answer, with "start" written before or after "text".
-    func testReadsTheAnswerInEitherFieldOrder() {
-        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"start":"new paragraph","text":"Thanks."}"#)?.start, .newParagraph)
-        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"text":"Thanks.","start":"new line"}"#)?.start, .newLine)
-        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"text":"Thanks."}"#)?.start, .sameLine)
-        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"working {"start":"same line","text":"Hi."}"#)?.text, "Hi.")
+    /// The writer asks for a new line or paragraph with the line breaks
+    /// its text opens with; the text comes back without them.
+    func testReadsWhereTheAnswerStarts() {
+        XCTAssertTrue(PromptV1.dictationAnswer(fromJSON: #"{"text":"\n\nThanks."}"#)! == ("Thanks.", .newParagraph))
+        XCTAssertTrue(PromptV1.dictationAnswer(fromJSON: #"{"text":"\nArun"}"#)! == ("Arun", .newLine))
+        XCTAssertTrue(PromptV1.dictationAnswer(fromJSON: #"{"text":"Hi.\n\nMore."}"#)! == ("Hi.\n\nMore.", .sameLine))
+        XCTAssertNil(PromptV1.dictationAnswer(fromJSON: "not an answer"))
     }
 
     /// A break the writer asks for after a finished sentence stays only for
@@ -93,6 +94,20 @@ final class ValidationGateTests: XCTestCase {
                              said: "New paragraph. The second phase starts in April."), .newParagraph)
         XCTAssertEqual(start(.sameLine, "Call the bank.", said: "Um, new line, call the bank."), .newLine)
         XCTAssertEqual(start(.sameLine, "New line of products ships today."), .sameLine)
+        XCTAssertEqual(start(.newParagraph, "Separately, the office is closed on Monday."), .newParagraph)
+    }
+
+    /// The writer left out the number of the list's next item that was said.
+    func testRestoresTheNextItemsNumber() {
+        let list = "1. Book the flights\n2. Reserve the hotel"
+        XCTAssertEqual(ValidationGate.restoringListNumber("rent a car.", before: list, transcript: "Three, rent a car."),
+                       "3. Rent a car.")
+        XCTAssertEqual(ValidationGate.restoringListNumber("Three people came.", before: list, transcript: "Three people came."),
+                       "Three people came.")
+        XCTAssertEqual(ValidationGate.restoringListNumber("Rent a car.", before: list, transcript: "Four, rent a car."),
+                       "Rent a car.")
+        XCTAssertEqual(ValidationGate.restoringListNumber("3. Rent a car.", before: list, transcript: "Three, rent a car."),
+                       "3. Rent a car.")
     }
 
     func testLeavesInternalQuotesAlone() {
