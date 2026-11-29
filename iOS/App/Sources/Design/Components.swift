@@ -151,19 +151,6 @@ struct BrandMark: View {
     }
 }
 
-/// "VoiceiQ" with the icon's headphones in the Q.
-struct Wordmark: View {
-    var height: CGFloat = 26
-
-    var body: some View {
-        Image("Wordmark")
-            .resizable()
-            .scaledToFit()
-            .frame(height: height)
-            .accessibilityLabel("VoiceiQ")
-    }
-}
-
 // MARK: - Status
 
 struct StatusChip: View {

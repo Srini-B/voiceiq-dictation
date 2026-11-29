@@ -11,12 +11,15 @@ struct PermissionsPanel: View {
             Card {
                 SetupCheckRow(symbol: "mic",
                               title: "Dictate with your voice",
-                              detail: "The microphone, used only while you dictate or record notes.",
+                              detail: status.micDenied
+                                  ? "The microphone is off. Turn it on in Settings to dictate."
+                                  : "The microphone, used only while you dictate or record notes.",
                               state: status.micGranted ? .done("Allowed") : .todo) {
                     if status.micDenied {
                         Button("Settings", action: openAppSettings).buttonStyle(.compactPrimary)
                     } else if !status.micGranted {
-                        Button("Allow", action: setup.requestMicrophone).buttonStyle(.compactPrimary)
+                        // Continue, not Allow, before the system prompt (App Review 5.1.1(iv)).
+                        Button("Continue", action: setup.requestMicrophone).buttonStyle(.compactPrimary)
                     }
                 }
             }
