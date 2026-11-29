@@ -118,7 +118,8 @@ final class OnDeviceDictationTests: XCTestCase {
         UserDefaults.standard.set("onDevice", forKey: "cleanupSource")
         XCTAssertEqual(SettingsStore().cleanupSource, CleanupSource.none)
         UserDefaults.standard.removeObject(forKey: "cleanupSource")
-        XCTAssertEqual(SettingsStore().cleanupSource, .assemblyAI)
+        // Unchosen, it follows whether a key is in use.
+        XCTAssertEqual(SettingsStore().cleanupSource, KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
     }
 
     /// Someone who had set meetings to On device is told once, on their first

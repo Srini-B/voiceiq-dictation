@@ -19,7 +19,7 @@ Settings → Dictation → Speech has these choices, each saved on its own:
 | Row | Values | Key | Default |
 | --- | --- | --- | --- |
 | Dictation | AssemblyAI, On device | `transcriptionSource` | AssemblyAI with a key stored, On device without one |
-| Writing rules | AssemblyAI, Off | `cleanupSource` | AssemblyAI |
+| Writing rules | AssemblyAI, Off | `cleanupSource` | AssemblyAI with a key in use, Off without one |
 | Tidy dictation | Sentences, Messages, Lists, As spoken | `tidyStyle` | Sentences |
 
 The second row shows only when Dictation is On device; the third only when

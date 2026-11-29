@@ -74,7 +74,9 @@ public struct SpeechSourceSection<Header: View>: View {
             // An unchosen source follows whether a key is stored.
             case "transcriptionSource": dictationSource = settings.dictationSource
             case KeychainStore.Secret.assemblyAI.settingKey:
+                // Unchosen sources follow whether a key is in use.
                 dictationSource = settings.dictationSource
+                cleanupSource = settings.cleanupSource
                 hasKey = KeychainStore.hasModelKey
             case "cleanupSource": cleanupSource = settings.cleanupSource
             case "tidyStyle": tidyStyle = settings.tidyStyle
@@ -134,7 +136,11 @@ public struct SpeechSourceSection<Header: View>: View {
 
     private var cleanupNote: String {
         switch cleanupSource {
-        case .assemblyAI: return Self.assemblyAIWrites
+        case .assemblyAI:
+            guard hasKey else {
+                return "Writing rules need your own AssemblyAI key. Without one, nothing is sent and dictations are tidied on this \(device)."
+            }
+            return Self.assemblyAIWrites
         case .none:
             let marks = tidyStyle == .asSpoken ? "" : " Say \"new line\" or \"comma\" for the mark."
             let dictation = dictationLocal
