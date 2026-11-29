@@ -1,4 +1,5 @@
 import SwiftUI
+import VoiceIQCore
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -50,6 +51,19 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShowKeyboardSetup)) { _ in
             if onboarded { showKeyboardSetup = true }
+        }
+        .task {
+            #if DEBUG && targetEnvironment(simulator)
+            guard ProcessInfo.processInfo.arguments.contains("-probeNotesKey") else { return }
+            Log.ui.notice("PROBE start hasModelKey=\(KeychainStore.hasModelKey, privacy: .public)")
+            try? await Task.sleep(for: .seconds(3)); tab = .meetings; Log.ui.notice("PROBE tab=notes")
+            try? await Task.sleep(for: .seconds(3)); tab = .home; Log.ui.notice("PROBE tab=home")
+            try? await Task.sleep(for: .seconds(3))
+            KeychainStore.recordAssemblyAIConsent()
+            let saved = KeychainStore.saveAPIKey("probe-key")
+            Log.ui.notice("PROBE saved=\(saved, privacy: .public) hasModelKey=\(KeychainStore.hasModelKey, privacy: .public)")
+            try? await Task.sleep(for: .seconds(3)); tab = .meetings; Log.ui.notice("PROBE tab=notes again")
+            #endif
         }
     }
 }

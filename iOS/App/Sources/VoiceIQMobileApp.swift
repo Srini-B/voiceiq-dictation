@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Simulator checks: a key no one agreed to here, as one synced from
         // another device arrives. Simulator only: on a device signed into
         // iCloud the key would sync to the owner's other devices.
+        if ProcessInfo.processInfo.arguments.contains("-probeNotesKey") {
+            MobileSettings.hasCompletedOnboarding = true
+            _ = KeychainStore.deleteAPIKey()
+        }
         if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey"), KeychainStore.storedAPIKey() == nil {
             KeychainStore.saveAPIKey("debug-unconsented-key")
         }

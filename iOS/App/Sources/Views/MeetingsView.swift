@@ -114,7 +114,9 @@ struct MeetingsView: View {
                 }
                 .tint(Theme.Colors.inkSecondary)
             }
-            .onAppear(perform: reload)
+            .onAppear { Log.ui.notice("PROBE notes onAppear hasKey=\(hasKey, privacy: .public)"); reload() }
+            .onDisappear { Log.ui.notice("PROBE notes onDisappear") }
+            .onChange(of: hasKey) { _, v in Log.ui.notice("PROBE notes hasKey changed to \(v, privacy: .public)") }
             .onReceive(model.meetings.$phase) { _ in reload() }
             .onReceive(model.meetings.$processing) { _ in reload() }
             .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
@@ -122,6 +124,7 @@ struct MeetingsView: View {
                 if note.object as? String == "sync" || !search.isEmpty { reload() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+                Log.ui.notice("PROBE notes onReceive object=\(String(describing: note.object), privacy: .public) hasModelKey=\(KeychainStore.hasModelKey, privacy: .public)")
                 if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
             }
             .sheet(isPresented: $addingKey) {
