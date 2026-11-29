@@ -25,6 +25,8 @@ short recording instead of 15 s.
 **Verification.** CI (package tests, Mac and iPhone builds) green. On the
 Mac mini: `swift test` 375 tests, 0 failures; signed, notarized isolated Mac
 copy and an iPhone 17 Pro Simulator, light and dark. Dictations draw
-one-sided on both, a 2.4 s dictation ramps between levels, meetings and notes
+one-sided on both (at the Mac's minimum window a 2.4 s dictation has more
+levels than bars, so blending shows only on the iPhone's slightly wider bar;
+the blending itself is covered by `RecordedAudioTests`), meetings and notes
 stay two-sided, and the no-audio state hides the pill (Mac: "Removed by
 retention policy"; iPhone: "The audio isn't on this iPhone").
