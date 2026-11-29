@@ -10,6 +10,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// reads the key.
     let model: AppModel = {
         KeychainStore.keepConsentForDeviceOnlyKey()
+        #if DEBUG
+        // Simulator checks: a key no one agreed to here, as one synced from
+        // another device arrives. A relaunch keeps consent for it, since
+        // it is device-only.
+        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
+            KeychainStore.saveAPIKey("debug-unconsented-key")
+        }
+        #endif
         return AppModel()
     }()
 

@@ -198,7 +198,13 @@ private struct KeyCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppear(perform: refresh)
+        .onAppear {
+            refresh()
+            #if DEBUG
+            // Simulator checks: the consent sheet with no working key.
+            if ProcessInfo.processInfo.arguments.contains("-previewAssemblyAIConsent") { reviewingStored = true }
+            #endif
+        }
         // A key added or removed on another device arrives through iCloud Keychain.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { refresh() }
@@ -239,16 +245,17 @@ private struct KeyCard: View {
     private func check() async {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, !checking else { return }
+        // The keyboard would hide the answer under the field.
+        focused = false
         checking = true
         defer { checking = false }
         let check = await AssemblyAIClient(apiKey: { key }).validateKey()
-        if case .rejected(let detail) = check {
-            message = detail ?? "AssemblyAI rejected that key."
+        if case .rejected = check {
+            message = "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."
             return
         }
         message = nil
         unchecked = check == .unreachable
-        focused = false
         // Replacing a key this device already agreed to use asks nothing new.
         if consented { save(key) } else { awaitingConsent = key }
     }
