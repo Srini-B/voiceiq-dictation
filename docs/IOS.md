@@ -827,7 +827,8 @@ nothing covers it, and it does not depend on the time showing. It is the
 meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
 `VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
 pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
-from a faint baseline, silence a nub, the loudest speech the row's height,
+from a faint baseline, silence a nub, the loudest speech the waveform's
+full height,
 the newest at the right beside the red dot for now, older ones scrolling
 off to the left. The DesignSystem folder (VQ tokens and the waveform) is
 compiled into the keyboard, which links only VoiceIQBridge. The app keeps the levels (`LevelBars`:
@@ -838,7 +839,8 @@ appears mid-dictation, after an app switch or after being hidden, shows the
 dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
 shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
-bar stands at the latest level. The time counts on its own 0.5 s timer.
+bar stands at the latest level (in the shared view). The time counts on its
+own 0.5 s timer.
 The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).

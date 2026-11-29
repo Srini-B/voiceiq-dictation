@@ -8,8 +8,11 @@ with no waveform and only a faint streak behind them. The keyboard code is
 the same on main (after the Mac and iPhone redesign, #151–#158) and on
 release-0.8.0; the redesign did not touch the keyboard. The strip
 (2026-11-07) put Cancel, the elapsed time and Stop in one row, with a faint
-red glow (`LevelGlow`) behind them as its only waveform. When the time was
-missing, nothing held the row open and the strip shrank to the two buttons.
+red glow (`LevelGlow`) behind them as its only waveform. Only the time held
+the row open; it shows only while the snapshot carries
+`recordingStartedAt`, and without it the strip shrank to the two buttons.
+Why the start time was missing in that dictation is not yet known; the new
+strip keeps its layout either way.
 
 cyron's rules for the keyboard: during dictation VoiceiQ's own waveform
 replaces the suggestion row, the shortcuts sit at the row's ends, the
@@ -34,9 +37,16 @@ end).
   scrolling left. Same data (`SharedStore.levelBars`), the same 0.06 s timer
   and plain shapes, which is what draws on a device.
 - The elapsed time counts on its own timer instead of `Text(timerInterval:)`.
-- The keyboard compiles the shared DesignSystem folder (VQ tokens and the
-  waveform; `VoiceIQCore/Sources/DesignSystem`, project.yml) because it links only
-  VoiceIQBridge. `KeyboardPalette.recording` is now `VQ.Colors.record`.
+- Review follow-ups (Fable 5.2): the bars get the strip's height less the
+  dot's room (no vertical padding; 25 pt on an iPhone in portrait); the
+  shared view keeps left-to-right order in every language, owns Reduce
+  Motion and hides itself from VoiceOver; its line stops where the bars do,
+  as the meeting waveform's; Cancel has the key edge shadow of the shortcut
+  it replaces. The keyboard's own accent (Dictate pill, Hex's return key)
+  stays as it was: moving it to `VQ.Colors.accent` risked losing its dark
+  value where Hex resolves the UIColor, and white on the lighter dark blue
+  falls to 2.8:1. Dark mode keeps two close blues (#5786F0 keys, #7098F5
+  waveform) until that is done with a UIKit token and `onAccent`.
 
 ## Release
 

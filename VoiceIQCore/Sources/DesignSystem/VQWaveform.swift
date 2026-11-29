@@ -1,3 +1,5 @@
+// Also compiled into the iPhone keyboard extension (project.yml), which links
+// only VoiceIQBridge: import only SwiftUI here and use only this folder's types.
 import SwiftUI
 
 /// The meeting waveform's bar geometry, shared by every VoiceiQ waveform.
@@ -15,23 +17,28 @@ public enum VQWave {
 /// faint baseline as loud as the voice was; silence is a nub. The newest
 /// level is at the right beside the red dot for now, and older ones scroll
 /// off to the left. The caller samples the levels (0 to 1, newest last) and
-/// passes new ones to redraw.
+/// passes new ones to redraw. Reduce Motion stops the scroll: every bar
+/// stands at the latest level.
 ///
 /// Plain shapes, no `Canvas`: in the iPhone keyboard a `Canvas` inside a
 /// `TimelineView` drew nothing on a device (0.6.22).
 public struct OneSidedLiveWaveform: View {
     public var levels: [Float]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(levels: [Float]) { self.levels = levels }
 
     public var body: some View {
         let dot = VQWave.nowDot
+        let shown = reduceMotion ? levels.last.map { Array(repeating: $0, count: 512) } ?? [] : levels
         ZStack(alignment: .bottomTrailing) {
+            // The line ends where the bars do, as the meeting waveform's.
             Rectangle()
                 .fill(VQ.Colors.faint.opacity(0.5))
                 .frame(height: 0.5)
+                .padding(.trailing, VQWave.nowInset)
                 .padding(.bottom, dot / 2 - 0.25)
-            OneSidedBars(levels: levels)
+            OneSidedBars(levels: shown)
                 .fill(VQ.Colors.accent)
                 .padding(.trailing, VQWave.nowInset)
                 .padding(.bottom, dot / 2 + 1)
@@ -39,6 +46,9 @@ public struct OneSidedLiveWaveform: View {
                 .fill(VQ.Colors.record)
                 .frame(width: dot, height: dot)
         }
+        // Time runs left to right in every language, as the bars are drawn.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
     }
 }
 

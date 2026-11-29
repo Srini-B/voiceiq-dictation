@@ -271,7 +271,8 @@ targets:
     sources:
       - path: iOS/Keyboard/Sources
       - path: iOS/Keyboard/Resources
-      # The shared VQ design tokens, compiled in: the keyboard links only VoiceIQBridge.
+      # The shared design system (VQ tokens, the dictation waveform), compiled in:
+      # the keyboard links only VoiceIQBridge.
       - path: VoiceIQCore/Sources/DesignSystem
       # Hex's keyboard (MIT), synced by scripts/sync-hex-keyboard.sh.
       - path: iOS/Keyboard/Hex
