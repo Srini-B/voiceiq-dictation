@@ -19,12 +19,13 @@ Dictation draws `OneSidedLiveWaveform` (PR #180, shared with the iPhone
 keyboard) from the mic level every 100 ms; the meeting pill draws the
 meeting window's split bars (`LiveWaveBars`, you above, the call below, the
 red dot for now) from `MeetingEngine.liveLevels`, which replaces its record
-mark. Processing keeps its 5-bar working animation.
+mark; muted and collapsed, it still adds a red slashed mic (Fable on #179:
+grey dots alone read like a quiet mic). Processing keeps its 5-bar working animation.
 
 **Meeting player.** The same report said the redesigned meeting page showed
 only a Play icon. Main already shows the playback bar under the header; the
 redesign preview he saw was captured before that bar reached the branch. No
 code change.
 
-**Verification.** PR #179: CI, Fable 5.2 review, signed test-mode build on
-the Mac mini (see the PR comments).
+**Verification.** PR #179: CI, Fable 5.2 review, and a signed test-mode build
+on the Mac mini, recorded in the PR.

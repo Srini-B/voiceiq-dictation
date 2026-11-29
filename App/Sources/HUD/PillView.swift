@@ -105,7 +105,7 @@ struct PillView: View {
         case .processing:
             pillSurface(collapsible: true) {
                 HStack(spacing: VoiceIQUI.Spacing.s) {
-                    WaveformView(processing: true, writing: model.writing)
+                    WaveformView(writing: model.writing)
                     if model.slow {
                         Text("Still working…")
                             .font(VoiceIQUI.TypeScale.label())

@@ -71,7 +71,7 @@ struct MeetingEndingContent: View {
 struct MeetingNotesContent: View {
     var body: some View {
         HStack(spacing: VoiceIQUI.Spacing.s) {
-            WaveformView(processing: true, tint: VQ.Colors.accent)
+            WaveformView(tint: VQ.Colors.accent)
             Text("Making notes…")
                 .font(VoiceIQUI.TypeScale.label())
                 .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
@@ -119,7 +119,7 @@ struct PillChip: View {
 
 /// Recording: the meeting window's live waveform, you above the line and the
 /// call below with the red dot for now, and on hover the elapsed time, mute,
-/// Discard and Stop. A muted mic draws as dots on your side.
+/// Discard and Stop. A muted mic draws as dots on your side and, collapsed, a red slashed mic.
 /// The timer is a `TimelineView` over the start date, so no published tick is needed.
 /// Discard asks first, in the pill; moving the pointer off the pill answers Keep.
 /// The question is laid over the recording row, which keeps its width: the
@@ -164,7 +164,13 @@ struct MeetingRecordingContent: View {
             return (you: level.mic.map { MeetingLoudness.live(rms: $0) }, call: MeetingLoudness.live(rms: level.call))
         }
         .frame(width: 96, height: 28)
-        if expanded { controls }
+        if expanded { controls } else if micMuted {
+            // Not colour alone: grey dots on your side read much like a quiet mic.
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VoiceIQUI.Colors.error)
+                .accessibilityLabel("Mic muted")
+        }
     }
 
     @ViewBuilder

@@ -15,7 +15,7 @@ enum PillState: Equatable {
     case error(String)
     /// A call was noticed; the pill offers to record it. The string names the app or site.
     case meetingPrompt(String)
-    /// A meeting is recording: timer, waveform, stop. `micMuted`: only the far side is recorded.
+    /// A meeting is recording: live waveform, and on hover timer, mute, Discard, Stop. `micMuted`: only the far side is recorded.
     case meetingRecording(since: Date, micMuted: Bool)
     /// The recorded call ended; the meeting stops at `until` unless kept.
     case meetingEnding(until: Date)
@@ -30,8 +30,6 @@ enum PillState: Equatable {
 @MainActor
 final class LevelSource {
     var value: Float = 0
-
-    static let silent = LevelSource()
 }
 
 @MainActor

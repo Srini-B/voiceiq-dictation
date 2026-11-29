@@ -214,14 +214,15 @@ public struct LiveWaveBars: View {
                 while !Task.isCancelled {
                     let level = sample()
                     let bar = WaveBar(you: level.you, call: level.call)
-                    // Reduce Motion stops the scroll: every bar stands at the latest level.
+                    // Reduce Motion stops the scroll: every bar stands at the latest level,
+                    // updated twice a second rather than ten times.
                     if reduceMotion {
                         history = Array(repeating: bar, count: 60)
                     } else {
                         history.append(bar)
                         if history.count > 120 { history.removeFirst(history.count - 120) }
                     }
-                    try? await Task.sleep(for: .milliseconds(100))
+                    try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 100))
                 }
             }
             .accessibilityHidden(true)
