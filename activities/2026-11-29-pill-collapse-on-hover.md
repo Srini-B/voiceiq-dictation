@@ -15,8 +15,9 @@ VoiceiQ is inactive, so Cancel's tooltip names ⌘Esc.
 
 **Waveform (cyron, same day).** He then asked for the meeting section's
 waveform on the pill: one-sided while dictating, double-sided for a meeting.
-Dictation draws `OneSidedLiveWaveform` (PR #180, shared with the iPhone
-keyboard) from the mic level every 100 ms; the meeting pill draws the
+Dictation draws `LiveDictationWaveform` (PRs #180 and #185, shared with the
+iPhone keyboard) from the mic's RMS every 100 ms, centred both ways with no
+line after cyron's later "no underline, make it center vertically"; the meeting pill draws the
 meeting window's split bars (`LiveWaveBars`, you above, the call below)
 from `MeetingEngine.liveLevels`, which replaces its record mark; muted and collapsed, it still adds a red slashed mic (Fable on #179:
 grey dots alone read like a quiet mic). Processing keeps its 5-bar working animation.

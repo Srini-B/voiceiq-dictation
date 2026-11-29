@@ -344,25 +344,23 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// The keyboard's recording waveform: one height per microphone level the app
-/// samples, newest last. The app keeps it, so a keyboard that appears in the
-/// middle of a dictation shows what came before instead of starting empty.
+/// The keyboard's recording waveform: one bar height (0 to 1, the meeting
+/// scale of the mic's window RMS) per 100 ms window the app samples, newest
+/// last, as the meeting waveform keeps its bars. The
+/// app keeps it, so a keyboard that appears in the middle of a dictation shows
+/// what came before instead of starting empty.
 public struct LevelBars: Sendable {
     public static let capacity = 256
     public private(set) var heights: [Float] = []
-    private var smoothed: Float = 0
 
     public init() {}
 
-    public mutating func append(_ level: Float) {
-        // A NaN would stick in `smoothed`, and `SharedStore.levelBars` traps converting it.
-        guard level.isFinite else { return }
-        let target = min(max(level, 0), 1)
-        // Fast attack, slow release: syllables jump up and fall back gently.
-        smoothed += (target - smoothed) * (target > smoothed ? 0.7 : 0.3)
-        // The level as is: `AudioLevelCurve` already puts ordinary speech in
-        // the upper half. Raising it to 1.4 here kept speech under 40%.
-        heights.append(smoothed)
+    /// Each height as is, unsmoothed, as the meeting waveform draws its own:
+    /// smoothing held the bars up between words.
+    public mutating func append(_ height: Float) {
+        // `SharedStore.levelBars` traps converting a NaN.
+        guard height.isFinite else { return }
+        heights.append(min(max(height, 0), 1))
         if heights.count > Self.capacity { heights.removeFirst(heights.count - Self.capacity) }
     }
 }

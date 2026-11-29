@@ -161,7 +161,7 @@ struct MeetingRecordingContent: View {
         }
         LiveWaveBars { [levels] in
             let level = levels() ?? (0, 0)
-            return (you: level.mic.map { MeetingLoudness.live(rms: $0) }, call: MeetingLoudness.live(rms: level.call))
+            return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
         }
         .frame(width: 104, height: 32)
         if expanded { controls } else if micMuted {

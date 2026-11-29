@@ -16,7 +16,7 @@ final class DictationCoordinatorTests: XCTestCase {
     /// Sendable by hand: each test drives it one step at a time, so its
     /// state is never touched from two places at once.
     final class FakeCapture: AudioCapturing, @unchecked Sendable {
-        var onLevel: (@Sendable (Float) -> Void)?
+        var onRMS: (@Sendable (Float) -> Void)?
         var onFirstAudio: (@Sendable () -> Void)?
         var onDeviceChange: (@Sendable (String) -> Void)?
         var onWriteFailure: (@Sendable () -> Void)?
@@ -148,7 +148,7 @@ final class DictationCoordinatorTests: XCTestCase {
         let c = makeCoordinator()
         c.handle(.begin)
         await pump()
-        capture.onLevel?(0.9) // loud speech at the moment of release
+        capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.9)) // loud speech at the moment of release
         await pump()
         c.handle(.finalize)
         await pump()
@@ -667,10 +667,10 @@ extension DictationCoordinatorTests {
         )
         c.handle(.begin)
         await pump()
-        for _ in 0..<12 { capture.onLevel?(0.005) }
-        capture.onLevel?(0.03)
+        for _ in 0..<12 { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.005)) }
+        capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.03))
         await pump()
-        capture.onLevel?(0.005)
+        capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.005))
         await pump()
         c.handle(.finalize)
         await settle()
@@ -712,10 +712,10 @@ extension DictationCoordinatorTests {
         )
         c.handle(.begin)
         await pump()
-        for _ in 0..<12 { capture.onLevel?(0.4) }
-        capture.onLevel?(0.5)
+        for _ in 0..<12 { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.4)) }
+        capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.5))
         await pump()
-        capture.onLevel?(0.0)
+        capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.0))
         await pump()
         c.handle(.finalize)
         await settle()

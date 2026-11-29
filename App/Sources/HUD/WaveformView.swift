@@ -83,22 +83,22 @@ struct WaveformView: View {
     }
 }
 
-/// Dictation's live waveform on the pill: the mic level every 100 ms, as the
-/// meeting waveform samples, drawn one-sided (`OneSidedLiveWaveform`, which
-/// also handles Reduce Motion and VoiceOver).
+/// Dictation's live waveform on the pill: the mic's RMS every 100 ms, as the
+/// meeting waveform samples, drawn centred both ways (`LiveDictationWaveform`,
+/// which also handles Reduce Motion and VoiceOver).
 struct DictationWave: View {
     let level: LevelSource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var history: [Float] = []
+    @State private var heights: [Float] = []
 
     var body: some View {
-        OneSidedLiveWaveform(levels: history)
+        LiveDictationWaveform(heights: heights)
             // Restarted when Reduce Motion changes: the loop keeps the value it began with.
             .task(id: reduceMotion) {
                 while !Task.isCancelled {
-                    history.append(level.value)
-                    if history.count > 30 { history.removeFirst(history.count - 30) }
-                    // Under Reduce Motion every bar shows the latest level, so update it calmly.
+                    heights.append(VQWave.height(rms: level.rms))
+                    if heights.count > 30 { heights.removeFirst(heights.count - 30) }
+                    // Under Reduce Motion every bar shows the latest height, so update it calmly.
                     try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 100))
                 }
             }

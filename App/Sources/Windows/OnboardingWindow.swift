@@ -291,10 +291,10 @@ private struct WelcomeScreen: View {
                 for char in Self.heardLine {
                     guard !Task.isCancelled else { return }
                     heardShown.append(char)
-                    demoLevel.value = Float.random(in: 0.35...0.8)
+                    demoLevel.rms = AudioLevelCurve.rms(fromLevel: Float.random(in: 0.35...0.8))
                     try? await Task.sleep(nanoseconds: 38_000_000)
                 }
-                demoLevel.value = 0.08
+                demoLevel.rms = AudioLevelCurve.rms(fromLevel: 0.08)
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 // "Writing": the clean line lands, correction already applied.
                 for char in Self.cleanLine {
@@ -842,7 +842,8 @@ private struct MicCheck: View {
             }
         }
         let engine = AudioCaptureEngine()
-        engine.onLevel = { value in
+        engine.onRMS = { rms in
+            let value = AudioLevelCurve.level(fromRMS: rms)
             Task { @MainActor in
                 level = value
                 meterTicks += 1
