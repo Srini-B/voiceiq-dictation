@@ -153,6 +153,9 @@ struct SettingsSyncPlan: Equatable {
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
                      remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
                      cloudSeen: Bool) -> SettingsSyncPlan {
+        // A key added to the shared list in a later build is stamped as a
+        // change the first time an install with a record sees it set; give it
+        // a baseline of its own before then if that build ships an update.
         var local = ledger?.filter { current[$0.key] != nil } ?? [:]
         for (key, value) in current {
             guard let ledger else {
@@ -173,7 +176,10 @@ struct SettingsSyncPlan: Equatable {
         }
         let baselinesMayGo = cloudSeen || !remote.isEmpty
         for (key, mine) in local where remote[key].map({ mine.updatedAt > $0.updatedAt }) ?? true {
-            guard mine.updatedAt != .distantPast || baselinesMayGo else { continue }
+            // An unset setting from before sync stays off iCloud: absent
+            // already means the default there, and taking the slot would beat
+            // another device's real choice on that device's reinstall.
+            guard mine.updatedAt != .distantPast || (baselinesMayGo && mine.value != nil) else { continue }
             upload[key] = mine
         }
         return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload)
@@ -279,7 +285,9 @@ public final class SettingsSync {
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
         // Any sign that iCloud's first download has finished: a change from
         // iCloud since this build arrived, or a value an earlier build kept
-        // there. Only an install updating from such a build has old settings
+        // there. `DictionarySync` writes before its download, so on a
+        // restored device this can open early; iCloud then drops or another
+        // device's record outlives that write. Only an install updating from such a build has old settings
         // to upload, and those builds ran `DictionarySync` for as long as
         // they were installed.
         let cloudSeen = defaults.bool(forKey: Self.cloudSeenKey)

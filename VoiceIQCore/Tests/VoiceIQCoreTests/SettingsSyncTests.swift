@@ -152,6 +152,20 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(phone.value("dictationLanguage"), .string("hi"))
     }
 
+    /// After an update, a reinstall gets back what that device had set, even
+    /// when a device without it set reconciled first.
+    func testAReinstallAfterAnUpdateGetsBackWhatThatDeviceHadSet() {
+        var mac = Device(existingInstall: true), phone = Device(["dictationLanguage": .string("hi")], existingInstall: true)
+        sync(&mac, at: 1)
+        sync(&phone, at: 2)
+        sync(&mac, at: 3)
+        XCTAssertNil(mac.value("dictationLanguage"), "an update changes nothing")
+
+        var reinstalled = Device()
+        sync(&reinstalled, at: 10)
+        XCTAssertEqual(reinstalled.value("dictationLanguage"), .string("hi"))
+    }
+
     /// A setting this device does not share (agent access, the microphone,
     /// where dictation is sent) is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {
