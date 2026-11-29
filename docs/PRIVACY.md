@@ -57,7 +57,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    by default since 2026-10-13. VoiceiQ captures the frontmost window (only
    that window, never the rest of the display) when dictation starts, and
    again each time another app, window, browser tab or chat channel has been
-   in front for half a second during that dictation. A window you stay on
+   in front for half a second during that dictation. Titles that differ
+   only in a few digits or symbols (an unread count, a progress spinner)
+   count as one page. A window you stay on
    while speaking is captured again every few seconds, in case you scrolled
    it. It reads the text on the Mac with Apple's Vision framework, keeps the
    window you dictate into and the seven you looked at last, and sends up to

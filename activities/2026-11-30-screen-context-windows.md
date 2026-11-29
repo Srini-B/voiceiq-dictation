@@ -133,9 +133,14 @@ dropped, and once a spoken word replaced by the screen's ("eu-west-2" for
 
 The runs' outputs and the scorer's files are not in the repository:
 `eval/dictation/results/` is ignored, as for the other evals. The code was
-changed after the scored runs (see "What the reviews found"). All 98
-prompts of the cases, with and without `--glance`, are byte for byte those
-of the scored build, so the scores stand for the merged code.
+changed after the scored runs (see "What the reviews found"). After the
+first review's fixes all 97 prompts of the cases (49, and 48 with
+`--glance`) were byte for byte those of the scored build. The second
+review's fixes change 8 of them: a tab of the window dictated into no
+longer repeats the lines that window shows. The cases are scored again
+before merge.
+
+RESCORE
 
 Other checks:
 - With every looked-at window swapped for an unrelated one (`--glance`),
@@ -174,7 +179,41 @@ branch, 0.8.0), p90 by linear interpolation. The bar is 3.0 s.
 | 0.8.0 (94), 26 dictations | 2308 ms | 2512 ms | 2619 ms |
 | This change at f600fff1, 26 dictations | 2304 ms | 2546 ms | 3648 ms |
 
-GATE2
+A second run measured the wait counted from key-up, at a3ffc6b0, the same
+way with 13 timed dictations a build. Times are the app's own, key-up to
+done; the harness's p90 was 2561 ms for the branch and 2495 ms for 0.8.0.
+
+| Build | p50 | p90 | max |
+| --- | --- | --- | --- |
+| 0.8.0 (94), 13 dictations | 2317 ms | 2578 ms | 2647 ms |
+| This change at a3ffc6b0, 13 dictations | 2337 ms | 2601 ms | 2784 ms |
+
+The 2784 ms had a transcript that took 1079 ms; nothing waited for the
+screen. In that run the branch's first read finished 2 min 47 s after
+launch, so only its last six dictations had screen text. Those took 2311
+to 2607 ms. After five other launches that night (three of 0.8.0, two of
+the branch at f600fff1) the first read finished after 47 to 60 s, and
+after a later launch of a3ffc6b0 after about 70 s. Both builds stop a
+read at key-up, so one launch is no evidence that the branch warms up
+later, and it is not explained. The first two dictations after launch took
+2328 and 2157 ms on the branch (2196 and 2223 ms on 0.8.0): the read that
+cost 0.3 s in the first run is now stopped.
+
+Twelve more dictations turned to a dense window (8,930 characters, read in
+826 to 853 ms) just before key-up. They took 2288 to 2641 ms. With the
+window in front 0.55 s before key-up, no read begins: half a second of
+settling and the quarter-second tick pass key-up. With it in front 0.85 s
+before, the page arrived in time in 3 of 6 and the read was stopped in the
+other 3, one of them 52 ms short. The four waits logged were 21, 42, 64
+and 105 ms, and each ended within 0.71 s of key-up. The reducer changed
+after a3ffc6b0 (which window is read, and under which title); `stop`, the
+wait and its bound did not.
+
+Six live dictations with other windows on that build took "INV-77231",
+"ZEP-4410", "Halvorsen" and "PO-55812" from the windows, and none began
+with another line's text or number. Both dictations that told what a tab
+showed before asking for something lost their opening: see "Open before
+merge".
 
 The 3648 ms was one writer call that took 2885 ms. The call started 18 ms
 after the transcript, so nothing waited for the screen. The same clip's
@@ -199,9 +238,38 @@ dictation (see below). And it wrote "Siobhan Ni FhJAOJA" for a name the
 second document showed as "Siobhan Ní Fhaoláin": the OCR's reading of the
 accented name, most likely, which is the last of the known gaps.
 
+## Open before merge
+
+A dictation that tells what a looked-at window shows and then asks for
+something, into numbered notes, loses what it told. The live clip was "Okay,
+so I just checked the invoice for Rasmussen Logistics. That's invoice 77231,
+and the ticket ZEP4410 is assigned to Oyelaran Adebayo. So please follow up
+with them before Thursday and copy the finance team on it." The signed
+build wrote only the request, or left out the first sentence, in 2 of 2.
+The same prompt outside the app, 24 calls each on GPT-6 Luna, counting
+answers without the invoice or the ticket number:
+
+| Prompt | Lost |
+| --- | --- |
+| main, the notes window only | 8 of 24 |
+| main, the two tabs read as it reads another app | 2 of 24 |
+| this change, the notes window only | 10 of 24 |
+| this change, the two tabs | 18 of 24 |
+
+So the writer drops it on main too, and the looked-at windows' names make
+it worse. In a mail draft neither build lost it (0 of 16). Four other
+dictations of that kind, into the notes and the mail draft, lost a fact
+in 1 of 64 calls here, 0 of 64 on main with one window and 3 of 64 on
+main with the tabs. Ten other wordings and orders of the names were tried
+on the live clip (other labels, the shorter introduction, the names after
+the window dictated into or in one block with it, a sentence that lists
+what was said). None reached main's rate: the best two lost the opening
+in 5 of 12 and 11 of 24 calls. Not fixed. The eval has no such case
+yet; it gets some, and the change is not merged until they are measured.
+
 ## What the reviews found
 
-Claude Fable 5.2 reviewed the change and failed it once; two review bots
+Claude Fable 5.2 reviewed the change and failed it twice; two review bots
 commented. What changed after the scored runs:
 
 - **One long window.** A window over 6,000 characters dictated into, with
@@ -236,6 +304,27 @@ commented. What changed after the scored runs:
   word counted ("page 2" in "page 20"); no score changed when that was
   fixed.
 
+The second review found four faults in those fixes:
+
+- **A title that spins.** A window whose title changed four times a second
+  or more was asked for at every tick and never read, because the title
+  had changed again by the screenshot. That included the window dictated
+  into. A title that differs from a known one only in a few digits or
+  symbols (a spinner's frame, an unread count) is now that title. This
+  replaces the rule that left such a window alone after one read.
+- **A tab passed through.** Half a second counted from when the window
+  came to the front, so the next tab was read at once. It counts from
+  when the tab did, again.
+- **The window dictated into, under another title.** It became a looked-at
+  window of itself, was read eight times in 40 s, and could fill every
+  place. Another title of that window now holds only the lines its page
+  does not show, and when there is none it is the same window still.
+- **Echo.** The guard dropped a line the speaker said again when one word
+  was heard differently or another sentence came first, a sentence that
+  only began like an earlier line, the "1." of a list the writer numbered
+  itself, and "100." for a spoken "One hundred." All stay now. The 117
+  saved answers of `echo.py` come out as before: none inserted.
+
 ## Known gaps
 
 - A said name that sounds like another name on a looked-at window can be
@@ -250,7 +339,7 @@ commented. What changed after the scored runs:
   and counts only from six letters ("Kalivani will send it" finds
   Kalaivani; a five-letter name there does not find its window). A review
   bot found that such names were not counted at all. The fix changes none
-  of the 98 prompts behind the scores above.
+  of the 97 prompts behind the scores above.
 - A looked-at window whose only said name the speech model mangled past
   its sound ("Tagh Omerchu" for Tadhg Ó Murchú) counts as unrelated and is
   left out.
@@ -260,9 +349,21 @@ commented. What changed after the scored runs:
 - A window that stays in front is read again on a schedule, and a re-read
   in progress at key-up is stopped. A scroll in the last two seconds
   before key-up can be missed.
-- A tab beside the window dictated into is a lookup. So is that window
-  itself when its title changes: it is read again, and its names go out
-  once more as a looked-at window's.
+- A tab beside the window dictated into is a lookup, and holds the lines
+  that window does not show. The window itself under a title that changed
+  in words, with text that changed too, is taken for such a tab.
+- Two pages of one window whose titles differ only in a few digits
+  ("Invoice 77231", "Invoice 77232") share a page and its place in the
+  prompt. When the window dictated into is one of them, the other is not
+  read.
+- A window whose title changes in words more than twice a second is not
+  read.
+- A view longer than 12,000 characters is held as its newest lines, so
+  reading it again can drop its top.
+- In a script other than Latin a window is sent when it shows any word
+  that was said, and a name inside a line of Chinese is not found.
+- A word of six letters or more that opens a sentence can bring in a
+  window that shows a name it sounds like ("Finally" beside "Finley").
 - The eval has no case with two tabs that share most of their lines, no
   window over 6,000 characters dictated into, and no page in a script
   other than Latin. `ScreenReadsTests` covers those rules, not a model.
@@ -284,6 +385,7 @@ commented. What changed after the scored runs:
   not at all when nothing on it was said.
 - The wait for a read in progress ends 0.7 s after key-up. With a
   transcript that arrives sooner, a dictation can wait up to the
-  difference, about a tenth of a second.
+  difference: about a tenth of a second for the 0.6 s the speech service
+  takes, more for a faster one.
 - In a script other than Latin, every word of a looked-at window is sent,
   not only names.
