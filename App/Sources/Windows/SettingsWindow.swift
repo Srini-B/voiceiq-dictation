@@ -317,7 +317,9 @@ struct PrivacyPane: View {
                 }
 
                 Section {
-                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time")
+                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time") {
+                        leaves($0, $1)
+                    }
                     leaves("Text around the cursor", "Sent with each dictation, so it fits the text already there")
                     leaves("Where you are typing", "App name, window title and browser page address, with each dictation")
                     leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by AssemblyAI")

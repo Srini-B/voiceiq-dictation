@@ -237,7 +237,7 @@ private struct WelcomeScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 WaveformView(level: demoLevel, processing: false)
                     .frame(width: 200, height: 48)
-                    .background(Capsule().fill(VoiceIQUI.Colors.surface).shadow(color: .black.opacity(0.15), radius: 10, y: 2))
+                    .background(Capsule().fill(VoiceIQUI.Colors.surface).vqFloatingShadow())
                 demoText
                     .frame(width: 420, height: 48)
                 PrimaryButton(title: "Get started", action: onNext)
@@ -939,8 +939,9 @@ private struct HowToScreen: View {
                                detail: "Types the most recent dictation again wherever the cursor is.")
                 }
                 .padding(VoiceIQUI.Spacing.m)
+                // A card: a hairline ring, no shadow (docs/design/redesign-2026-11.md).
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).fill(VoiceIQUI.Colors.surface)
-                    .shadow(color: .black.opacity(0.1), radius: 12, y: 2))
+                    .overlay(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).strokeBorder(VQ.Colors.hairline, lineWidth: 1)))
                 PrimaryButton(title: "Got it", action: onNext)
             }
         }

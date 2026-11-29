@@ -40,7 +40,7 @@ struct DictationDetail: View {
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight, grad: grad))
                         .foregroundStyle(VQ.Colors.muted)
                     if heard != nil {
-                        SegmentSwitch(selection: $showsHeard, options: [("Written", false), ("What you said", true)])
+                        SegmentSwitch(label: "Version", selection: $showsHeard, options: [("Written", false), ("What you said", true)])
                     }
                     Text(shownText)
                         .font(GTFont.flex(VQ.TypeScale.body.size + 1, weight: VQ.TypeScale.body.weight, grad: grad))

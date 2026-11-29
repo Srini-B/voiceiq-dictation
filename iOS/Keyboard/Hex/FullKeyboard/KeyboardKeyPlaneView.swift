@@ -183,7 +183,7 @@ final class KeyboardKeyPlaneView: UIView {
                 let ink: UIColor = if !returnIsEnabled {
                     palette.returnDisabledInk
                 } else if activeAction {
-                    .white
+                    palette.actionInk
                 } else {
                     palette.keyText
                 }

@@ -80,6 +80,8 @@ struct CircleButtonStyle: ButtonStyle {
 /// A two-to-four way switch: a fill capsule track with the chosen option on
 /// a canvas capsule. Replaces the system segmented picker.
 struct SegmentSwitch<Value: Hashable>: View {
+    /// What VoiceOver calls the switch, as a picker's title.
+    let label: String
     @Binding var selection: Value
     let options: [(label: String, value: Value)]
 
@@ -92,6 +94,9 @@ struct SegmentSwitch<Value: Hashable>: View {
         .padding(2)
         .background(Capsule().fill(VQ.Colors.fill))
         .fixedSize()
+        // One control for VoiceOver, named like the picker it replaces.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 
     private func segment(_ label: String, value: Value) -> some View {
@@ -99,7 +104,7 @@ struct SegmentSwitch<Value: Hashable>: View {
         return Button { selection = value } label: {
             Text(label)
                 .font(GTFont.flex(VQ.TypeScale.meta.size, weight: 500))
-                .foregroundStyle(selected ? VQ.Colors.ink : VQ.Colors.muted)
+                .foregroundStyle(selected ? VQ.Colors.ink : VQ.Colors.ink2)
                 .padding(.horizontal, VoiceIQUI.Spacing.s)
                 .frame(height: 24)
                 .background {

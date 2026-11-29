@@ -203,7 +203,7 @@ struct GuideInstruction: View {
     }
 }
 
-/// VoiceiQ's Talk key: a blue rounded square with the waveform, red with a
+/// VoiceiQ's Talk key: a blue rounded square with the talk mark, red with a
 /// stop square while it records.
 struct TalkKeyGlyph: View {
     var size: CGFloat = 44
@@ -217,7 +217,7 @@ struct TalkKeyGlyph: View {
                 if recording {
                     RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: size * 0.26, height: size * 0.26)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
+                    TalkMark(height: (size * 0.45).rounded()).foregroundStyle(Theme.Colors.onAccent)
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: recording)
@@ -252,7 +252,7 @@ private struct KeyboardMenu: View {
         .padding(6)
         .frame(width: 184, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.surface)
-            .shadow(color: .black.opacity(0.12), radius: 14, y: 6))
+            .vqFloatingShadow())
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1))
     }
 
@@ -359,7 +359,7 @@ private struct FullAccessAlert: View {
         }
         .frame(width: 236)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.surface))
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        .vqFloatingShadow()
     }
 }
 
