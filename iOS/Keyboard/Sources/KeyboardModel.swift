@@ -671,18 +671,20 @@ final class KeyboardModel: ObservableObject {
 
     /// What a line break does in the field (`FieldKind`). A keyboard can't
     /// ask whether a field takes more than one line, so only text before the
-    /// cursor with a line break in it proves a document; a return key that
-    /// submits (Go, Search, Next) or a field for an address or a code is one
-    /// line, and a Send key or a chat app sends on Return.
+    /// cursor with a line break in it proves a document. A line break the
+    /// keyboard types does what the return key does, so a return key that
+    /// submits or sends (Go, Search, Next, Send) or a field for an address
+    /// or a code is one line. A chat app's field without such a key stays
+    /// unknown: the layout's own breaks only.
     nonisolated static func fieldKind(before: String, returnKey: UIReturnKeyType?, takesProse: Bool,
                                       host: String?) -> FieldKind? {
         if !takesProse || returnKey.map(submittingReturnKeys.contains) == true { return .singleLine }
-        if returnKey == .send { return .chat }
-        return before.contains(where: \.isNewline) ? FieldKind.document.inApp(host) : nil
+        guard before.contains(where: \.isNewline), FieldKind.document.inApp(host) == .document else { return nil }
+        return .document
     }
 
     nonisolated private static let submittingReturnKeys: Set<UIReturnKeyType> = [
-        .go, .google, .join, .next, .route, .search, .yahoo, .emergencyCall, .continue,
+        .go, .google, .join, .next, .route, .search, .send, .yahoo, .emergencyCall, .continue,
     ]
 
     private func showNoticeIfNeeded() {

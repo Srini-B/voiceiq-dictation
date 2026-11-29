@@ -34,14 +34,16 @@ public enum LineStart: String, CaseIterable, Sendable {
 /// new line there. Unknown (nil) gets only the layout's own breaks (the
 /// next item of a list), as before VoiceiQ told fields apart.
 public enum FieldKind: String, Codable, Sendable {
-    /// One line only (a search box, a subject, an address): never a line
-    /// break before the dictation.
+    /// One line only (a search box, a subject, an address), or a field
+    /// where an inserted line break submits or sends (an iPhone field with
+    /// a Send key): never a line break before the dictation.
     case singleLine
     /// A code editor or a terminal: a new line would leave a comment's
     /// marker behind or run a command, so none goes in before the dictation.
     case code
-    /// A chat composer, where Return sends: no line break before the
-    /// dictation.
+    /// A chat composer on the Mac, where the Return key sends and an
+    /// inserted line break does not: the layout's own breaks only, never
+    /// the new line or paragraph the writing model asked for.
     case chat
     /// A document, a note or a mail body: the dictation may start a new line
     /// or paragraph.
@@ -55,7 +57,10 @@ public enum FieldKind: String, Codable, Sendable {
     public func inApp(_ bundleID: String?, page: String? = nil, returnSends: Bool = false) -> FieldKind {
         guard self == .document else { return self }
         if let bundleID, Self.codeApps.contains(bundleID) || bundleID.hasPrefix("com.jetbrains.") { return .code }
-        let host = page.flatMap { URL(string: $0.contains("://") ? $0 : "https://" + $0)?.host?.lowercased() }
+        let host = page.flatMap { page in
+            let hasScheme = page.hasPrefix("https://") || page.hasPrefix("http://")
+            return URL(string: hasScheme ? page : "https://" + page)?.host?.lowercased()
+        }
         let chat = returnSends || bundleID.map(Self.chatApps.contains) == true
             || host.map { host in Self.chatPages.contains { host == $0 || host.hasSuffix("." + $0) } } == true
         return chat ? .chat : self
@@ -128,14 +133,14 @@ public enum FieldLayout {
 
     /// What goes between the text before the cursor and the dictation: "",
     /// " ", a line break, or a blank line. The layout's own break comes
-    /// first, in a document or a field of unknown kind; a field of one line,
-    /// a chat where Return sends, a code editor and a terminal get no line
-    /// break at all. In a document, `startGap` may then start the
-    /// dictation on a new line or paragraph.
+    /// first, in a document, a chat or a field of unknown kind; a field of
+    /// one line, a code editor and a terminal get no line break at all. In
+    /// a document, `startGap` may then start the dictation on a new line or
+    /// paragraph.
     static func leadingGap(before: String, after: String, text: String, asked: LineStart, kind: FieldKind?) -> String {
         let gap = layoutGap(before: before, text: text)
         if gap.contains(where: \.isNewline) {
-            guard kind != nil, kind != .document else { return gap }
+            guard kind == .singleLine || kind == .code else { return gap }
             return SurroundingText.needsSpace(after: before, and: text.first) ? " " : ""
         }
         guard kind == .document else { return gap }

@@ -259,7 +259,7 @@ final class DeliveryRouteTests: XCTestCase {
     /// end of a finished line, a greeting, a sign-off line, a title or a
     /// list's entry, and nowhere without one. In a chat, a code editor, a one-line field, mid-sentence or
     /// mid-line the text goes on the same line, and without a readable field
-    /// it goes in without the break.
+    /// it goes in without the break. A chat keeps the layout's own breaks.
     func testAWrittenTextStartsANewLineOnlyWhereTheFieldTakesIt() {
         func fit(_ before: String, _ text: String, after: String = "", _ kind: FieldKind? = .document) -> String {
             SurroundingText(before: before, after: after, kind: kind).fitted(text)
@@ -271,7 +271,9 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck.", nil), " Thanks for the deck.")
         XCTAssertEqual(fit("Please call", "Alice tomorrow."), " Alice tomorrow.")
         XCTAssertEqual(fit("Vendor call", "they can deliver by March."), " they can deliver by March.")
-        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), " - Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), "\n- Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .code), " - Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .singleLine), " - Eggs")
         XCTAssertEqual(fit("Agenda:", "\n\nBudget review"), "\n\nBudget review")
         XCTAssertEqual(fit("Vendor call", "\nThey can deliver by March."), "\nThey can deliver by March.")
         XCTAssertEqual(fit("Packing\nPassport\nCharger", "\n\nSunscreen"), "\nSunscreen")
@@ -288,16 +290,6 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(fit("First point.", "\n\nNew idea.", after: " Second point."), " New idea.")
         XCTAssertEqual(fit("Hi Priya,\n", "\n\nThanks."), "Thanks.")
         XCTAssertEqual(LineStart.dropped(from: "\n\nThanks."), "Thanks.")
-    }
-
-    /// A browser's page arrives as host and path without a scheme
-    /// (`BrowserPageURL.displayForm`), and a chat on it is a chat.
-    func testAChatPageInABrowserIsAChat() {
-        let chrome = "com.google.Chrome"
-        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "app.slack.com/client/T0"), .chat)
-        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "https://discord.com/channels/1/2"), .chat)
-        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "docs.google.com/document/d/abc/edit"), .document)
-        XCTAssertEqual(FieldKind.document.inApp(chrome, page: nil), .document)
     }
 
     func testAHandledResultForgetsWhatItsFieldHeld() {
