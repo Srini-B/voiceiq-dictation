@@ -39,9 +39,9 @@ final class FieldKindTests: XCTestCase {
         XCTAssertEqual(kind("x.com/i/chat/42"), .chat)
         XCTAssertEqual(kind("x.com/compose/post"), .document)
         XCTAssertEqual(kind("www.instagram.com/direct/t/1"), .chat)
-        XCTAssertEqual(kind("discord.com/channels/@me/123"), .chat)
-        XCTAssertEqual(kind("support.discord.com/hc/en-us/requests/new"), .document)
-        XCTAssertEqual(kind("app.slack.com/docs/T0/F0"), .document)
+        // A page captured without its path (an address bar that shows only the host).
+        XCTAssertEqual(kind("app.slack.com"), .chat)
+        XCTAssertEqual(kind("www.facebook.com"), .document)
         XCTAssertEqual(kind("teams.cloud.microsoft/v2"), .chat)
         XCTAssertEqual(kind("ampcode.com/threads/T-1"), .chat)
     }

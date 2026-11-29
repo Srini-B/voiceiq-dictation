@@ -91,28 +91,32 @@ area stays unknown, with the layout's own breaks only.
   and then matches only that path and what is under it. New:
   `facebook.com/messages`, `linkedin.com/messaging`, `instagram.com/direct`,
   `x.com/messages`, `x.com/i/chat`, `mail.google.com/chat`,
-  `teams.cloud.microsoft` and `ampcode.com`. Narrowed: Slack to
-  `app.slack.com/client` and Discord to `discord.com/channels`, so a Slack
-  canvas and `support.discord.com` are documents again. X's post composer
-  stays a document, where a spoken "new paragraph" works.
+  `teams.cloud.microsoft` and `ampcode.com`. X's post composer stays a
+  document, where a spoken "new paragraph" works. Slack and Discord still
+  match by host: narrowing them to `/client` and `/channels` was tried and
+  taken back, because a page captured without its path (an address bar
+  that shows only the host) would have stopped being a chat, and nobody
+  has read what a live browser reports.
 - **Code editors.** VS Code Insiders, VSCodium and Sublime Text 3, by bundle
   ID. No chat app was added: the new chats are web pages.
 - **The mid-sentence stop guard** (`ValidationGate.continuingSentence`) no
   longer fires after "to", "that" and "will", which can end a sentence:
   "I agree with that" + ". Let's move on." keeps its full stop. The prompt
   still names those words to the writer.
-- **"Good" opens a greeting** only before morning, afternoon or evening
-  (`FieldLayout.greets`): "Good news," is not followed by a new paragraph.
+- **"Good" opens a greeting** only before morning, afternoon, evening or
+  day (`FieldLayout.greets`): "Good news," is not followed by a new
+  paragraph.
 - A stale comment on `AssemblyAIClient.write` named a `"start"` field the
   answer does not have.
 - A page's scheme is read in any case (`HTTPS://`). No caller passes one.
 
 Checks:
 
-- Linux Swift against the package's sources: 50 assertions on the layout
-  breaks, the page and editor matches, the stop guard and the greeting, 21
-  of which fail on main after the first pull request. The tests in
-  `FieldKindTests` and `ValidationGateTests` carry them.
+- Linux Swift against the package's sources, in a scratch harness that is
+  not in the repository: 53 assertions on the layout breaks, the page
+  and editor matches, the stop guard and the greeting, 20 of which fail
+  on main after the first pull request. The tests in `FieldKindTests` and
+  `ValidationGateTests` carry the ones that matter.
 - `eval/dictation/linebreak.py`, 57 cases × 3, a new run on this build:
   placement 98.2, 1 wrong break, 7 missing. The wrong break is
   `doc_after_list_paragraph`, round 1: the writer put "- " before "Let me
@@ -125,10 +129,38 @@ Checks:
   score. The first pull request's 171 replies fitted by this build also
   give the same inserts (98.6, 0 wrong, 6 missing). The writer did this in
   1 of the day's 12 calls for that case, across four runs; the other three
-  runs had no wrong break.
+  runs had no wrong break. The eval cannot show a gain or a loss from this
+  pull request either: no case's field ends in "to", "that" or "will" or
+  starts with "Good", and each case states its field kind. The runs'
+  replies are not in the repository.
+- The reviewer (Claude Fable 5.2) ran 70 writer calls of its own on fields
+  ending in those words. Where the field was a finished sentence ("I agree
+  with that", "That's who I sent it to") and the writer opened with a full
+  stop, main dropped the stop and this build keeps it: 10 of 40 calls
+  right, against 0. In the 30 calls on unfinished fields the writer wrote
+  no stop, so the guard did not act on either build.
 
 ## Known gaps
 
+- `ampcode.com` matches the whole site, so an Amp document or settings
+  page counts as a chat and loses the break the writing model asked for.
+- The chat windows Facebook and LinkedIn open over a feed page have the
+  feed's address and stay documents.
+- X's chat may also live on `chat.x.com`, which is matched only under
+  `/i/chat`. Not confirmed in a signed-in browser.
+- A page captured without its path does not match an entry that has one.
+  The window's own address is read first and should carry the path; an
+  address bar that shows only the host would not.
+- The stop guard still drops a full stop after "with", which can also end
+  a sentence ("That's the team I work with" + ". They ship on Fridays.").
+- Found by the reviewer on main, in 0.8.0, and not touched here: the
+  writing prompt tells the writer that text ending in "should", "will",
+  "to" or "that" stops mid-sentence, and the writer then joins a finished
+  sentence to the next one. "I don't want to" + "Ask Meera if she can
+  cover." came out as "I don't want to ask Meera if she can cover" in 5 of
+  5 calls, which reverses the meaning. No check after the writer can
+  repair that; it needs a change to `PromptV1.fieldSection` and its own
+  eval run.
 - Google Chat's pane inside Gmail differs from mail only by the URL's
   fragment, which the app does not read, so it stays a document.
   `mail.google.com/chat` is a chat.

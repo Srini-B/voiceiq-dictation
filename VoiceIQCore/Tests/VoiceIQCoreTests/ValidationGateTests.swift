@@ -99,6 +99,7 @@ final class ValidationGateTests: XCTestCase {
         // The field's shape decides a mail's body, sign-off and name, and a list's next entry.
         XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,"), .newParagraph)
         XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Good morning team,"), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Good day,"), .newParagraph)
         XCTAssertEqual(start(.sameLine, "The venue is booked.", before: "Good news,"), .sameLine)
         XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,",
                              rules: "Keep messages in a single paragraph."), .sameLine)

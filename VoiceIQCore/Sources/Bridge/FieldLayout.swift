@@ -103,10 +103,9 @@ public enum FieldKind: String, Codable, Sendable {
 
     /// Web chats, by host or a host it ends with. An entry with a path
     /// ("facebook.com/messages") is a chat only on that path and under it:
-    /// the rest of the site has documents (a post, a Slack canvas, a
-    /// support form).
+    /// the rest of the site has documents (a post, a profile).
     static let chatPages: Set<String> = [
-        "app.slack.com/client", "discord.com/channels", "web.whatsapp.com", "web.telegram.org", "teams.microsoft.com",
+        "app.slack.com", "discord.com", "web.whatsapp.com", "web.telegram.org", "teams.microsoft.com",
         "teams.live.com", "teams.cloud.microsoft", "messenger.com", "facebook.com/messages", "linkedin.com/messaging",
         "instagram.com/direct", "x.com/messages", "x.com/i/chat", "chat.google.com", "mail.google.com/chat",
         "chatgpt.com", "claude.ai", "gemini.google.com", "perplexity.ai", "messages.google.com", "ampcode.com",
@@ -213,10 +212,10 @@ public enum FieldLayout {
     }
 
     /// The field's only line is a greeting: "Hi Priya,", "Dear team,",
-    /// "Good morning,". "Good news," is not one.
+    /// "Good morning,", "Good day,". "Good news," is not one.
     private static func greets(_ fieldLines: [Substring]) -> Bool {
         guard let line = fieldLines.last, line.hasSuffix(","), fieldLines.dropLast().allSatisfy(\.isEmpty) else { return false }
-        let goodDay = line.range(of: #"^good (?:morning|afternoon|evening)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let goodDay = line.range(of: #"^good\s+(?:morning|afternoon|evening|day)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         return startsWith(line, goodDay ? ["good"] : greetings, within: 4)
     }
 
