@@ -23,8 +23,6 @@ struct MeetingsPane: View {
     @State private var unheardCall: (id: MeetingID, why: SilentSystemAudio.Unheard)?
     @State private var exported: ExportResult?
     @StateObject private var folders = MeetingFolderModel()
-    /// The row under the pointer, which shows its folder button.
-    @State private var hovered: MeetingID?
     @StateObject private var nextMeeting = NextMeetingModel()
 
     var body: some View {
@@ -173,8 +171,6 @@ struct MeetingsPane: View {
     private func row(_ meeting: MeetingMeta) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title(meeting)).font(VoiceIQUI.TypeScale.body()).lineLimit(1)
-                // Room for the hover folder button, which otherwise covers the title's end.
-                .padding(.trailing, hovered == meeting.id ? 36 : 0)
             if case let .recording(id, since) = engine.phase, id == meeting.id {
                 // The length ticks while it records; the stored one is written at Stop.
                 TimelineView(.periodic(from: since, by: 1)) { context in
@@ -200,29 +196,9 @@ struct MeetingsPane: View {
                     .lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .trailing) {
-            if hovered == meeting.id {
-                Menu {
-                    MeetingFolderToggles(model: folders, meeting: meeting.id)
-                } label: {
-                    Image(systemName: "folder.badge.plus").accessibilityLabel("Folders")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .padding(6)
-                // Over the row's text, which runs to its edge.
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium))
-                .help("Put this meeting in folders")
-            }
-        }
-        .onHover { inside in
-            if inside { hovered = meeting.id } else if hovered == meeting.id { hovered = nil }
-        }
+        .rowActions { Section("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
         .tag(meeting.id)
         .listRowBackground(ListSelectionBackground(selected: selection == meeting.id, focused: listFocused))
-        .contextMenu { Menu("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
     }
 
     /// Which meetings the list shows: all, or one folder's.

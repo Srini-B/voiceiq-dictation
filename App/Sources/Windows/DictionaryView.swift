@@ -165,25 +165,17 @@ struct DictionaryView: View {
                     .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                     .foregroundStyle(VQ.Colors.accent)
             }
-            Button {
-                store.remove(id: entry.id)
-                reload()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(VQ.Colors.muted)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Remove")
         }
+        // The height first, so right-click works on the whole row.
         .frame(minHeight: 40)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .contextMenu {
+        .rowActions {
             Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
                 store.toggleStar(id: entry.id)
+                reload()
+            }
+            Divider()
+            Button("Delete", role: .destructive) {
+                store.remove(id: entry.id)
                 reload()
             }
         }
@@ -207,7 +199,7 @@ struct DictionaryView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
             if DictionaryStore.prioritizingMatters(entries) {
-                Text("Right-click a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                Text("Use a word's ⋯ menu to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
                     .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                     .foregroundStyle(VQ.Colors.muted)
             }

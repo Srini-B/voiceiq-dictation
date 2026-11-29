@@ -40,19 +40,19 @@ struct DictionaryView: View {
                 }
             } footer: {
                 if DictionaryStore.prioritizingMatters(entries) {
-                    Text("Touch and hold a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                    Text("Swipe right on a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
                 }
             }
             if !manual.isEmpty {
                 Section {
-                    ForEach(manual) { row($0) }.onDelete { remove(manual, at: $0) }
+                    ForEach(manual) { row($0) }
                 } header: { SettingsSectionHeader("Dictionary") }
             }
             if !auto.isEmpty {
                 Section {
-                    ForEach(auto) { row($0) }.onDelete { remove(auto, at: $0) }
+                    ForEach(auto) { row($0) }
                 } header: { SettingsSectionHeader("Auto-learned") } footer: {
-                    Text("Learned from your fixes to dictations on the Mac and iPhone. Swipe to remove one.")
+                    Text("Learned from your fixes to dictations on the Mac and iPhone. Swipe left to remove one.")
                 }
             }
             Section {
@@ -115,17 +115,24 @@ struct DictionaryView: View {
                 Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
             }
         }
-        // Not a swipe action: a custom one would take away onDelete's swipe to remove.
-        .contextMenu { prioritizeButton(entry) }
-    }
-
-    /// A prioritized word goes first in the list sent with each dictation, so
-    /// it stays in when the Dictionary is longer than that list can hold.
-    private func prioritizeButton(_ entry: DictionaryEntry) -> some View {
-        Button(entry.starred ? "Don't Prioritize" : "Prioritize",
-               systemImage: entry.starred ? "pin.slash" : "pin") {
-            store.toggleStar(id: entry.id)
-            reload()
+        // Every row action is a swipe (as Home and Notes): prioritizing on
+        // the leading edge, deleting on the trailing one.
+        .swipeActions(edge: .leading) {
+            // A prioritized word goes first in the list sent with each dictation.
+            Button(entry.starred ? "Don't Prioritize" : "Prioritize",
+                   systemImage: entry.starred ? "pin.slash" : "pin") {
+                store.toggleStar(id: entry.id)
+                reload()
+            }
+            .tint(Theme.Colors.swipeAccent)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                store.remove(id: entry.id)
+                reload()
+            }
+            // The list's accent tint would turn it blue (#189).
+            .tint(.red)
         }
     }
 
@@ -138,11 +145,6 @@ struct DictionaryView: View {
         }
         newTerm = ""
         misspelling = ""
-        reload()
-    }
-
-    private func remove(_ list: [DictionaryEntry], at offsets: IndexSet) {
-        for index in offsets { store.remove(id: list[index].id) }
         reload()
     }
 

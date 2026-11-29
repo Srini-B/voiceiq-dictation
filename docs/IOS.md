@@ -714,10 +714,14 @@ while notes record. Notes are transcribed by AssemblyAI after you stop, as on th
 Mac; there is no live transcript while they record.
 Folders work as on the Mac (MEETINGS.md, Folders): the folder button in the
 list's toolbar shows one folder and makes, renames, or deletes folders; the
-folder button on an open note, a long press on a row, or a swipe right on a
-row (Folders, which opens a sheet) files it.
-A long press on a note's row also offers Rename… (a title of your own that
-Redo notes keeps; MEETINGS.md, Renaming a meeting). A long press on a line
+folder button on an open note, or a swipe right on a row (Folders, which
+opens a sheet) files it.
+A swipe right on a note's row also offers Rename (a title of your own that
+Redo notes keeps; MEETINGS.md, Renaming a meeting), and a swipe left offers
+Delete, which asks first; the note page's More menu offers Rename… and
+Delete… too. A dictation's page has a Delete button beside the row's swipe.
+Rows have no ⋯ button or long-press menu: on iPhone and iPad every
+row action, in Notes, Home and Dictionary, is a swipe. A long press on a line
 of a note's transcript offers Edit (a sheet with the line's words) and
 Delete (MEETINGS.md, Editing the transcript).
 
@@ -1041,7 +1045,7 @@ Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
 Dictionary and Auto-learned sections (auto-learned words come from edits to
 dictations on the Mac and in the keyboard),
-a Prioritized label (touch and hold a word to set it), swipe to delete, and CSV import and export from the ⋯ menu.
+a Prioritized label, swipe right on a word to prioritize it and left to delete it, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud

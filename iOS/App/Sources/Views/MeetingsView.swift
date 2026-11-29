@@ -10,7 +10,7 @@ struct MeetingsView: View {
     /// The note being renamed, and the title typed so far.
     @State private var renaming: MeetingMeta?
     @State private var titleDraft = ""
-    /// The note the ⋯ menu is deleting, until the user confirms.
+    /// The note a swipe is deleting, until the user confirms.
     @State private var deleting: MeetingMeta?
     @State private var search = ""
     /// Each note's words for the search, read off the main thread when a search
@@ -206,37 +206,34 @@ struct MeetingsView: View {
         })
     }
 
-    @ViewBuilder private func actions(_ meta: MeetingMeta) -> some View {
-        Button("Rename…", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
-            .disabled(model.meetings.isBusy(meta.id))
-        Menu("Folders", systemImage: "folder") { MeetingFolderToggles(model: folders, meeting: meta.id) }
-        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = meta }
-            .disabled(model.meetings.isBusy(meta.id))
-            // The menu's ink2 tint would grey its icon; the system red, as its title.
-            .tint(.red)
-    }
-
     private func row(_ meta: MeetingMeta) -> some View {
-        MeetingRow(meta: meta, folders: folders.names(of: meta.id)) { actions(meta) }
+        MeetingRow(meta: meta, folders: folders.names(of: meta.id))
             // A hidden link, so the list adds no chevron (as Home). The id
             // gives each note its own detail state in the split view.
             .background {
-                NavigationLink("") { MeetingDetail(meta: meta, folders: folders).id(meta.id) }
+                NavigationLink("") { MeetingDetail(meta: meta, folders: folders, reloadList: reload).id(meta.id) }
                     .opacity(0)
             }
-            .contextMenu { actions(meta) }
-            // The iPhone's stand-in for the Mac's hover button.
+            // Every row action is a swipe (as Home and Dictionary): the note's
+            // own actions on the leading edge, Delete on the trailing one.
             .swipeActions(edge: .leading) {
-                Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.accent)
+                Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.swipeAccent)
+                // A redo running now would write over the new title.
+                if !model.meetings.isBusy(meta.id) {
+                    Button("Rename", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
+                        .tint(Theme.Colors.swipeNeutral)
+                }
             }
             // Not onDelete: Apple documents that a custom swipe takes away its swipe
             // (iOS 27.0 still offered it, but nothing promises that).
             // Deleting mid-transcription would leave its AssemblyAI calls running
             // with nowhere to save (the Mac's More menu is disabled the same way).
-            .swipeActions(edge: .trailing) {
+            // It asks first, as the Mac does: deleting removes the only copy
+            // of the audio, so no full swipe deletes on its own.
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !model.meetings.isBusy(meta.id) {
-                    // The app's accent tint would turn it blue, despite the role.
-                    Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }.tint(.red)
+                    // Red, as the app's accent tint would otherwise turn it blue.
+                    Button("Delete", systemImage: "trash") { deleting = meta }.tint(.red)
                 }
             }
             .noteRow()
@@ -394,11 +391,9 @@ private struct RecorderCard: View {
     }
 }
 
-private struct MeetingRow<Actions: View>: View {
+private struct MeetingRow: View {
     let meta: MeetingMeta
     let folders: [String]
-    /// The ⋯ menu's items, the same as the row's context menu.
-    @ViewBuilder let actions: Actions
     /// `.increased` while the row is selected in the iPad split view.
     @Environment(\.backgroundProminence) private var prominence
 
@@ -427,26 +422,11 @@ private struct MeetingRow<Actions: View>: View {
                 Spacer(minLength: 0)
                 status
             }
-            // The length and the ⋯ button under the text, as on a Home row.
-            HStack {
-                // An import has no length to show (Granola's export has none).
-                if meta.importedFrom == nil, meta.durationSeconds >= 1 {
-                    DurationChip(seconds: meta.durationSeconds)
-                }
-                Spacer()
-                Menu { actions } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(selected ? Theme.Colors.onAccent.opacity(0.8) : Theme.Colors.muted)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
-                .tint(Theme.Colors.inkSecondary)
-                .accessibilityLabel("Actions")
+            // The length under the text, as on a Home row. An import has no
+            // length to show (Granola's export has none).
+            if meta.importedFrom == nil, meta.durationSeconds >= 1 {
+                DurationChip(seconds: meta.durationSeconds).padding(.top, 2)
             }
-            .padding(.top, 2)
         }
         .padding(.vertical, 14)
     }
@@ -488,6 +468,10 @@ private struct MeetingDetail: View {
     /// The large title has scrolled under the bar, which then shows it instead.
     @State private var titleHidden = false
     @State private var confirmingSplit = false
+    /// Rename… and Delete… from the More menu, as a row's swipes offer them.
+    @State private var renaming = false
+    @State private var titleDraft = ""
+    @State private var confirmingDelete = false
     /// The page title's bottom in the scroll content.
     @State private var titleBottom: CGFloat = .infinity
     @State private var meta: MeetingMeta
@@ -503,9 +487,13 @@ private struct MeetingDetail: View {
     @State private var step: MeetingStatus?
     @ObservedObject var folders: MeetingFolderModel
 
-    init(meta: MeetingMeta, folders: MeetingFolderModel) {
+    /// The list beside it (iPad) skips local changes while not searching.
+    let reloadList: () -> Void
+
+    init(meta: MeetingMeta, folders: MeetingFolderModel, reloadList: @escaping () -> Void) {
         _meta = State(initialValue: meta)
         self.folders = folders
+        self.reloadList = reloadList
     }
 
     /// Nothing to play while the note is still recording.
@@ -610,9 +598,41 @@ private struct MeetingDetail: View {
                             ForEach(exports, id: \.label) { export in ShareLink(export.label, item: export.url) }
                         } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     }
+                    if !gone {
+                        Button("Rename…", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = true }
+                            .disabled(model.meetings.isBusy(meta.id))
+                        Divider()
+                        Button("Delete…", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                            .disabled(model.meetings.isBusy(meta.id))
+                            // The menu's ink2 tint would grey its icon; the system red, as its title.
+                            .tint(.red)
+                    }
                 } label: { Label("More", systemImage: "ellipsis") }
                 .tint(Theme.Colors.inkSecondary)
             }
+        }
+        .alert("Rename Note", isPresented: $renaming) {
+            TextField("Title", text: $titleDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                guard !model.meetings.isBusy(meta.id), titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != rowTitle(meta) else { return }
+                try? model.meetings.store.renameMeeting(id: meta.id, title: titleDraft)
+                load()
+                reloadList()
+            }
+        } message: {
+            Text("Leave it empty to use the title from the notes.")
+        }
+        .alert("Delete this note?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) {
+                guard !model.meetings.isBusy(meta.id) else { return }
+                try? model.meetings.store.delete(id: meta.id)
+                reloadList()
+                load()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("“\(rowTitle(meta))” and its transcript\(meta.importedFrom == nil ? " and audio" : "") are deleted.")
         }
         // Text scrolled under the bar no longer shows through beside the title.
         .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)

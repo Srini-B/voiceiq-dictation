@@ -77,6 +77,44 @@ struct CircleButtonStyle: ButtonStyle {
     }
 }
 
+/// A list row's ⋯ button, holding every action on the row. It is always
+/// visible, so no action is hidden behind right-click or hover; the row's
+/// context menu shows the same items (`.rowActions`).
+struct RowMoreMenu<Items: View>: View {
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu { items } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                // Secondary, not muted: it reads on the blue selection too (4.2:1).
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        // A plain button menu, so the whole 22 point label is the target; a
+        // borderless menu shrinks it to the glyph.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More")
+        .accessibilityLabel("More")
+    }
+}
+
+extension View {
+    /// A ⋯ button at the row's trailing edge and the same items on right-click.
+    func rowActions<Items: View>(@ViewBuilder _ items: @escaping () -> Items) -> some View {
+        HStack(spacing: VoiceIQUI.Spacing.xs) {
+            self.frame(maxWidth: .infinity, alignment: .leading)
+            RowMoreMenu(items: items)
+        }
+        .contentShape(Rectangle())
+        .contextMenu(menuItems: items)
+    }
+}
+
 /// A two-to-four way switch: a fill capsule track with the chosen option on
 /// a canvas capsule. Replaces the system segmented picker.
 struct SegmentSwitch<Value: Hashable>: View {

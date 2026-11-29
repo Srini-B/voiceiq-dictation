@@ -203,12 +203,12 @@ One main window ("[App]" from menu → History/Dictionary), plus standard macOS 
 
 **History window** (default tab; 760×560, sidebar-less; segmented control History | Dictionary):
 - Header stats card (Wispr's proven gamification, kept subtle): total words · current streak · avg WPM. `numeric` style, four-color mini bar accents.
-- Search field; list grouped by day. Row = transcript first line (`bodyLarge`), target-app icon, duration, time, status chip when relevant ("Queued — offline", "Failed — Retry"). Hover actions (8% state layer): Copy · Insert again · Retry · Delete.
+- Search field; list grouped by day. Row = transcript first line (`bodyLarge`), target-app icon, duration, time, status chip when relevant ("Queued — offline", "Failed — Retry"). A ⋯ menu at the row's end (and the same menu on right-click): Copy · Retry Transcription · Delete.
 - Queued/failed items pinned in a banner at top: "2 recordings waiting — we'll keep trying." (never-lose-words made visible).
 - Row click → detail: full text with **Cleaned / Raw toggle** (raw transcript always preserved), audio player (while audio retained per retention setting), "Add words to Dictionary" quick action, metadata footer (model, duration, app).
 - Empty state: original four-color abstract mini-illustration + "Nothing here yet. Hold fn and say hello."
 
-**Dictionary** (single screen): top field "Add a word or phrase…"; entries list: word, optional "Gemini hears it as…" misspelling mapping (one rule per word), "Prioritize" from the row's context menu (right-click on Mac, touch and hold on iPhone), shown as a "Prioritized" label on the row, sparkle ✨ badge on auto-learned entries; search; CSV import/export via context menu. Learned entries flow in from the auto-learn loop with a toast (§7).
+**Dictionary** (single screen): top field "Add a word or phrase…"; entries list: word, optional "Gemini hears it as…" misspelling mapping (one rule per word), "Prioritize" and Delete from the row's ⋯ menu on Mac (right-click shows the same menu) and from swipes on iPhone and iPad (right to prioritize, left to delete), shown as a "Prioritized" label on the row, sparkle ✨ badge on auto-learned entries; search; CSV import/export via context menu. Learned entries flow in from the auto-learn loop with a toast (§7).
 
 **Settings** (4 tabs, that's the cap):
 1. **General** — hotkey recorder (PTT + hands-free), double-tap-lock toggle, launch at login, idle indicator (Always/While dictating), language (Auto-detect + preferred-languages list)

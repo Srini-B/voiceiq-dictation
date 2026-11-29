@@ -103,7 +103,8 @@ is for the other large-title pages.
 |---|---|
 | Page title | Display style, with an optional one-line muted summary below it. |
 | Search capsule | Fill, with a magnifier and muted placeholder text. |
-| Note row | Meta, then a title (headline, two lines), then a muted two-line preview. Below that sit a duration chip and a ⋯ button. A hairline runs below the row. |
+| Note row | Meta, then a title (headline, two lines), then a muted two-line preview. Below that sits a duration chip. A hairline runs below the row. |
+| Row actions | One pattern per platform (cyron, 2026-11-29). iPhone and iPad: every action on a list row is a swipe, leading for the row's own actions (Prioritize, Copy, Rename, Folders) and trailing for Delete; no ⋯ on rows and no long-press menus. Mac: an always-visible ⋯ at the row's trailing edge (`RowMoreMenu`, `.rowActions`) holds every action, and right-click shows the same menu; no ✕ on rows. |
 | Day header | Caption style in muted text. |
 | Duration chip | A capsule with a hairline ring. |
 | Circle button | A 38-point circle on the iPhone, 30 points on the Mac. It has a hairline ring and one symbol. |

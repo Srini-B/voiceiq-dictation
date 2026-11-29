@@ -594,7 +594,8 @@ Fixes from 2026-10-29:
 
 A meeting's title comes from its notes (the notes model writes one), else
 the calendar event, else its start time. **Rename…** in the Mac's `…` menu,
-or in the long-press menu of a note's row on iPhone, sets the user's own
+or Rename on a swipe right on a note's row or Rename… in an open note's
+More menu on iPhone and iPad, sets the user's own
 title (`MeetingStore.renameMeeting(id:title:)`, kept in
 `MeetingMeta.userTitle`). It wins over the notes' title everywhere
 (`MeetingMeta.shownTitle(notes:)`): the list, the detail, Export, and
@@ -645,7 +646,7 @@ own. On the Mac, right-click a line in the transcript column:
 or Save keeps them, Escape or Cancel leaves them), and **Delete…** asks
 first, as deleting a meeting does. On iPhone, touch and hold a line in the
 note's Transcript card, which also shows one heading per turn: **Edit** opens a sheet with the words, and
-**Delete** removes the line at once, as a swipe deletes a note. Neither is
+**Delete** removes the line at once. Neither is
 offered while the meeting is recording, transcribing or writing notes,
 since a redo then would write over the change.
 
@@ -815,9 +816,8 @@ and `meetingFolderEditing` in `VoiceIQCore/Sources/MeetingEngine/MeetingFolderVi
   renames, or deletes the folder shown. Deleting asks first and says the
   meetings stay.
 - **File a meeting.** The folder line under the meeting's title (Mac), the
-  folder button on an open note (iPhone and iPad), the folder button that
-  appears on the row under the pointer (Mac), or a right-click or long press
-  on a row lists every folder with a check mark, then New Folder…, which
+  folder button on an open note (iPhone and iPad), or the row's ⋯ menu (Mac;
+  a right-click shows the same menu) lists every folder with a check mark, then New Folder…, which
   makes the folder and files the meeting in it. On iPhone and iPad a swipe
   right on a row offers Folders, which opens the same list as a sheet
   (`MeetingFolderPicker`). Filing works while a meeting is still being
