@@ -229,12 +229,14 @@ struct MeetingsView: View {
             .swipeActions(edge: .leading) {
                 Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.accent)
             }
-            // Not onDelete: the custom swipe above would take away its swipe.
+            // Not onDelete: Apple documents that a custom swipe takes away its swipe
+            // (iOS 27.0 still offered it, but nothing promises that).
             // Deleting mid-transcription would leave its AssemblyAI calls running
             // with nowhere to save (the Mac's More menu is disabled the same way).
             .swipeActions(edge: .trailing) {
                 if !model.meetings.isBusy(meta.id) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }
+                    // The list's accent tint would turn it blue, despite the role.
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }.tint(.red)
                 }
             }
             .noteRow()
