@@ -65,9 +65,11 @@ final class DictationController {
         )
         coordinator = DictationCoordinator(
             // Debug: a listed audio file plays in as the microphone (`FileAudioCapture`).
-            audioFactory: { [warmEngines] () -> AudioCapturing in
+            audioFactory: { [warmEngines, meetings] () -> AudioCapturing in
                 if let file = FileAudioCapture.fromDefaults() { return file }
-                return warmEngines.take()
+                let engine = warmEngines.take()
+                engine.allowsVoiceProcessing = !meetings.isRecording
+                return engine
             },
             transcription: service,
             insertion: LearningInserter(learner: learner),
