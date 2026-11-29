@@ -166,7 +166,7 @@ struct PillView: View {
 
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly
     /// where the HIG wants glass); a plain Material-surface capsule earlier.
-    /// No borders, no edge glows — the glass edge is the only edge.
+    /// No edge glows; a light rim keeps the edge visible over a dark window.
     /// `collapsible`: a waveform state, which hides the grip until hovered
     /// (with the controls its content hides) and hugs the waveform.
     private func pillSurface<Content: View>(
