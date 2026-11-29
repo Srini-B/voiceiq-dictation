@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 public extension Notification.Name {
@@ -157,6 +158,32 @@ public final class MeetingStore: @unchecked Sendable {
     func save<T: Encodable>(_ value: T, id: MeetingID, name: String, fromSync: Bool = false) throws {
         try encoder.encode(value).write(to: requiredFolder(id).appendingPathComponent(name), options: .atomic)
         Self.notifyChanged(id, fromSync: fromSync)
+    }
+
+    /// The longer saved track's length, from the files' headers.
+    func trackLength(id: MeetingID) -> Double? {
+        guard let folder = folder(for: id) else { return nil }
+        return ["mic.caf", "system.caf"].compactMap { name in
+            (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
+        }.max()
+    }
+
+    /// Finished meetings that builds before 0.8.0 recovered with a length of
+    /// 0 ("0 s") and that have tracks to measure.
+    func unmeasuredDoneMeetings() -> [MeetingID] {
+        list().filter { $0.status == .done && $0.durationSeconds == 0 && $0.importedFrom == nil && (trackLength(id: $0.id) ?? 0) > 0 }.map(\.id)
+    }
+
+    /// Gives each of `unmeasuredDoneMeetings` its tracks' length. The repair
+    /// uploads like any edit here, so `MeetingSync` runs it only after it has
+    /// read those meetings' iCloud copies.
+    func measureDoneMeetings() {
+        for var meta in list() where meta.status == .done && meta.durationSeconds == 0 && meta.importedFrom == nil {
+            guard let length = trackLength(id: meta.id), length > 0 else { continue }
+            meta.durationSeconds = length
+            if meta.endedAt == nil || meta.endedAt == meta.startedAt { meta.endedAt = meta.startedAt.addingTimeInterval(length) }
+            try? save(meta: meta)
+        }
     }
 
     public static let idKey = "meetingID"

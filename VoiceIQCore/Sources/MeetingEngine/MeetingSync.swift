@@ -34,6 +34,9 @@ public actor MeetingSync {
     private var fetchStarted: Date?
     /// The current fetch could not read the zone, so it may have missed deletes.
     private var zoneFetchFailed = false
+    /// `MeetingStore.measureDoneMeetings` has run in this process, or is running.
+    private var measured = false
+    private var measuring = false
 
     private init() {}
 
@@ -136,6 +139,36 @@ public actor MeetingSync {
     private func onMain<T: Sendable>(_ body: @MainActor @Sendable (MeetingStore) -> T) async -> T {
         let store = store
         return await MainActor.run { body(store) }
+    }
+
+    /// Done meetings at 0 s take their tracks' length, after their iCloud
+    /// copies are read: a fetch the engine reports can have asked the server
+    /// nothing, and a repair saved over an unfetched edit from another device
+    /// would win the conflict. A read that fails leaves it for the next fetch.
+    private func measureDoneMeetings() async {
+        guard !measured, !measuring, engine != nil else { return }
+        measuring = true
+        defer { measuring = false }
+        let ids = await onMain { $0.unmeasuredDoneMeetings() }.map(Self.recordID)
+        if !ids.isEmpty {
+            let started = generation
+            let database = CKContainer(identifier: HistorySync.containerID).privateCloudDatabase
+            guard let results = try? await database.records(for: ids), generation == started else { return }
+            for (_, result) in results {
+                switch result {
+                case .success(let record):
+                    guard let meeting = Self.meeting(from: record) else { return }
+                    let fields = Self.systemFields(of: record)
+                    _ = await onMain { $0.applyFromCloud(meeting, systemFields: fields) }
+                case .failure(let error as CKError) where error.code == .unknownItem:
+                    break  // never uploaded: nothing to overwrite
+                case .failure:
+                    return
+                }
+            }
+        }
+        measured = true
+        await onMain { $0.measureDoneMeetings() }
     }
 
     private static func recordID(_ id: MeetingID) -> CKRecord.ID {
@@ -258,6 +291,8 @@ extension MeetingSync: CKSyncEngineDelegate {
                 fetchStarted = nil
                 let released = await onMain { $0.releaseHeld(before: started) }
                 syncEngine.state.add(pendingRecordZoneChanges: released.map { .saveRecord(Self.recordID($0)) })
+                // Its read must not hold the engine's next event.
+                Task { await self.measureDoneMeetings() }
             }
             // After every fetch, pushed or asked for, on the Mac as on the iPhone.
             await retryFailedImports()

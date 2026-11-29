@@ -48,7 +48,8 @@ final class MeetingRenameTests: XCTestCase {
     /// Only Stop records the length, so a recording the app died on listed as
     /// "0 s" (release smoke test, 2026-11-29). It takes the longer track's,
     /// and so does a failed one an earlier build already recovered at 0 s.
-    /// A done one is left for now: the repair would win a sync conflict.
+    /// A done one waits for sync's first fetch, or the repair would win a
+    /// sync conflict.
     @MainActor func testARecordingInterruptedAtLaunchTakesItsTracksLength() throws {
         let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
         let meeting = MeetingMeta(id: MeetingID(), startedAt: start, status: .recording)
@@ -75,6 +76,16 @@ final class MeetingRenameTests: XCTestCase {
         XCTAssertEqual(repaired.endedAt, start.addingTimeInterval(30))
         XCTAssertEqual(repaired.status, .failed("interrupted"))
         XCTAssertEqual(try meta(retried.id).durationSeconds, 0)
+        XCTAssertEqual(try meta(imported.id).durationSeconds, 0)
+
+        // Once sync has read its iCloud copy, the done one is repaired too.
+        XCTAssertEqual(store.unmeasuredDoneMeetings(), [retried.id])
+        store.measureDoneMeetings()
+        XCTAssertEqual(store.unmeasuredDoneMeetings(), [])
+        let measured = try meta(retried.id)
+        XCTAssertEqual(measured.durationSeconds, 30, accuracy: 0.01)
+        XCTAssertEqual(measured.endedAt, start.addingTimeInterval(30))
+        XCTAssertEqual(measured.status, .done)
         XCTAssertEqual(try meta(imported.id).durationSeconds, 0)
     }
 
