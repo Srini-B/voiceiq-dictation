@@ -448,10 +448,10 @@ struct AdvancedPane: View {
                         .foregroundStyle(VQ.Colors.accent)
                 }
             } header: {
-                Text("AssemblyAI API key")
+                Text("AssemblyAI key (optional)")
                     .font(VoiceIQUI.TypeScale.labelSmall())
             } footer: {
-                Text("Stored in your Mac's Keychain and only ever sent to AssemblyAI. A new account gets $50 of free credit; the writing step needs a small balance on top, since the free credit doesn't cover the LLM Gateway.")
+                Text("Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). Stored in your Mac's Keychain and only ever sent to AssemblyAI.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
             }
     }

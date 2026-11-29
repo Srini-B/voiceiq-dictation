@@ -2,10 +2,24 @@ import AppIntents
 import SwiftUI
 import UIKit
 import VoiceIQBridge
+import VoiceIQCore
 
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    let model = AppModel()
+    /// Consent for a key this device saved itself is settled before anything
+    /// reads the key.
+    let model: AppModel = {
+        KeychainStore.keepConsentForDeviceOnlyKey()
+        #if DEBUG
+        // Simulator checks: a key no one agreed to here, as one synced from
+        // another device arrives. A relaunch keeps consent for it, since
+        // it is device-only.
+        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey"), KeychainStore.storedAPIKey() == nil {
+            KeychainStore.saveAPIKey("debug-unconsented-key")
+        }
+        #endif
+        return AppModel()
+    }()
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
