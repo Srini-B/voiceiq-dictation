@@ -357,10 +357,10 @@ public struct LevelBars: Sendable {
 
     /// Each height as is, unsmoothed, as the meeting waveform draws its own:
     /// smoothing held the bars up between words.
-    public mutating func append(_ level: Float) {
+    public mutating func append(_ height: Float) {
         // `SharedStore.levelBars` traps converting a NaN.
-        guard level.isFinite else { return }
-        heights.append(min(max(level, 0), 1))
+        guard height.isFinite else { return }
+        heights.append(min(max(height, 0), 1))
         if heights.count > Self.capacity { heights.removeFirst(heights.count - Self.capacity) }
     }
 }

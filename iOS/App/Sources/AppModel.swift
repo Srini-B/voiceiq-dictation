@@ -139,7 +139,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &cancellables)
         coordinator.$micRMS
-            .sink { [weak self] rms in self?.levelChanged(rms: rms) }
+            .sink { [weak self] rms in self?.micRMSChanged(rms) }
             .store(in: &cancellables)
         coordinator.$audioFlowing
             .sink { [weak self] flowing in
@@ -600,11 +600,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func levelChanged(rms: Float) {
+    private func micRMSChanged(_ rms: Float) {
         let now = Date()
         guard now.timeIntervalSince(lastLevelWrite) > 0.06 else { return }
         lastLevelWrite = now
-        session.setLevel(VQWave.height(rms: rms))
+        session.addBar(VQWave.height(rms: rms))
     }
 
     /// A result with a destination waits for the keyboard in that field

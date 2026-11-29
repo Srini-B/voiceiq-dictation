@@ -55,8 +55,8 @@ public struct LiveDictationWaveform: View {
     public var body: some View {
         let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
         ZStack {
-            CentredBars(levels: shown, silent: true).fill(VQ.Colors.faint)
-            CentredBars(levels: shown, silent: false).fill(VQ.Colors.accent)
+            CentredBars(heights: shown, silent: true).fill(VQ.Colors.faint)
+            CentredBars(heights: shown, silent: false).fill(VQ.Colors.accent)
         }
         // Time runs left to right in every language, as the bars are drawn.
         .environment(\.layoutDirection, .leftToRight)
@@ -67,7 +67,7 @@ public struct LiveDictationWaveform: View {
 /// Bars centred on the rect's middle, the last level at the right edge:
 /// the silent ones as nubs, or the others at their height.
 private struct CentredBars: Shape {
-    var levels: [Float]
+    var heights: [Float]
     var silent: Bool
 
     func path(in rect: CGRect) -> Path {
@@ -77,13 +77,13 @@ private struct CentredBars: Shape {
         let right = rect.maxX.rounded(.down)
         // Every slot to the left edge: one with no level yet is silence, so
         // the waveform spans its width from the first frame, as the meeting's line does.
-        let newest = levels.reversed() as [Float]
+        let newest = heights.reversed() as [Float]
         for age in 0... {
             let x = right - width - CGFloat(age) * VQWave.pitch
             guard x >= rect.minX else { break }
-            let level = age < newest.count ? newest[age] : 0
-            guard (level < VQWave.silence) == silent else { continue }
-            let height = silent ? width : max(width, rect.height * CGFloat(min(level, 1)))
+            let share = age < newest.count ? newest[age] : 0
+            guard (share < VQWave.silence) == silent else { continue }
+            let height = silent ? width : max(width, rect.height * CGFloat(min(share, 1)))
             path.addRoundedRect(in: CGRect(x: x, y: rect.midY - height / 2, width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
