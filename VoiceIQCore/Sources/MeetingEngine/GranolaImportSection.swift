@@ -90,6 +90,7 @@ public struct GranolaImportSection<Header: View>: View {
             Spacer()
             Button(plan.new.count == 1 ? "Import 1 meeting" : "Import \(plan.new.count) meetings") { run(plan) }
                 .buttonStyle(.borderedProminent)
+                .tint(VQ.Colors.accentFill)
                 .disabled(plan.new.isEmpty)
         }
     }

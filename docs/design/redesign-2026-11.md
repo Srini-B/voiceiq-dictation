@@ -47,6 +47,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 | faint | #A2A6AF | #5D6169 | Placeholders and words still arriving only |
 | accent | #2252BC | #7098F5 | Buttons, links, selection, the Talk key |
 | accentSoft | #E8EEFB | #1B2540 | Wash behind a selected chip |
+| accentFill | #2252BC | same | A prominent button's fill under white text (white on the dark accent reads 2.8:1) |
 | onAccent | #FFFFFF | #0B1430 | Text on accent |
 | record | #E5484D | #FF5F5F | Recording only |
 | recordSoft | #FDE8E8 | #3A1A1B | Halo around the recording key |
@@ -61,9 +62,11 @@ On the Mac, secondary text uses `muted`, not the system `.secondary` grey
 Granola sections too), captions and chips. `muted` reads 5.3:1 on white, 4.9:1
 on `grouped`, 4.6:1 on a Settings card and 4.7:1 on `fill`. On a selected row,
 meta and chips switch to the system primary, so they turn white on the
-selection fill. Prominent buttons with white labels ("Save", "Update notes")
-are tinted `primaryFill` (#2252BC, 7:1), since white on the dark accent
-(#7098F5) reads 2.8:1; Record keeps `accent` under `onAccent` (6.5:1 in
+selection fill. Prominent buttons with white labels ("Save", "Update notes",
+the Granola "Import") fill #2252BC (`primaryFill`, or `accentFill` in
+VoiceIQCore; white reads 7:1), since white on the dark accent (#7098F5) reads
+2.8:1. The speaker card's "Another line" uses `ink2`, because the card is
+tinted with the speaker's colour; Record keeps `accent` under `onAccent` (6.5:1 in
 dark). Every pill surface (capsule, tinted chip, success badge, and the
 macOS 14–15 fallbacks) has a 1-point white rim at 22% so its edge shows over a
 dark window.

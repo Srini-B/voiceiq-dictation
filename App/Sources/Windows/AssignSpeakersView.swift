@@ -60,7 +60,8 @@ struct AssignSpeakersView: View {
                 .lineLimit(1)
                 .fixedSize()
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(VQ.Colors.muted)
+                // ink2, not muted: the card is tinted with the speaker's colour.
+                .foregroundStyle(VQ.Colors.ink2)
                 .disabled(turns.count < 2)
                 .help("Hear another line from this speaker")
                 Button {

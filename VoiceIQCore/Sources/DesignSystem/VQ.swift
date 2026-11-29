@@ -37,6 +37,8 @@ public enum VQ {
         public static let accent = dynamic(light: 0x2252BC, dark: 0x7098F5)
         #endif
         public static let accentSoft = dynamic(light: 0xE8EEFB, dark: 0x1B2540)
+        /// A prominent button's fill under white text, in both appearances: white on the dark `accent` reads 2.8:1.
+        public static let accentFill = Color(vqHex: 0x2252BC)
         #if canImport(UIKit)
         public static let onAccent = Color(uiColor: onAccentUIColor)
         #else
