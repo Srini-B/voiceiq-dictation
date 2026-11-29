@@ -741,7 +741,8 @@ figures.
   and the legend reads Muted. iPhone records the room on its mic alone, so its
   waveform has no call side and draws the room the way dictation draws one
   track (`LiveDictationWaveform`): centred both ways, no line and no red dot,
-  silence a faint nub across the width from the start. A line divides two
+  silence a small faint dot across the width from the start, fading toward
+  both ends. A line divides two
   tracks only.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,

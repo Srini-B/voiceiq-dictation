@@ -80,12 +80,21 @@ dictation pill now all draw one track the same way.
 ## Calmer idle (follow-up, PR #197)
 
 #179's owner called the idle pill, a row of 3 pt nubs, its weakest state.
-Silence is now a 2 pt dot (`VQWave.idleDot`) in the faint colour at 80%,
+Silence is now a 2 pt dot (`VQWave.idleDot`) in the faint colour (80%
+opacity read nearly empty in the dark pill: 2.32:1 peak, Fable 5.2),
 and the dot row fades out over the outer fifth at each end, so an idle
 waveform reads as a soft centred row, not a dotted rule. Speech bars are not
 faded. The player draws a one-track silent bar as the same 2 pt dot, in its
 played or unplayed colour. The slot row is centred in its frame and bar
-tops sit on whole points.
+dots sit on whole points.
+
+The playback bar's "Playback position" reads "nan" in AXe on main and
+here. That comes from AXe, not the app: UIKit's accessibility tree, which
+VoiceOver reads, returns "0:00 of 0:10", "0:01 of 0:10" and "0:04 of
+0:10" before Play, while playing and after a pause, and AXe reports any
+adjustable slider's AXValue as a number (AXe issue 45). No change. Still
+open: hearing VoiceOver on a real iPhone, and reading the Mac app's slider
+with Accessibility Inspector.
 
 ## Loud speech (review round 3)
 

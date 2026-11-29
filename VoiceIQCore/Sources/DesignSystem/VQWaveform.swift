@@ -8,7 +8,7 @@ public enum VQWave {
     public static let pitch: CGFloat = 5
 
     /// Dictation bars under this height, 0 to 1 (about −51 dBFS on the scale
-    /// below), are silence: a faint nub, not an accent bar, at every size.
+    /// below), are silence: a faint dot, not an accent bar, at every size.
     public static let silence: Float = 0.2
     /// Silence's dot, smaller than a bar so a quiet row reads as rest.
     public static let idleDot: CGFloat = 2
@@ -26,7 +26,8 @@ public enum VQWave {
 /// meeting waveform's own side, with no line. Each bar, in the accent, grows
 /// both ways from the middle as loud as the voice was, on the meeting's
 /// scale (cyron, 2026-11-29: "no underline, make it center vertically so
-/// that it goes both ways"). Silence is a faint nub in the middle, so the
+/// that it goes both ways"). Silence is a small faint dot in the middle,
+/// the row fading toward both ends, so the
 /// waveform still shows it is listening. The newest bar is at the right
 /// edge, with no now-dot, and older ones scroll off to the left. The caller
 /// samples the mic about every 100 ms, as the meeting waveform does, and
@@ -49,7 +50,7 @@ public struct LiveDictationWaveform: View {
             // idle waveform reads as a calm, deliberate row rather than a
             // dotted rule (the Mac pill's weakest state).
             CentredBars(heights: shown, silent: true)
-                .fill(VQ.Colors.faint.opacity(0.8))
+                .fill(VQ.Colors.faint)
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
                                              .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
                                      startPoint: .leading, endPoint: .trailing))
@@ -62,7 +63,7 @@ public struct LiveDictationWaveform: View {
 }
 
 /// Bars centred on the rect's middle, the last level at the right edge:
-/// the silent ones as nubs, or the others at their height.
+/// the silent ones as small dots, or the others at their height.
 private struct CentredBars: Shape {
     var heights: [Float]
     var silent: Bool
@@ -90,9 +91,7 @@ private struct CentredBars: Shape {
                 continue
             }
             let height = max(width, rect.height * CGFloat(min(share, 1)))
-            // Top on a whole point: centred in an even frame it sat on a
-            // half point and blurred at 3x.
-            path.addRoundedRect(in: CGRect(x: x, y: (rect.midY - height / 2).rounded(), width: width, height: height),
+            path.addRoundedRect(in: CGRect(x: x, y: rect.midY - height / 2, width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
         return path
