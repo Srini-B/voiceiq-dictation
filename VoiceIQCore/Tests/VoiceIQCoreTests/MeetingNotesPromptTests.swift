@@ -39,7 +39,8 @@ final class MeetingNotesPromptTests: XCTestCase {
                     TranscriptSegment(speaker: "s1", text: "I think they're nearly done.", chunkIndex: 0, start: 5, end: 7),
                     TranscriptSegment(speaker: "s2", text: "Then I will upload them in the evening.", chunkIndex: 0, start: 65, end: 68),
                     TranscriptSegment(speaker: "you", text: "So we're all gonna go off and do our individual things.", chunkIndex: 0, start: 70, end: 73),
-                    TranscriptSegment(speaker: "s1", text: "We'll each send our part by Friday.", chunkIndex: 0, start: 75, end: 77)]
+                    TranscriptSegment(speaker: "s1", text: "We'll each send our part by Friday.", chunkIndex: 0, start: 75, end: 77),
+                    TranscriptSegment(speaker: "s2", text: "Everyone will send their slides by Monday.", chunkIndex: 0, start: 80, end: 82)]
         let empty = MeetingNotes(title: "Release", summary: "", decisions: [], actions: [], notes: [])
 
         let ask = MeetingNotesPrompt.missingActions(empty, transcript: call)
@@ -47,6 +48,7 @@ final class MeetingNotesPromptTests: XCTestCase {
         XCTAssertFalse(ask?.contains("screenshots are") == true)
         XCTAssertTrue(ask?.contains("[01:10] So we're all gonna go off") == true)
         XCTAssertTrue(ask?.contains("[01:15] We'll each send our part") == true)
+        XCTAssertTrue(ask?.contains("[01:20] Everyone will send their slides") == true)
 
         var listed = empty
         listed.actions = [ActionItem(text: "Upload the screenshots", owner: nil, deadline: "in the evening")]
