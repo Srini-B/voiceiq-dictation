@@ -218,6 +218,25 @@ private struct PrimaryButton: View {
     }
 }
 
+/// The other way forward, beside a `PrimaryButton`: same shape, outlined.
+private struct SecondaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(VoiceIQUI.TypeScale.title())
+                .foregroundStyle(VoiceIQUI.Colors.primary)
+                .padding(.horizontal, VoiceIQUI.Spacing.xl)
+                .padding(.vertical, VoiceIQUI.Spacing.s)
+                .background(Capsule().strokeBorder(VoiceIQUI.Colors.primary, lineWidth: 1.5))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Screens
 
 private struct WelcomeScreen: View {
@@ -375,18 +394,12 @@ private struct APIKeyScreen: View {
                 if validating {
                     ProgressView().controlSize(.small)
                 } else {
-                    PrimaryButton(title: showingField ? "Save & continue" : "Continue",
-                                  disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
-                        showingField ? validate() : onNext()
-                    }
-                    if showingField {
-                        // Don't wall off mic/accessibility setup behind the key.
-                        // Skipping starts the free model, so the Try it screen
-                        // can dictate without a key.
-                        Button(skipTitle, action: skip)
-                            .buttonStyle(.plain)
-                            .font(VoiceIQUI.TypeScale.labelSmall())
-                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+                    // Skipping is a real choice beside saving, not fine print:
+                    // it starts the free model, so Try it can dictate without
+                    // a key. Side by side when they fit, stacked otherwise.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: VoiceIQUI.Spacing.s) { actions }
+                        VStack(spacing: VoiceIQUI.Spacing.s) { actions }
                     }
                 }
             }
@@ -397,6 +410,16 @@ private struct APIKeyScreen: View {
         }
         .onChange(of: key) { _, value in
             if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if showingField {
+            SecondaryButton(title: skipTitle, action: skip)
+        }
+        PrimaryButton(title: showingField ? "Save & continue" : "Continue",
+                      disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
+            showingField ? validate() : onNext()
         }
     }
 
