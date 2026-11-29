@@ -37,6 +37,13 @@ and line. They differ in what they're fed:
   waveform. The bars now run to the waveform's right edge. The Mac pill and
   meeting player PR removes it from the live meeting waveform.
 - The bars' right edge snaps to whole points.
+- Silence is the line alone. cyron called the collapsed Mac pill "Ugly":
+  in its small dark capsule a quiet room drew a row of 3 pt nubs, each
+  standing apart above the line. On the two-sided meeting waveform the
+  same nub lies across the line and disappears into it. A bar shorter
+  than it is wide is no longer drawn, and the line is 1 pt in
+  `VQ.Colors.faint` (half a point at half opacity before), so it alone
+  shows the waveform is listening.
 - Keyboard: 5 pt above and below the waveform in the row (4 pt in
   landscape), the shared levels checked 30 times a second instead of every
   0.06 s so the bars step left evenly every 100 ms, and the time in medium
