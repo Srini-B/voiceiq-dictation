@@ -29,6 +29,16 @@ public enum ValidationGate {
     /// GPT-6 Luna repeated a line marker in 5 of 90 dictations, 1 of 90 with
     /// the FIELD rule against it; this drops each of those and changed no
     /// other output of 270 (0 of 99 inserted on the final 33-case set).
+    ///
+    /// Two more starts are the field's, not the speaker's. After a line
+    /// that so far holds only its number ("[4] ", "4. "), another number
+    /// written as a marker ("[5] ", "5. "): the line has its marker.
+    /// And a whole earlier line of the field, written again before what
+    /// was said. MEASURED 2026-11-30 on numbered notes with two looked-at
+    /// windows in the prompt (36 calls, GPT-6 Luna): the writer opened with
+    /// another line's number in 6, where it opened with the field's own in
+    /// 4 of 36 with one window. A signed build inserted the line above the
+    /// cursor once in three such dictations.
     public static func droppingEcho(_ text: String, before: String, transcript: String) -> String {
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
@@ -47,8 +57,21 @@ public enum ValidationGate {
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
-        return text
+        let lines = before.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var echo: Substring?
+        if let line = lines.dropLast().last(where: { words($0).count >= 4 && text.lowercased().hasPrefix($0.lowercased()) }) {
+            echo = text.prefix(line.count)
+        } else if lines.last?.wholeMatch(of: listMarker) != nil {
+            echo = text.prefixMatch(of: listMarker)?.0
+        }
+        guard let echo, !spoken(words(String(echo)), in: transcript),
+              let next = text[echo.endIndex...].first, next.isWhitespace else { return text }
+        let rest = text[echo.endIndex...].drop { $0.isWhitespace }
+        return rest.isEmpty ? text : String(rest)
     }
+
+    /// "[4]", "4." or "4)": a numbered line's marker.
+    nonisolated(unsafe) private static let listMarker = #/(\[?)(\d{1,3})([\].)])/#
 
     /// The start the writing model asked for (`LineStart`), held to what
     /// was said. A spoken "new line" or "new paragraph" that opens the

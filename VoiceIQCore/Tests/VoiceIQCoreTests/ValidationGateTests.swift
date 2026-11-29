@@ -38,6 +38,31 @@ final class ValidationGateTests: XCTestCase {
                        "Rahul wants to move teams, per my notes.")
     }
 
+    /// After a line that holds only its number, another line's number is
+    /// the field's too, and so is a whole earlier line written again.
+    func testDropsAnotherLinesMarkerAndAnEarlierLine() {
+        XCTAssertEqual(ValidationGate.droppingEcho("[5] Quick update on the invoice.", before: "[3] Renew the domain.\n[4] ",
+                                                   transcript: "quick update on the invoice"),
+                       "Quick update on the invoice.")
+        XCTAssertEqual(ValidationGate.droppingEcho("4. Quick update.", before: "2. Eggs\n[90] ", transcript: "quick update"), "Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("3.5 million signed up.", before: "Totals\n[4] ", transcript: "about three point five million signed up"),
+                       "3.5 million signed up.")
+        XCTAssertEqual(ValidationGate.droppingEcho("[14] Note to self, renew the domain. Okay, so I checked the invoice.",
+                                                   before: "[14] Note to self, renew the domain.\n[101] ",
+                                                   transcript: "okay so I checked the invoice"),
+                       "Okay, so I checked the invoice.")
+        // The next item of a list on a new line keeps the number the writer gave it.
+        XCTAssertEqual(ValidationGate.droppingEcho("[4] Quick update.", before: "[3] Renew the domain.\n", transcript: "quick update"),
+                       "[4] Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("5. Rent a car.", before: "3. Eggs\n4. ", transcript: "five, rent a car"), "5. Rent a car.")
+        XCTAssertEqual(ValidationGate.droppingEcho("3) of the options is cheapest.", before: "Options\n[4] ", transcript: "three of the options is cheapest"),
+                       "3) of the options is cheapest.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Note to self, renew the domain. It expires on Friday.",
+                                                   before: "Note to self, renew the domain.\nCall the bank.\n",
+                                                   transcript: "note to self renew the domain it expires on Friday"),
+                       "Note to self, renew the domain. It expires on Friday.")
+    }
+
     /// Words the speaker said, or that only look like the field's end, stay.
     func testKeepsASpokenRepeatAndLookalikes() {
         XCTAssertEqual(ValidationGate.droppingEcho("Hi Omar, it looks better.", before: "Hi Omar, ",
