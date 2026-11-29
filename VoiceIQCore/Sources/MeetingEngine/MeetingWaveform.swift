@@ -139,14 +139,17 @@ private struct WaveBars: View {
     }
 }
 
-/// The recording card's waveform: you above the line, the call below, newest
-/// at the right with a dot for now, scrolling left as the meeting goes on.
+/// The recording card's waveform, newest at the right, scrolling left as the
+/// meeting goes on. With a call side (the Mac): you above the line, the call
+/// below, and a dot for now. With one track (iPhone): `LiveDictationWaveform`,
+/// centred both ways with no line.
 public struct LiveMeetingWaveform: View {
     @ObservedObject var engine: MeetingEngine
     let style: WaveformStyle
     /// iPhone hears the room on one track, so its waveform has no call side.
     let hearsCall: Bool
     @State private var history: [WaveBar] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(engine: MeetingEngine, style: WaveformStyle, hearsCall: Bool) {
         self.engine = engine; self.style = style; self.hearsCall = hearsCall
@@ -179,10 +182,13 @@ public struct LiveMeetingWaveform: View {
             }
         }
         .frame(height: 56)
-        .task {
+        // Restarted when Reduce Motion changes: the loop keeps the value it began with.
+        .task(id: reduceMotion) {
             while !Task.isCancelled {
                 sample()
-                try? await Task.sleep(for: .milliseconds(100))
+                // Under Reduce Motion the one-track waveform stands every bar at
+                // the latest height, so update it calmly, as the Mac pill does.
+                try? await Task.sleep(for: .milliseconds(reduceMotion && !hearsCall ? 500 : 100))
             }
         }
         .accessibilityElement(children: .ignore)
