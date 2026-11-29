@@ -18,6 +18,8 @@ struct MeetingsPane: View {
     @State private var confirmingDiscard = false
     @State private var confirmingSplit = false
     @State private var renaming = false
+    /// The window behind the call app is inactive; the Record button's label follows its grey bezel.
+    @Environment(\.controlActiveState) private var windowState
     @State private var titleDraft = ""
     /// The selected meeting is a call whose other side was never heard (`SilentSystemAudio`).
     @State private var unheardCall: (id: MeetingID, why: SilentSystemAudio.Unheard)?
@@ -107,8 +109,10 @@ struct MeetingsPane: View {
             } label: {
                 Label(recording ? "Stop recording" : "Record", systemImage: recording ? "stop.fill" : "record.circle")
                     // White on the pale dark-mode accent read at 2.8:1; Stop
-                    // sits on the record fill so white stays readable.
-                    .foregroundStyle(recording ? Color.white : VQ.Colors.onAccent)
+                    // sits on the record fill so white stays readable. In an
+                    // inactive window macOS drops the tint for a grey bezel, so
+                    // the label turns ink: navy on that grey read 1.2:1 in dark.
+                    .foregroundStyle(windowState == .inactive ? VQ.Colors.ink : recording ? Color.white : VQ.Colors.onAccent)
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)

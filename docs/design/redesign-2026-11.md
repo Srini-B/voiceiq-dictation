@@ -67,7 +67,8 @@ the Granola "Import") fill `accentFill` (#2252BC; `primaryFill` on the Mac point
 white reads 7:1), since white on the dark accent (#7098F5) reads
 2.8:1. The speaker card's "Another line" uses `ink2`, because the card is
 tinted with the speaker's colour; Record keeps `accent` under `onAccent` (6.5:1 in
-dark). Every pill surface (capsule, tinted chip, success badge, and the
+dark); in an inactive window, where macOS swaps the tint for a grey bezel, its
+label is `ink`. Every pill surface (capsule, tinted chip, success badge, and the
 macOS 14–15 fallbacks) has a 1-point white rim at 22% so its edge shows over a
 dark window.
 
