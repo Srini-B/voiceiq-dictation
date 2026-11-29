@@ -1,36 +1,38 @@
 import XCTest
 @testable import VoiceIQCore
 
-/// Settings sync between devices through one iCloud value, played out with
+/// Settings sync between devices through iCloud, played out with
 /// `SettingsSyncPlan` the way `SettingsSync.reconcile` uses it.
 final class SettingsSyncTests: XCTestCase {
     /// One install: its stored shared settings and its record of the last sync.
     private struct Device {
         var settings: [String: SyncedValue?]
         var ledger: [String: SyncedSetting]?
+        /// Finished onboarding before the build with settings sync.
+        var existingInstall = false
 
-        init(_ settings: [String: SyncedValue?] = [:], keys: [String] = SettingsSyncTests.keys) {
-            self.settings = Dictionary(uniqueKeysWithValues: keys.map { ($0, nil) })
+        init(_ settings: [String: SyncedValue?] = [:], existingInstall: Bool = false) {
+            self.settings = Dictionary(uniqueKeysWithValues: SettingsSyncTests.keys.map { ($0, nil) })
             self.settings.merge(settings) { $1 }
+            self.existingInstall = existingInstall
         }
 
         func value(_ key: String) -> SyncedValue? { settings[key] ?? nil }
     }
 
-    private static let keys = ["dictationLanguage", "voiceIsolation", "transcriptionSource", "writingModelOverride", "audioRetentionDays"]
+    private static let keys = ["dictationLanguage", "voiceIsolation", "tidyStyle", "audioRetentionDays"]
 
-    /// iCloud's value, shared by every device.
-    private var cloud: [String: SyncedSetting]?
+    /// What iCloud holds, shared by every device.
+    private var cloud: [String: SyncedSetting] = [:]
 
-    /// `seesCloud: false` is a new install before iCloud's first download,
-    /// which also discards what the device writes meanwhile
-    /// (`NSUbiquitousKeyValueStoreInitialSyncChange`).
+    /// `seesCloud: false` is a new install before iCloud's first download. Its
+    /// writes still reach iCloud here, the worst case.
     private func sync(_ device: inout Device, at seconds: TimeInterval, seesCloud: Bool = true) {
-        let plan = SettingsSyncPlan.make(current: device.settings, ledger: device.ledger,
-                                         remote: seesCloud ? cloud : nil, now: Date(timeIntervalSince1970: seconds))
+        let plan = SettingsSyncPlan.make(current: device.settings, ledger: device.ledger, remote: seesCloud ? cloud : [:],
+                                         now: Date(timeIntervalSince1970: seconds), existingInstall: device.existingInstall)
         device.ledger = plan.ledger
         for (key, value) in plan.apply { device.settings[key] = value }
-        if seesCloud, let upload = plan.upload { cloud = upload }
+        cloud.merge(plan.upload) { $1 }
     }
 
     func testTheLaterChangeWinsPerSettingAndEditsOfDifferentSettingsBothSurvive() {
@@ -38,16 +40,12 @@ final class SettingsSyncTests: XCTestCase {
         sync(&mac, at: 1)
         sync(&phone, at: 1)
 
-        // Edited at the same time, both before seeing the other's change:
-        // iCloud keeps the iPhone's upload, which lacks the Mac's.
+        // Edited at the same time, each before seeing the other's change.
         mac.settings["dictationLanguage"] = .string("hi")
         phone.settings["voiceIsolation"] = .bool(true)
-        let before = cloud
         sync(&mac, at: 10)
-        cloud = before
         sync(&phone, at: 11)
         sync(&mac, at: 12)
-        sync(&phone, at: 13)
         for device in [mac, phone] {
             XCTAssertEqual(device.value("dictationLanguage"), .string("hi"))
             XCTAssertEqual(device.value("voiceIsolation"), .bool(true))
@@ -63,56 +61,75 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(phone.value("dictationLanguage"), .string("fr"))
     }
 
-    func testGoingBackToTheDefaultSyncs() {
-        var mac = Device(["writingModelOverride": .string("custom-model")]), phone = Device()
+    /// An edit made after seeing another device's change wins even when this
+    /// device's clock is behind the other's.
+    func testAnEditAfterAnotherDevicesChangeWinsWhenThisClockIsBehind() {
+        var mac = Device(), phone = Device()
         sync(&mac, at: 1)
-        sync(&phone, at: 2)
-        XCTAssertEqual(phone.value("writingModelOverride"), .string("custom-model"))
-
-        mac.settings["writingModelOverride"] = .some(nil)
-        sync(&mac, at: 3)
-        sync(&phone, at: 4)
-        XCTAssertNil(phone.value("writingModelOverride"))
+        sync(&phone, at: 1)
+        mac.settings["dictationLanguage"] = .string("hi")
+        sync(&mac, at: 1_000)
+        sync(&phone, at: 50)
+        phone.settings["dictationLanguage"] = .string("ta")
+        sync(&phone, at: 60)
+        sync(&mac, at: 1_010)
+        XCTAssertEqual(mac.value("dictationLanguage"), .string("ta"))
     }
 
-    /// A reinstalled iPhone starts with nothing stored, and iCloud's value can
+    func testGoingBackToTheDefaultSyncs() {
+        var mac = Device(), phone = Device()
+        sync(&mac, at: 1)
+        mac.settings["tidyStyle"] = .string("verbatim")
+        sync(&mac, at: 2)
+        sync(&phone, at: 3)
+        XCTAssertEqual(phone.value("tidyStyle"), .string("verbatim"))
+
+        mac.settings["tidyStyle"] = .some(nil)
+        sync(&mac, at: 4)
+        sync(&phone, at: 5)
+        XCTAssertNil(phone.value("tidyStyle"))
+    }
+
+    /// A reinstalled iPhone starts with nothing stored, and iCloud's values can
     /// arrive after onboarding: what it never set comes back, and a choice
-    /// made in onboarding is newer than iCloud's and stays.
+    /// made in onboarding is newer and stays, even if its write reached
+    /// iCloud before the download.
     func testAReinstallGetsEverythingBackAndKeepsAChoiceMadeSince() {
         var mac = Device()
         sync(&mac, at: 1)
         mac.settings["dictationLanguage"] = .string("hi")
-        mac.settings["transcriptionSource"] = .string("gemini")
+        mac.settings["tidyStyle"] = .string("verbatim")
         mac.settings["audioRetentionDays"] = .int(30)
         sync(&mac, at: 5)
 
         var phone = Device()
         sync(&phone, at: 100, seesCloud: false)
         XCTAssertNil(phone.value("dictationLanguage"), "nothing restored yet, and nothing unset was written")
-        phone.settings["transcriptionSource"] = .string("onDevice")
+        phone.settings["tidyStyle"] = .string("sentences")
         sync(&phone, at: 101, seesCloud: false)
         sync(&phone, at: 102)
 
         XCTAssertEqual(phone.value("dictationLanguage"), .string("hi"))
         XCTAssertEqual(phone.value("audioRetentionDays"), .int(30))
-        XCTAssertEqual(phone.value("transcriptionSource"), .string("onDevice"))
+        XCTAssertEqual(phone.value("tidyStyle"), .string("sentences"))
         sync(&mac, at: 103)
-        XCTAssertEqual(mac.value("transcriptionSource"), .string("onDevice"))
+        XCTAssertEqual(mac.value("tidyStyle"), .string("sentences"))
+        XCTAssertEqual(mac.value("dictationLanguage"), .string("hi"))
     }
 
-    /// Updating to the first build with settings sync changes nothing the
-    /// user set on either device: settings set differently on each stay as
-    /// they are, settings set on one device only fill in on the other, and
-    /// the next edit syncs.
-    func testUpdatingKeepsEachDevicesOwnSettingsUntilTheNextEdit() {
-        var mac = Device(["dictationLanguage": .string("hi"), "voiceIsolation": .bool(true)])
-        var phone = Device(["dictationLanguage": .string("en")])
+    /// Updating to the first build with settings sync changes nothing on
+    /// either device, set or unset (a retention the other device never set
+    /// would delete its History), and the next edit syncs.
+    func testUpdatingChangesNothingOnEitherDeviceUntilTheNextEdit() {
+        var mac = Device(["dictationLanguage": .string("hi"), "audioRetentionDays": .int(1)], existingInstall: true)
+        var phone = Device(["dictationLanguage": .string("en")], existingInstall: true)
         sync(&mac, at: 1)
         sync(&phone, at: 2)
         sync(&mac, at: 3)
         XCTAssertEqual(mac.value("dictationLanguage"), .string("hi"))
         XCTAssertEqual(phone.value("dictationLanguage"), .string("en"))
-        XCTAssertEqual(phone.value("voiceIsolation"), .bool(true))
+        XCTAssertNil(phone.value("audioRetentionDays"))
+        XCTAssertNil(mac.value("tidyStyle"))
 
         phone.settings["dictationLanguage"] = .string("ta")
         sync(&phone, at: 4)
@@ -120,23 +137,28 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(mac.value("dictationLanguage"), .string("ta"))
     }
 
-    /// A setting this device does not share (agent access, the microphone)
-    /// is never stored here from iCloud, whatever iCloud holds.
+    /// A setting this device does not share (agent access, the microphone,
+    /// where dictation is sent) is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {
         let shared = Set((SharedSetting.both + SharedSetting.mac + SharedSetting.iPhone).map(\.key))
         let perDevice = ["agentAccessEnabled", "agentAccessRemovedClients", "preferredInputDeviceUID", "microphoneChoice",
                          "dictationTrigger", "hotkeyKey", "pillAnchor", "calendarForMeetings", "screenContextEnabled",
                          "pauseMediaWhileDictating", "meetingMarkdownFolder", "hasCompletedOnboarding",
-                         "mobileOnboardingDone", CloudSync.disabledKey, "DebugDataFolder", SettingsSync.ledgerKey]
+                         "mobileOnboardingDone", "transcriptionSource", "cleanupSource", "onDeviceSpeechModel",
+                         "onDeviceSpeechLanguage", "writingModelOverride", CloudSync.disabledKey, "DebugDataFolder",
+                         SettingsSync.ledgerKey]
         XCTAssertTrue(shared.isDisjoint(with: perDevice), "\(shared.intersection(perDevice))")
 
-        let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9))]
+        let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9)),
+                      "transcriptionSource": SyncedSetting(value: .string("gemini"), updatedAt: Date(timeIntervalSince1970: 9))]
         let current = Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, SyncedValue?.none) })
-        XCTAssertTrue(SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date()).apply.isEmpty)
+        let plan = SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date(), existingInstall: false)
+        XCTAssertTrue(plan.apply.isEmpty)
+        XCTAssertTrue(plan.ledger.isEmpty)
     }
 
-    /// What one device uploads reads back the same on the other: a value
-    /// stored as a different type would read as unset there.
+    /// What one device uploads reads back the same on the other, and a value
+    /// of the wrong type is refused.
     func testEveryKindOfSettingReadsBackAsStored() {
         let samples: [(String, SyncedValue)] = [("voiceIsolation", .bool(true)), ("audioRetentionDays", .int(30)),
                                                 ("soundVolume", .double(0.4)), ("dictationLanguage", .string("hi")),
@@ -144,10 +166,12 @@ final class SettingsSyncTests: XCTestCase {
         defer { for (key, _) in samples { UserDefaults.standard.removeObject(forKey: key) } }
         for (key, value) in samples {
             let setting = (SharedSetting.both + SharedSetting.mac).first { $0.key == key }!
+            XCTAssertTrue(setting.accepts(value), key)
             setting.apply(value)
             XCTAssertEqual(setting.value, value, key)
             setting.apply(nil)
             XCTAssertNil(setting.value, key)
         }
+        XCTAssertFalse(SharedSetting.both.first { $0.key == "voiceIsolation" }!.accepts(.string("yes")))
     }
 }

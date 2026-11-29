@@ -27,22 +27,21 @@ struct SharedSetting: Sendable {
     /// Kept in the App Group, where the iPhone keyboard reads it.
     var inAppGroup = false
 
-    /// Both apps read these.
+    /// Both apps read these. What carries a dictation where (dictation
+    /// source, cleanup source, the on-device model and its language, the
+    /// writing model) stays on each device: the same choice means different
+    /// things on a device without consent (#184), without the model
+    /// downloaded, or without a key, and could send audio to AssemblyAI that
+    /// the user meant to keep on that device.
     static let both: [SharedSetting] = [
-        .init(key: "transcriptionSource", kind: .string),
-        .init(key: "cleanupSource", kind: .string),
         .init(key: "tidyStyle", kind: .string),
-        .init(key: "onDeviceSpeechModel", kind: .string),
-        .init(key: "onDeviceSpeechLanguage", kind: .string),
         .init(key: "dictationLanguage", kind: .string),
-        .init(key: "writingModelOverride", kind: .string),
         .init(key: "voiceIsolation", kind: .bool),
         .init(key: "audioRetentionDays", kind: .int),
         .init(key: "transcriptRetentionDays", kind: .int),
     ]
 
-    /// Mac preferences. The iPhone keeps them in iCloud for the user's other
-    /// Macs and never applies them.
+    /// Mac preferences, shared with the user's other Macs.
     static let mac: [SharedSetting] = [
         .init(key: "showIdleIndicator", kind: .bool),
         .init(key: "hidePillFromScreenSharing", kind: .bool),
@@ -64,11 +63,12 @@ struct SharedSetting: Sendable {
          "settings.keyboardHaptics", "settings.keyboardNumberRow", "experiments.typingJournal"]
         .map { SharedSetting(key: $0, kind: .bool, inAppGroup: true) }
 
-    /// The ones this app reads. Everything else stays on each device: the
-    /// microphone, the dictation key and shortcuts, the pill's place, anything
-    /// that needs a permission here (calendar, screen text, pausing media),
-    /// the Markdown folder, agent access, onboarding, AssemblyAI consent
-    /// (in the Keychain, #184) and debug switches.
+    /// The ones this app reads and syncs; another platform's are left alone.
+    /// Everything else stays on each device: the speech route above, the
+    /// microphone, the dictation key and shortcuts, the pill's place,
+    /// anything that needs a permission here (calendar, screen text, pausing
+    /// media), the Markdown folder, agent access, onboarding, AssemblyAI
+    /// consent (in the Keychain) and debug switches.
     static var here: [SharedSetting] {
         #if os(macOS)
         both + mac
@@ -77,9 +77,9 @@ struct SharedSetting: Sendable {
         #endif
     }
 
-    private var defaults: UserDefaults? {
-        inAppGroup ? UserDefaults(suiteName: SharedStore.appGroupID) : SettingsStore.defaults
-    }
+    nonisolated(unsafe) private static let appGroup = UserDefaults(suiteName: SharedStore.appGroupID)
+
+    private var defaults: UserDefaults? { inAppGroup ? Self.appGroup : SettingsStore.defaults }
 
     /// The stored value, nil when the setting is unset or holds another type.
     var value: SyncedValue? {
@@ -90,6 +90,14 @@ struct SharedSetting: Sendable {
         case .double: return (object as? Double).map(SyncedValue.double)
         case .string: return (object as? String).map(SyncedValue.string)
         case .strings: return (object as? [String]).map(SyncedValue.strings)
+        }
+    }
+
+    /// Whether `value` is this setting's type (or the default).
+    func accepts(_ value: SyncedValue?) -> Bool {
+        switch (kind, value) {
+        case (_, nil), (.bool, .bool?), (.int, .int?), (.double, .double?), (.string, .string?), (.strings, .strings?): true
+        default: false
         }
     }
 
@@ -114,55 +122,69 @@ struct SharedSetting: Sendable {
 }
 
 /// What one reconcile does: the record to keep, the values to store here, and
-/// what iCloud should hold (nil when it is already right).
+/// the settings iCloud should hold (only those that differ from it).
 struct SettingsSyncPlan: Equatable {
     var ledger: [String: SyncedSetting]
     var apply: [String: SyncedValue?]
-    var upload: [String: SyncedSetting]?
+    var upload: [String: SyncedSetting]
 
     /// - Parameters:
     ///   - current: this app's shared settings as stored now (`SharedSetting.here`).
     ///   - ledger: the record of the last reconcile; nil before the first.
-    ///   - remote: iCloud's value; nil while it holds none or has not downloaded yet.
+    ///   - remote: what iCloud holds; empty before its first download.
+    ///   - existingInstall: onboarding was finished before this build.
     ///
     /// A value that differs from the record changed here since then and is
-    /// stamped `now`. On the first reconcile there is no record: the settings
-    /// already stored are an install updating to this build, and they count
-    /// as the oldest change, `distantPast`. Per setting the later change wins.
-    /// Two equal times are two such settings from before sync, and each device
-    /// keeps its own, so updating changes nothing the user set; the next edit
-    /// on either device syncs. A setting this device never set takes iCloud's,
-    /// which is how a reinstall gets everything back. Unset settings write
-    /// nothing, so onboarding's defaults never overwrite a restored value.
+    /// stamped `now`, or just after the time it replaces when this device's
+    /// clock is behind. Per setting the later change wins.
+    ///
+    /// The first reconcile has no record. On an install that finished
+    /// onboarding before (an update to this build), every setting counts as
+    /// the oldest change, `distantPast`, unset ones as their default. Equal
+    /// times are two such settings, and each device keeps its own: updating
+    /// changes nothing the user set, and the next edit on either device
+    /// syncs. On a new install or a reinstall, unset settings write nothing,
+    /// so they take iCloud's, and onboarding's defaults never beat a restored
+    /// value.
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
-                     remote: [String: SyncedSetting]?, now: Date) -> SettingsSyncPlan {
-        var local = ledger ?? [:]
-        let stamp = ledger == nil ? Date.distantPast : now
+                     remote: [String: SyncedSetting], now: Date, existingInstall: Bool) -> SettingsSyncPlan {
+        var local = ledger?.filter { current[$0.key] != nil } ?? [:]
         for (key, value) in current {
-            let changed = local[key].map { $0.value != value } ?? (value != nil)
-            if changed { local[key] = SyncedSetting(value: value, updatedAt: stamp) }
+            guard let ledger else {
+                if value != nil || existingInstall { local[key] = SyncedSetting(value: value, updatedAt: .distantPast) }
+                continue
+            }
+            let previous = ledger[key]
+            guard previous.map({ $0.value != value }) ?? (value != nil) else { continue }
+            let after = previous.map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
+            local[key] = SyncedSetting(value: value, updatedAt: max(now, after))
         }
 
-        let remote = remote ?? [:]
-        var merged = local, apply: [String: SyncedValue?] = [:], upload = remote
-        for (key, theirs) in remote where local[key].map({ theirs.updatedAt > $0.updatedAt }) ?? true {
+        var merged = local, apply: [String: SyncedValue?] = [:], upload: [String: SyncedSetting] = [:]
+        for (key, theirs) in remote where current[key] != nil {
+            guard local[key].map({ theirs.updatedAt > $0.updatedAt }) ?? true else { continue }
             merged[key] = theirs
             if let stored = current[key], stored != theirs.value { apply[key] = theirs.value }
         }
         for (key, mine) in local where remote[key].map({ mine.updatedAt > $0.updatedAt }) ?? true {
             upload[key] = mine
         }
-        return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload == remote ? nil : upload)
+        return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload)
     }
 }
 
-/// Keeps the user's settings the same on the Mac and iPhone, and brings them
-/// back after a reinstall, through the iCloud key-value store `DictionarySync`
-/// uses, as one value, `settings.v1`: each shared setting (`SharedSetting`)
-/// with its value and when it changed. Always on: there is no setting. Without
-/// an iCloud account the settings stay local, and they sync once there is one.
-/// Writing rules and the Dictionary, prioritized words included, have their
-/// own values (`WritingRulesSync`, `DictionarySync`).
+/// Keeps the user's settings the same on their devices, and brings them back
+/// after a reinstall, through the iCloud key-value store `DictionarySync`
+/// uses: one value per shared setting (`SharedSetting`), `settings.v1.<key>`,
+/// with its value and when it changed. Always on: there is no setting.
+/// Without an iCloud account the settings stay local, and they sync once
+/// there is one. Writing rules and the Dictionary, prioritized words
+/// included, have their own values (`WritingRulesSync`, `DictionarySync`).
+///
+/// One value per setting means a write only ever replaces the settings this
+/// device changed. A new install that writes before iCloud's first download
+/// can only replace a setting the user chose since, which is the newest
+/// change anyway.
 ///
 /// The record of the last reconcile (`ledgerKey`, in this app's defaults) is
 /// how a change is noticed and dated: any write to a shared setting, from
@@ -172,12 +194,15 @@ struct SettingsSyncPlan: Equatable {
 public final class SettingsSync {
     public static let shared = SettingsSync()
 
-    nonisolated static let key = "settings.v1"
+    nonisolated static let keyPrefix = "settings.v1."
     nonisolated static let ledgerKey = "settingsSync.ledger"
-    static let maxBytes = 64_000
 
     private(set) var started = false
     private var scheduled = false
+    /// The shared settings as the last reconcile read them. Defaults change
+    /// many times a second while the iPhone records; a reconcile starts only
+    /// when one of these did.
+    private var lastRead: [String: SyncedValue?] = [:]
 
     private init() {}
 
@@ -193,12 +218,12 @@ public final class SettingsSync {
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main
         ) { note in
             let keys = note.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
-            guard keys?.contains(SettingsSync.key) ?? true else { return }
+            guard keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
             Task { @MainActor in SettingsSync.shared.reconcile(because: "iCloud change") }
         }
         // Every defaults write, the App Group's included. Writes made in one
-        // pass reconcile once, and a reconcile that changes nothing writes
-        // nothing, so its own writes end there.
+        // pass are looked at once, and only a changed shared setting starts a
+        // reconcile, so its own writes end there.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
             Task { @MainActor in SettingsSync.shared.schedule() }
         }
@@ -219,41 +244,46 @@ public final class SettingsSync {
         scheduled = true
         Task { @MainActor in
             scheduled = false
-            reconcile(because: "local change")
+            if Self.read() != lastRead { reconcile(because: "local change") }
         }
     }
 
+    private static func read() -> [String: SyncedValue?] {
+        Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, $0.value) })
+    }
+
     private func reconcile(because reason: String) {
-        let settings = SharedSetting.here
         let defaults = SettingsStore.defaults
         let store = NSUbiquitousKeyValueStore.default
         let decoder = JSONDecoder()
         let ledger = defaults.data(forKey: Self.ledgerKey).flatMap { try? decoder.decode([String: SyncedSetting].self, from: $0) }
-        let remote = store.data(forKey: Self.key).flatMap { try? decoder.decode([String: SyncedSetting].self, from: $0) }
-        let current = Dictionary(uniqueKeysWithValues: settings.map { ($0.key, $0.value) })
-        let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date())
+        var remote: [String: SyncedSetting] = [:]
+        for (key, object) in store.dictionaryRepresentation where key.hasPrefix(Self.keyPrefix) {
+            if let data = object as? Data, let setting = try? decoder.decode(SyncedSetting.self, from: data) {
+                remote[String(key.dropFirst(Self.keyPrefix.count))] = setting
+            }
+        }
+        let current = Self.read()
+        let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
+        let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
+                                         existingInstall: existingInstall)
 
-        // The record first: applying posts changes, and the reconcile they
-        // start must find these values already recorded.
+        for setting in SharedSetting.here {
+            if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }
+        }
+        // After the values: a crash in between then reads as a change here
+        // and goes up again, instead of undoing the other device's.
         if plan.ledger != ledger, let data = try? JSONEncoder().encode(plan.ledger) {
             defaults.set(data, forKey: Self.ledgerKey)
         }
-        for setting in settings {
-            if let value = plan.apply[setting.key] { setting.apply(value) }
+        lastRead = Self.read()
+        for (key, setting) in plan.upload {
+            if let data = try? JSONEncoder().encode(setting) { store.set(data, forKey: Self.keyPrefix + key) }
         }
-        // On a new install, before iCloud's first download, iCloud drops this
-        // write and then sends its own value (`InitialSyncChange`), which the
-        // next reconcile merges, so a reinstall never overwrites iCloud.
-        if let upload = plan.upload {
-            guard let data = try? JSONEncoder().encode(upload), data.count <= Self.maxBytes else {
-                Log.session.error("settings sync: too large for iCloud key-value storage, kept on this device")
-                return
-            }
-            store.set(data, forKey: Self.key)
-        }
-        if !plan.apply.isEmpty || plan.upload != nil {
+        if !plan.apply.isEmpty || !plan.upload.isEmpty {
             let applied = plan.apply.keys.sorted().joined(separator: ", ")
-            Log.session.info("settings sync (\(reason, privacy: .public)): applied [\(applied, privacy: .public)]\(plan.upload == nil ? "" : ", uploaded", privacy: .public)")
+            let uploaded = plan.upload.keys.sorted().joined(separator: ", ")
+            Log.session.info("settings sync (\(reason, privacy: .public)): applied [\(applied, privacy: .public)], uploaded [\(uploaded, privacy: .public)]")
         }
     }
 }

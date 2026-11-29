@@ -298,6 +298,14 @@ struct PrivacyView: View {
             } header: { SettingsSectionHeader("What leaves your \(UIDevice.current.localizedModel)") }
             GranolaImportSection { SettingsSectionHeader("Import meetings") }
         }
+        // Changed on another device (SettingsSync) while this page is open.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            switch note.object as? String {
+            case "audioRetentionDays": retentionDays = SettingsStore().audioRetentionDays
+            case "transcriptRetentionDays": transcriptRetentionDays = SettingsStore().transcriptRetentionDays
+            default: break
+            }
+        }
         .settingsPage(title: "Privacy")
     }
 }
