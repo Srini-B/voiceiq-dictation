@@ -129,6 +129,7 @@ private struct SpeakerNamePicker: View {
                     Button("Reset") { choose("") }
                         .buttonStyle(.link)
                         .foregroundStyle(VQ.Colors.accent)
+                        .tint(VQ.Colors.accent)
                         .padding([.horizontal, .bottom], VoiceIQUI.Spacing.s)
                 }
             }

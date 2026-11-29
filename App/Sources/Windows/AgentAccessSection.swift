@@ -68,7 +68,7 @@ struct AgentAccessSection: View {
                 Link("Tools, routes and security", destination: URL(string: "https://github.com/Srini-B/voiceiq-dictation/blob/main/docs/AGENT_ACCESS.md")!)
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VQ.Colors.accent)
-                    .foregroundStyle(VQ.Colors.accent)
+                    .tint(VQ.Colors.accent)
             }
         } header: {
             Text("Coding agents")

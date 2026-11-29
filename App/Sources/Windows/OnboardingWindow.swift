@@ -393,9 +393,11 @@ private struct APIKeyScreen: View {
                     Link("Sign up at AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
                         .foregroundStyle(VQ.Colors.accent)
+                        .tint(VQ.Colors.accent)
                     Link("Copy your key from the AssemblyAI dashboard", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
                         .foregroundStyle(VQ.Colors.accent)
+                        .tint(VQ.Colors.accent)
                 }
                 if validating {
                     ProgressView().controlSize(.small)
