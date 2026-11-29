@@ -1,8 +1,8 @@
 import Foundation
 import VoiceIQSpeech
 
-/// Who turns dictation into text: AssemblyAI (the default) or a Fluid Speech
-/// model on this device. AssemblyAI's raw value is "gemini", the provider
+/// Who turns dictation into text: AssemblyAI (the default with a key stored)
+/// or a Fluid Speech model on this device (the default without one). AssemblyAI's raw value is "gemini", the provider
 /// builds before 0.8.0 stored, so the choice carries over.
 public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
     case assemblyAI = "gemini"
@@ -101,8 +101,11 @@ public extension SettingsStore {
         Self.set(code, forKey: "onDeviceSpeechLanguage")
     }
 
+    /// Unchosen, it is AssemblyAI with a key stored and on device without
+    /// one, so VoiceiQ dictates with no key. A choice the user made stays.
     private func source(forKey key: String) -> TranscriptionSource {
-        let stored = Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:)) ?? .assemblyAI
-        return LocalModelSupport.isAvailable ? stored : .assemblyAI
+        guard LocalModelSupport.isAvailable else { return .assemblyAI }
+        return Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:))
+            ?? (KeychainStore.hasModelKey ? .assemblyAI : .onDevice)
     }
 }

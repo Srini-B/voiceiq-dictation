@@ -369,7 +369,7 @@ private struct SetupCard: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     Button { open(.key) } label: {
-                        SetupLine(title: "API key", done: status.hasKey)
+                        SetupLine(title: "Speech model", done: status.hasKey)
                     }
                     Divider().padding(.leading, 52)
                     Button { open(.keyboard) } label: {

@@ -2,9 +2,10 @@
 
 A full QWERTY keyboard with VoiceiQ dictation on one tap and a cursor control
 panel. The keyboard never records or calls a model. It sends
-commands to the VoiceiQ app, which records, transcribes with your own API key,
-and hands the text back.
-Like the Mac, it runs on AssemblyAI with your own AssemblyAI API key.
+commands to the VoiceiQ app, which records, transcribes, and hands the text
+back. With no key it transcribes on the device (Fluid Speech, a free
+download); with your own AssemblyAI key, AssemblyAI does, as on the Mac. Notes
+need the key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
 
 ## Targets
 
@@ -599,7 +600,8 @@ Permissions can be taken back after onboarding (2026-09-30):
   shows the Microphone line unchecked in Finish setup and "Set up" on
   Settings. A keyboard tap that opens the app (`startFromKeyboard`) no longer
   opens a session that cannot record and sends the user back to the host
-  app: with no API key or no microphone it stays in VoiceiQ with a banner and,
+  app: with no speech model (no key and the on-device model not downloaded) or
+no microphone it stays in VoiceiQ with a banner and,
   for the microphone, the Keyboard & Permissions sheet (Settings button when
   denied; when not yet asked it asks). Start meeting does the same. The
   Action button's intent throws `ActionButtonRefusal` with the reason
@@ -1113,14 +1115,14 @@ runs. Everything needs Full Access.
 | Pill | Keyboard status plus Dynamic Island |
 | AX and paste insertion | `textDocumentProxy.insertText` |
 | Paste last | Paste last |
-| AssemblyAI API key | Same, in Settings › API Key and the iOS Keychain. The key card shows an SF Symbol tile (`BrandTile`) |
+| AssemblyAI API key | Optional, in Settings › Speech model and the iOS Keychain, under the on-device card while no key is stored; saving one shows the AssemblyAI consent sheet first. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
 | Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |
 | `[transcription] timing:` and `[session] timing` debug log lines | Same lines, in the app's debug log file |
 | Microphone picker | Microphone: Automatic, iPhone or Bluetooth (see the voice session section) |
 | History, retry, crash recovery, retention | Same. The detail shows Pipeline, the seconds from Stop to the text being ready (`DictationRecord.pipelineSeconds`, as on the Mac; absent for dictations synced from the Mac), the cost and one row per stage and model (stage, model, call count when above one, summed cost; `UsageLine.lines` over `UsageStore.records(forSession:)`), and Copy turns into "Copied" with a checkmark and a success haptic for 1.5 s |
-| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same |
+| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same, hidden from Settings while no AssemblyAI key is stored |
 | Advanced: Writing model | Same, plus the session log |
 | Language picker in Settings › Dictation | Same, in Settings › Dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |

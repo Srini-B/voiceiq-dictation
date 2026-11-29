@@ -1,7 +1,9 @@
 # On-device speech
 
 VoiceiQ can transcribe dictations on the Mac, iPhone or iPad instead of
-sending audio to AssemblyAI. AssemblyAI stays the default. The models are Fluid
+sending audio to AssemblyAI. With an AssemblyAI key stored, AssemblyAI is the
+default; without one, on device is, so VoiceiQ dictates with no key or account
+(see [No key](#no-key)). The models are Fluid
 Speech Pro and Fluid Speech Mini by FluidVoice (Parakeet TDT models converted
 to Core ML), run through the FluidAudio package. Meetings are always
 transcribed by AssemblyAI; on the Mac, pyannote community-1 tells the far side's
@@ -16,7 +18,7 @@ Settings → Dictation → Speech has these choices, each saved on its own:
 
 | Row | Values | Key | Default |
 | --- | --- | --- | --- |
-| Dictation | AssemblyAI, On device | `transcriptionSource` | AssemblyAI |
+| Dictation | AssemblyAI, On device | `transcriptionSource` | AssemblyAI with a key stored, On device without one |
 | Writing rules | AssemblyAI, Off | `cleanupSource` | AssemblyAI |
 | Tidy dictation | Sentences, Messages, Lists, As spoken | `tidyStyle` | Sentences |
 
@@ -156,6 +158,45 @@ saved recording goes to the on-device model first, then AssemblyAI when a key is
 stored. With no key nothing is sent (`AssemblyAIClient` refuses to send).
 `DictationRoute.isAvailable` (a key, or the selected model downloaded) decides
 whether VoiceiQ asks for an API key, so fully offline use needs no key.
+
+### No key
+
+An unchosen `transcriptionSource` follows the Keychain: AssemblyAI while a key
+is stored, On device while none is (`SettingsStore.dictationSource`). A choice
+the user made is kept either way. Adding a key to an install that never chose
+switches it to AssemblyAI, and removing the key switches it back.
+
+On the iPhone and iPad, Settings › Speech model (`KeysView`) shows, while no
+key is stored, an "On this iPhone" card first: a download button for the
+selected model, its progress, and "Ready" once on disk. Downloading from it
+also picks On device, so it overrides an earlier AssemblyAI choice. Below it
+the AssemblyAI card reads "Use your own AssemblyAI account (optional)". Saving
+a key there first shows `AssemblyAIConsentSheet`, which lists what goes to
+AssemblyAI (dictation audio, dictation text with its writing context, Notes
+audio and questions) and saves the key only after "Agree and use AssemblyAI".
+
+Replacing a key on a device that already agreed saves it without the sheet.
+Consent is per device: `KeychainStore.hasAssemblyAIConsent`, a date in this
+device's own defaults (`assemblyAIConsentAt`), never synced. On the iPhone and
+iPad, `KeychainStore.loadAPIKey()`, which every AssemblyAI call and
+`hasModelKey` read, returns nil until it is set, so a key that arrives from
+another device through iCloud Keychain sends nothing and the device stays on
+device. The key card shows such a key as "Not in use" with "Review and use",
+which opens the same sheet. `storedAPIKey()` reads the key whatever the
+consent, for that card only. Removing the key clears consent. A
+device-only key saved by a build from before the sheet keeps working
+(`keepConsentForDeviceOnlyKey`, at launch and each time the app comes to the foreground), so with a key stored nothing
+changes. The Mac needs no consent.
+
+Notes still need AssemblyAI. Without a key the Notes tab shows "Notes use your
+own AssemblyAI account" above the recorder, with "Add your AssemblyAI key";
+a note recorded without a key waits and is transcribed once one is added.
+
+On the Mac, the menu bar says "Download the free speech model in Settings →
+Dictation" (Apple silicon) until a key or the model is there, and the
+first-run window comes back on launch until either is, unless the user
+finished it once. With no key, iPhone Settings hides Cost, which lists
+AssemblyAI's prices.
 
 On the Mac the model runs in the `VoiceiQLocalSpeech` helper process
 (`LocalSpeechHelper`). On iOS it runs in the app (`LocalSpeechInference`), and

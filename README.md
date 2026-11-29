@@ -105,7 +105,9 @@ Build the app (see Development below), move `VoiceiQ.app` into
 **Applications**, and launch it. Setup takes about two minutes and the app walks
 you through it:
 
-1. **Paste an AssemblyAI API key** — [sign up](https://www.assemblyai.com/dashboard/signup)
+1. **Paste an AssemblyAI API key (optional)** — without one, dictation runs on
+   your Mac with a free on-device model (Apple silicon; download it in
+   Settings → Dictation), and meetings wait for a key. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your macOS Keychain and only ever sent to AssemblyAI. You can change it
@@ -200,7 +202,8 @@ where you were typing.
   sends you back to the app you were in. After that the mic starts in place,
   and the session shows in the Dynamic Island until you end it.
 - **Same settings as the Mac.** AssemblyAI with your own key (stored in the iOS
-  Keychain, under Settings › API Key), dictionary, writing rules, History and
+  Keychain, under Settings › Speech model; optional, since without one the
+  iPhone dictates on device), dictionary, writing rules, History and
   Cost.
 - **Meetings are a recorder (Notes on iPhone).** Record in the app, stop, and the notes are
   written with the same pipeline as on the Mac. The iPhone records the room
@@ -279,7 +282,7 @@ Transcript text is logged as `private` and never appears in those logs.
 | --- | --- | --- |
 | Command | `./scripts/release.sh` | `./scripts/release-ios.sh` |
 | Signing | Developer ID Application | Apple Distribution + three App Store profiles |
-| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal") |
+| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal"; also "VoiceiQ Public" after Beta App Review once `TESTFLIGHT_PUBLIC` is 1) |
 | Publish | `./scripts/publish-github-release.sh`: GitHub Release with the Sparkle appcast | Automatic to the internal group |
 | Credentials | `APPLE_ID`, app-specific password, team ID | asc API key (`scripts/setup-asc.sh`, once) or a signed-in Xcode |
 

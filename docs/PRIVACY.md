@@ -4,8 +4,11 @@
 
 Your voice goes from your Mac directly to AssemblyAI
 (`streaming.assemblyai.com`, `api.assemblyai.com` and its LLM Gateway,
-`llm-gateway.assemblyai.com`), using your own API key. Dictation,
-meetings and screen context all use it by default, and VoiceiQ sends nothing
+`llm-gateway.assemblyai.com`), using your own API key, when you add one. With
+a key, dictation, meetings and screen context all use it by default; without
+one, dictation runs on the device and nothing goes to AssemblyAI. On the
+iPhone and iPad, VoiceiQ lists what AssemblyAI will receive and asks before
+it saves a key. VoiceiQ sends nothing
 to any other model service. You can instead transcribe dictations on your
 Mac, iPhone or iPad (Settings → Dictation → Speech, see
 [ON_DEVICE.md](ON_DEVICE.md)); meetings always go to AssemblyAI. For a dictation

@@ -12,7 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .keys: return "API key"
+        case .keys: return "Speech model"
         case .keyboard: return "Keyboard & Permissions"
         case .dictation: return "Dictation"
         case .dictionary: return "Dictionary"
@@ -25,7 +25,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .keys: return "key"
+        case .keys: return "cpu"
         case .keyboard: return "keyboard"
         case .dictation: return "waveform"
         case .dictionary: return "character.book.closed"
@@ -54,13 +54,15 @@ struct SettingsView: View {
     @EnvironmentObject private var setup: SetupMonitor
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: SettingsSection?
+    @State private var hasKey = KeychainStore.hasModelKey
 
     var body: some View {
         ListDetailNavigation {
             List(selection: $selection) {
                 Section { ForEach(SettingsSection.primary) { row($0) } }
                 Section {
-                    ForEach(SettingsSection.secondary) { row($0) }
+                    // AssemblyAI's prices mean nothing without an AssemblyAI key.
+                    ForEach(SettingsSection.secondary.filter { $0 != .cost || hasKey }) { row($0) }
                 } footer: {
                     VStack(spacing: Theme.Spacing.xs) {
                         Text(versionText)
@@ -80,6 +82,9 @@ struct SettingsView: View {
             .groupedBackground()
             .navigationTitle("Settings")
             .onAppear { setup.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+            }
         } detail: {
             if let selection {
                 selection.page
@@ -118,7 +123,7 @@ struct SettingsView: View {
     @ViewBuilder private func chip(for section: SettingsSection) -> some View {
         switch section {
         case .keys where !DictationRoute.isAvailable:
-            StatusChip(text: "Missing", tone: .pending)
+            StatusChip(text: "Set up", tone: .pending)
         case .keyboard where !setup.status.keyboardReady || !setup.status.micGranted:
             StatusChip(text: "Set up", tone: .pending)
         default:
@@ -138,7 +143,6 @@ struct DictationSettingsView: View {
     @State private var language = SettingsStore().dictationLanguage
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
-    @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
 
     var body: some View {
         Form {
@@ -193,7 +197,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it fixes grammar, applies spoken corrections and lays the text out. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
+                Text("With your AssemblyAI key, AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it fixes grammar, applies spoken corrections and lays the text out. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
             }
             if UIDevice.isPad {
                 Section {
@@ -210,16 +214,7 @@ struct DictationSettingsView: View {
             }
         }
         .settingsPage(title: "Dictation")
-        // A model download started on cellular data asks once, then runs on any network.
-        .alert("Download on cellular data?", isPresented: Binding(
-            get: { cellularDownloads.pending != nil },
-            set: { if !$0 { cellularDownloads.pending = nil } }
-        ), presenting: cellularDownloads.pending) { store in
-            Button("Download") { cellularDownloads.confirm(store) }
-            Button("Cancel", role: .cancel) {}
-        } message: { store in
-            Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
-        }
+        .cellularDownloadAlert()
         // A change made elsewhere (another screen, a migration) must not
         // leave a stale toggle here.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
@@ -361,8 +356,8 @@ struct PrivacyView: View {
             }
             Section {
                 LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "AssemblyAI, with your key")
-                LabeledContent("Notes audio", value: "AssemblyAI, for the transcript and notes")
-                LabeledContent("Dictionary terms", value: "With each dictation and notes")
+                LabeledContent("Notes audio", value: "AssemblyAI, with your key, for the transcript and notes")
+                LabeledContent("Dictionary terms", value: "To AssemblyAI, with your key, with each dictation and notes")
                 LabeledContent("Dictionary", value: "Your iCloud, to sync")
                 LabeledContent("History", value: "Your iCloud, to sync final text")
                 LabeledContent("Notes", value: "Your iCloud, to sync; not the audio")
@@ -374,8 +369,29 @@ struct PrivacyView: View {
     }
 }
 
+/// A model download started on cellular data asks once, then runs on any network.
+private struct CellularDownloadAlert: ViewModifier {
+    @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
+
+    func body(content: Content) -> some View {
+        content.alert("Download on cellular data?", isPresented: Binding(
+            get: { cellularDownloads.pending != nil },
+            set: { if !$0 { cellularDownloads.pending = nil } }
+        ), presenting: cellularDownloads.pending) { store in
+            Button("Download") { cellularDownloads.confirm(store) }
+            Button("Cancel", role: .cancel) {}
+        } message: { store in
+            Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
+        }
+    }
+}
+
+extension View {
+    func cellularDownloadAlert() -> some View { modifier(CellularDownloadAlert()) }
+}
+
 /// Session log and the writing model, as in the Mac's Advanced pane. The
-/// key is under API Key.
+/// key is under Speech model.
 struct AdvancedView: View {
     private let settings = SettingsStore()
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""

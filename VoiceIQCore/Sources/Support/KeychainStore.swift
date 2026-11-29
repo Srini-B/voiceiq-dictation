@@ -65,7 +65,60 @@ public enum KeychainStore {
 
     // MARK: - AssemblyAI
 
-    public static func loadAPIKey() -> String? { load(.assemblyAI, service: service) }
+    /// The key VoiceiQ may use on this device: stored, and agreed to here
+    /// (`hasAssemblyAIConsent`). Every AssemblyAI call reads the key through
+    /// this, so without consent nothing is sent and the device dictates on
+    /// device, as with no key.
+    public static func loadAPIKey() -> String? {
+        hasAssemblyAIConsent ? storedAPIKey() : nil
+    }
+
+    /// The stored key, agreed to on this device or not. Only the key card
+    /// reads it, to offer a key that arrived from another device.
+    public static func storedAPIKey() -> String? { load(.assemblyAI, service: service) }
+
+    private static let consentKey = "assemblyAIConsentAt"
+
+    /// Whether the user agreed on this device to what AssemblyAI receives
+    /// (`AssemblyAIConsentSheet` on the iPhone and iPad). Kept in this
+    /// device's defaults, never synced: a key can reach the device through
+    /// iCloud Keychain without anyone agreeing here. The Mac, which ships
+    /// outside App Review and has no consent sheet, needs only the key.
+    public static var hasAssemblyAIConsent: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return UserDefaults.standard.object(forKey: consentKey) != nil
+        #endif
+    }
+
+    /// Records consent, before the key is saved or for a key already stored.
+    /// Posts the key's change, since the usable key changes with it.
+    public static func recordAssemblyAIConsent() {
+        UserDefaults.standard.set(Date(), forKey: consentKey)
+        NotificationCenter.default.post(name: .gtSettingDidChange, object: Secret.assemblyAI.settingKey)
+        // A stored key just became usable: meetings waiting for one go.
+        if storedAPIKey() != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
+    }
+
+    /// A key that only this device holds was saved here by a build from
+    /// before the consent sheet, when typing it in was the agreement. It
+    /// keeps working, so with a key stored nothing changes. A key from
+    /// iCloud Keychain is synchronizable and still asks.
+    public static func keepConsentForDeviceOnlyKey() {
+        guard !hasAssemblyAIConsent else { return }
+        for dataProtection in [true, false] {
+            var query = baseQuery(service: service, secret: .assemblyAI, dataProtection: dataProtection)
+            query[kSecAttrSynchronizable as String] = kCFBooleanFalse
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            if SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess {
+                // Posts the change, so views and waiting notes already up see the key.
+                recordAssemblyAIConsent()
+                Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
+                return
+            }
+        }
+    }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for AssemblyAI go.
     @discardableResult
@@ -75,10 +128,15 @@ public enum KeychainStore {
         return true
     }
 
+    /// Removing the key also withdraws this device's consent: a key added
+    /// later, here or from another device, asks again.
     @discardableResult
-    public static func deleteAPIKey(notify: Bool = false) -> Bool { delete(.assemblyAI, notify: notify) }
+    public static func deleteAPIKey(notify: Bool = false) -> Bool {
+        UserDefaults.standard.removeObject(forKey: consentKey)
+        return delete(.assemblyAI, notify: notify)
+    }
 
-    /// Whether an AssemblyAI key is stored.
+    /// Whether an AssemblyAI key is stored and may be used on this device.
     public static var hasModelKey: Bool { loadAPIKey() != nil }
 
     /// Deletes the Gemini key builds before AssemblyAI stored, here and under
