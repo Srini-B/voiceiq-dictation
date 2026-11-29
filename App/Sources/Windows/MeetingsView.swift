@@ -21,6 +21,9 @@ struct MeetingsPane: View {
     /// The window behind the call app is inactive; the Record button's label follows its grey bezel.
     @Environment(\.controlActiveState) private var windowState
     @State private var titleDraft = ""
+    /// The meeting Rename and Delete act on: the selected one from the header's
+    /// More menu, or any row's from its ⋯ menu.
+    @State private var dialogID: MeetingID?
     /// The selected meeting is a call whose other side was never heard (`SilentSystemAudio`).
     @State private var unheardCall: (id: MeetingID, why: SilentSystemAudio.Unheard)?
     @State private var exported: ExportResult?
@@ -76,8 +79,13 @@ struct MeetingsPane: View {
             if note.object as? String == "sync" { reload() }
         }
         .onChange(of: folders.filter) { _, _ in showFirstIfHidden() }
-        .confirmationDialog("Delete this meeting?", isPresented: $confirmingDelete) {
+        // Named: from a row's ⋯ menu the detail pane may show another meeting.
+        .confirmationDialog(meetings.first { $0.id == dialogID }.map { "Delete \u{201C}\(title($0))\u{201D}?" } ?? "Delete this meeting?",
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive, action: remove)
+        } message: {
+            // Its row's second line: recurring meetings share a title.
+            Text(meetings.first { $0.id == dialogID }.map(timeLine) ?? "")
         }
         .alert("Rename Meeting", isPresented: $renaming) {
             TextField("Title", text: $titleDraft)
@@ -200,7 +208,22 @@ struct MeetingsPane: View {
                     .lineLimit(1)
             }
         }
-        .rowActions { Section("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
+        .rowActions {
+            // As the header's More menu: the engine's later saves would drop a title set while it works.
+            Button("Rename…") { askRename(meeting) }.disabled(engine.isBusy(meeting.id))
+            if case .failed(let reason) = meeting.status {
+                // Not for a discarded recording whose files stayed behind, as the banner.
+                Button("Retry") { engine.retry(id: meeting.id) }
+                    .disabled(engine.isBusy(meeting.id) || reason == MeetingEngine.undeletedReason)
+            } else {
+                Button("Redo notes") { engine.regenerateNotes(id: meeting.id) }
+                    .disabled(meeting.status != .done || engine.isBusy(meeting.id))
+            }
+            Divider()
+            Section("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { askDelete(meeting) }.disabled(engine.isBusy(meeting.id))
+        }
         .tag(meeting.id)
         .listRowBackground(ListSelectionBackground(selected: selection == meeting.id, focused: listFocused))
     }
@@ -378,7 +401,7 @@ struct MeetingsPane: View {
                     .disabled(notes == nil && transcript.isEmpty)
             }
             Menu {
-                Button("Rename…") { titleDraft = title(meeting); renaming = true }
+                Button("Rename…") { askRename(meeting) }
                 Divider()
                 if case .failed = meeting.status {
                     Button("Retry") { engine.retry(id: meeting.id) }
@@ -388,7 +411,7 @@ struct MeetingsPane: View {
                         .disabled(!audio.isAvailable)
                 }
                 Divider()
-                Button("Delete…", role: .destructive) { confirmingDelete = true }
+                Button("Delete…", role: .destructive) { askDelete(meeting) }
             } label: {
                 // MEASURED 2026-10-29. macOS 26 sizes a menu bezel from its
                 // label's text: as text the symbol gets Export's height, and
@@ -474,12 +497,17 @@ struct MeetingsPane: View {
         guard let id = selection else { notes = nil; transcript = []; return }
         notes = try? store.loadNotes(id: id); transcript = (try? store.loadTranscript(id: id)) ?? []
     }
+    private func askRename(_ meeting: MeetingMeta) { dialogID = meeting.id; titleDraft = title(meeting); renaming = true }
+    private func askDelete(_ meeting: MeetingMeta) { dialogID = meeting.id; confirmingDelete = true }
     private func remove() {
-        guard let id = selection, !engine.isBusy(id) else { return }
-        try? store.delete(id: id); selection = nil; reload()
+        guard let id = dialogID, !engine.isBusy(id) else { return }
+        try? store.delete(id: id)
+        if selection == id { selection = nil }
+        reload()
     }
     private func renameMeeting() {
-        guard let meeting = selected,
+        // A waiting meeting can start processing while the alert is open; its next save would drop the title.
+        guard let meeting = meetings.first(where: { $0.id == dialogID }), !engine.isBusy(meeting.id),
               titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != title(meeting) else { return }
         try? store.renameMeeting(id: meeting.id, title: titleDraft)
         meetings = store.list()
