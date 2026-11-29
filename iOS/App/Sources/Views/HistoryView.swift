@@ -22,6 +22,7 @@ struct HistoryDaySection: Identifiable {
 
 struct HistoryDetail: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var record: DictationRecord
     let reload: () -> Void
     @State private var message: String?
@@ -86,6 +87,17 @@ struct HistoryDetail: View {
         // the meeting page.
         .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        // Delete here too, as the row's swipe offers it.
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    model.historyStore?.delete(id: record.id, removeFolder: true)
+                    reload()
+                    dismiss()
+                }
+                .tint(Theme.Colors.inkSecondary)
+            }
+        }
         .onAppear(perform: loadCalls)
         .sensoryFeedback(.success, trigger: copied) { _, new in new }
     }

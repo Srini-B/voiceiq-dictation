@@ -645,7 +645,7 @@ own. On the Mac, right-click a line in the transcript column:
 or Save keeps them, Escape or Cancel leaves them), and **Delete…** asks
 first, as deleting a meeting does. On iPhone, touch and hold a line in the
 note's Transcript card, which also shows one heading per turn: **Edit** opens a sheet with the words, and
-**Delete** removes the line at once, as a swipe deletes a note. Neither is
+**Delete** removes the line at once. Neither is
 offered while the meeting is recording, transcribing or writing notes,
 since a redo then would write over the change.
 

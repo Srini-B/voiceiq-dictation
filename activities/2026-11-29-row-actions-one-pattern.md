@@ -15,7 +15,9 @@ menu on Mac.
   Deleting a note still asks first, as on the Mac, since it removes the only
   copy of the audio: its swipe has no full-swipe delete and opens the alert.
   Swipe fills use the light accent in both appearances (white on the dark
-  accent read 2.8:1); Rename uses the system grey.
+  accent read 2.8:1); Rename uses the system grey. So that no action is
+  swipe-only, a note's page now has Rename… and Delete… in its More menu and
+  a dictation's page has a Delete button.
 - Mac. `RowMoreMenu` / `.rowActions` (App/Sources/DesignSystem/Components.swift):
   an always-visible ⋯ at the row's trailing edge holding every row action,
   with the same items on right-click. Dictionary: Prioritize, Delete (the ✕
@@ -32,9 +34,9 @@ menu on Mac.
 ## Not covered
 
 - Transcript lines in a note (touch and hold on iPhone, right-click on Mac)
-  are lines of text, not list rows; they keep their menus for now.
+  are lines of text inside a page, not list rows, so the row rule does not
+  apply to them; a swipe or a ⋯ per line would not fit. Decided here, not
+  pending.
 - Settings rows (the Mac's "Press Return after pasting" app list and its
   minus buttons) are out of scope.
-- Rename and Delete for a note, and Delete for a dictation, are reachable on
-  iPhone only by a swipe; adding them to the note and dictation pages is a
-  follow-up.
+

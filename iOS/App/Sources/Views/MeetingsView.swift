@@ -465,6 +465,10 @@ private struct MeetingDetail: View {
     /// The large title has scrolled under the bar, which then shows it instead.
     @State private var titleHidden = false
     @State private var confirmingSplit = false
+    /// Rename… and Delete… from the More menu, as a row's swipes offer them.
+    @State private var renaming = false
+    @State private var titleDraft = ""
+    @State private var confirmingDelete = false
     /// The page title's bottom in the scroll content.
     @State private var titleBottom: CGFloat = .infinity
     @State private var meta: MeetingMeta
@@ -587,9 +591,39 @@ private struct MeetingDetail: View {
                             ForEach(exports, id: \.label) { export in ShareLink(export.label, item: export.url) }
                         } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     }
+                    if !gone {
+                        Button("Rename…", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = true }
+                            .disabled(model.meetings.isBusy(meta.id))
+                        Divider()
+                        Button("Delete…", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                            .disabled(model.meetings.isBusy(meta.id))
+                            // The menu's ink2 tint would grey its icon; the system red, as its title.
+                            .tint(.red)
+                    }
                 } label: { Label("More", systemImage: "ellipsis") }
                 .tint(Theme.Colors.inkSecondary)
             }
+        }
+        .alert("Rename Note", isPresented: $renaming) {
+            TextField("Title", text: $titleDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                guard !model.meetings.isBusy(meta.id), titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != rowTitle(meta) else { return }
+                try? model.meetings.store.renameMeeting(id: meta.id, title: titleDraft)
+                load()
+            }
+        } message: {
+            Text("Leave it empty to use the title from the notes.")
+        }
+        .alert("Delete this note?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) {
+                guard !model.meetings.isBusy(meta.id) else { return }
+                try? model.meetings.store.delete(id: meta.id)
+                load()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("“\(rowTitle(meta))” and its transcript\(meta.importedFrom == nil ? " and audio" : "") are deleted.")
         }
         // Text scrolled under the bar no longer shows through beside the title.
         .toolbarBackground(Theme.Colors.canvas, for: .navigationBar)

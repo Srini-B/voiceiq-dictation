@@ -687,7 +687,9 @@ folder button on an open note, or a swipe right on a row (Folders, which
 opens a sheet) files it.
 A swipe right on a note's row also offers Rename (a title of your own that
 Redo notes keeps; MEETINGS.md, Renaming a meeting), and a swipe left offers
-Delete. Rows have no ⋯ button or long-press menu: on iPhone and iPad every
+Delete, which asks first; the note page's More menu offers Rename… and
+Delete… too. A dictation's page has a Delete button beside the row's swipe.
+Rows have no ⋯ button or long-press menu: on iPhone and iPad every
 row action, in Notes, Home and Dictionary, is a swipe. A long press on a line
 of a note's transcript offers Edit (a sheet with the line's words) and
 Delete (MEETINGS.md, Editing the transcript).
