@@ -124,7 +124,8 @@ public struct SpeechSourceSection<Header: View>: View {
     private var dictationLocal: Bool { dictationSource == .onDevice }
     private var anyOnDevice: Bool { dictationLocal }
     /// An on-device dictation goes in without a writing step, so it is tidied.
-    private var tidies: Bool { dictationLocal && cleanupSource == .none }
+    /// Without a key an AssemblyAI choice is tidied too.
+    private var tidies: Bool { dictationLocal && (cleanupSource == .none || !hasKey) }
 
     private var speechModels: [LocalModelStore] { LocalSpeechModel.available.map(LocalModelStore.store(for:)) }
 
@@ -138,7 +139,7 @@ public struct SpeechSourceSection<Header: View>: View {
         switch cleanupSource {
         case .assemblyAI:
             guard hasKey else {
-                return "Writing rules need your own AssemblyAI key. Without one, nothing is sent and dictations are tidied on this \(device)."
+                return "AssemblyAI needs your own AssemblyAI key to apply writing rules. Without one, nothing is sent and dictations are tidied on this \(device)."
             }
             return Self.assemblyAIWrites
         case .none:
@@ -146,7 +147,9 @@ public struct SpeechSourceSection<Header: View>: View {
             let dictation = dictationLocal
                 ? " Dictations are tidied on this \(device) with your Dictionary's replacements. \(tidyStyle.summary)\(marks)"
                 : ""
-            return "No writing step.\(dictation) If the on-device model is missing or fails, AssemblyAI transcribes the recording."
+            // Without a key a failed on-device dictation stays in History instead.
+            let fallback = hasKey ? " If the on-device model is missing or fails, AssemblyAI transcribes the recording." : ""
+            return "No writing step.\(dictation)\(fallback)"
         }
     }
 

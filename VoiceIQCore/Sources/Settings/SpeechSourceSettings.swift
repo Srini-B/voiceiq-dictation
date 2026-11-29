@@ -55,7 +55,7 @@ public extension SettingsStore {
     var cleanupSource: CleanupSource {
         switch Self.defaults.string(forKey: "cleanupSource") {
         case "onDevice": return .none
-        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .assemblyAI : .none)
+        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
         }
     }
 
