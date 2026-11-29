@@ -44,9 +44,9 @@ struct UsageView: View {
             Section {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     if sources.count > 1 {
-                        SegmentSwitch(selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
+                        SegmentSwitch(label: "Provider", selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
                     }
-                    SegmentSwitch(selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
+                    SegmentSwitch(label: "Period", selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
                     Card {
                         Text(money(total))
                             .font(Theme.Fonts.numeric(40, weight: 250)).foregroundStyle(Theme.Colors.ink)

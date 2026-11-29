@@ -13,15 +13,17 @@ struct MeetingsView: View {
     /// The note the ⋯ menu is deleting, until the user confirms.
     @State private var deleting: MeetingMeta?
     @State private var search = ""
-    /// Each note's words for the search, read when a search starts: nil while not searching.
-    /// Folder names are matched separately, since they change without a reload.
+    /// Each note's words for the search, read off the main thread when a search
+    /// starts: nil until then, when titles alone match. Folder names are matched
+    /// separately, since they change without a reload.
     @State private var searchIndex: [MeetingID: String]?
+    @State private var indexing: Task<Void, Never>?
 
     var body: some View {
         ListDetailNavigation {
             List {
-                // While searching, only the matches, as on Home.
-                if search.isEmpty {
+                // While searching, only the matches, as on Home; Stop stays in reach while recording.
+                if search.isEmpty || recording {
                     NextMeetingSection()
                     Section {
                         RecorderCard(meetings: model.meetings)
@@ -58,12 +60,18 @@ struct MeetingsView: View {
                                 }
                         }
                     }
-                    if shown.isEmpty {
-                        Text(search.isEmpty ? "No notes in this folder" : "No notes match “\(search)”.")
+                    if shown.isEmpty && search.isEmpty {
+                        Text("No notes in this folder")
                             .font(Theme.Fonts.callout())
                             .foregroundStyle(Theme.Colors.muted)
                             .noteRow(separator: false)
                     }
+                }
+                if shown.isEmpty && !search.isEmpty {
+                    Text("No notes match “\(search)”.")
+                        .font(Theme.Fonts.callout())
+                        .foregroundStyle(Theme.Colors.muted)
+                        .noteRow(separator: false)
                 }
             }
             // A plain hairline list on the canvas, as Home (docs/design/redesign-2026-11.md).
@@ -77,9 +85,10 @@ struct MeetingsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .keyboardDismissable()
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes")
-            .onChange(of: search) { _, _ in
-                // A new search reads the notes afresh; a local rename doesn't reload the list.
-                if searchIndex == nil || search.isEmpty { reload() }
+            .onChange(of: search) { old, new in
+                // Starting a search reads the notes afresh (a local rename doesn't
+                // reload the list); ending one drops what it read.
+                if old.isEmpty != new.isEmpty { reload() }
             }
             .navigationTitle("Notes")
             .navigationBarTitleDisplayMode(.inline)
@@ -110,10 +119,14 @@ struct MeetingsView: View {
         } message: {
             Text("Leave it empty to use the title from the notes.")
         }
-        .confirmationDialog("Delete “\(deleting.map(rowTitle) ?? "")”?",
-                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { meta in
-            Button("Delete Note", role: .destructive) { delete([meta]) }
+        // An alert, not a confirmation dialog: on iOS 27 the dialog drew as a
+        // popover with no background over the rows (see Discard below).
+        .alert("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { meta in
+            Button("Delete", role: .destructive) { delete([meta]) }
+            Button("Cancel", role: .cancel) {}
+        } message: { meta in
+            Text("“\(rowTitle(meta))” and its transcript and audio are deleted.")
         }
         .sheet(isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } })) {
             if let filing {
@@ -123,25 +136,41 @@ struct MeetingsView: View {
         }
     }
 
+    private var recording: Bool {
+        if case .recording = model.meetings.phase { return true }
+        return false
+    }
+
     /// The folder's notes, or the ones matching the search.
     private var shown: [MeetingMeta] {
         let filed = folders.shown(meetings)
-        guard !search.isEmpty, let searchIndex else { return filed }
+        guard !search.isEmpty else { return filed }
         // Folder names are read live: filing a note doesn't reload the list.
         return filed.filter { meta in
-            (searchIndex[meta.id]?.localizedStandardContains(search) ?? false)
+            (searchIndex?[meta.id] ?? rowTitle(meta)).localizedStandardContains(search)
                 || folders.names(of: meta.id).contains { $0.localizedStandardContains(search) }
         }
     }
 
-    /// Reads every note's words once a search starts, and forgets them when it ends.
+    /// Reads every note's words off the main thread while searching; the last
+    /// index stays in use until the new one arrives.
     private func indexForSearch() {
+        indexing?.cancel()
         guard !search.isEmpty else { searchIndex = nil; return }
-        guard searchIndex == nil else { return }
-        searchIndex = Dictionary(uniqueKeysWithValues: meetings.map { meta in
-            let notes = try? model.meetings.store.loadNotes(id: meta.id)
-            // Everyone the people line can name: typed, suggested and seen on screen.
-            var words = [rowTitle(meta), meta.importedFrom ?? ""] + meta.knownNames(notes)
+        let metas = meetings, store = model.meetings.store
+        indexing = Task {
+            let index = await Task.detached(priority: .userInitiated) { Self.searchWords(metas, store: store) }.value
+            guard !Task.isCancelled, !search.isEmpty else { return }
+            searchIndex = index
+        }
+    }
+
+    nonisolated private static func searchWords(_ metas: [MeetingMeta], store: MeetingStore) -> [MeetingID: String] {
+        Dictionary(uniqueKeysWithValues: metas.map { meta in
+            let notes = try? store.loadNotes(id: meta.id)
+            // The row's own words, then everyone the people line can name:
+            // typed, suggested and seen on screen.
+            var words = [rowTitle(meta), rowSource(meta) ?? ""] + meta.knownNames(notes)
             if let notes {
                 words += [notes.summary] + notes.decisions + notes.notes + notes.actions.map(\.text)
                 words += (notes.sections ?? []).flatMap { [$0.title] + $0.items }
@@ -195,7 +224,6 @@ struct MeetingsView: View {
     private func reload() {
         meetings = model.meetings.store.list().sorted { $0.startedAt > $1.startedAt }
         folders.reload(meetings)
-        searchIndex = nil
         indexForSearch()
     }
 }
@@ -209,6 +237,16 @@ extension WaveformStyle {
 /// The title a note's row shows.
 private func rowTitle(_ meta: MeetingMeta) -> String {
     meta.displayTitle() ?? "New note"
+}
+
+/// Where a note came from, in its row's meta line: the import's app, or the call's app or site.
+private func rowSource(_ meta: MeetingMeta) -> String? {
+    if let app = meta.importedFrom { return app }
+    switch meta.source {
+    case .app(_, let name)?: return name
+    case .browser(_, let host)?: return host
+    case nil: return nil
+    }
 }
 
 /// Notes grouped by the day they started, newest first, as Home groups dictations.
@@ -304,7 +342,7 @@ private struct RecorderCard: View {
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, Theme.Spacing.l)
                     .frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.Colors.recording))
+                    .background(Capsule().fill(VQ.Colors.recordFill))
             }
             .buttonStyle(.plain)
             // Borderless: in a List row, a default-style button takes every tap on the card.
@@ -368,6 +406,8 @@ private struct MeetingRow<Actions: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
+                .tint(Theme.Colors.inkSecondary)
                 .accessibilityLabel("Actions")
             }
             .padding(.top, 2)
@@ -400,16 +440,7 @@ private struct MeetingRow<Actions: View>: View {
     /// The time (the day is the section's header), then where the note came from.
     private var metaLine: String {
         let time = meta.startedAt.formatted(date: .omitted, time: .shortened)
-        return [time, source].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var source: String? {
-        if let app = meta.importedFrom { return app }
-        switch meta.source {
-        case .app(_, let name)?: return name
-        case .browser(_, let host)?: return host
-        case nil: return nil
-        }
+        return [time, rowSource(meta)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

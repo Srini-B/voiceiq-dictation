@@ -242,6 +242,8 @@ private struct DictationRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
+                .tint(Theme.Colors.inkSecondary)
                 .accessibilityLabel("Actions")
             }
             .padding(.top, 2)

@@ -57,6 +57,8 @@ extension ButtonStyle where Self == PillButtonStyle {
 /// ring, as on the Mac. Drawn from the tokens: a segmented `Picker` lays its
 /// own grey over any track colour set on it.
 struct SegmentSwitch<Value: Hashable>: View {
+    /// What VoiceOver calls the switch, as a picker's title.
+    let label: String
     @Binding var selection: Value
     let options: [(label: String, value: Value)]
 
@@ -67,7 +69,13 @@ struct SegmentSwitch<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(Capsule().fill(Theme.Colors.porcelain))
+        // A hairline ring, so the track still shows on a grouped page, where fill nearly matches it.
+        .background(Capsule().fill(Theme.Colors.porcelain).overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1)))
+        // Four options on one line: past this size they would truncate.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // One control for VoiceOver, named like the picker it replaces.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 
     private func segment(_ label: String, value: Value) -> some View {

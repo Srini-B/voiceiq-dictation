@@ -128,8 +128,8 @@ struct MeetingsPane: View {
                               systemImage: engine.micMuted ? "mic.slash.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    // The record token: red text on its own tint read at 4.1:1 (Fable, M6).
-                    .tint(engine.micMuted ? VQ.Colors.record : nil)
+                    // recordText: record red on its own wash read near 3:1 in light.
+                    .tint(engine.micMuted ? VQ.Colors.recordText : nil)
                     .help(engine.micMuted ? "Record your voice again" : "Stop recording your voice; the other side keeps recording")
                 }
                 .controlSize(.large)

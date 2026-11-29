@@ -359,7 +359,7 @@ private struct FullAccessAlert: View {
         }
         .frame(width: 236)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.surface))
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        .vqFloatingShadow()
     }
 }
 

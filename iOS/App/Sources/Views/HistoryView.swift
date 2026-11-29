@@ -57,7 +57,7 @@ struct HistoryDetail: View {
                         .font(Theme.Fonts.footnote())
                         .foregroundStyle(Theme.Colors.muted)
                     if heard != nil {
-                        SegmentSwitch(selection: $showsHeard, options: [(label: "Written", value: false), (label: "What you said", value: true)])
+                        SegmentSwitch(label: "Version", selection: $showsHeard, options: [(label: "Written", value: false), (label: "What you said", value: true)])
                     }
                     Text(shownText)
                         .font(Theme.Fonts.body())
