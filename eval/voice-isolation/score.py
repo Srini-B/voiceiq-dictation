@@ -15,13 +15,20 @@ import statistics
 import sys
 from collections import defaultdict
 
+from pathlib import Path
+
 import jiwer
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "dictation"))
+from score import spelled_numbers_as_digits  # noqa: E402
 
 
 def norm(text: str) -> str:
-    text = text.lower().replace("’", "'")
+    # Spoken numbers and digits count the same ("eleven percent" = "11%").
+    text = text.lower().replace("’", "'").replace("%", " percent")
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
     text = re.sub(r"[^a-z0-9' ]+", " ", text)
-    return " ".join(text.split())
+    return " ".join(spelled_numbers_as_digits(text.split()))
 
 
 def main() -> None:
