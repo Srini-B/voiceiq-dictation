@@ -306,14 +306,14 @@ rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
 **Mute my mic.** While a meeting records, the Meetings window shows **Mute
-my mic** under Stop recording, and the pill has a mic button beside the
-trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
+my mic** under Stop recording, and the pill, when the pointer is on it, has a
+mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the pill reads "Mic muted". **Unmute my mic** records your voice again.
+the pill reads "Mic muted" on hover and shows a slashed mic otherwise. **Unmute my mic** records your voice again.
 Every recording starts unmuted. Hex has the same switch (`6118eb82`).
 
 **Discard.** A recording you don't want can be thrown away instead of
-stopped. The pill has a trash can beside its red Stop; it asks "Discard this
+stopped. Hovered, the pill shows a trash can beside its red Stop; it asks "Discard this
 recording?" with a red Discard and a grey Keep in the pill itself (Keep
 where the trash can was, so a double click keeps; the question lies over the
 recording row, so the pill doesn't shrink under the pointer), and moving the pointer
@@ -749,7 +749,8 @@ figures.
 
 ## The pill in screen shares
 
-The pill shows the recording clock while a meeting records. When you share
+The pill shows a record mark and waveform while a meeting records, and the
+recording clock when the pointer is on it. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,
 key `hidePillFromScreenSharing`, default on) keeps it out of other apps'

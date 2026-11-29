@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VoiceIQCore
 
@@ -10,22 +11,28 @@ struct PillView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var hovering = false
+    /// The revealed buttons take clicks only once the pill has settled open:
+    /// at the right anchor the pill grows leftwards and puts Stop where the
+    /// waveform was, so a click aimed at the waveform would stop.
+    @State private var armed = false
+    @State private var hoverDelay: Task<Void, Never>?
 
-    /// The waveform states show only their waveform until the pointer is on
-    /// the pill, then the grip, time and buttons. VoiceOver can't hover, so
-    /// it always gets them.
-    private var expanded: Bool { hovering || voiceOver }
+    /// The waveform states show only their waveform until the pointer rests
+    /// on the pill, then the grip, time and buttons. VoiceOver and Switch
+    /// Control can't hover, so they always get them.
+    private var expanded: Bool { hovering || assistive }
+    private var assistive: Bool { voiceOver || NSWorkspace.shared.isSwitchControlEnabled }
 
     var body: some View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
-            // A pill that leaves while hovered never sees the pointer go,
-            // and the next one would open expanded.
-            .onChange(of: model.state) { _, state in
-                switch state {
-                case .hidden, .idleDot, .success, .error: hovering = false
-                default: break
+            // A replaced pill never reports the pointer leaving, so a new kind
+            // of pill starts collapsed; the pointer opens it again.
+            .onChange(of: model.state) { old, new in
+                switch (old, new) {
+                case (.listening, .listening), (.meetingRecording, .meetingRecording): break
+                default: hover(false)
                 }
             }
             // States with real controls (Dictate dot, Stop button) must expose
@@ -38,6 +45,21 @@ struct PillView: View {
         switch model.state {
         case .idleDot, .listening(locked: true), .meetingPrompt, .meetingRecording, .meetingEnding: return true
         default: return false
+        }
+    }
+
+    /// Opens after a short rest, so a pointer crossing on its way to the Dock
+    /// doesn't spring it open, and arms the buttons once it has grown.
+    private func hover(_ inside: Bool) {
+        hoverDelay?.cancel()
+        guard inside else { hovering = false; armed = false; return }
+        hoverDelay = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            hovering = true
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            armed = true
         }
     }
 
@@ -148,6 +170,7 @@ struct PillView: View {
             if !compact { PillDragHandle() }
             content()
         }
+            .allowsHitTesting(!collapsible || armed || assistive)
             .padding(.leading, compact ? VoiceIQUI.Spacing.m : VoiceIQUI.Spacing.s)
             .padding(.trailing, VoiceIQUI.Spacing.m)
             .frame(height: 48)
@@ -163,7 +186,8 @@ struct PillView: View {
             // that happened to overflow first.
             .clipShape(Capsule())
             .gtGlassCapsule(tint: tint)
-            .onHover { inside in if collapsible { hovering = inside } }
+            .contentShape(Capsule())
+            .onHover { inside in if collapsible { hover(inside) } }
     }
 
     private var stopButton: some View {
