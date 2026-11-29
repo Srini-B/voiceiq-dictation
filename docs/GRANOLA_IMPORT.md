@@ -15,10 +15,16 @@ account export. The import needs no Granola login and no audio.
 4. Choose the ZIP. A single CSV taken out of the ZIP also works.
 5. Check the preview, then click **Import N meetings**.
 
-The preview shows how many meetings the export holds, how many are new, their
-date range and titles, how many are already in VoiceiQ, and every row that
-will be skipped, with the reason. After the import, the same section reports
-what was imported, left alone and skipped.
+The preview shows how many meetings the export holds, how many are new (with
+their date range and titles), how many changed in Granola and will be
+updated, and how many will be skipped, with the reasons. The button reads
+**Import N meetings**, **Update N meetings** or **Import N, update M**. After
+the import, the same section shows how many meetings were new, updated and
+skipped.
+
+Import the newest export whenever you like. Each import brings the meetings
+that are new since the last one and Granola's changes to the ones already
+imported, and leaves everything else as it is.
 
 ## What Granola's export contains
 
@@ -51,7 +57,12 @@ timestamps, so imported meetings have none. Granola has no other bulk export.
 
 - **Identity.** The meeting's id is Granola's `document_id`, so the same note
   is the same meeting on every import and every device. A `document_id` that
-  is not a UUID is hashed into one.
+  is not a UUID is hashed into one. A row without a `document_id` is known by
+  its `document_created` time to the millisecond (`created:<ms>`, hashed),
+  so a title changed in Granola updates the meeting instead of adding a
+  second one. The export has no duration or attendees to add to that
+  fingerprint. VoiceiQ 0.8.0 used the title and creation time for such rows;
+  a meeting it imported that way is still found.
 - **Summary.** Text before the first heading becomes the summary. With none,
   the summary reads "Imported from Granola." Each `#` heading, or a line that
   is all bold, starts a section of bullet items; a nested bullet becomes an
@@ -72,13 +83,38 @@ user's other devices through iCloud, can be chatted with, and are readable by
 coding agents through `list_meetings` and `get_meeting`. Redo notes writes new
 notes from the transcript, replacing Granola's.
 
-## Duplicates and skipped rows
+## Importing again
 
-- A meeting already in VoiceiQ is left as it is, including any edits made
-  since. Importing the same export twice changes nothing.
-- A meeting deleted in VoiceiQ on this device is not brought back; the
-  ids of deleted imports are kept in `deleted-imports.json` beside the
-  meeting folders. One deleted on another device is.
+Every import compares each meeting in the export with the one already in
+VoiceiQ, part by part. The parts are the title with the notes (summary,
+sections, decisions, action items, typed notes), and the transcript.
+
+- **New.** Not in VoiceiQ: imported.
+- **Updated.** A part changed in Granola since the last import, and not in
+  VoiceiQ since: Granola's version replaces it. A part changed in VoiceiQ,
+  such as notes written again with Redo notes or a transcript turn edited
+  by hand, keeps the user's version, even when Granola changed it too.
+- **Skipped.** Nothing changed in Granola, or only parts the user changed in
+  VoiceiQ. Importing the same export twice changes nothing.
+- An update never touches the title given with Rename (`userTitle`), the
+  meeting's folders, its speaker names or its chat.
+
+To tell the two kinds of change apart, each imported meeting's `meta.json`
+keeps `importBaseline`: SHA-256 digests of the title with the notes, and of
+the transcript, as the last import wrote them or found them in Granola. A
+part whose file still matches its digest was not changed in VoiceiQ. The
+baseline syncs with the meeting. Meetings imported by 0.8.0 have none, so a
+part of theirs that differs from the export is kept as it is; from then on
+they update like the others.
+
+## Deleted meetings and skipped rows
+
+- A meeting deleted in VoiceiQ is not brought back by a later import on any
+  of the user's devices. The ids of deleted imports are kept in
+  `deleted-imports.json` beside the meeting folders and synced through the
+  iCloud key-value store as `deletedImports.v1` (16 bytes an id, up to
+  10,000 ids) by `MeetingFolderSync`. Ids are only ever added. A device that
+  imports before the deletion reaches it can bring the meeting back once.
 - A row that appears twice in the export is imported once.
 - Rows are skipped, with the reason shown, when their date cannot be read,
   they have no summary, notes or transcript, or they have the wrong number of
@@ -91,6 +127,8 @@ notes from the transcript, replacing Granola's.
 
 - `VoiceIQCore/Sources/MeetingEngine/GranolaImport.swift` reads the export,
   maps rows to meetings, plans the import and runs it.
+- `VoiceIQCore/Sources/MeetingEngine/MeetingFolderSync.swift` syncs the ids
+  of deleted imports, beside the folder list.
 - `VoiceIQCore/Sources/MeetingEngine/ZipArchive.swift` unzips stored and
   deflated entries with Apple's Compression framework, on macOS and iOS.
 - `VoiceIQCore/Sources/MeetingEngine/GranolaImportSection.swift` is the

@@ -106,12 +106,126 @@ final class GranolaImportTests: XCTestCase {
 
         let plan = GranolaImport.plan(try GranolaImport.read(try fixture("granola-export")), store: store)
         XCTAssertTrue(plan.new.isEmpty)
-        XCTAssertEqual(Set(plan.existing.map(\.id)), [planning, hiring, customer])
+        XCTAssertTrue(plan.updated.isEmpty)
+        XCTAssertEqual(Set(plan.unchanged.map(\.id)), [planning, hiring, customer])
         let report = await GranolaImport.run(plan, store: store)
-        XCTAssertEqual(report.imported, 0)
-        XCTAssertEqual(report.existing, 3)
+        XCTAssertEqual([report.imported, report.updated, report.unchanged], [0, 0, 3])
         XCTAssertEqual(store.list().count, 3)
         XCTAssertEqual(try store.loadNotes(id: planning).summary, "Mine")
+    }
+
+    /// A newer export: one meeting more, and two changed in Granola. Granola's
+    /// changes come across except where the user changed the same part here,
+    /// and the user's title, folder and speaker names stay.
+    @MainActor
+    func testANewerExportBringsNewMeetingsAndGranolasChangesButKeepsEditsMadeHere() async throws {
+        _ = try await importFixture()
+        try store.renameMeeting(id: planning, title: "My planning")
+        let folder = try store.createFolder(named: "Launch")
+        try store.setMeeting(planning, inFolder: folder.id, true)
+        try store.renameSpeaker(id: planning, label: "s1", name: "Priya")
+        let edited = try XCTUnwrap(store.loadTranscript(id: customer).first)
+        try store.editTranscriptSegment(edited.id, text: "Fixed by hand.", meeting: customer)
+
+        var export = try GranolaImport.read(try fixture("granola-export"))
+        export.meetings[0].summary = "Planning, revised in Granola.\n## Decisions\n- Launch date is 21 March"
+        export.meetings[0].title = "Atlas planning, renamed in Granola"
+        export.meetings[2].transcript = "Them: A newer transcript."
+        var later = export.meetings[1]
+        later.documentID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+        later.title = "Retro"
+        later.createdAt = Date(timeIntervalSince1970: 1_796_000_000)
+        export.meetings.append(later)
+
+        let plan = GranolaImport.plan(export, store: store)
+        XCTAssertEqual(plan.new.map(\.title), ["Retro"])
+        XCTAssertEqual(plan.updated.map(\.id), [planning])
+        XCTAssertEqual(Set(plan.unchanged.map(\.id)), [hiring, customer])
+        let report = await GranolaImport.run(plan, store: store)
+        XCTAssertEqual([report.imported, report.updated, report.unchanged], [1, 1, 2])
+        XCTAssertEqual(store.list().count, 4)
+
+        let notes = try store.loadNotes(id: planning)
+        XCTAssertEqual(notes.summary, "Planning, revised in Granola.")
+        XCTAssertEqual(notes.decisions, ["Launch date is 21 March"])
+        let meta = try XCTUnwrap(store.list().first { $0.id == planning })
+        XCTAssertEqual(meta.displayTitle(notes: notes), "My planning")
+        XCTAssertEqual(meta.speakerNames["s1"], "Priya")
+        XCTAssertEqual(store.folderIDs(of: planning), [folder.id])
+        XCTAssertEqual(try store.loadTranscript(id: customer).first?.text, "Fixed by hand.")
+
+        // The same newer export again: nothing left to do, the user's edit still stays.
+        let again = GranolaImport.plan(export, store: store)
+        XCTAssertEqual([again.new.count, again.updated.count, again.unchanged.count], [0, 0, 4])
+        _ = await GranolaImport.run(again, store: store)
+        XCTAssertEqual(try store.loadTranscript(id: customer).first?.text, "Fixed by hand.")
+
+        // A later change in Granola to a part never edited here still comes across.
+        export.meetings[1].notes = "Two offers out"
+        let third = GranolaImport.plan(export, store: store)
+        XCTAssertEqual(third.updated.map(\.id), [hiring])
+        _ = await GranolaImport.run(third, store: store)
+        XCTAssertEqual(try store.loadNotes(id: hiring).notes, ["Two offers out"])
+    }
+
+    /// Imported before baselines were kept: a part that differs from the
+    /// export may be the user's edit, so it stays.
+    @MainActor
+    func testAMeetingImportedBeforeBaselinesKeepsWhatItHas() async throws {
+        _ = try await importFixture()
+        var meta = try XCTUnwrap(store.list().first { $0.id == planning })
+        meta.importBaseline = nil
+        try store.save(meta: meta)
+
+        var export = try GranolaImport.read(try fixture("granola-export"))
+        export.meetings[0].summary = "Changed in Granola."
+        let plan = GranolaImport.plan(export, store: store)
+        XCTAssertTrue(plan.updated.isEmpty)
+        _ = await GranolaImport.run(plan, store: store)
+        XCTAssertEqual(try store.loadNotes(id: planning).summary, "Quarterly planning for the Atlas launch.")
+        XCTAssertNotNil(store.list().first { $0.id == planning }?.importBaseline)
+    }
+
+    /// A row without a document id is known by when it was created, so a
+    /// title changed in Granola updates it instead of making a second one.
+    @MainActor
+    func testARowWithoutAnIDRenamedInGranolaIsTheSameMeeting() async throws {
+        func export(_ title: String) throws -> GranolaExport {
+            try GranolaImport.csvExport([("notes.csv", Data("""
+                document_title,document_created,summary
+                \(title),2026-10-02T09:30:00.250Z,Weekly sync notes.
+
+                """.utf8))])
+        }
+        let first = await GranolaImport.run(GranolaImport.plan(try export("Weekly sync"), store: store), store: store)
+        XCTAssertEqual(first.imported, 1)
+
+        let plan = GranolaImport.plan(try export("Team weekly"), store: store)
+        XCTAssertTrue(plan.new.isEmpty)
+        XCTAssertEqual(plan.updated.count, 1)
+        _ = await GranolaImport.run(plan, store: store)
+        XCTAssertEqual(store.list().map { $0.displayTitle(notes: try? store.loadNotes(id: $0.id)) }, ["Team weekly"])
+    }
+
+    /// Imported by 0.8.0, whose fingerprint for a row without an id had the
+    /// title in it: still found, not imported a second time.
+    @MainActor
+    func testARowWithoutAnIDImportedBy080IsStillFound() async throws {
+        let csv = "document_title,document_created,summary\nWeekly sync,2026-10-02T09:30:00.250Z,Weekly sync notes.\n"
+        var old = try GranolaImport.csvExport([("notes.csv", Data(csv.utf8))])
+        old.meetings[0].documentID = "Weekly sync|2026-10-02T09:30:00.250Z"
+        old.meetings[0].legacyDocumentID = nil
+        _ = await GranolaImport.run(GranolaImport.plan(old, store: store), store: store)
+
+        let plan = GranolaImport.plan(try GranolaImport.csvExport([("notes.csv", Data(csv.utf8))]), store: store)
+        XCTAssertTrue(plan.new.isEmpty)
+        XCTAssertEqual(plan.unchanged.map(\.id), old.meetings.map(\.id))
+    }
+
+    func testDeletedImportIDsSurviveTheTripThroughICloud() {
+        let ids: Set<String> = [planning.uuid.uuidString, hiring.uuid.uuidString]
+        XCTAssertEqual(MeetingFolderSync.decodeIDs(MeetingFolderSync.encodeIDs(ids)), ids)
+        XCTAssertNil(MeetingFolderSync.decodeIDs(Data(count: 17)))
     }
 
     @MainActor

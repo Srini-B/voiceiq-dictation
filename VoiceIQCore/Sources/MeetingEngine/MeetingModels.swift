@@ -349,6 +349,13 @@ public enum ServiceStep: String, Codable, Sendable {
     case notes
 }
 
+/// Digests of an imported meeting's parts as the other app last gave them:
+/// its title with the notes, and the transcript.
+public struct ImportBaseline: Codable, Equatable, Sendable {
+    public var notes: String
+    public var transcript: String
+}
+
 public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
     public var id: MeetingID
     public var startedAt: Date
@@ -368,6 +375,9 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
     /// The app the meeting was imported from ("Granola"); nil for one recorded
     /// here. An imported meeting has no audio and no known length.
     public var importedFrom: String?
+    /// What the last import of it found in that app (`GranolaImport`), so
+    /// the next import can tell a change made there from one made here.
+    public var importBaseline: ImportBaseline?
     /// The title the user gave it (Rename…). It wins over the notes' title,
     /// which Redo notes writes into `title` again.
     public var userTitle: String?

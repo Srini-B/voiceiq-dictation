@@ -15,6 +15,9 @@ public struct GranolaMeeting: Equatable, Sendable {
     public var notes: String
     public var transcript: String
     public var workspace: String
+    /// For a row with no `document_id`: the fingerprint VoiceiQ 0.8.0 used,
+    /// with the title in it, so a meeting it imported is still found.
+    public var legacyDocumentID: String?
 
     /// The same for the same Granola note on every device and every import,
     /// so a repeat import or iCloud never makes a second copy.
@@ -44,19 +47,23 @@ public struct GranolaExport: Sendable {
     public var skipped: [GranolaSkip]
 }
 
-/// What an import would do, shown before it does it.
+/// What an import would do, shown before it does it. Each list is oldest first.
 public struct GranolaImportPlan: Sendable {
-    /// Oldest first.
     public var new: [GranolaMeeting]
-    /// Already in VoiceiQ from an earlier import, here or on another device.
-    public var existing: [GranolaMeeting]
+    /// Already in VoiceiQ, and changed in Granola since the last import in a
+    /// part not changed in VoiceiQ since.
+    public var updated: [GranolaMeeting]
+    /// Already in VoiceiQ, from an earlier import here or on another device,
+    /// with nothing to bring across.
+    public var unchanged: [GranolaMeeting]
     public var skipped: [GranolaSkip]
-    public var total: Int { new.count + existing.count + skipped.count }
+    public var total: Int { new.count + updated.count + unchanged.count + skipped.count }
 }
 
 public struct GranolaImportReport: Sendable {
     public var imported: Int
-    public var existing: Int
+    public var updated: Int
+    public var unchanged: Int
     public var skipped: [GranolaSkip]
 }
 
@@ -204,10 +211,14 @@ public enum GranolaImport {
                 return .failure(Reason(text: "No readable date (\(value("document_created", row) ?? "empty"))"))
             }
             let title = text("document_title").isEmpty ? "Untitled meeting" : text("document_title")
+            let hasID = !text("document_id").isEmpty
+            // Without an id, the creation time to the millisecond: the export
+            // has no length or attendees, and a title can change in Granola.
             let meeting = GranolaMeeting(
-                documentID: text("document_id").isEmpty ? "\(title)|\(created)" : text("document_id"),
+                documentID: hasID ? text("document_id") : "created:\(Int64((date.timeIntervalSince1970 * 1000).rounded()))",
                 title: title, createdAt: date, summary: text("summary"), notes: text("notes"),
-                transcript: text("transcript"), workspace: text("workspace_name"))
+                transcript: text("transcript"), workspace: text("workspace_name"),
+                legacyDocumentID: hasID ? nil : "\(title)|\(created)")
             guard !meeting.summary.isEmpty || !meeting.notes.isEmpty || !meeting.transcript.isEmpty else {
                 return .failure(Reason(text: "No notes, summary or transcript"))
             }
@@ -298,6 +309,7 @@ public enum GranolaImport {
     static func meta(_ meeting: GranolaMeeting) -> MeetingMeta {
         var meta = MeetingMeta(id: meeting.id, startedAt: meeting.createdAt, status: .done, title: meeting.title)
         meta.importedFrom = sourceName
+        meta.importBaseline = baseline(meeting)
         return meta
     }
 
@@ -415,14 +427,21 @@ public enum GranolaImport {
 
     /// Sorts the export against what is already here, without saving anything.
     public static func plan(_ export: GranolaExport, store: MeetingStore) -> GranolaImportPlan {
-        let here = Set(((try? FileManager.default.contentsOfDirectory(atPath: store.root.path)) ?? []).map { $0.suffix(36).uppercased() })
+        let here = store.meetingFolders()
         let deleted = store.deletedImports
-        var plan = GranolaImportPlan(new: [], existing: [], skipped: export.skipped)
-        for meeting in export.meetings.sorted(by: { $0.createdAt < $1.createdAt }) {
-            let id = meeting.id.uuid.uuidString
-            if here.contains(id) {
-                plan.existing.append(meeting)
-            } else if deleted.contains(id) {
+        var plan = GranolaImportPlan(new: [], updated: [], unchanged: [], skipped: export.skipped)
+        for var meeting in export.meetings.sorted(by: { $0.createdAt < $1.createdAt }) {
+            if here[meeting.id] == nil, let legacy = meeting.legacyDocumentID {
+                let old = meetingID(documentID: legacy)
+                if here[old] != nil || deleted.contains(old.uuid.uuidString) { meeting.documentID = legacy }
+            }
+            if let folder = here[meeting.id] {
+                if refresh(meeting, folder: folder, store: store)?.replacesContent == true {
+                    plan.updated.append(meeting)
+                } else {
+                    plan.unchanged.append(meeting)
+                }
+            } else if deleted.contains(meeting.id.uuid.uuidString) {
                 plan.skipped.append(GranolaSkip(place: meeting.createdAt.formatted(date: .abbreviated, time: .shortened),
                                                 title: meeting.title, reason: "You deleted it in VoiceiQ"))
             } else {
@@ -433,16 +452,34 @@ public enum GranolaImport {
     }
 
     /// Saves each new meeting as a finished one, so it shows in Meetings, goes
-    /// to iCloud and is readable by coding agents like any other. Runs on the
-    /// main actor with every other meeting edit, yielding between meetings.
+    /// to iCloud and is readable by coding agents like any other, and brings
+    /// Granola's changes to the ones already here. Runs on the main actor with
+    /// every other meeting edit, yielding between meetings.
     @MainActor
     public static func run(_ plan: GranolaImportPlan, store: MeetingStore,
                            progress: (Int) -> Void = { _ in }) async -> GranolaImportReport {
-        var report = GranolaImportReport(imported: 0, existing: plan.existing.count, skipped: plan.skipped)
-        for (index, meeting) in plan.new.enumerated() {
-            if index % 10 == 0 { progress(index); await Task.yield() }
-            // Imported meanwhile, say by iCloud from another device's import.
-            guard store.folder(for: meeting.id) == nil else { report.existing += 1; continue }
+        var report = GranolaImportReport(imported: 0, updated: 0, unchanged: 0, skipped: plan.skipped)
+        let work = plan.new.count + plan.updated.count
+        let here = store.meetingFolders()
+        for (index, meeting) in (plan.new + plan.updated + plan.unchanged).enumerated() {
+            if index % 10 == 0 { progress(min(index, work)); await Task.yield() }
+            let place = meeting.createdAt.formatted(date: .abbreviated, time: .shortened)
+            // A new one is looked for again: iCloud may have brought it
+            // meanwhile from another device's import.
+            if let folder = here[meeting.id] ?? store.folder(for: meeting.id) {
+                guard let refresh = refresh(meeting, folder: folder, store: store) else { report.unchanged += 1; continue }
+                do {
+                    if let notes = refresh.notes { try store.save(notes: notes, id: meeting.id) }
+                    if let transcript = refresh.transcript { try store.save(transcript: transcript, id: meeting.id) }
+                    // Last, so an update cut short is found and finished next time.
+                    if refresh.meta != refresh.old { try store.save(meta: refresh.meta) }
+                    if refresh.replacesContent { report.updated += 1 } else { report.unchanged += 1 }
+                } catch {
+                    report.skipped.append(GranolaSkip(place: place, title: meeting.title,
+                                                      reason: "Couldn't update: \(error.localizedDescription)"))
+                }
+                continue
+            }
             do {
                 // Each save queues an upload, which reads the files when it
                 // goes, so the meeting goes up whole after the last one.
@@ -454,27 +491,100 @@ public enum GranolaImport {
             } catch {
                 // Half written would read as imported next time; take it out.
                 if let folder = store.folder(for: meeting.id) { try? FileManager.default.removeItem(at: folder) }
-                report.skipped.append(GranolaSkip(place: meeting.createdAt.formatted(date: .abbreviated, time: .shortened),
-                                                  title: meeting.title, reason: "Couldn't save: \(error.localizedDescription)"))
+                report.skipped.append(GranolaSkip(place: place, title: meeting.title,
+                                                  reason: "Couldn't save: \(error.localizedDescription)"))
             }
         }
-        progress(plan.new.count)
+        progress(work)
         return report
+    }
+
+    /// What importing a meeting that is already here writes: Granola's title
+    /// and notes, and its transcript, each only where it changed in Granola
+    /// and not in VoiceiQ since the last import. The user's title, folders,
+    /// speaker names and chat are never touched.
+    struct Refresh {
+        var old: MeetingMeta
+        var meta: MeetingMeta
+        var notes: MeetingNotes?
+        var transcript: [TranscriptSegment]?
+        var replacesContent: Bool { notes != nil || transcript != nil }
+    }
+
+    static func refresh(_ meeting: GranolaMeeting, folder: URL, store: MeetingStore) -> Refresh? {
+        let file = { folder.appendingPathComponent($0) }
+        guard let old = try? store.load(MeetingMeta.self, from: file("meta.json")) else { return nil }
+        let notes = notes(meeting), transcript = transcript(meeting.transcript)
+        let theirs = baseline(meeting)
+        let here = ImportBaseline(
+            notes: digest(TitledNotes(title: old.title, notes: try? store.load(MeetingNotes.self, from: file("notes.json")))),
+            transcript: digest((try? store.load([TranscriptSegment].self, from: file("transcript.json"))) ?? []))
+        // Before 0.8.1 no baseline was kept: a part that differs may be the
+        // user's edit, so it stays.
+        let last = old.importBaseline
+        var refresh = Refresh(old: old, meta: old)
+        refresh.meta.importBaseline = theirs
+        if let notes, here.notes != theirs.notes, here.notes == last?.notes {
+            refresh.notes = notes
+            refresh.meta.title = meeting.title
+        }
+        if !transcript.isEmpty, here.transcript != theirs.transcript, here.transcript == last?.transcript {
+            refresh.transcript = transcript
+        }
+        return refresh
+    }
+
+    private struct TitledNotes: Encodable {
+        var title: String?
+        var notes: MeetingNotes?
+    }
+
+    /// The parts as this import writes them.
+    static func baseline(_ meeting: GranolaMeeting) -> ImportBaseline {
+        ImportBaseline(notes: digest(TitledNotes(title: meeting.title, notes: notes(meeting))),
+                       transcript: digest(transcript(meeting.transcript)))
+    }
+
+    private static func digest<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = (try? encoder.encode(value)) ?? Data()
+        return SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 }
 
+public extension Notification.Name {
+    /// Posted after `MeetingStore.deletedImports` changes, with `object` =
+    /// "sync" when `MeetingFolderSync` made the change.
+    static let gtDeletedImportsDidChange = Notification.Name("io.blue.voiceiq.deleted-imports-changed")
+}
+
 extension MeetingStore {
-    /// Imported meetings deleted on this device, kept for good (unlike the
-    /// sync queue's `pendingDeletes`), so importing the same export again
-    /// does not bring them back.
+    /// The ids (UUID strings) of imported meetings deleted on any of the
+    /// user's devices, kept for good (unlike the sync queue's
+    /// `pendingDeletes`), so importing the same export again does not bring
+    /// them back. `MeetingFolderSync` keeps it the same on every device.
     var deletedImports: Set<String> {
         get {
             (try? Data(contentsOf: deletedImportsURL)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
         }
-        set {
-            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: deletedImportsURL, options: .atomic) }
+        set { saveDeletedImports(newValue) }
+    }
+
+    func saveDeletedImports(_ ids: Set<String>, fromSync: Bool = false) {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(ids), (try? data.write(to: deletedImportsURL, options: .atomic)) != nil else { return }
+        NotificationCenter.default.post(name: .gtDeletedImportsDidChange, object: fromSync ? "sync" : nil)
+    }
+
+    /// Every meeting's folder, from one listing.
+    func meetingFolders() -> [MeetingID: URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        var folders: [MeetingID: URL] = [:]
+        for url in urls {
+            if let uuid = UUID(uuidString: String(url.lastPathComponent.suffix(36))) { folders[MeetingID(uuid: uuid)] = url }
         }
+        return folders
     }
 
     /// Beside the meeting folders; `list()` skips it, having no meta.json.
