@@ -111,9 +111,14 @@ struct OnboardingView: View {
             .accessibilityHidden(autoAdvancing)
     }
 
+    /// Back, except on the first page, which has nowhere to go back to.
+    private var backAction: (() -> Void)? {
+        step == .microphone ? nil : { back() }
+    }
+
     private var setupPages: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: step.rawValue + 1, total: Step.allCases.count, back: step.rawValue > 0 ? back : nil)
+            OnboardingHeader(step: step.rawValue + 1, total: Step.allCases.count, back: backAction)
                 .padding(.horizontal, Theme.Spacing.page)
                 .padding(.top, Theme.Spacing.s)
                 .readableWidth(560)
