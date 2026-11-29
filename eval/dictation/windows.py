@@ -59,9 +59,14 @@ READ_SECONDS = 0.8
 
 
 def front(case: dict, at: float) -> dict | None:
-    """The page in front at `at` seconds after key-down."""
+    """The page in front at `at` seconds after key-down. Of two switches at
+    the same time, the later in the list is in front.
+
+    >>> front({"pages": {"a": 1, "b": 2}, "switches": [{"at": 3.5, "page": "a"}, {"at": 3.5, "page": "b"}]}, 4)
+    2
+    """
     shown = [s for s in case["switches"] if s["at"] <= at]
-    return case["pages"][max(shown, key=lambda s: s["at"])["page"]] if shown else None
+    return case["pages"][sorted(shown, key=lambda s: s["at"])[-1]["page"]] if shown else None
 
 
 def main_captures(case: dict) -> list[str]:
@@ -383,7 +388,7 @@ def main() -> None:
                       f"{len(block)} characters of screen text")
         return
     if saved:
-        results = saved["results"]
+        results = [r for r in saved["results"] if r["id"] in {c["id"] for c in cases}]
         if args.packet:
             return packet(cases, results)
         return report(cases, results, json.loads(Path(args.judge).read_text()) if args.judge else None)
