@@ -201,7 +201,7 @@ first-run window comes back on launch until either is, unless the user
 finished it once. Its key step reads "Use your own AssemblyAI account
 (optional)" and says dictation works on the Mac without one; "Skip, dictate
 on device" starts the model's download, so it is usually ready by the Try it
-step. On an Intel Mac, which can't run the model, the step is not optional. With no key, iPhone Settings hides Cost, which lists
+step. On an Intel Mac, which can't run the model, the step says so: there a key is needed to dictate, and "I'll add it later" only moves on. With no key, iPhone Settings hides Cost, which lists
 AssemblyAI's prices.
 
 On the Mac the model runs in the `VoiceiQLocalSpeech` helper process

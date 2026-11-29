@@ -406,12 +406,14 @@ private struct APIKeyScreen: View {
     }
 
     private var subtitle: String {
-        let key = "With your own AssemblyAI key, AssemblyAI transcribes in the cloud. The key is stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI."
+        let key = "With your own AssemblyAI key, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes meetings. The key is stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI."
         guard localModel != nil else { return "VoiceiQ dictates with AssemblyAI on this Mac. \(key)" }
         return "Without a key, VoiceiQ dictates on this Mac with a free on-device model, and your voice never leaves it. \(key)"
     }
 
     private var skipTitle: String {
+        // Replacing a stored key: skipping keeps it, and nothing downloads.
+        if storedKeyExists { return "Keep the current key" }
         guard let localModel else { return "I'll add it later" }
         if localModel.state == .ready { return "Skip, dictate on device" }
         return "Skip, dictate on device (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)) download)"
@@ -421,6 +423,9 @@ private struct APIKeyScreen: View {
     /// ready by the Try it screen. Settings → Dictation shows its progress.
     private func skip() {
         if let localModel, !KeychainStore.hasModelKey {
+            let settings = SettingsStore()
+            // Over an earlier AssemblyAI choice, as the iPhone's card does.
+            if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
             if case .notDownloaded = localModel.state { localModel.download() }
             if case .failed = localModel.state { localModel.download() }
         }
