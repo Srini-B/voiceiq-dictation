@@ -734,11 +734,15 @@ figures.
   keeps its shape when the recording ends (no red dot, 2026-11-29). RMS maps from −60 dBFS (flat) to
   −15 dBFS (full). On the Mac, Mute my mic draws your side as dots on the line,
   and the legend reads Muted. iPhone records the room on its mic alone, so its
-  waveform has no call side and draws the room both ways from the line.
+  waveform has no call side and draws the room the way dictation draws one
+  track (`LiveDictationWaveform`): centred both ways, no line and no red dot,
+  silence a faint nub across the width from the start. A line divides two
+  tracks only.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,
   2×, kept across recordings and launches). A dictation uses the same bar with
-  its waveform drawn one-sided: its bars stand on a baseline along the bottom,
+  its single track drawn as one: bars centred on the middle, both ways, with no
+  line (cyron: "Waveform needs to be centred vertically with no underline"),
   read from `audio.caf` the way a meeting's mic track is read. A short
   dictation has fewer 100 ms levels than bars, so each bar blends its two
   nearest levels. Click or drag on the waveform to seek. Bars to

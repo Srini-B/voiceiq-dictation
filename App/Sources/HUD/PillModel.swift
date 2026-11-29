@@ -23,13 +23,13 @@ enum PillState: Equatable {
     case meetingNotes
 }
 
-/// Microphone level for the waveform. A plain reference, not published: the
-/// level arrives ~30 times a second, and publishing it rebuilt the whole pill
-/// view and re-laid out its hosting view on every tick. The waveform's Canvas
-/// reads the latest value on its own timeline instead.
+/// The microphone's latest RMS (`DictationCoordinator.micRMS`), 0 to 1, for
+/// the waveform. A plain reference, not published: it arrives ~30 times a
+/// second, and publishing it rebuilt the whole pill view and re-laid out its
+/// hosting view on every tick. `DictationWave` samples it on its own clock.
 @MainActor
 final class LevelSource {
-    var value: Float = 0
+    var rms: Float = 0
 }
 
 @MainActor

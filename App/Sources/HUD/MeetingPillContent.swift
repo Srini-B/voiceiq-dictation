@@ -161,7 +161,7 @@ struct MeetingRecordingContent: View {
         }
         LiveWaveBars { [levels] in
             let level = levels() ?? (0, 0)
-            return (you: level.mic.map { MeetingLoudness.live(rms: $0) }, call: MeetingLoudness.live(rms: level.call))
+            return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
         }
         // 20 whole bars on a 5 pt pitch span 98 pt; 102 centres them with the left guard.
         .frame(width: 102, height: 32)
