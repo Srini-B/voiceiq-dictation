@@ -89,7 +89,7 @@ struct MeetingChatInput: View {
                 .padding(.vertical, VoiceIQUI.Spacing.xs)
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).fill(VoiceIQUI.Colors.surfaceContainer))
                 .overlay(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large)
-                    .strokeBorder(focused ? VoiceIQUI.Colors.primary : VoiceIQUI.Colors.outlineVariant))
+                    .strokeBorder(focused ? VoiceIQUI.Colors.primary : VoiceIQUI.Colors.outlineVariant, lineWidth: focused ? 2 : 1))
             Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
             }
