@@ -106,6 +106,9 @@ jobs:
         env:
           UPLOAD: ${{ env.DRY_RUN && 'none' || 'asc' }}
           TEST_NOTES_FILE: build/release-notes/ios.txt
+          # Repository variable; 1 adds the build to "VoiceiQ Public" and
+          # submits it for Beta App Review (docs/RELEASING.md).
+          TESTFLIGHT_PUBLIC: ${{ vars.TESTFLIGHT_PUBLIC }}
           SKIP_TESTS: "1" # the macos job runs them
         run: scripts/release-ios.sh
 

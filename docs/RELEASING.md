@@ -227,9 +227,10 @@ Notarization uses the App Store Connect API key when `ASC_KEY_ID`,
 both extensions for the App Store, uploads the build, and waits until App Store
 Connect has processed it. The internal group "VoiceiQ Internal" has automatic
 distribution, so a processed build reaches its testers without another step.
-The script then adds the build to the external group "VoiceiQ Public", whose
-public link anyone can join, and submits it for Beta App Review; its testers
-get the build once Apple approves it ([Public TestFlight group](#public-testflight-group)).
+With `TESTFLIGHT_PUBLIC=1` the script then adds the build to the external
+group "VoiceiQ Public", whose public link anyone can join, and submits it for
+Beta App Review; its testers get the build once Apple approves it
+([Public TestFlight group](#public-testflight-group)).
 
 ```bash
 ./scripts/release-ios.sh                 # upload with asc (default)
@@ -258,8 +259,8 @@ The script performs this sequence:
    rejects `get-task-allow`.
 6. Uploads with `asc publish testflight --upload-only --wait` and sets What to
    Test from `TEST_NOTES_FILE`.
-7. Runs `asc publish testflight --build-number BUILD --group "VoiceiQ Public"
-   --submit --confirm`, which adds the build to the external group and submits
+7. With `TESTFLIGHT_PUBLIC=1`, runs `asc publish testflight --build-number BUILD
+   --group "VoiceiQ Public" --submit --confirm`, which adds the build to the external group and submits
    it for Beta App Review. A failure here is reported (a GitHub error
    annotation in CI) but does not fail the release, because the build is
    already on "VoiceiQ Internal". With `UPLOAD=xcode` the script runs
@@ -358,8 +359,8 @@ needs is listed in [IOS.md](IOS.md#apple-developer-setup).
 1. Install the TestFlight build on a physical iPhone. Add the keyboard, allow
    Full Access, dictate in two apps (the second without a bounce), end the
    session from the Dynamic Island, and record a short meeting.
-2. Check that the build reached "VoiceiQ Public" and its Beta App Review
-   state: `asc testflight review submissions list --build-id BUILD_ID`.
+2. With `TESTFLIGHT_PUBLIC` on, check that the build reached "VoiceiQ
+   Public" and its Beta App Review state: `asc testflight review submissions list --build-id BUILD_ID`.
 
 ### Public TestFlight group
 
@@ -368,6 +369,14 @@ feedback on. Anyone with the link can install builds Apple has approved for
 it, up to 10,000 testers. Each release's build goes through Beta App Review
 before the group gets it: usually within a day for the first build of a
 version, and often at once for later builds of an approved version.
+
+In CI the step runs only when the repository variable `TESTFLIGHT_PUBLIC` is
+`1` (Settings → Secrets and variables → Actions → Variables, or
+`gh variable set TESTFLIGHT_PUBLIC --body 1`). It is unset until a release
+build has the free on-device default with an optional AssemblyAI key and the
+data-sharing consent screen, so no build goes to Beta App Review before
+then. A build released while it was unset can be sent later with the same
+`asc publish testflight` command as step 7.
 
 `asc publish testflight --submit` checks before it changes anything that App
 Store Connect has what Beta App Review needs, and names the missing fields

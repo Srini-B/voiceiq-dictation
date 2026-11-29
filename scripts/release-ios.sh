@@ -6,6 +6,7 @@
 #   UPLOAD=none scripts/release-ios.sh     # everything except the upload
 #   TEST_NOTES_FILE=notes.txt scripts/release-ios.sh   # TestFlight "What to Test"
 #   SKIP_TESTS=1 scripts/release-ios.sh
+#   TESTFLIGHT_PUBLIC=1 scripts/release-ios.sh   # also public group + Beta App Review
 #
 # The build number is CURRENT_PROJECT_VERSION, shared with the Mac app; the
 # script stops if TestFlight already has it. asc signs in with the ASC_KEY_ID,
@@ -15,9 +16,9 @@
 # Steps: preflight → scripts/test.sh → build number → scripts/archive-ios.sh →
 # verify signatures → upload → wait for processing → What to Test → public
 # group and Beta App Review. The "VoiceiQ Internal" TestFlight group has
-# automatic distribution and picks the build up; the external "VoiceiQ Public"
-# group (public link) gets it once Beta App Review approves it. See
-# docs/RELEASING.md "iPhone (TestFlight)".
+# automatic distribution and picks the build up. With TESTFLIGHT_PUBLIC=1 the
+# external "VoiceiQ Public" group (public link) gets it once Beta App Review
+# approves it. See docs/RELEASING.md "iPhone (TestFlight)".
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -142,12 +143,15 @@ if [[ "$UPLOAD" == asc ]]; then
     asc ${asc_auth[@]+"${asc_auth[@]}"} builds test-notes create --app "$APP_ID" --build-number "$BUILD" \
       --platform IOS --version "$VERSION" --locale en-US --whats-new "$(cat "$TEST_NOTES_FILE")" --output table
   fi
-  # asc first checks what Beta App Review needs (Test Information, export
-  # compliance), then adds the build to the external group and submits it, or
-  # reuses the build's earlier submission on a rerun. Testers on the public link
-  # get it once Apple approves. A failure here leaves the build on "$GROUP"
-  # and the release goes on; rerun this command once the cause is fixed.
-  if ! asc ${asc_auth[@]+"${asc_auth[@]}"} publish testflight --app "$APP_ID" --build-number "$BUILD" --platform IOS \
+  # With TESTFLIGHT_PUBLIC=1 (the repository variable in CI), asc first checks
+  # what Beta App Review needs (Test Information, export compliance), then adds
+  # the build to the external group and submits it, or reuses the build's
+  # earlier submission on a rerun. Testers on the public link get it once Apple
+  # approves. A failure here leaves the build on "$GROUP" and the release goes
+  # on; rerun this command once the cause is fixed.
+  if [[ "${TESTFLIGHT_PUBLIC:-}" != 1 ]]; then
+    echo "  Not sending build $BUILD to \"$PUBLIC_GROUP\" (TESTFLIGHT_PUBLIC is not 1)"
+  elif ! asc ${asc_auth[@]+"${asc_auth[@]}"} publish testflight --app "$APP_ID" --build-number "$BUILD" --platform IOS \
       --group "$PUBLIC_GROUP" --submit --confirm --timeout 15m --output table; then
     echo "::error title=TestFlight public group::Build $BUILD is on \"$GROUP\" but was not added to \"$PUBLIC_GROUP\" or submitted for Beta App Review; see the asc error above (docs/RELEASING.md)"
   fi
