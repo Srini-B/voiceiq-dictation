@@ -467,9 +467,15 @@ public enum GranolaImport {
         var report = GranolaImportReport(imported: 0, updated: 0, unchanged: 0, skipped: plan.skipped)
         let work = plan.new.count + plan.updated.count
         let here = store.meetingFolders()
+        let deleted = store.deletedImports
         for (index, meeting) in (plan.new + plan.updated + plan.unchanged).enumerated() {
             if index % 10 == 0 { progress(min(index, work)); await Task.yield() }
             let place = meeting.createdAt.formatted(date: .abbreviated, time: .shortened)
+            // Deleted since the preview: never brought back.
+            guard !deleted.contains(meeting.id.uuid.uuidString) else {
+                report.skipped.append(GranolaSkip(place: place, title: meeting.title, reason: "You deleted it in VoiceiQ"))
+                continue
+            }
             // A new one is looked for again: iCloud may have brought it
             // meanwhile from another device's import.
             if let folder = here[meeting.id] ?? store.folder(for: meeting.id) {
@@ -488,6 +494,8 @@ public enum GranolaImport {
                 }
                 continue
             }
+            // Gone since the preview some other way, as when iCloud signed out: only new ones are made.
+            guard index < plan.new.count else { report.unchanged += 1; continue }
             do {
                 // Each save queues an upload, which reads the files when it
                 // goes, so the meeting goes up whole after the last one.

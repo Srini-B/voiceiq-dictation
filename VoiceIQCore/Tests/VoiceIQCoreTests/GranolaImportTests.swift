@@ -270,6 +270,23 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(plan.skipped.last?.reason, "You deleted it in VoiceiQ")
     }
 
+    /// Deleted after the preview was made, before Import was clicked.
+    @MainActor
+    func testAMeetingDeletedAfterThePreviewIsNotBroughtBack() async throws {
+        _ = try await importFixture()
+        var export = try GranolaImport.read(try fixture("granola-export"))
+        export.meetings[1].notes = "Changed in Granola"
+        let plan = GranolaImport.plan(export, store: store)
+        XCTAssertEqual(plan.updated.map(\.id), [hiring])
+        try store.delete(id: hiring)
+        try store.delete(id: customer)
+
+        let report = await GranolaImport.run(plan, store: store)
+        XCTAssertEqual([report.imported, report.updated], [0, 0])
+        XCTAssertEqual(store.list().map(\.id), [planning])
+        XCTAssertEqual(report.skipped.suffix(2).map(\.reason), ["You deleted it in VoiceiQ", "You deleted it in VoiceiQ"])
+    }
+
     func testFilesThatAreNotAGranolaExportAreRefusedWithAReason() throws {
         XCTAssertThrowsError(try GranolaImport.read(try fixture("not-granola"))) { error in
             XCTAssertEqual(error as? GranolaImportError, .unreadable("This ZIP has no CSV file in it. Choose the ZIP from Granola's export email."))
