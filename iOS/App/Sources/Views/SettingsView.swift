@@ -78,7 +78,8 @@ struct SettingsView: View {
             .listStyle(.insetGrouped)
             .groupedBackground()
             .navigationTitle("Settings")
-            .onAppear { setup.refresh() }
+            // As on Notes: a tab not shown yet misses a key added before its first visit.
+            .onAppear { setup.refresh(); hasKey = KeychainStore.hasModelKey }
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
                 if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
             }
