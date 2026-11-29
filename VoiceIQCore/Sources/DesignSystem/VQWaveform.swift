@@ -24,8 +24,8 @@ public enum VQWave {
 /// Dictation's live waveform, on the Mac pill and the iPhone keyboard: the
 /// meeting waveform drawn one-sided. Your bars, in the accent, rise from a
 /// faint baseline as loud as the voice was, on the meeting's scale; silence
-/// is a nub. The newest level is at the right beside the red dot for now,
-/// and older ones scroll off to the left. The caller samples the mic levels
+/// is a nub. The newest level is at the right edge, with no now-dot (cyron,
+/// 2026-11-29), and older ones scroll off to the left. The caller samples the mic levels
 /// (`AudioLevelCurve`, newest last) about every 100 ms, as the meeting
 /// waveform does, and passes new ones to redraw. Reduce Motion stops the
 /// scroll: every bar stands at the latest level.
@@ -39,28 +39,17 @@ public struct OneSidedLiveWaveform: View {
     public init(levels: [Float]) { self.levels = levels }
 
     public var body: some View {
-        let dot = VQWave.nowDot
         // The mic level's curve saturates near −21 dBFS and lifts quiet speech
         // to mid-height, which drew steady talk as a solid row of full bars.
         // Its inverse gives back the RMS the meeting waveform reads.
         let heights = levels.map { VQWave.height(rms: AudioLevelCurve.rms(fromLevel: $0)) }
         let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
         ZStack(alignment: .bottomTrailing) {
-            // The line ends where the bars do, as the meeting waveform's.
             Rectangle()
                 .fill(VQ.Colors.faint.opacity(0.5))
                 .frame(height: 0.5)
-                .padding(.trailing, VQWave.nowInset)
             OneSidedBars(levels: shown)
                 .fill(VQ.Colors.accent)
-                .padding(.trailing, VQWave.nowInset)
-                .padding(.bottom, 1)
-            // On the line with the bars, where the next one will stand. Centred
-            // on the line, as on the two-sided meeting waveform, half of it hung
-            // below everything else.
-            Circle()
-                .fill(VQ.Colors.record)
-                .frame(width: dot, height: dot)
                 .padding(.bottom, 1)
         }
         // Time runs left to right in every language, as the bars are drawn.

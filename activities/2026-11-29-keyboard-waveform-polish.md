@@ -6,7 +6,8 @@ After #180 cyron compared the keyboard's recording strip with the in-app
 meeting waveform: "Somehow the waveform on the above is not looking elegant
 as on inside the app." His video showed most bars standing at full height,
 a picket fence with a few dips, and the red now-dot hanging below the line
-next to the time.
+next to the time. He then asked: "Remove the red dot next to waveform when
+recording on all places."
 
 ## Cause
 
@@ -31,8 +32,10 @@ and line. They differ in what they're fed:
   into the keyboard and KeyboardTests targets, as the DesignSystem folder
   already is.
 - `LevelBars` keeps each 100 ms level as is.
-- The red dot rests on the line with the bars. Centred on the line, as on
-  the two-sided meeting waveform, half of it hung below the row's content.
+- No red now-dot. Centred on the line, half of it hung below the row's
+  content; cyron then asked to remove the dot next to every recording
+  waveform. The bars now run to the waveform's right edge. The Mac pill and
+  meeting player PR removes it from the live meeting waveform.
 - The bars' right edge snaps to whole points.
 - Keyboard: 5 pt above and below the waveform in the row (4 pt in
   landscape), the shared levels checked 30 times a second instead of every

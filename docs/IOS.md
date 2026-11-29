@@ -830,8 +830,8 @@ pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
 from a faint baseline on the live meeting waveform's scale
 (`VQWave.height(rms:)`: −60 dBFS and quieter a nub, −15 dBFS full height,
 so steady speech stands at about two thirds), the newest at the right
-beside the red dot for now, which rests on the line, older ones scrolling
-off to the left. The view turns each mic level back into its RMS
+edge with no now-dot (cyron removed it from every waveform, 2026-11-29),
+older ones scrolling off to the left. The view turns each mic level back into its RMS
 (`AudioLevelCurve.rms(fromLevel:)`): the level's own curve saturates near
 −21 dBFS and drew steady talk as a row of full bars. The DesignSystem
 folder (VQ tokens and the waveform) and `AudioLevelCurve.swift` are
