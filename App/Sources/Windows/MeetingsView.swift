@@ -262,9 +262,12 @@ struct MeetingsPane: View {
                         .foregroundStyle(tint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    // The reasons say "Press Retry"; More (…) has it too.
-                    Button("Retry") { engine.retry(id: meeting.id) }
-                        .disabled(engine.isBusy(meeting.id))
+                    // The reasons say "Press Retry"; More (…) has it too. Not on a
+                    // discarded recording whose delete failed: it has no step.
+                    if meeting.failedStep != nil {
+                        Button("Retry") { engine.retry(id: meeting.id) }
+                            .disabled(engine.isBusy(meeting.id))
+                    }
                 }
                 .padding(VoiceIQUI.Spacing.m)
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(tint.opacity(0.1)))
