@@ -167,7 +167,7 @@ provider's terms. It is off by default; details in
 - Your dictionary as a file, to anyone but you. Individual terms and
   "heard as" spellings are sent as described above. The
   dictionary itself (words,
-  "heard as" spellings, stars, and when entries were added or deleted) is
+  "heard as" spellings, which words are prioritized, and when entries were added or deleted) is
   kept in your own iCloud account, in VoiceiQ's key-value storage, so the Mac
   and iPhone apps share it. Your custom writing rules are kept there too, for the
   same reason. The final text of each finished dictation, with

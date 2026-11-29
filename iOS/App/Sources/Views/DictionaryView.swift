@@ -4,7 +4,7 @@ import VoiceIQCore
 
 /// Settings › Dictionary, as on the Mac: search, add with "Heard as", the
 /// user's words and the auto-learned ones (learned from fixes to dictations on
-/// the Mac and in the iPhone keyboard, synced through iCloud), stars, and CSV
+/// the Mac and in the iPhone keyboard, synced through iCloud), prioritized words, and CSV
 /// import and export.
 struct DictionaryView: View {
     private let store = DictionaryStore()
@@ -37,6 +37,10 @@ struct DictionaryView: View {
                     Button("Add", action: add)
                         .buttonStyle(.compactPrimary)
                         .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } footer: {
+                if DictionaryStore.prioritizingMatters(entries) {
+                    Text("Touch and hold a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
                 }
             }
             if !manual.isEmpty {
@@ -107,16 +111,21 @@ struct DictionaryView: View {
                 }
             }
             Spacer()
-            Button {
-                store.toggleStar(id: entry.id)
-                reload()
-            } label: {
-                Image(systemName: entry.starred ? "star.fill" : "star")
-                    .foregroundStyle(Theme.Colors.accent)
-                    .frame(width: 44, height: 44)
+            if entry.starred {
+                Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
+        }
+        // Not a swipe action: a custom one would take away onDelete's swipe to remove.
+        .contextMenu { prioritizeButton(entry) }
+    }
+
+    /// A prioritized word goes first in the list sent with each dictation, so
+    /// it stays in when the Dictionary is longer than that list can hold.
+    private func prioritizeButton(_ entry: DictionaryEntry) -> some View {
+        Button(entry.starred ? "Don't Prioritize" : "Prioritize",
+               systemImage: entry.starred ? "pin.slash" : "pin") {
+            store.toggleStar(id: entry.id)
+            reload()
         }
     }
 
