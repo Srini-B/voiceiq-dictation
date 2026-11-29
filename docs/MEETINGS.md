@@ -750,7 +750,7 @@ figures.
   meeting doesn't read its tracks again; dictations read in milliseconds and
   are not kept. Choosing another recording stops a read in progress. With
   VoiceOver, swiping up or down on the waveform moves 15 seconds, or a tenth
-  of a recording shorter than 150 seconds. Seeking waits until the length is known. On iPhone, a drag scrubs
+  of a recording shorter than 150 seconds, and never less than a second. Seeking waits until the length is known. On iPhone, a drag scrubs
   only once it has moved sideways, so a vertical swipe over the waveform still
   scrolls the note. `RecordingPlayer` pauses, resumes, seeks and sets the rate. On iPhone, an audio interruption (a call, Siri) leaves it paused, so Play resumes from the same place; pressed while the call still holds the audio, it stays paused.
 
