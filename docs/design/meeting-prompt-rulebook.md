@@ -54,9 +54,12 @@ These rules decide which bucket each item lands in, which is the weak spot today
 | Capture explicit promises and offers such as "I'll have it by Friday" or "I can take that". | Open Granola, Fabric |
 | The owner is the person who takes the task or is asked to do it, not the person who raised the topic. | OpenWhispr |
 | Set an owner only when it is explicit or unambiguous. Otherwise leave it null. Never write a placeholder such as "Owner not specified". | Anarlog, OpenWhispr, Open Granola, ours |
+| A step the whole group agreed to take is one action owned by "Everyone", and its text names the specific work and what it prepares for, never a generic "complete individual work". MEASURED 2026-11-29: on AMI ES2004a, 2 of 3 runs wrote the vague form and lost a point each. | ours |
 | Keep the deadline exactly as spoken ("by Friday", "end of Q3"). Do not convert it to a date and do not infer one. | Open Granola, Fabric, ours |
 | A closing recap that restates tasks creates no new action for them. Match each recapped task to its earlier commitment and give it the deadline the recap states. A task the recap gives a named person for the first time is a new action. A recapped phrase that names no one and matches nothing earlier is not an action. | ours |
 | Open questions, risks, blockers, and dependencies go in notes, not actions. | OpenWhispr (Follow-ups), Meetily project sync (Risks), ours |
+| A risk is only something that might go wrong. Prices, costs, budgets, and targets are facts and sit with the goal or scope they belong to, not under a risks section; only a stated doubt about them is a risk. MEASURED 2026-11-29: 3 of 3 AMI runs filed price, cost, and profit target under "Risks". | ours |
+| Credit a question or concern only to the person whose own line raises it; someone who only answered ("Yeah") did not raise it. MEASURED 2026-11-29: one AMI run credited the Project Manager with another speaker's question. | ours |
 | State each fact once. If it is a decision or an action, do not repeat it in the summary bullets or notes. | Fabric, Recall summarizer, ours |
 | Keep dissent and each person's reasons separate. Do not merge two people's objections unless the transcript says they share one. | Recall summarizer |
 | When a question was asked and answered, keep the answer with it. | Teams/Azure example |
