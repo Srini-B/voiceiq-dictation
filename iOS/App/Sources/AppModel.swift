@@ -136,6 +136,18 @@ final class AppModel: ObservableObject {
     // MARK: - Wiring
 
     private func bind() {
+        // The session settings changed on another device (SettingsSync): an
+        // idle session takes the new window, and the Live Activity follows.
+        NotificationCenter.default.publisher(for: .gtSettingDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] note in
+                switch note.object as? String {
+                case "warmWindowSeconds": self?.session.warmWindowChanged()
+                case "showsSessionActivity": self?.session.refreshActivity()
+                default: break
+                }
+            }
+            .store(in: &cancellables)
         coordinator.$state
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &cancellables)

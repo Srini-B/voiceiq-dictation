@@ -218,6 +218,11 @@ struct DictationSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
+            // Settings from another device (SettingsSync).
+            case "voiceIsolation": voiceIsolation = settings.voiceIsolation
+            case "dictationLanguage": language = settings.dictationLanguage
+            case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
+            case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity
             default: break
             }
         }
