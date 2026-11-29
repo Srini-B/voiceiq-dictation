@@ -58,7 +58,6 @@ struct MeetingsView: View {
                             ForEach(section.meetings) { meta in
                                 row(meta)
                             }
-                            .onDelete { offsets in delete(offsets.map { section.meetings[$0] }) }
                         } header: {
                             Text(section.title)
                                 .font(Theme.Fonts.caption())
@@ -225,13 +224,20 @@ struct MeetingsView: View {
                 NavigationLink("") { MeetingDetail(meta: meta, folders: folders).id(meta.id) }
                     .opacity(0)
             }
-            // Deleting mid-transcription would leave its AssemblyAI calls running
-            // with nowhere to save (the Mac's More menu is disabled the same way).
-            .deleteDisabled(model.meetings.isBusy(meta.id))
             .contextMenu { actions(meta) }
             // The iPhone's stand-in for the Mac's hover button.
             .swipeActions(edge: .leading) {
                 Button("Folders", systemImage: "folder") { filing = meta.id }.tint(Theme.Colors.accent)
+            }
+            // Not onDelete: Apple documents that a custom swipe takes away its swipe
+            // (iOS 27.0 still offered it, but nothing promises that).
+            // Deleting mid-transcription would leave its AssemblyAI calls running
+            // with nowhere to save (the Mac's More menu is disabled the same way).
+            .swipeActions(edge: .trailing) {
+                if !model.meetings.isBusy(meta.id) {
+                    // The app's accent tint would turn it blue, despite the role.
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete([meta]) }.tint(.red)
+                }
             }
             .noteRow()
     }
@@ -477,7 +483,7 @@ private struct MeetingRow<Actions: View>: View {
 private struct MeetingDetail: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    /// Deleted on another device while open.
+    /// Deleted while open, on another device or from the list beside it (iPad).
     @State private var gone = false
     /// The large title has scrolled under the bar, which then shows it instead.
     @State private var titleHidden = false
@@ -518,7 +524,7 @@ private struct MeetingDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     if gone {
-                        Card { Text("This note was deleted on another device.").font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted) }
+                        Card { Text("This note was deleted.").font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted) }
                     }
                     let filedIn = folders.names(of: meta.id)
                     if !filedIn.isEmpty && !gone {
@@ -627,7 +633,9 @@ private struct MeetingDetail: View {
             if step == nil { load() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "sync", note.userInfo?[MeetingStore.idKey] as? String == meta.id.uuid.uuidString { load() }
+            // A delete from the list too, so iPad's open note closes instead of staying on screen.
+            let changed = note.object as? String == "sync" || note.userInfo?[MeetingStore.deletedFromCloudKey] as? Bool == true
+            if changed, note.userInfo?[MeetingStore.idKey] as? String == meta.id.uuid.uuidString { load() }
         }
     }
 
