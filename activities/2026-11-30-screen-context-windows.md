@@ -146,6 +146,16 @@ for it.
 
 ## Known gaps
 
+- A said name that sounds like another name on a looked-at window is
+  written as the screen's: "I spoke to Sandy" became "Sandhya" in 12 of 12
+  calls with a calendar that showed Sandhya Bharadwaj. Main does the same
+  when it has read that window (12 of 12). The held-out control for it
+  passes here only because its "Sandy" opens the sentence.
+- A name that opens a sentence has only its sound to mark it as a name,
+  and counts only from six letters ("Kalivani will send it" finds
+  Kalaivani; a five-letter name there does not find its window). A review
+  bot found that such names were not counted at all. The fix changes none
+  of the 98 prompts behind the scores above.
 - A looked-at window whose only said name the speech model mangled past
   its sound ("Tagh Omerchu" for Tadhg Ó Murchú) counts as unrelated and is
   left out.

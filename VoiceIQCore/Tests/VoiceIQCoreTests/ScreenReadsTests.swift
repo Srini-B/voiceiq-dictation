@@ -198,6 +198,11 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertEqual(screenLines(["target", music], spoken: "Search for the order and play it back to Kalivani."), ["target"])
         XCTAssertEqual(screenLines(["target", music, chat], spoken: "Search for the order and play it back to Kalivani."),
                        ["target", "Kalaivani Sundaresan"])
+        // A name that opens a sentence has only its sound to go by.
+        XCTAssertEqual(screenLines(["target", music, chat], spoken: "Play it back. Kalivani will send the order."),
+                       ["target", "Kalaivani Sundaresan"])
+        XCTAssertEqual(screenLines(["target", "Sound\nLibrary\nSender"], spoken: "Send the order. Library hours are on it."), ["target"])
+        XCTAssertEqual(screenLines(["target", "Sandhya Bharadwaj"], spoken: "Sandy called about the menu."), ["target"])
     }
 
     func testALineThatWasSaidIsSentFromTheBottomOfALongPage() {

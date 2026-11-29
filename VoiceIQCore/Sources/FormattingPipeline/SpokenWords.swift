@@ -15,6 +15,10 @@ struct SpokenWords {
     /// which is how the speech model writes what it takes for a name.
     private var named = Set<String>()
     private var namedSounds = Set<String>()
+    /// How the long words that open a sentence sound. Their capital says
+    /// nothing, so one counts as a name only where a window spells it
+    /// another way.
+    private var openingSounds = Set<String>()
     /// The transcript word by word, and where each run of up to eight of
     /// them stands, by the letters and digits of the run.
     private let heard: [Substring]
@@ -49,6 +53,11 @@ struct SpokenWords {
                 }
                 before = word
             }
+            if opensSentence, bare.first?.isUppercase == true {
+                for word in Self.words(in: String(bare)) where word.count >= 6 && Self.tells(word) {
+                    if let sound = Self.sound(of: word) { openingSounds.insert(sound) }
+                }
+            }
             if !isName { before = "" }
             opensSentence = token.last.map { ".!?".contains($0) } ?? false
         }
@@ -59,7 +68,14 @@ struct SpokenWords {
     /// "Pay 3187"), or a word with a capital that the transcript has as a
     /// name, by its letters or its sound ("Kalaivani" for "Kalivani"). A
     /// capital alone does not count: every window has a File, a View and a
-    /// Search, and most dictations say one of them.
+    /// Search, and most dictations say one of them. The word that opens a
+    /// sentence has a capital whatever it is, so it counts only when it
+    /// has six letters or more and sounds like a window word spelled
+    /// another way ("Kalivani will send it"). A "Send" that opens a
+    /// sentence finds neither a window's "Send" nor its "Sound", and a
+    /// "Sandy" stays clear of a window's "Sandhya": with that window in
+    /// the prompt the writing model wrote Sandhya in 12 of 12 calls
+    /// (2026-11-30).
     mutating func namesSomethingSaid(_ line: String) -> Bool {
         Self.terms(in: line).contains { term in
             let whole = term.words.joined()
@@ -67,7 +83,9 @@ struct SpokenWords {
                 return wasSaid(whole) || term.words.filter { wasSaid($0) }.count >= 2
             }
             return term.isCapitalized && (named.contains(whole) || term.words.contains { word in
-                named.contains(word) || Self.sound(of: word).map(namedSounds.contains) == true
+                if named.contains(word) { return true }
+                guard let sound = Self.sound(of: word) else { return false }
+                return namedSounds.contains(sound) || (!said.contains(word) && openingSounds.contains(sound))
             })
         }
     }
