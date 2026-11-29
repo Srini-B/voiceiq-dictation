@@ -260,7 +260,8 @@ private struct RecordingStrip: View {
                 PillButton(
                     systemImage: "stop.fill",
                     label: "Done",
-                    fill: VQ.Colors.record,
+                    // recordFill: a white glyph on record red read 3:1 in dark.
+                    fill: VQ.Colors.recordFill,
                     foreground: .white,
                     height: buttonHeight,
                     action: model.micTapped

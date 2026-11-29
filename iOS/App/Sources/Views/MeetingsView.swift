@@ -150,7 +150,8 @@ struct MeetingsView: View {
             Button("Delete", role: .destructive) { delete([meta]) }
             Button("Cancel", role: .cancel) {}
         } message: { meta in
-            Text("“\(rowTitle(meta))” and its transcript and audio are deleted.")
+            // An import has no audio.
+            Text("“\(rowTitle(meta))” and its transcript\(meta.importedFrom == nil ? " and audio" : "") are deleted.")
         }
         .sheet(isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } })) {
             if let filing {

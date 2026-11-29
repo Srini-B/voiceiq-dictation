@@ -68,7 +68,8 @@ struct SegmentSwitch<Value: Hashable>: View {
                 segment(options[index].label, value: options[index].value)
             }
         }
-        .padding(2)
+        // 3, so the selected option's ring clears the track's at the ends.
+        .padding(3)
         // A hairline ring, so the track still shows on a grouped page, where fill nearly matches it.
         .background(Capsule().fill(Theme.Colors.porcelain).overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1)))
         // Four options on one line: past this size they would truncate.

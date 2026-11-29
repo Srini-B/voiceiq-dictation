@@ -55,3 +55,9 @@ Closes the items the November redesign (#151–#158, #177) left open.
   `FullKeyboardPalette.actionInk` (patch 0012); themes keep white. A clean
   `scripts/sync-hex-keyboard.sh` at the recorded upstream commit reproduces
   the tree.
+- **Review round 2 (Fable 5.2, 92/100).** Lows fixed before merge: the
+  keyboard's Done pill fills `recordFill` (a white glyph on record red read
+  3:1 in dark); the iPhone switch track pads 3 pt so the selected ring clears
+  the track ring; Cost lists five or more providers in a menu; the Delete
+  alert leaves out audio for an import. The Talk key's record red while
+  recording is left as the spec has it.

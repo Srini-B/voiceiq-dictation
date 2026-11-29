@@ -32,13 +32,13 @@ public enum VQ {
         public static let faint = dynamic(light: 0xA2A6AF, dark: 0x5D6169)
         /// The brand blue: buttons, links, selection and the Talk key.
         #if canImport(UIKit)
-        public static let accent = Color(accentUIColor)
+        public static let accent = Color(uiColor: accentUIColor)
         #else
         public static let accent = dynamic(light: 0x2252BC, dark: 0x7098F5)
         #endif
         public static let accentSoft = dynamic(light: 0xE8EEFB, dark: 0x1B2540)
         #if canImport(UIKit)
-        public static let onAccent = Color(onAccentUIColor)
+        public static let onAccent = Color(uiColor: onAccentUIColor)
         #else
         public static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x0B1430)
         #endif
@@ -70,7 +70,7 @@ public enum VQ {
 
         public static func dynamic(light: UInt32, dark: UInt32) -> Color {
             #if canImport(UIKit)
-            Color(dynamicUIColor(light: light, dark: dark))
+            Color(uiColor: dynamicUIColor(light: light, dark: dark))
             #else
             Color(nsColor: NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(vqHex: dark) : NSColor(vqHex: light)
