@@ -290,6 +290,16 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(LineStart.dropped(from: "\n\nThanks."), "Thanks.")
     }
 
+    /// A browser's page arrives as host and path without a scheme
+    /// (`BrowserPageURL.displayForm`), and a chat on it is a chat.
+    func testAChatPageInABrowserIsAChat() {
+        let chrome = "com.google.Chrome"
+        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "app.slack.com/client/T0"), .chat)
+        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "https://discord.com/channels/1/2"), .chat)
+        XCTAssertEqual(FieldKind.document.inApp(chrome, page: "docs.google.com/document/d/abc/edit"), .document)
+        XCTAssertEqual(FieldKind.document.inApp(chrome, page: nil), .document)
+    }
+
     func testAHandledResultForgetsWhatItsFieldHeld() {
         let result = Delivery(text: "On my way", createdAt: made, destination: field(messages, draft: hello),
                               stoppedAt: made)
