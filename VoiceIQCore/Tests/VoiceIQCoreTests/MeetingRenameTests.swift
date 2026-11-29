@@ -78,8 +78,10 @@ final class MeetingRenameTests: XCTestCase {
         XCTAssertEqual(try meta(retried.id).durationSeconds, 0)
         XCTAssertEqual(try meta(imported.id).durationSeconds, 0)
 
-        // Once sync has fetched (or is off), the done one is repaired too.
+        // Once sync has read its iCloud copy, the done one is repaired too.
+        XCTAssertEqual(store.unmeasuredDoneMeetings(), [retried.id])
         store.measureDoneMeetings()
+        XCTAssertEqual(store.unmeasuredDoneMeetings(), [])
         let measured = try meta(retried.id)
         XCTAssertEqual(measured.durationSeconds, 30, accuracy: 0.01)
         XCTAssertEqual(measured.endedAt, start.addingTimeInterval(30))

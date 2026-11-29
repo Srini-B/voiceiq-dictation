@@ -291,7 +291,8 @@ extension MeetingSync: CKSyncEngineDelegate {
                 fetchStarted = nil
                 let released = await onMain { $0.releaseHeld(before: started) }
                 syncEngine.state.add(pendingRecordZoneChanges: released.map { .saveRecord(Self.recordID($0)) })
-                await measureDoneMeetings()
+                // Its read must not hold the engine's next event.
+                Task { await self.measureDoneMeetings() }
             }
             // After every fetch, pushed or asked for, on the Mac as on the iPhone.
             await retryFailedImports()
