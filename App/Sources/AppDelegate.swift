@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LegacyMigration.runIfNeeded()
         FormattingSettingsMigration.removeLiveTranscriptionSettings()
         FormattingSettingsMigration.splitWritingRulesOnce()
+        // Settings shared with the iPhone and other Macs through iCloud, before
+        // onboarding or anything else reads them; always on.
+        SettingsSync.shared.start()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

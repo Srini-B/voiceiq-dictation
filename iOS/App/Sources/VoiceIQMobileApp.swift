@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             KeychainStore.saveAPIKey("debug-unconsented-key")
         }
         #endif
+        // Settings shared with the Mac through iCloud, before onboarding or
+        // anything else reads them; always on.
+        SettingsSync.shared.start()
         return AppModel()
     }()
 

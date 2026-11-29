@@ -218,6 +218,11 @@ struct DictationSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
+            // Settings from another device (SettingsSync).
+            case "voiceIsolation": voiceIsolation = settings.voiceIsolation
+            case "dictationLanguage": language = settings.dictationLanguage
+            case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
+            case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity
             default: break
             }
         }
@@ -292,6 +297,14 @@ struct PrivacyView: View {
                 LabeledContent("What you type", value: "Never")
             } header: { SettingsSectionHeader("What leaves your \(UIDevice.current.localizedModel)") }
             GranolaImportSection { SettingsSectionHeader("Import meetings") }
+        }
+        // Changed on another device (SettingsSync) while this page is open.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            switch note.object as? String {
+            case "audioRetentionDays": retentionDays = SettingsStore().audioRetentionDays
+            case "transcriptRetentionDays": transcriptRetentionDays = SettingsStore().transcriptRetentionDays
+            default: break
+            }
         }
         .settingsPage(title: "Privacy")
     }

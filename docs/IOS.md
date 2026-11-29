@@ -1089,6 +1089,61 @@ rest. The edit time moves to the new key even when nothing is left, so a
 reset still counts as the newest edit.
 The value is capped at 64 KB so the dictionary keeps most of the 1 MB store.
 
+### Settings sync
+
+The user's settings are the same on their Macs and iPhones, and a reinstall
+gets them back, with no setting. `SettingsSync` (VoiceIQCore) keeps each
+shared setting as its own value in the same key-value store,
+`settings.v1.<key>`: its value (absent when it is back to the default) and
+when it changed. The later change wins per setting, so edits to two
+different settings on two devices both survive.
+
+Shared (`SharedSetting`):
+- both apps: tidy style, dictation language, voice isolation, and how long
+  audio and dictations are kept;
+- Mac only, between the user's Macs: the resting dot, hiding the pill from
+  screen sharing, sounds and their volume, muting other audio, Press Return
+  after paste and its apps, copying recovered text, meeting detection and the
+  meeting owner's name;
+- iPhone only, between the user's iPhones and iPads: how long the mic stays
+  ready, the Live Activity, and the keyboard's switches (auto-correction,
+  auto-capitalization, slide to type, haptics, number row, learning how you
+  type), which live in the App Group.
+
+Writing rules and the Dictionary, prioritized words included, have their own
+values (above). Everything else stays on each device. That includes where a
+dictation goes (dictation source, cleanup source, the on-device model and its
+language, the writing model): the same choice means something else on a
+device that has not consented to AssemblyAI (#184), lacks the model, or has
+no key, and syncing it could send audio from a device the user meant to keep
+on device. Also per device: the microphone, the dictation key and shortcuts,
+the pill's place, settings that need a permission on that device (calendar,
+screen text, pausing media), the Markdown folder, agent access, onboarding
+progress, AssemblyAI consent (in the Keychain) and debug switches.
+
+`SettingsSync` keeps a record of the last reconcile in the app's defaults
+(`settingsSync.ledger`). A shared setting whose stored value differs from the
+record changed on this device and is stamped with the time, or just after the
+time of the value it replaces when this device's clock is behind. A defaults
+write starts a reconcile only when a shared setting changed, so no setter has
+to call it. The iPhone also reconciles when it comes to the front.
+
+- First launch after a reinstall, or on a new device: the sync starts before
+  onboarding. Settings nothing has set are not written, so iCloud's values
+  fill them in and defaults never overwrite a restored value; a choice made
+  in onboarding is newer and stays. A write before iCloud's first download
+  replaces only the settings this device changed, which are the newest.
+- Updating an install that finished onboarding to the first build with
+  settings sync: every setting, set or not, counts as the oldest change, and
+  where both devices have one each keeps its own. Updating changes nothing,
+  so a retention set on one device never deletes History on the other; the
+  next edit of a setting on either device syncs it. These oldest settings
+  go up only once iCloud is known to have downloaded (it has sent a change,
+  or holds settings, the Dictionary or writing rules), so they never replace a newer
+  value iCloud has not shown yet.
+- iCloud off: the settings stay on the device and sync once iCloud is on.
+- Test mode (`DebugDisableCloudSync` or `DebugDataFolder`) never starts it.
+
 ### History sync
 
 Meetings sync the same way, also with no setting; see MEETINGS.md, Sync

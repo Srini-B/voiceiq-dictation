@@ -229,6 +229,16 @@ struct DictationPane: View {
             case "copyRecoveredToClipboard": copyRecovered = settings.copyRecoveredToClipboard
             case "preferredInputDeviceUID": preferredMicrophone = settings.preferredInputDeviceUID
             case "meetingMarkdownFolder": markdownFolder = settings.meetingMarkdownFolder
+            // Settings from another device (SettingsSync).
+            case "soundsEnabled": sounds = settings.soundsEnabled
+            case "soundVolume": soundVolume = settings.soundVolume
+            case "meetingOwnerName": meetingOwnerName = settings.meetingOwnerName
+            case "showIdleIndicator": showIdleDot = settings.showIdleIndicator
+            case "hidePillFromScreenSharing": hidePillFromScreenSharing = settings.hidePillFromScreenSharing
+            case "voiceIsolation": voiceIsolation = settings.voiceIsolation
+            case "pressReturnAfterPaste": pressReturn = settings.pressReturnAfterPaste
+            case "pressReturnApps": pressReturnApps = settings.pressReturnApps
+            case "dictationLanguage": language = settings.dictationLanguage
             default: break
             }
         }

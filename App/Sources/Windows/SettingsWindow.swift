@@ -363,6 +363,14 @@ struct PrivacyPane: View {
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
+        // Changed on another device (SettingsSync) while this pane is open.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            switch note.object as? String {
+            case "audioRetentionDays": retentionDays = settings.audioRetentionDays
+            case "transcriptRetentionDays": transcriptRetentionDays = settings.transcriptRetentionDays
+            default: break
+            }
+        }
     }
 
     /// One "What leaves your Mac" row: the data, with where it goes under it.

@@ -15,10 +15,25 @@ final class CloudSyncSwitchTests: XCTestCase {
         DictionarySync.shared.start()
         WritingRulesSync.shared.start()
         MeetingFolderSync.shared.start()
+        SettingsSync.shared.start()
 
         XCTAssertFalse(DictionarySync.shared.started)
         XCTAssertFalse(WritingRulesSync.shared.started)
         XCTAssertFalse(MeetingFolderSync.shared.started)
+        XCTAssertFalse(SettingsSync.shared.started)
+    }
+
+    /// A test copy with only its own data folder must not take the owner's
+    /// settings from iCloud or upload its fresh ones over them.
+    func testSettingsDoNotSyncWithATestDataFolder() {
+        let savedSwitch = CloudSync.isDisabledForTests, savedFolder = FileLayout.testDataFolder
+        defer { CloudSync.isDisabledForTests = savedSwitch; FileLayout.testDataFolder = savedFolder }
+        CloudSync.isDisabledForTests = false
+        FileLayout.testDataFolder = URL(fileURLWithPath: "/tmp/probe-data")
+
+        SettingsSync.shared.start()
+
+        XCTAssertFalse(SettingsSync.shared.started)
     }
 
     /// Only the AssemblyAI key of a real run goes to iCloud Keychain. A test
