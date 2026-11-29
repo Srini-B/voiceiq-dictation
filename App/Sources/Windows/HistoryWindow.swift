@@ -344,20 +344,24 @@ struct HistoryPane: View {
     private func statusChip(_ record: DictationRecord) -> some View {
         // Timeline rows all carry words; only paste-state chips remain relevant
         // (failures live in the Needs-attention shelf above).
+        // On a selected row the chips follow its text, or they vanish into the selection fill.
+        let selected = selection == record.id
+        let quiet = selected ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted)
+        let accent = selected ? AnyShapeStyle(.primary) : AnyShapeStyle(VoiceIQUI.Colors.primary)
         switch SessionMeta.Status(rawValue: record.status) {
         case .awaitingChip:
             // Only trustworthy for a few minutes — the clipboard moves on.
             if Date().timeIntervalSince(record.startedAt) < 300 {
-                chip("Ready to paste", color: VoiceIQUI.Colors.primary)
+                chip("Ready to paste", color: accent)
             } else {
-                chip("Wasn't pasted", color: VQ.Colors.muted)
+                chip("Wasn't pasted", color: quiet)
             }
         case .recovered:
-            chip("Recovered", color: VoiceIQUI.Colors.primary)
+            chip("Recovered", color: accent)
         case .heldSecure:
-            chip("Kept — secure field", color: VQ.Colors.muted)
+            chip("Kept — secure field", color: quiet)
         case .cancelled:
-            chip("Cancelled", color: VQ.Colors.muted)
+            chip("Cancelled", color: quiet)
         default:
             EmptyView()
         }
@@ -380,7 +384,7 @@ struct HistoryPane: View {
         }
     }
 
-    private func chip(_ text: String, color: Color) -> some View {
+    private func chip<S: ShapeStyle>(_ text: String, color: S) -> some View {
         Text(text)
             .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
             .foregroundStyle(color)

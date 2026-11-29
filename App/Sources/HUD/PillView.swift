@@ -351,28 +351,33 @@ private struct IdleDotView: View {
 
 // MARK: - Glass surface (macOS 26+) with Material fallback
 
+/// A light rim on every pill surface keeps its edge visible over a dark
+/// window: 22% white over the pill reads about 2:1 there, against 1.03:1 without it.
+private let pillRim = Color.white.opacity(0.22)
+
 extension View {
-    /// Borderless capsule surface: Liquid Glass on macOS 26+, surface+shadow before.
+    /// Capsule surface with a light rim: Liquid Glass on macOS 26+, surface+shadow before.
     @ViewBuilder
     func gtGlassCapsule(tint: Color? = nil) -> some View {
         if #available(macOS 26.0, *) {
-            if let tint {
-                self.glassEffect(.regular.tint(tint.opacity(0.85)), in: .capsule)
-            } else {
-                // Glass takes the brightness of what is behind it, but the text
-                // colors follow the system appearance: in dark mode over a white
-                // page the pill turned light grey under light text. A surface
-                // fill keeps the pill dark in dark mode and light in light mode.
-                // The light rim keeps the dark pill's edge visible over a dark window.
-                self.background(Capsule().fill(VQ.Colors.pill.opacity(0.88)))
-                    .glassEffect(.regular, in: .capsule)
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1))
+            Group {
+                if let tint {
+                    self.glassEffect(.regular.tint(tint.opacity(0.85)), in: .capsule)
+                } else {
+                    // Glass takes the brightness of what is behind it, but the text
+                    // colors follow the system appearance: in dark mode over a white
+                    // page the pill turned light grey under light text. A surface
+                    // fill keeps the pill dark in dark mode and light in light mode.
+                    self.background(Capsule().fill(VQ.Colors.pill.opacity(0.88)))
+                        .glassEffect(.regular, in: .capsule)
+                }
             }
+            .overlay(Capsule().strokeBorder(pillRim, lineWidth: 1))
         } else {
             self.background(
                 Capsule()
                     .fill(tint ?? VQ.Colors.pill)
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(pillRim, lineWidth: 1))
                     .shadow(color: .black.opacity(0.28), radius: 14, y: 4)
             )
         }
@@ -382,11 +387,12 @@ extension View {
     func gtGlassCircle() -> some View {
         if #available(macOS 26.0, *) {
             self.glassEffect(.regular, in: .circle)
+                .overlay(Circle().strokeBorder(pillRim, lineWidth: 1))
         } else {
             self.background(
                 Circle()
                     .fill(VQ.Colors.pill)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.08), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(pillRim, lineWidth: 1))
                     .shadow(color: .black.opacity(0.28), radius: 14, y: 4)
             )
         }

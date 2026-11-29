@@ -201,6 +201,7 @@ struct DictationPane: View {
                             HStack {
                                 Text(FileManager.default.displayName(atPath: markdownFolder.path))
                                     .lineLimit(1).truncationMode(.middle)
+                                    .foregroundStyle(VQ.Colors.muted)
                                     .help(markdownFolder.path)
                                 Button("Choose…") { chooseMarkdownFolder() }
                             }
