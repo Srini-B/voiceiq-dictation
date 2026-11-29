@@ -31,9 +31,17 @@ public enum VQ {
         /// Placeholders and words still arriving. Never for text the user must read.
         public static let faint = dynamic(light: 0xA2A6AF, dark: 0x5D6169)
         /// The brand blue: buttons, links, selection and the Talk key.
+        #if canImport(UIKit)
+        public static let accent = Color(accentUIColor)
+        #else
         public static let accent = dynamic(light: 0x2252BC, dark: 0x7098F5)
+        #endif
         public static let accentSoft = dynamic(light: 0xE8EEFB, dark: 0x1B2540)
+        #if canImport(UIKit)
+        public static let onAccent = Color(onAccentUIColor)
+        #else
         public static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x0B1430)
+        #endif
         /// Recording only.
         public static let record = dynamic(light: 0xE5484D, dark: 0xFF5F5F)
         public static let recordSoft = dynamic(light: 0xFDE8E8, dark: 0x3A1A1B)
@@ -48,9 +56,21 @@ public enum VQ {
         public static let onPill = Color(vqHex: 0xF2F3F5)
         public static let onPillMuted = Color(vqHex: 0x8E929C)
 
+        #if canImport(UIKit)
+        /// `accent` and `onAccent` for UIKit drawing that resolves a colour per
+        /// appearance, such as the keyboard's keys: a SwiftUI `Color` turned into
+        /// a `UIColor` may not keep its dark value.
+        public static let accentUIColor = dynamicUIColor(light: 0x2252BC, dark: 0x7098F5)
+        public static let onAccentUIColor = dynamicUIColor(light: 0xFFFFFF, dark: 0x0B1430)
+
+        public static func dynamicUIColor(light: UInt32, dark: UInt32) -> UIColor {
+            UIColor { $0.userInterfaceStyle == .dark ? UIColor(vqHex: dark) : UIColor(vqHex: light) }
+        }
+        #endif
+
         public static func dynamic(light: UInt32, dark: UInt32) -> Color {
             #if canImport(UIKit)
-            Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(vqHex: dark) : UIColor(vqHex: light) })
+            Color(dynamicUIColor(light: light, dark: dark))
             #else
             Color(nsColor: NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(vqHex: dark) : NSColor(vqHex: light)

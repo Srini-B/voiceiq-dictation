@@ -42,3 +42,16 @@ Closes the items the November redesign (#151–#158, #177) left open.
   is made from `BrandMark` with the same ImageMagick steps as the keyboard's
   `DictateMark` (brightness to alpha, trim), at 28 pt. The Mac shows no plain
   blue waveform mark outside the pill, which another change owns.
+- **One keyboard blue (#180's leftover).** The keyboard's accent (Dictate
+  pill, active row buttons, Hex's return key, slide-to-type trail, accent
+  picker) is `VQ.Colors.accent`, so dark mode has one blue (#7098F5) instead
+  of #5786F0 for keys beside #7098F5 for the waveform. #180 held this back
+  because a SwiftUI colour turned into a `UIColor` could lose its dark value
+  where Hex resolves it, and white on the lighter blue reads 2.8:1. Both are
+  handled: `VQ.Colors.accentUIColor` and `onAccentUIColor` are UIKit dynamic
+  colours that `VQ.Colors.accent` and `onAccent` are built from, and what
+  sits on the blue uses `onAccent` (6.5:1 in dark, up from white on #5786F0
+  at 3.5:1). The Hex return key and accent picker take it from
+  `FullKeyboardPalette.actionInk` (patch 0012); themes keep white. A clean
+  `scripts/sync-hex-keyboard.sh` at the recorded upstream commit reproduces
+  the tree.

@@ -755,7 +755,13 @@ VoiceiQ adds no row.
 - VoiceiQ's look: the return, go and send keys, the slide-to-type trail and
   the trackpad selection use VoiceiQ's accent (the Dictate pill's blue), and
   the keys have the 1 pt under-shadow of VoiceiQ's keycaps
-  (`0002-voiceiq-style.patch`).
+  (`0002-voiceiq-style.patch`). That accent is `VQ.Colors.accent`, the app's
+  and the waveform's blue (`KeyboardPalette.accentUIColor` reads
+  `VQ.Colors.accentUIColor`). Its dark value is light, so the return key's
+  glyph and the accent picker's chosen letter use `onAccent` (#0B1430 in
+  dark, 6.5:1) instead of white, which read 2.8:1; key colour themes keep
+  white (`0012-voiceiq-accent-ink.patch`). The Dictate pill's mark and an
+  active row button use `onAccent` too.
 - With Learn how I type off, keeping a suggestion holds the word for the
   session only; Hex would otherwise save it to its learned words
   (`0004-voiceiq-learning-opt-out.patch`).
@@ -840,7 +846,7 @@ dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
 shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
 bar stands at the latest level (in the shared view). The time counts on its
-own 0.5 s timer.
+own 0.5 s timer. The keyboard's accent is `VQ.Colors.accent` throughout.
 The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).
