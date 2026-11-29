@@ -13,8 +13,10 @@ import VoiceIQBridge
 struct LevelWave: View {
     @State private var levels: [Float] = []
 
-    /// Redrawn this often; the app adds a level about as often.
-    private let clock = Timer.publish(every: 0.06, on: .main, in: .common).autoconnect()
+    /// Checked this often, so each level the app adds every 100 ms shows within
+    /// a frame or two and the bars step left as evenly as the meeting waveform's.
+    /// Redrawn only when a level was added.
+    private let clock = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
         OneSidedLiveWaveform(levels: levels)

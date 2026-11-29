@@ -249,12 +249,15 @@ private struct RecordingStrip: View {
                 )
                 // The key's edge, as on the cursor-control key Cancel stands in for.
                 .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
-                // The waveform takes the row whether or not the time shows.
+                // The waveform takes the row whether or not the time shows. The
+                // same room above the tallest bar as below the line centres it
+                // between the buttons.
                 LevelWave()
+                    .padding(.vertical, compact ? 4 : 5)
                     .frame(maxWidth: .infinity)
                 if let started = model.snapshot.recordingStartedAt {
                     ElapsedTime(since: started)
-                        .font(.system(size: compact ? 14 : 15, weight: .semibold).monospacedDigit())
+                        .font(.system(size: compact ? 14 : 15, weight: .medium).monospacedDigit())
                         .foregroundStyle(VQ.Colors.ink2)
                 }
                 PillButton(
