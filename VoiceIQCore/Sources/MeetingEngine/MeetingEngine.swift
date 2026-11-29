@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Network
@@ -220,11 +221,21 @@ import VoiceIQSpeech
             let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
             meta.failedStep = step
             if meta.waitsForService != nil { meta.waitsForService = step }
+            // Only Stop sets the length; a recording cut off keeps its tracks' length.
+            if meta.status == .recording, let folder = store.folder(for: meta.id) {
+                meta.durationSeconds = ["mic.caf", "system.caf"].compactMap { name in
+                    (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
+                }.max() ?? 0
+            }
             meta.status = .failed(Self.interruptedReason(meta.status))
             meta.endedAt = meta.endedAt ?? meta.startedAt.addingTimeInterval(meta.durationSeconds)
             try? store.save(meta: meta)
         }
     }
+
+    /// A discarded recording whose files stayed. Its banner has no Retry:
+    /// beside this, Retry reads as retrying the delete.
+    nonisolated public static let undeletedReason = "This recording was discarded, but its files could not be deleted. Delete it from the list."
 
     /// What the meeting shows after the app closed on it, by the step it was on.
     static func interruptedReason(_ status: MeetingStatus) -> String {
@@ -370,7 +381,7 @@ import VoiceIQSpeech
             // The audio stays and the meeting is listed, so nothing goes without the user knowing.
             Log.meeting.error("discarded meeting could not be deleted: \(String(describing: error), privacy: .public)")
             meta.endedAt = Date(); meta.durationSeconds = max(micDuration, systemDuration)
-            meta.status = .failed("This recording was discarded, but its files could not be deleted. Delete it from the list.")
+            meta.status = .failed(Self.undeletedReason)
             try? store.save(meta: meta)
             onNotice?("Couldn't delete the recording — see \(MeetingFailure.listName)")
         }

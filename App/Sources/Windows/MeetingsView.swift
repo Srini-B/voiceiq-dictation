@@ -256,14 +256,22 @@ struct MeetingsPane: View {
                 // Waiting for AssemblyAI is not an error: it goes again by itself.
                 let waiting = meeting.waitsForService != nil
                 let tint = waiting ? Color.secondary : VoiceIQUI.Colors.error
-                Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
-                    .font(VoiceIQUI.TypeScale.body())
-                    .foregroundStyle(tint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(VoiceIQUI.Spacing.m)
-                    .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(tint.opacity(0.1)))
-                    .padding([.horizontal, .top], VoiceIQUI.Spacing.l)
+                HStack(spacing: VoiceIQUI.Spacing.s) {
+                    Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
+                        .font(VoiceIQUI.TypeScale.body())
+                        // `error` on its own 10% wash reads 3.44:1 in light; `recordText` reads 5.67:1 (5.09:1 dark).
+                        .foregroundStyle(waiting ? Color.secondary : VQ.Colors.recordText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The reasons say "Press Retry"; More (…) has it too.
+                    if reason != MeetingEngine.undeletedReason {
+                        Button("Retry") { engine.retry(id: meeting.id) }
+                            .disabled(engine.isBusy(meeting.id))
+                    }
+                }
+                .padding(VoiceIQUI.Spacing.m)
+                .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(tint.opacity(0.1)))
+                .padding([.horizontal, .top], VoiceIQUI.Spacing.l)
             }
             if let unheardCall, unheardCall.id == meeting.id { unheardWarning(unheardCall.why) }
             if meeting.speakersUnsplit == true, meeting.status == .done, !engine.isBusy(meeting.id) { unsplitWarning(meeting) }
