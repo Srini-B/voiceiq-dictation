@@ -38,7 +38,8 @@
 - Never hold a voice-processing graph idle: `prewarm()` does nothing when the
   next graph would use voice processing, and a dictation with the setting on
   builds its graph at start. This costs the warm start for voice isolation
-  users only (75–135 ms measured on Bluetooth for building a graph), against
+  users only (building a raw graph measured 75–135 ms on Bluetooth; the
+  voice-processing build time is in the Verification section), against
   other audio ducked 30 dB all day and broken meetings.
 - A dictation started while a meeting records gets
   `allowsVoiceProcessing = false` from `DictationController`'s audio factory
@@ -53,8 +54,15 @@
 ## Known gaps
 
 - A meeting started during a voice-isolation dictation, or within 5 s after
-  one (the stopped engine is held 5 s, see `tearDownEngine`), still overlaps
-  a live voice-processing graph for that short window.
+  it ends (the stopped engine is held 5 s, see `tearDownEngine`), overlaps a
+  live voice-processing graph for the rest of that dictation plus 5 s, which
+  can be long for a hands-free dictation. What `MicTap` records then is
+  unverified: it reads the format once at attach and re-attaches only on a
+  rate or channel-count change, so its track may stay empty or come back
+  short. Not introduced by this change.
+- With the setting on, a dictation during a meeting records raw but starts
+  cold: the pool prewarms with voice processing allowed, so it keeps no
+  graph. Left as is.
 - iPhone: no spare is prewarmed there, so nothing changes; a dictation during
   an iPhone meeting was not looked at.
 

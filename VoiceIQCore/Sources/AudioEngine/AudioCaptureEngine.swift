@@ -129,15 +129,21 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     public func prewarm() {
         guard !isPrewarmed else { return }
         // Never hold a voice-processing graph idle. Prepared and not started,
-        // it already turned other audio down about 30 dB and changed the
-        // input's buffers under a meeting's mic, which then recorded nothing
-        // (Mac mini, Jump Desktop Audio, 2026-11-29). It is built at start.
+        // it turned other audio down about 30 dB and doubled the size of
+        // every other client's input buffers; a meeting recorded beside it
+        // got a near-silent system track and an empty mic track (Mac mini,
+        // Jump Desktop Audio, 2026-11-29). It is built at start.
         guard !wantsVoiceProcessing() else {
             Log.audio.info("prewarm skipped: voice isolation builds its graph at start")
             return
         }
         do {
             try buildEngine(reason: "prewarm", start: false)
+            // The setting or the input changed while the graph was built.
+            if graphUsesVoiceProcessing {
+                tearDownEngine()
+                return
+            }
             isPrewarmed = true
             prewarmedDevice = AudioDeviceQuery.defaultInputDevice()
             prewarmedFormat = engine.map { AudioDeviceQuery.InputFormat($0.inputNode.outputFormat(forBus: 0)) }
