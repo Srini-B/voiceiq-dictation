@@ -626,8 +626,10 @@ reply), the free on-device speech model ("Dictate for free",
 `OnDeviceCard` with its download), adding the keyboard in Settings, and
 switching to it with the globe key. It asks for no API key: an AssemblyAI
 key goes in Settings › Speech model, or arrives from the Mac through iCloud
-Keychain, which ticks the model page by itself (`SetupStatus.hasKey` reads
-`DictationRoute.isAvailable`). The model page offers Continue once the
+Keychain; a synced key ticks the model page only once this device has
+agreed to it (`SetupStatus.hasKey` reads `DictationRoute.isAvailable`, and
+`KeychainStore.hasModelKey` needs this device's consent). The page attaches
+`.cellularDownloadAlert()`, which the download waits on over cellular. The model page offers Continue once the
 download has started and Set up later before. Page titles stay on one line, shrinking
 to fit except at the accessibility text sizes. Each page's
 `Step.isDone(_:)` reads `SetupStatus`: microphone granted (and Live

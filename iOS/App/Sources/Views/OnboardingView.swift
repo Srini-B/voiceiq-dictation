@@ -5,7 +5,8 @@ import VoiceIQCore
 /// VoiceiQ's keyboard dictating), the free on-device speech model, the
 /// keyboard in Settings, and switching to it. No API key: dictation runs on
 /// the device without one, and a key goes in Settings (or arrives from the
-/// Mac through iCloud Keychain, which ticks the model page by itself).
+/// Mac through iCloud Keychain; once this device has agreed to it, it ticks
+/// the model page by itself).
 /// Each page watches `SetupMonitor`: when what it asks for is done, it shows
 /// the check and moves on by itself; the last page stays, with its field to
 /// dictate into. The page is saved as the user
@@ -41,7 +42,7 @@ struct OnboardingView: View {
             // page waits for Continue so the card can be read.
             case .microphone: return status.micGranted && status.liveActivitiesEnabled
             // Something can transcribe: the on-device model downloaded, or a
-            // key that synced in from the Mac.
+            // key this device has agreed to use (a synced key counts only then).
             case .speech: return status.hasKey || !LocalModelSupport.isAvailable
             case .addKeyboard: return status.keyboardAdded
             // The keyboard reports in only once it has run with Full Access,
