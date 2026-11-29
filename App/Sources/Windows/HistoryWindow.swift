@@ -250,16 +250,16 @@ struct HistoryPane: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            Button {
+        }
+        .rowActions {
+            if audioExists(record) || record.rawTranscript != nil {
+                Button("Retry") { onRetry(record) }
+                Divider()
+            }
+            Button("Discard Recording", role: .destructive) {
                 store.delete(id: record.id, removeFolder: true)
                 reload()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .help("Discard this recording")
         }
         .padding(.vertical, 3)
         .tag(record.id)
@@ -315,10 +315,7 @@ struct HistoryPane: View {
                 .lineLimit(2)
             statusChip(record)
         }
-        .padding(.vertical, 5)
-        .tag(record.id)
-        .listRowBackground(ListSelectionBackground(selected: selection == record.id, focused: listFocused))
-        .contextMenu {
+        .rowActions {
             Button("Copy") { copy(record) }
             if !record.isFromOtherDevice {
                 Button("Retry Transcription") { onRetry(record) }
@@ -326,6 +323,9 @@ struct HistoryPane: View {
             Divider()
             Button("Delete", role: .destructive) { delete(record) }
         }
+        .padding(.vertical, 5)
+        .tag(record.id)
+        .listRowBackground(ListSelectionBackground(selected: selection == record.id, focused: listFocused))
     }
 
     @ViewBuilder

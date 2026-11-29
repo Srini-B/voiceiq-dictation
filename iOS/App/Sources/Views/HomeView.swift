@@ -26,7 +26,7 @@ struct HomeView: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.records) { record in
-                            DictationRow(record: record, delete: { delete(record) })
+                            DictationRow(record: record)
                                 .background {
                                     // The id gives each dictation its own detail state;
                                     // without it the split view kept showing the first
@@ -35,8 +35,17 @@ struct HomeView: View {
                                         .opacity(0)
                                 }
                                 .homeRow()
+                                // Every row action is a swipe (as Dictionary and Notes).
+                                .swipeActions(edge: .leading) {
+                                    if !record.displayText.isEmpty {
+                                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = record.displayText }
+                                            .tint(Theme.Colors.accent)
+                                    }
+                                }
+                                .swipeActions(edge: .trailing) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
+                                }
                         }
-                        .onDelete { offsets in offsets.forEach { delete(section.records[$0]) } }
                     } header: {
                         Text(section.title)
                             .font(Theme.Fonts.caption())
@@ -206,7 +215,6 @@ private extension View {
 /// One dictation: time and app, the text, then its length and actions.
 private struct DictationRow: View {
     let record: DictationRecord
-    let delete: () -> Void
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
@@ -225,30 +233,9 @@ private struct DictationRow: View {
                 .foregroundStyle(record.displayText.isEmpty ? Theme.Colors.muted : (selected ? Theme.Colors.onAccent : Theme.Colors.ink))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack {
-                if let seconds = record.durationSeconds, seconds > 0 { DurationChip(seconds: seconds) }
-                Spacer()
-                Menu {
-                    if !record.displayText.isEmpty {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = record.displayText }
-                        ShareLink(item: record.displayText)
-                    }
-                    Button("Delete", systemImage: "trash", role: .destructive, action: delete)
-                        // The menu's ink2 tint would grey its icon; the system red, as its title.
-                        .tint(.red)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Colors.muted)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
-                .tint(Theme.Colors.inkSecondary)
-                .accessibilityLabel("Actions")
+            if let seconds = record.durationSeconds, seconds > 0 {
+                DurationChip(seconds: seconds).padding(.top, 2)
             }
-            .padding(.top, 2)
         }
         .padding(.vertical, 14)
     }

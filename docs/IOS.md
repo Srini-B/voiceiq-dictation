@@ -999,7 +999,7 @@ Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
 Dictionary and Auto-learned sections (auto-learned words come from edits to
 dictations on the Mac and in the keyboard),
-a Prioritized label (touch and hold a word to set it), swipe to delete, and CSV import and export from the ⋯ menu.
+a Prioritized label, swipe right on a word to prioritize it and left to delete it, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud
