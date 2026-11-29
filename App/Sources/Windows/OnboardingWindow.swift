@@ -218,6 +218,25 @@ private struct PrimaryButton: View {
     }
 }
 
+/// The other way forward, beside a `PrimaryButton`: same shape, outlined.
+private struct SecondaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(VoiceIQUI.TypeScale.title())
+                .foregroundStyle(VoiceIQUI.Colors.primary)
+                .padding(.horizontal, VoiceIQUI.Spacing.xl)
+                .padding(.vertical, VoiceIQUI.Spacing.s)
+                .background(Capsule().strokeBorder(VoiceIQUI.Colors.primary, lineWidth: 1.5))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Screens
 
 private struct WelcomeScreen: View {
@@ -379,16 +398,15 @@ private struct APIKeyScreen: View {
                 if validating {
                     ProgressView().controlSize(.small)
                 } else {
-                    PrimaryButton(title: showingField ? "Save & continue" : "Continue",
-                                  disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
-                        showingField ? validate() : onNext()
+                    // Skipping is a real choice beside saving, not fine print:
+                    // it starts the free model, so Try it can dictate without
+                    // a key. Side by side when they fit, stacked otherwise.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: VoiceIQUI.Spacing.s) { skipButton; mainButton }
+                        VStack(spacing: VoiceIQUI.Spacing.s) { mainButton; skipButton }
                     }
-                    if showingField {
-                        // Don't wall off mic/accessibility setup behind the key.
-                        // Skipping starts the free model, so the Try it screen
-                        // can dictate without a key.
-                        Button(skipTitle, action: skip)
-                            .buttonStyle(.plain)
+                    if showingField, !storedKeyExists, let downloadNote {
+                        Text(downloadNote)
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
@@ -401,6 +419,19 @@ private struct APIKeyScreen: View {
         }
         .onChange(of: key) { _, value in
             if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
+        }
+    }
+
+    @ViewBuilder private var skipButton: some View {
+        if showingField {
+            SecondaryButton(title: skipTitle, action: skip)
+        }
+    }
+
+    private var mainButton: some View {
+        PrimaryButton(title: showingField ? "Save & continue" : "Continue",
+                      disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
+            showingField ? validate() : onNext()
         }
     }
 
@@ -419,8 +450,14 @@ private struct APIKeyScreen: View {
         // Replacing a stored key: skipping keeps it, and nothing downloads.
         if storedKeyExists { return "Keep the current key" }
         guard let localModel else { return "I'll add it later" }
-        if localModel.state == .ready { return "Skip, dictate on device" }
-        return "Skip, dictate on device (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)) download)"
+        return "Skip, dictate on device"
+    }
+
+    /// Under the buttons, so the skip button stays short enough to sit beside
+    /// Save & continue.
+    private var downloadNote: String? {
+        guard let localModel, localModel.state != .ready else { return nil }
+        return "Skipping downloads the free model (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)))."
     }
 
     /// Without a key, dictation runs on device: fetch the model now, so it is

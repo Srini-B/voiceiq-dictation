@@ -47,14 +47,15 @@ public extension SettingsStore {
 
     var localTranscriptionEnabled: Bool { dictationSource == .onDevice }
 
-    /// Who applies the writing rules to a dictation. AssemblyAI unless the
-    /// user chose Off. "onDevice", stored by 0.7.15 and earlier for the
-    /// retired on-device writer, reads as Off, so a local-only choice never
-    /// turns into a cloud call.
+    /// Who applies the writing rules to a dictation. Unchosen, AssemblyAI
+    /// with a key in use and Off without one, as `dictationSource`, so a
+    /// no-key install never reads as sending text. "onDevice", stored by
+    /// 0.7.15 and earlier for the retired on-device writer, reads as Off, so
+    /// a local-only choice never turns into a cloud call.
     var cleanupSource: CleanupSource {
         switch Self.defaults.string(forKey: "cleanupSource") {
         case "onDevice": return .none
-        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? .assemblyAI
+        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
         }
     }
 

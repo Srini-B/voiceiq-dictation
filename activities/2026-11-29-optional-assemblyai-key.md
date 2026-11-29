@@ -41,3 +41,12 @@ The release's pass 1 on a signed build of main found the Mac first-run window
 still opening with "Bring your own key." It now reads "Use your own AssemblyAI
 account (optional)", says dictation works on the Mac without a key, and
 "Skip, dictate on device" starts the free model's download.
+
+## Follow-up: writing rules default
+
+The release's pass 1 found Settings › Dictation › Writing rules still showing
+AssemblyAI with no key, and saying on-device transcripts go to AssemblyAI.
+Nothing was sent (the writer already skipped without a key), but the text was
+wrong. An unchosen writing source now follows the key like the dictation
+source: AssemblyAI with a key in use, Off (tidied on the device) without one.
+The Off footer mentions the AssemblyAI audio fallback only with a key.
