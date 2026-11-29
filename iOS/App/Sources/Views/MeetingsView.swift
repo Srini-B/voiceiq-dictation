@@ -67,7 +67,8 @@ struct MeetingsView: View {
                             .noteRow(separator: false)
                     }
                 }
-                if shown.isEmpty && !search.isEmpty {
+                // Only once the notes are read: until then titles alone match.
+                if shown.isEmpty && !search.isEmpty && searchIndex != nil {
                     Text("No notes match “\(search)”.")
                         .font(Theme.Fonts.callout())
                         .foregroundStyle(Theme.Colors.muted)
@@ -159,20 +160,23 @@ struct MeetingsView: View {
         guard !search.isEmpty else { searchIndex = nil; return }
         let metas = meetings, store = model.meetings.store
         indexing = Task {
-            let index = await Task.detached(priority: .userInitiated) { Self.searchWords(metas, store: store) }.value
+            let reading = Task.detached(priority: .userInitiated) { Self.searchWords(metas, notes: store.allNotes()) }
+            // Cancelling this task cancels the read too, which stops between notes.
+            let index = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
             guard !Task.isCancelled, !search.isEmpty else { return }
             searchIndex = index
         }
     }
 
-    nonisolated private static func searchWords(_ metas: [MeetingMeta], store: MeetingStore) -> [MeetingID: String] {
+    nonisolated private static func searchWords(_ metas: [MeetingMeta], notes all: [MeetingID: MeetingNotes]) -> [MeetingID: String] {
         Dictionary(uniqueKeysWithValues: metas.map { meta in
-            let notes = try? store.loadNotes(id: meta.id)
+            let notes = all[meta.id]
             // The row's own words, then everyone the people line can name:
             // typed, suggested and seen on screen.
             var words = [rowTitle(meta), rowSource(meta) ?? ""] + meta.knownNames(notes)
             if let notes {
-                words += [notes.summary] + notes.decisions + notes.notes + notes.actions.flatMap { [$0.text, $0.owner ?? "", $0.deadline ?? ""] }
+                words += [notes.summary] + notes.decisions + notes.notes
+                words += notes.actions.flatMap { [$0.text, $0.owner ?? "", $0.deadline ?? ""] }
                 words += (notes.sections ?? []).flatMap { [$0.title] + $0.items }
             }
             return (meta.id, words.joined(separator: "\n"))
