@@ -116,7 +116,8 @@ private struct WaveBars: View {
             let first = trailing ? CGFloat(bars.count) * Self.pitch - size.width : 0
             for (index, bar) in bars.enumerated() {
                 let x = CGFloat(index) * Self.pitch - first
-                guard x > -Self.width, x < size.width else { continue }
+                // Whole bars only: one cut by the left edge read as a glitch (Fable on #179).
+                guard x >= 0, x < size.width else { continue }
                 let unplayed = played.map { index >= $0 } ?? false
                 // Live you in accent; played you in ink; the call in ink2; unplayed faint.
                 let youColor = unplayed ? VQ.Colors.faint : played == nil ? VQ.Colors.accent : VQ.Colors.ink
