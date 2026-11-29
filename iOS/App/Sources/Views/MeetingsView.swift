@@ -114,7 +114,7 @@ struct MeetingsView: View {
                 }
                 .tint(Theme.Colors.inkSecondary)
             }
-            .onAppear { Log.ui.notice("PROBE notes onAppear hasKey=\(hasKey, privacy: .public)"); reload() }
+            .onAppear { Log.ui.notice("PROBE notes onAppear hasKey=\(hasKey, privacy: .public)"); hasKey = KeychainStore.hasModelKey; reload() }
             .onDisappear { Log.ui.notice("PROBE notes onDisappear") }
             .onChange(of: hasKey) { _, v in Log.ui.notice("PROBE notes hasKey changed to \(v, privacy: .public)") }
             .onReceive(model.meetings.$phase) { _ in reload() }
