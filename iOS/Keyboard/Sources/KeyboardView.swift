@@ -247,10 +247,11 @@ private struct RecordingStrip: View {
                     height: buttonHeight,
                     action: model.cancelTapped
                 )
+                // The key's edge, as on the cursor-control key Cancel stands in for.
+                .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
                 // The waveform takes the row whether or not the time shows.
                 LevelWave()
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, VQ.Spacing.xxs)
                 if let started = model.snapshot.recordingStartedAt {
                     ElapsedTime(since: started)
                         .font(.system(size: compact ? 14 : 15, weight: .semibold).monospacedDigit())
@@ -282,8 +283,8 @@ private struct RecordingStrip: View {
     }
 }
 
-/// Minutes and seconds since the dictation began, counted on a timer: the
-/// recording strip once showed no time at all with `Text(timerInterval:)`.
+/// Minutes and seconds since the dictation began, counted on a timer, as the
+/// strip's other live views are.
 private struct ElapsedTime: View {
     let since: Date
     @State private var now = Date()
@@ -299,7 +300,7 @@ private struct ElapsedTime: View {
 /// The transcript is in the field as a draft and the writing model rewrites
 /// it: one crest sweeps across five bars, left to right, like a pen passing
 /// over the line (the Mac pill's writing state), in the keyboard's accent.
-/// A timer, not a `TimelineView`, for the reason `LevelGlow` gives.
+/// A timer, not a `TimelineView`, for the reason `LevelWave` gives.
 private struct WritingCrest: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var started = Date()

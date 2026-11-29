@@ -344,7 +344,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// The keyboard's recording glow: one height per microphone level the app
+/// The keyboard's recording waveform: one height per microphone level the app
 /// samples, newest last. The app keeps it, so a keyboard that appears in the
 /// middle of a dictation shows what came before instead of starting empty.
 public struct LevelBars: Sendable {

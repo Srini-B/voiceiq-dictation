@@ -141,7 +141,7 @@ final class VoiceSession: ObservableObject {
     // MARK: - Warm window
 
     private func phaseChanged() {
-        // Each dictation starts with an empty glow and no words.
+        // Each dictation starts with an empty waveform and no words.
         clearDictationTrace()
         guard isActive else { return }
         switch dictationPhase {
