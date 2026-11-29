@@ -13,4 +13,12 @@ While capturing screens for #199–#204, an isolated test copy on the Mac mini t
 
 ## Verification
 
-CI builds the Mac app and runs the VoiceIQCore tests. A same-model review found no High or Medium in the code; its one Medium, in the docs, is fixed. Fable 5.2 reviews the final head. I haven't run the change in the installed app.
+CI builds the Mac app and the iOS app and runs the VoiceIQCore tests. `testTestModeTurnsOffAgentConfigWrites` covers the test-mode check, `writesAgentConfigs`; it doesn't drive `syncClients` itself.
+
+Fable 5.2 reviewed it twice: 88, then 92 with no High or Medium. What changed after the reviews:
+- `AgentClient.install` and `remove` became internal, so only `syncClients` can write the configs.
+- The switch is locked in test mode, because it is saved in the real settings.
+- The cleanup rule removes the `voiceiq` entry instead of restoring the backup, which is overwritten on every change.
+- Settings says why the server is off when there's a test data folder.
+
+I haven't run the change in the installed app.

@@ -43,7 +43,7 @@ final class CloudSyncSwitchTests: XCTestCase {
     #if os(macOS)
     /// A test run must not edit the real ~/.claude.json, Codex or Amp configs:
     /// either test default turns the writes off.
-    func testTestModeLeavesAgentConfigsAlone() {
+    func testTestModeTurnsOffAgentConfigWrites() {
         let savedSwitch = CloudSync.isDisabledForTests, savedFolder = FileLayout.testDataFolder
         defer { CloudSync.isDisabledForTests = savedSwitch; FileLayout.testDataFolder = savedFolder }
         CloudSync.isDisabledForTests = false

@@ -177,12 +177,12 @@ false, so turning access on or off neither adds VoiceiQ to ~/.claude.json,
 ~/.codex/config.toml or ~/.config/amp/settings.json nor removes it. Those files
 are in the real home folder, outside the test data folder; on 2026-11-29 a test
 copy wrote into them on the Mac mini. Settings says "Test mode: VoiceiQ doesn't
-change Claude Code, Codex or Amp settings." in place of the per-agent rows,
+change Claude Code, Codex or Amp settings, and this switch is locked." in place of the per-agent rows,
 the copy buttons and New Key…. With only `DebugDisableCloudSync` set, the local
 server still runs with the real access key; with `DebugDataFolder` set it
-doesn't start. The switch itself is saved in the real settings: with only
-`DebugDisableCloudSync`, put it back before deleting that default, or the next
-normal launch adds or removes the entries.
+doesn't start. The switch is locked in test mode: it is saved in the real
+settings, so a change made in a test run would be acted on at the next normal
+launch.
 
 Both are read once, at launch, from the app's own defaults domain, so
 `defaults delete <domain>` turns them off too. Check the menu lines after a
@@ -221,9 +221,10 @@ default. Two things never catch up:
   in-progress playback renders.
 - The prepared-model cache. With `DebugDataFolder` set the copy does not clear
   it at launch, and it does not start the agent server or touch the user's
-  agent configs (~/.claude.json and the others). In builds after 0.8.0 the Coding agents rows are hidden and
-  the configs aren't written (see above). Deleting a model in its Settings
-  still clears the shared cache, so leave that alone in a test copy.
+  agent configs (~/.claude.json and the others). In builds after 0.8.0 the
+  Coding agents rows are hidden, the switch is locked and the configs aren't
+  written (see above). Deleting a model in its Settings still clears the
+  shared cache, so leave that alone in a test copy.
 
 Start the data folder empty, or copy the whole real folder. Never copy
 history.sqlite alone: its rows hold absolute paths to recordings, and a delete,
