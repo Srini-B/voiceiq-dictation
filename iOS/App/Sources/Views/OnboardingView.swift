@@ -65,8 +65,6 @@ struct OnboardingView: View {
             keyboardShown = false
         }
         .onAppear { setup.refresh() }
-        // A finished download makes dictation available; SetupStatus reads it.
-        .onChange(of: speechModel.state == .ready) { _, _ in setup.refresh() }
         // A page whose setup is done when the user moves forward onto it, or
         // that gets done while it shows, checks off and moves on. Back onto a
         // done page stays put, so Back is never undone. With VoiceOver the
@@ -336,7 +334,7 @@ private struct MicrophonePage: View {
         let status = setup.status
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             StepTitle(title: Text("Talk. VoiceiQ types."),
-                      detail: Text("Dictate in any app and take meeting notes. VoiceiQ listens only while you ask."))
+                      detail: Text("Dictate in any app. VoiceiQ listens only while you ask."))
             DictationScene()
             Card {
                 SetupCheckRow(symbol: "mic",
