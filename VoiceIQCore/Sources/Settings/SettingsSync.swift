@@ -203,6 +203,8 @@ public final class SettingsSync {
 
     nonisolated static let keyPrefix = "settings.v1."
     nonisolated static let ledgerKey = "settingsSync.ledger"
+    /// Set once iCloud has sent a change, which proves its first download.
+    static let cloudSeenKey = "settingsSync.cloudSeen"
 
     private(set) var started = false
     private var scheduled = false
@@ -225,8 +227,11 @@ public final class SettingsSync {
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main
         ) { note in
             let keys = note.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
-            guard keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
-            Task { @MainActor in SettingsSync.shared.reconcile(because: "iCloud change") }
+            Task { @MainActor in
+                SettingsStore.defaults.set(true, forKey: SettingsSync.cloudSeenKey)
+                guard keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
+                SettingsSync.shared.reconcile(because: "iCloud change")
+            }
         }
         // Every defaults write, the App Group's included. Writes made in one
         // pass are looked at once, and only a changed shared setting starts a
@@ -272,9 +277,13 @@ public final class SettingsSync {
         }
         let current = Self.read()
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
-        // `WritingRulesSync` writes its value only after comparing with
-        // iCloud, so finding it proves the first download finished.
-        let cloudSeen = store.object(forKey: WritingRulesSync.key) != nil || store.object(forKey: WritingRulesSync.legacyKey) != nil
+        // Any sign that iCloud's first download has finished: a change from
+        // iCloud since this build arrived, or a value an earlier build kept
+        // there. Only an install updating from such a build has old settings
+        // to upload, and those builds ran `DictionarySync` for as long as
+        // they were installed.
+        let cloudSeen = defaults.bool(forKey: Self.cloudSeenKey)
+            || [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey].contains { store.object(forKey: $0) != nil }
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
                                          existingInstall: existingInstall, cloudSeen: cloudSeen)
 

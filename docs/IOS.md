@@ -1138,8 +1138,8 @@ to call it. The iPhone also reconciles when it comes to the front.
   where both devices have one each keeps its own. Updating changes nothing,
   so a retention set on one device never deletes History on the other; the
   next edit of a setting on either device syncs it. These oldest settings
-  go up only once iCloud is known to have downloaded (it holds settings, or
-  `WritingRulesSync` has written its value), so they never replace a newer
+  go up only once iCloud is known to have downloaded (it has sent a change,
+  or holds settings, the Dictionary or writing rules), so they never replace a newer
   value iCloud has not shown yet.
 - iCloud off: the settings stay on the device and sync once iCloud is on.
 - Test mode (`DebugDisableCloudSync` or `DebugDataFolder`) never starts it.
