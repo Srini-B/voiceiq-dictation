@@ -160,7 +160,8 @@ public final class MeetingStore: @unchecked Sendable {
     }
 
     public static let idKey = "meetingID"
-    /// In `userInfo`: true when the deleted meeting may be in iCloud.
+    /// In `userInfo`: true when the deleted meeting may be in iCloud. Every local delete
+    /// posts it, and the iPhone note page closes on it.
     public static let deletedFromCloudKey = "deletedFromCloud"
 
     static func notifyChanged(_ id: MeetingID, fromSync: Bool = false, deletedFromCloud: Bool = false) {
