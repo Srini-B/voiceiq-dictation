@@ -27,6 +27,13 @@ struct DictationDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            // The meeting page's player, under the header in the same place.
+            if audio.isAvailable {
+                MeetingPlaybackBar(audio: audio, style: .voiceIQ)
+                    .padding(.horizontal, VQ.Spacing.page)
+                    // Room for the capsule's shadow above the text.
+                    .padding(.bottom, VoiceIQUI.Spacing.s)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xl) {
                     Text(metaLine)

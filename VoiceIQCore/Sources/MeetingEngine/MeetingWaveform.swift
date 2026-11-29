@@ -12,10 +12,11 @@ public struct WaveformStyle: Sendable {
     }
 }
 
-/// How loud each side of a recorded meeting is, one value per 100 ms, 0 to 1.
+/// How loud each side of a recording is, one value per 100 ms, 0 to 1.
 public struct MeetingLoudness: Sendable, Equatable {
     public var you: [Float]
-    /// Nil when the meeting has no call side: iPhone records the room on the mic track alone.
+    /// Nil when the recording has no call side: a dictation, or an iPhone note,
+    /// which records the room on the mic track alone.
     public var call: [Float]?
     public var duration: TimeInterval
 
@@ -25,6 +26,16 @@ public struct MeetingLoudness: Sendable, Equatable {
         let system = try TrackAudio(url: folder.appendingPathComponent("system.caf"))
         return MeetingLoudness(you: heights(mic), call: system.frames > 0 ? heights(system) : nil,
                                duration: max(mic.duration, system.duration))
+    }
+
+    /// A meeting's two tracks, or a dictation's `audio.caf` read like a mic track.
+    static func read(_ source: RecordedAudio.Source) throws -> MeetingLoudness {
+        switch source {
+        case .meeting(let folder): return try read(folder: folder)
+        case .dictation(let caf):
+            let track = try TrackAudio(url: caf)
+            return MeetingLoudness(you: heights(track), call: nil, duration: track.duration)
+        }
     }
 
     /// Each track levelled the way the transcriber hears it (`TrackAudio.gain`),
@@ -73,13 +84,18 @@ private struct WaveBars: View {
     var played: Int?
     /// Live: the newest bar sits at the right edge and older ones scroll off to the left.
     var trailing = false
+    /// A dictation: one side, bars standing on a baseline at the bottom, as
+    /// dictation's live waveform draws them.
+    var oneSided = false
 
     static let width = VQWave.barWidth
     static let pitch = VQWave.pitch
 
     var body: some View {
         Canvas { context, size in
-            let mid = size.height / 2, half = mid - 1
+            // One-sided bars stand on a line along the bottom instead of the middle.
+            let mid = oneSided ? size.height - 1 : size.height / 2
+            let half = oneSided ? size.height - 3 : mid - 1
             context.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)),
                          with: .color(VQ.Colors.faint.opacity(0.5)))
             let first = trailing ? CGFloat(bars.count) * Self.pitch - size.width : 0
@@ -104,6 +120,8 @@ private struct WaveBars: View {
                 if let call = bar.call {
                     draw(mid - 1 - max(up, Self.width), up, youColor)
                     draw(mid + 1, CGFloat(call) * half, callColor)
+                } else if oneSided {
+                    draw(mid - 1 - max(up, Self.width), up, youColor)
                 } else {
                     draw(mid - max(up, Self.width / 2), up * 2, youColor)
                 }
@@ -199,9 +217,11 @@ private struct WaveLegendLabelStyle: LabelStyle {
     }
 }
 
-/// A recorded meeting's playback bar: play and pause, back 15 seconds, the
-/// time, the waveform of both sides to tap or drag to a moment, the length,
-/// and the speed.
+/// The playback bar for every recording, meetings and dictations alike: play
+/// and pause, back 15 seconds, the time, the waveform to tap or drag to a
+/// moment, the length, and the speed. A meeting draws both sides (you above
+/// the line, the call below); a dictation draws its one side standing on a
+/// baseline.
 public struct MeetingPlaybackBar: View {
     let audio: RecordedAudio
     let style: WaveformStyle
@@ -210,7 +230,7 @@ public struct MeetingPlaybackBar: View {
     /// Where the finger or pointer is while dragging along the waveform, 0 to 1.
     /// Gesture state, so a drag the system cancels never leaves it set.
     @GestureState private var scrub: Double?
-    /// Kept across meetings and launches; dictations always play at 1×.
+    /// Kept across recordings and launches.
     @AppStorage("meetingPlaybackRate") private var rate: Double = 1
 
     static let rates: [Double] = [1, 1.5, 2]
@@ -226,9 +246,9 @@ public struct MeetingPlaybackBar: View {
     static let spacing: CGFloat = 6
     #endif
 
-    /// Most recently read meetings' waveforms, so selecting one again doesn't read both tracks again.
-    @MainActor private static var cache: [URL: MeetingLoudness] = [:]
-    @MainActor private static var cacheOrder: [URL] = []
+    /// Most recently read waveforms, so selecting a recording again doesn't read its audio again.
+    @MainActor private static var cache: [RecordedAudio.Source: MeetingLoudness] = [:]
+    @MainActor private static var cacheOrder: [RecordedAudio.Source] = []
 
     public init(audio: RecordedAudio, style: WaveformStyle) {
         self.audio = audio; self.style = style
@@ -276,15 +296,15 @@ public struct MeetingPlaybackBar: View {
         }
         .task(id: audio.source) {
             loudness = nil
-            guard case .meeting(let folder) = audio.source else { return }
-            if let cached = Self.cache[folder] { loudness = cached; return }
-            let reader = Task.detached(priority: .utility) { try MeetingLoudness.read(folder: folder) }
-            // Choosing another meeting stops this read, not only its result.
+            guard let source = audio.source else { return }
+            if let cached = Self.cache[source] { loudness = cached; return }
+            let reader = Task.detached(priority: .utility) { try MeetingLoudness.read(source) }
+            // Choosing another recording stops this read, not only its result.
             let read = await withTaskCancellationHandler { try? await reader.value } onCancel: { reader.cancel() }
             guard !Task.isCancelled, let read else { return }
-            Self.cache[folder] = read
-            Self.cacheOrder.removeAll { $0 == folder }
-            Self.cacheOrder.append(folder)
+            Self.cache[source] = read
+            Self.cacheOrder.removeAll { $0 == source }
+            Self.cacheOrder.append(source)
             if Self.cacheOrder.count > 8 { Self.cache[Self.cacheOrder.removeFirst()] = nil }
             loudness = read
         }
@@ -333,7 +353,7 @@ public struct MeetingPlaybackBar: View {
                     #endif
                     seek(to: Self.fraction(value.location.x, of: width) * duration, of: duration)
                 }
-            WaveBars(bars: bars(count), played: Int((progress * Double(count)).rounded()))
+            WaveBars(bars: bars(count), played: Int((progress * Double(count)).rounded()), oneSided: oneSided)
                 .contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .local) { seek(to: Self.fraction($0.x, of: width) * duration, of: duration) }
                 .simultaneousGesture(drag)
@@ -375,6 +395,10 @@ public struct MeetingPlaybackBar: View {
         .accessibilityLabel("Speed")
         .accessibilityValue("\(rate.formatted()) times")
         .help("Playback speed")
+    }
+
+    private var oneSided: Bool {
+        if case .dictation = audio.source { true } else { false }
     }
 
     private func bars(_ count: Int) -> [WaveBar] {

@@ -65,6 +65,13 @@ final class RecordedAudioTests: XCTestCase {
         XCTAssertEqual(call.call?.count, 30)
         XCTAssertEqual(call.you.count, 20)
         XCTAssertEqual(call.duration, 3, accuracy: 0.01)
+
+        // A dictation draws its one side from `audio.caf`, whatever tracks sit beside it.
+        try track("audio.caf", seconds: 1.5)
+        let dictation = try MeetingLoudness.read(.dictation(FileLayout.audioCAF(in: folder)))
+        XCTAssertNil(dictation.call)
+        XCTAssertEqual(dictation.you.count, 15)
+        XCTAssertEqual(dictation.duration, 1.5, accuracy: 0.01)
     }
 
     /// A bar must neither fill up for steady talk nor vanish for someone who

@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// `audio.caf`, or a meeting's two tracks mixed the way the transcriber hears
 /// them (`CallAudio`: each track levelled, the mic ducked under the far side).
 public struct RecordedAudio: Equatable, Sendable {
-    public enum Source: Equatable, Sendable {
+    public enum Source: Hashable, Sendable {
         /// The dictation's `audio.caf`.
         case dictation(URL)
         /// The meeting's folder, holding `mic.caf` and `system.caf`.
@@ -153,12 +153,11 @@ extension RecordedAudio: Transferable {
 
 /// Plays one recording at a time. A meeting is mixed into an `.m4a` first,
 /// which takes a few seconds for a long one, so `state` says `.preparing`.
-/// The meeting player pauses, seeks and changes speed; a dictation's Play only
-/// starts and stops (`toggle`).
+/// The playback bar pauses, seeks and changes speed.
 @MainActor public final class RecordingPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     public enum State: Equatable, Sendable { case idle, preparing, playing, paused }
     @Published public private(set) var state: State = .idle
-    /// Playback speed; the meeting playback bar sets it.
+    /// Playback speed; the playback bar sets it.
     @Published public var rate: Float = 1 { didSet { player?.rate = rate } }
     private var player: AVAudioPlayer?
     private var preparing: Task<Void, Never>?
@@ -195,12 +194,6 @@ extension RecordedAudio: Transferable {
     public var position: TimeInterval { player?.currentTime ?? parked }
     /// The recording's length once it is loaded; nil before the first Play.
     public var duration: TimeInterval? { player?.duration }
-
-    /// Plays `audio`, or stops whatever is preparing, playing or paused.
-    public func toggle(_ audio: RecordedAudio) {
-        guard state == .idle else { stop(); return }
-        start(audio)
-    }
 
     /// Play, Pause, and Play again from where it paused. Pressed while
     /// the meeting is still being mixed, it cancels.
