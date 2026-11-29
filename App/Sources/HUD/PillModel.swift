@@ -15,7 +15,7 @@ enum PillState: Equatable {
     case error(String)
     /// A call was noticed; the pill offers to record it. The string names the app or site.
     case meetingPrompt(String)
-    /// A meeting is recording: timer, waveform, stop. `micMuted`: only the far side is recorded.
+    /// A meeting is recording: live waveform, and on hover timer, mute, Discard, Stop. `micMuted`: only the far side is recorded.
     case meetingRecording(since: Date, micMuted: Bool)
     /// The recorded call ended; the meeting stops at `until` unless kept.
     case meetingEnding(until: Date)
@@ -23,15 +23,13 @@ enum PillState: Equatable {
     case meetingNotes
 }
 
-/// Microphone level for the waveform. A plain reference, not published: the
-/// level arrives ~30 times a second, and publishing it rebuilt the whole pill
-/// view and re-laid out its hosting view on every tick. The waveform's Canvas
-/// reads the latest value on its own timeline instead.
+/// The microphone's latest RMS (`DictationCoordinator.micRMS`), 0 to 1, for
+/// the waveform. A plain reference, not published: it arrives ~30 times a
+/// second, and publishing it rebuilt the whole pill view and re-laid out its
+/// hosting view on every tick. `DictationWave` samples it on its own clock.
 @MainActor
 final class LevelSource {
-    var value: Float = 0
-
-    static let silent = LevelSource()
+    var rms: Float = 0
 }
 
 @MainActor
@@ -47,4 +45,7 @@ final class PillModel: ObservableObject {
     /// the anchor points at instead of floating in the panel's middle.
     @Published var anchor: Double = SettingsStore().pillAnchor
     let level = LevelSource()
+    /// The recording meeting's mic and call levels (`MeetingEngine.liveLevels`),
+    /// mic nil while muted, read by the meeting pill's waveform; set by `MeetingHUDController`.
+    var meetingLevels: @MainActor () -> (mic: Float?, call: Float)? = { nil }
 }

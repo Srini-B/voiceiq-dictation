@@ -764,7 +764,7 @@ final class DictationController {
         coordinator.$micRMS
             .receive(on: DispatchQueue.main)
             .sink { [weak self] rms in
-                self?.hud.model.level.value = AudioLevelCurve.level(fromRMS: rms)
+                self?.hud.model.level.rms = rms
             }
             .store(in: &cancellables)
 

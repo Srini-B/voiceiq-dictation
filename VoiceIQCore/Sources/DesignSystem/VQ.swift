@@ -54,7 +54,6 @@ public enum VQ {
         /// The floating Mac pill stays dark in both appearances so it reads over any app.
         public static let pill = Color(vqHex: 0x121419)
         public static let onPill = Color(vqHex: 0xF2F3F5)
-        public static let onPillMuted = Color(vqHex: 0x8E929C)
 
         #if canImport(UIKit)
         /// `accent` and `onAccent` for UIKit drawing that resolves a colour per

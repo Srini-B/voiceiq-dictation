@@ -1,17 +1,47 @@
+import AppKit
+import Combine
 import SwiftUI
 import VoiceIQCore
 
 /// The pill — geometry, states, and transitions per docs/design/experience.md §1.
-/// Heights 48pt (full pill), state-specific widths, M3 motion tokens throughout:
+/// Heights 48pt (full pill), each state as wide as its content, M3 motion tokens throughout:
 /// spatial springs move things, effects springs fade things, expressive springs
 /// only on hero moments (appear, lock, success).
 struct PillView: View {
     @ObservedObject var model: PillModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
+    @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
+    @State private var hovering = false
+    /// The revealed buttons take clicks only once the pill has settled open:
+    /// at the right anchor the pill grows leftwards and puts Stop where the
+    /// waveform was, so a click aimed at the waveform would stop.
+    @State private var armed = false
+    @State private var hoverDelay: Task<Void, Never>?
+
+    /// The waveform states show only their waveform until the pointer rests
+    /// on the pill, then the grip, time and buttons. VoiceOver and Switch
+    /// Control can't hover, so they always get them.
+    private var expanded: Bool { hovering || assistive }
+    private var assistive: Bool { voiceOver || switchControl }
+    /// One KVO subscription for the app, not one per redraw.
+    @MainActor private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
+        .receive(on: RunLoop.main)
 
     var body: some View {
         content
             .animation(spatial, value: model.state)
+            .animation(spatial, value: expanded)
+            .onReceive(Self.switchControlChanges) { switchControl = $0 }
+            // A replaced pill never reports the pointer leaving, so a new kind
+            // of pill starts collapsed; the pointer opens it again.
+            .onChange(of: model.state) { old, new in
+                switch (old, new) {
+                case (.listening, .listening), (.meetingRecording, .meetingRecording): break
+                default: hover(false)
+                }
+            }
             // States with real controls (Dictate dot, Stop button) must expose
             // their children or VoiceOver users can't stop a locked recording.
             .accessibilityElement(children: hasInteractiveControls ? .contain : .ignore)
@@ -22,6 +52,21 @@ struct PillView: View {
         switch model.state {
         case .idleDot, .listening(locked: true), .meetingPrompt, .meetingRecording, .meetingEnding: return true
         default: return false
+        }
+    }
+
+    /// Opens after a short rest, so a pointer crossing on its way to the Dock
+    /// doesn't spring it open, and arms the buttons once it has grown.
+    private func hover(_ inside: Bool) {
+        hoverDelay?.cancel()
+        guard inside else { hovering = false; armed = false; return }
+        hoverDelay = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            hovering = true
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            armed = true
         }
     }
 
@@ -40,36 +85,35 @@ struct PillView: View {
                 .padding(.vertical, 20) // stable panel hit area
 
         case .listening(let locked):
-            pillSurface(width: locked ? 308 : 200) {
+            pillSurface(collapsible: true) {
                 HStack(spacing: VoiceIQUI.Spacing.s) {
-                    if locked {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
-                        Text(timerText)
-                            .font(VoiceIQUI.TypeScale.numeric())
-                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
-                    } else if model.elapsed >= 10 {
+                    if expanded {
+                        if locked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+                        }
                         Text(timerText)
                             .font(VoiceIQUI.TypeScale.numeric())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
-                    WaveformView(level: model.level, processing: false)
-                    if locked {
+                    DictationWave(level: model.level)
+                        // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
+                        .frame(width: 103, height: 32)
+                    if expanded && locked {
                         HStack(spacing: VQ.Spacing.xs) {
-                            cancelKeyCap
                             cancelButton
+                            stopButton
                         }
                         .padding(.leading, VQ.Spacing.xxs)
-                        stopButton
                     }
                 }
             }
 
         case .processing:
-            pillSurface(width: model.slow ? 220 : 132) {
+            pillSurface(collapsible: true) {
                 HStack(spacing: VoiceIQUI.Spacing.s) {
-                    WaveformView(processing: true, writing: model.writing)
+                    WaveformView(writing: model.writing)
                     if model.slow {
                         Text("Still working…")
                             .font(VoiceIQUI.TypeScale.label())
@@ -83,7 +127,7 @@ struct PillView: View {
             successBadge(words: words)
 
         case .notice(let message):
-            pillSurface(width: nil) {
+            pillSurface {
                 Text(message)
                     .font(VoiceIQUI.TypeScale.label())
                     .foregroundStyle(VoiceIQUI.Colors.onSurface)
@@ -96,23 +140,23 @@ struct PillView: View {
             errorChip(message: message)
 
         case .meetingPrompt(let name):
-            pillSurface(width: nil) {
+            pillSurface {
                 MeetingPromptContent(name: name)
             }
 
         case let .meetingRecording(since, micMuted):
             // As wide as its content: at a fixed 340 pt the label clipped to "Recording m…" (live-call probe).
-            pillSurface(width: nil) {
-                MeetingRecordingContent(since: since, micMuted: micMuted)
+            pillSurface(collapsible: true) {
+                MeetingRecordingContent(since: since, micMuted: micMuted, expanded: expanded, levels: model.meetingLevels)
             }
 
         case .meetingEnding(let until):
-            pillSurface(width: nil) {
+            pillSurface {
                 MeetingEndingContent(until: until)
             }
 
         case .meetingNotes:
-            pillSurface(width: nil) {
+            pillSurface {
                 MeetingNotesContent()
             }
         }
@@ -123,20 +167,24 @@ struct PillView: View {
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly
     /// where the HIG wants glass); a plain Material-surface capsule earlier.
     /// No borders, no edge glows — the glass edge is the only edge.
+    /// `collapsible`: a waveform state, which hides the grip until hovered
+    /// (with the controls its content hides) and hugs the waveform.
     private func pillSurface<Content: View>(
-        width: CGFloat?,
+        collapsible: Bool = false,
         tint: Color? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(spacing: VoiceIQUI.Spacing.xs) {
-            PillDragHandle()
+        let compact = collapsible && !expanded
+        return HStack(spacing: VoiceIQUI.Spacing.xs) {
+            if !compact { PillDragHandle() }
             content()
         }
-            .padding(.leading, VoiceIQUI.Spacing.s)
+            .allowsHitTesting(!collapsible || armed || assistive)
+            .padding(.leading, compact ? VoiceIQUI.Spacing.m : VoiceIQUI.Spacing.s)
             .padding(.trailing, VoiceIQUI.Spacing.m)
-            .frame(width: width, height: 48)
-            .frame(maxWidth: width == nil ? 560 : nil)
-            // A width-less pill hugs its content: without this, the cap above
+            .frame(height: 48)
+            .frame(maxWidth: 560)
+            // The pill hugs its content: without this, the cap above
             // took the panel's full proposal and centred the content in a
             // 560 pt pill (live-call probe, 2026-11-28).
             .fixedSize(horizontal: true, vertical: false)
@@ -147,6 +195,8 @@ struct PillView: View {
             // that happened to overflow first.
             .clipShape(Capsule())
             .gtGlassCapsule(tint: tint)
+            .contentShape(Capsule())
+            .onHover { inside in if collapsible { hover(inside) } }
     }
 
     private var stopButton: some View {
@@ -184,19 +234,6 @@ struct PillView: View {
         .buttonStyle(.plain)
         .help("Cancel without inserting (⌘Esc)")
         .accessibilityLabel("Cancel dictation without inserting text")
-    }
-
-    /// The shortcut for Cancel, shown beside it while hands-free so it can be
-    /// learned without hovering. Fits the locked pill's existing width.
-    private var cancelKeyCap: some View {
-        Text("⌘esc")
-            .font(GTFont.flex(VQ.TypeScale.caption.size, weight: VQ.TypeScale.caption.weight))
-            .foregroundStyle(VQ.Colors.onPillMuted)
-            .padding(.horizontal, 5)
-            .frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 4).fill(VQ.Colors.onPillMuted.opacity(0.15)))
-            .fixedSize()
-            .accessibilityHidden(true)
     }
 
     private func successBadge(words: Int?) -> some View {

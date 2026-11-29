@@ -1,16 +1,11 @@
 // Also compiled into the iPhone keyboard extension (project.yml), which links
-// only VoiceIQBridge: use only SwiftUI, this folder's types and
-// `AudioLevelCurve`, which the keyboard compiles in as well.
+// only VoiceIQBridge: use only SwiftUI and this folder's types.
 import SwiftUI
 
 /// The meeting waveform's bar geometry, shared by every VoiceiQ waveform.
 public enum VQWave {
     public static let barWidth: CGFloat = 3
     public static let pitch: CGFloat = 5
-    /// The red dot for now at the live end.
-    public static let nowDot: CGFloat = 8
-    /// Room between the newest bar and the edge, where the dot sits.
-    public static let nowInset: CGFloat = 14
 
     /// Dictation bars under this height, 0 to 1 (about −51 dBFS on the scale
     /// below), are silence: a faint nub, not an accent bar, at every size.
@@ -44,13 +39,6 @@ public struct LiveDictationWaveform: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(heights: [Float]) { self.heights = heights }
-
-    /// From mic levels (`AudioLevelCurve`), for the Mac pill until it samples
-    /// `DictationCoordinator.micRMS` (#179 then deletes this). The level
-    /// saturates near −21 dBFS, so loud speech draws at a flat 87%.
-    public init(levels: [Float]) {
-        heights = levels.map { VQWave.height(rms: AudioLevelCurve.rms(fromLevel: $0)) }
-    }
 
     public var body: some View {
         let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
@@ -90,7 +78,3 @@ private struct CentredBars: Shape {
         return path
     }
 }
-
-/// The view's name before it was centred. PR #179 renames its one call and
-/// deletes this when it merges main.
-public typealias OneSidedLiveWaveform = LiveDictationWaveform

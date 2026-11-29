@@ -21,7 +21,7 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
   - grouped cards only in Settings.
 - **Gaps in that reference.** Other apps fill in only where Voicenotes has no
   matching screen:
-  - Superwhisper, for the menu bar menu and the pill's key hints;
+  - Superwhisper, for the menu bar menu;
   - Wispr Flow, for the Dictionary page;
   - Granola and Superwhisper, for the Mac permission checklist.
 - **VoiceiQ's own identity:**

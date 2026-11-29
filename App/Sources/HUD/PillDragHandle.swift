@@ -32,6 +32,8 @@ struct PillDragHandle: View {
             hovering = inside
             if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
         }
+        // The collapsing pill removes the grip under the pointer without an exit.
+        .onDisappear { if hovering { NSCursor.pop() } }
         .gesture(
             DragGesture(minimumDistance: 1)
                 .onChanged { _ in
