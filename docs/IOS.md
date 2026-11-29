@@ -720,9 +720,10 @@ VoiceiQ adds no row.
   own notices stay red. In the middle,
   VoiceiQ's own items replace the suggestions while they show: "Open VoiceiQ
   to finish", a notice from the app, or the Dictionary offer. While a
-  dictation runs, the recording strip (Cancel, time over the LevelGlow
-  waveform, Done) takes the whole row until the text is delivered; Cancel
-  and Done are the same size as the row's buttons.
+  dictation runs, the recording strip (Cancel, the live LevelWave
+  waveform and the time, Done) takes the whole row until the text is
+  delivered; Cancel and Done are the same size as the row's buttons and sit
+  at its ends, where the shortcuts are.
 - Hex's keyboard (`FullKeyboardView`, hosted by `TypingBridge`): the
   suggestion bar (predictions and the pending auto-correction), letters,
   123 and #+= layers, emoji with search, slide to type, the space-bar
@@ -817,24 +818,30 @@ under `iOS/Keyboard/Hex` by hand: change the glue, or add a patch made with
 Spanish and Norwegian emoji indexes and every typing model but English
 (`es.hextm` is MPL 1.1; the others add about 24 MB).
 
-**Recording strip** (`RecordingStrip`, `LevelGlow`), modelled on Gboard's
-Rambler. In place of the shortcut row: Cancel (x) on the left, a red stop button on the
-right, the elapsed time in the middle. Behind them a red glow rises from the bottom edge as loud
-as the voice was: silence keeps 8% of the strip's height, and the height grows
-linearly with the mic level up to the full strip for the loudest speech. It is
-blurred, spans the strip's full width behind the buttons and fades out over
-its bottom few points; its top edge is a smooth curve through
-the recent levels, newest on the right. The app keeps the levels (`LevelBars`:
-one per mic level it writes, at most every 0.06 s, smoothed with a fast attack
-and slow release, newest 256 kept) and publishes them as
+**Recording strip** (`RecordingStrip`, `LevelWave`). In place of the
+shortcut row, at the row's height (the keyboard does not grow): Cancel (x)
+at the left end and a red Stop at the right end, where the row's shortcuts
+sit otherwise, and between them VoiceiQ's live waveform followed by the
+elapsed time. The waveform takes all the room between the buttons, so
+nothing covers it, and it does not depend on the time showing. It uses the
+meeting waveform's bars (3 pt wide on a 5 pt pitch, `VQ.Colors.accent`),
+mirrored about the centre line: silence is a dot, the loudest speech fills
+the row's height. The newest level is at the right edge and older ones
+scroll off to the left; slots with no level yet are faint dots
+(`VQ.Colors.faint`). Colours and spacing come from the shared VQ tokens
+(`VoiceIQCore/Sources/DesignSystem/VQ.swift`, compiled into the keyboard,
+which links only VoiceIQBridge). The app keeps the levels (`LevelBars`:
+one per mic level it writes, at most every 0.06 s, smoothed with a fast
+attack and slow release, newest 256 kept) and publishes them as
 `SharedStore.levelBars`; the keyboard redraws every 0.06 s. A keyboard that
 appears mid-dictation, after an app switch or after being hidden, shows the
 dictation so far instead of starting empty. There is no live text: the words
-arrive once the dictation is written. While the text is written the strip shows only a spinner
-with "Writing…". Reduce Motion holds the glow flat at the
-latest level. The glow is a plain `Shape` on a 0.06 s timer: a `Canvas`
-inside `TimelineView(.animation)` drew in the Simulator but nothing on an
-iPhone (0.6.23).
+arrive once the dictation is written. While the text is written the strip
+shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
+bar stands at the latest level. The time counts on its own 0.5 s timer.
+The bars are a plain `Shape` on a 0.06 s timer: a `Canvas` inside
+`TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
+(0.6.23).
 
 **Edits and undo.** Every edit the keyboard makes goes through
 `EditController`: space, return, delete, paste, cut, and a dictation typed

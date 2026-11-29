@@ -8,7 +8,7 @@ enum KeyboardPalette {
             : UIColor(red: 0.133, green: 0.322, blue: 0.737, alpha: 1)
     }
     static let accent = Color(accentUIColor)
-    static let recording = Color(red: 0.92, green: 0.26, blue: 0.21)
+    static let recording = VQ.Colors.record
     static let keyUIColor = UIColor { traits in
         traits.userInterfaceStyle == .dark ? .systemGray4 : .systemBackground
     }

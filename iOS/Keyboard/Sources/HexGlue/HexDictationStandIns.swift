@@ -4,7 +4,7 @@ import UIKit
 import VoiceIQBridge
 
 // Stand-ins for Hex types referenced by iOS/Keyboard/Hex outside FullKeyboard.
-// VoiceiQ owns dictation hand-off, its top shortcut row and its LevelGlow
+// VoiceiQ owns dictation hand-off, its top shortcut row and its LevelWave
 // recording strip, so Hex's in-keyboard recording, Metal DotScope, style menu,
 // translation and model notices stay permanently off here.
 

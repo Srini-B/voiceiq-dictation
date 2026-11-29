@@ -66,8 +66,6 @@ struct KeyboardView: View {
         if isLive {
             RecordingStrip(model: model, compact: compact, buttonHeight: buttonHeight)
                 .frame(height: buttonHeight)
-                .background(Capsule().fill(Color(.secondarySystemFill)))
-                .clipShape(Capsule())
                 .frame(maxHeight: .infinity)
         } else {
             HStack(spacing: 0) {
@@ -228,8 +226,9 @@ private struct DictateButton: View {
     }
 }
 
-/// Stands in for the suggestion row while a dictation runs: Cancel, elapsed
-/// time over VoiceiQ's LevelGlow waveform that rises with the voice, Done.
+/// Stands in for the suggestion row while a dictation runs: Cancel at the
+/// left end, VoiceiQ's live waveform (`LevelWave`) and the elapsed time
+/// between, Stop at the right end, where the row's shortcuts sit otherwise.
 /// While the text is written: a spinner and "Writing…", or the writing crest
 /// when the transcript is already in the field as a draft.
 private struct RecordingStrip: View {
@@ -237,11 +236,9 @@ private struct RecordingStrip: View {
     let compact: Bool
     let buttonHeight: CGFloat
 
-    private var recording: Bool { model.phase == .recording }
-
     var body: some View {
-        HStack(spacing: 8) {
-            if recording {
+        if model.phase == .recording {
+            HStack(spacing: VQ.Spacing.xs) {
                 PillButton(
                     systemImage: "xmark",
                     label: "Cancel",
@@ -250,42 +247,52 @@ private struct RecordingStrip: View {
                     height: buttonHeight,
                     action: model.cancelTapped
                 )
-            }
-            Group {
-                if !recording {
-                    HStack(spacing: 8) {
-                        if model.holdsDraft {
-                            WritingCrest()
-                        } else {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text("Writing…")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                } else if let started = model.snapshot.recordingStartedAt {
-                    Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                // The waveform takes the row whether or not the time shows.
+                LevelWave()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, VQ.Spacing.xxs)
+                if let started = model.snapshot.recordingStartedAt {
+                    ElapsedTime(since: started)
                         .font(.system(size: compact ? 14 : 15, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(VQ.Colors.ink2)
                 }
-            }
-            .frame(maxWidth: .infinity)
-            if recording {
                 PillButton(
                     systemImage: "stop.fill",
                     label: "Done",
-                    fill: KeyboardPalette.recording,
+                    fill: VQ.Colors.record,
                     foreground: .white,
                     height: buttonHeight,
                     action: model.micTapped
                 )
             }
-        }
-        .background {
-            if recording {
-                LevelGlow(color: KeyboardPalette.recording)
+        } else {
+            HStack(spacing: VQ.Spacing.xs) {
+                if model.holdsDraft {
+                    WritingCrest()
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text("Writing…")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// Minutes and seconds since the dictation began, counted on a timer: the
+/// recording strip once showed no time at all with `Text(timerInterval:)`.
+private struct ElapsedTime: View {
+    let since: Date
+    @State private var now = Date()
+    private let clock = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        Text(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
+            .onReceive(clock) { now = $0 }
     }
 }
 

@@ -271,6 +271,8 @@ targets:
     sources:
       - path: iOS/Keyboard/Sources
       - path: iOS/Keyboard/Resources
+      # The shared VQ design tokens, compiled in: the keyboard links only VoiceIQBridge.
+      - path: VoiceIQCore/Sources/DesignSystem
       # Hex's keyboard (MIT), synced by scripts/sync-hex-keyboard.sh.
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*"]
@@ -315,6 +317,7 @@ targets:
     sources:
       - iOS/Keyboard/Tests
       - path: iOS/Keyboard/Sources
+      - path: VoiceIQCore/Sources/DesignSystem
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "TypingModel/**"]
     dependencies:
