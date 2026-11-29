@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Whether a dictation continues the sentence before the cursor or starts a new one (sentence_cases.json).
 
-Each case is a field whose text before the cursor has no closing punctuation
-and ends in a word that may or may not need more after it ("we need to",
-"Yes, I will"), and a transcript as the transcriber writes it, with a capital
-first letter and a period. The app's own prompt (eval/promptdump) goes to the
-LLM Gateway, and the reply goes through the app's own parsing, post-processing
-and fitting (promptdump's "reply" mode), so each result is the field as it
-reads after the insert.
+Each case is a field whose text before the cursor has no closing punctuation,
+and a transcript. Most fields end in a word that may or may not need more
+after it ("we need to", "Yes, I will"), and most transcripts are as the
+transcriber writes them, with a capital first letter and a period. The
+"lower" set has lowercase transcripts after a finished clause. The app's
+own prompt (eval/promptdump) goes to the LLM Gateway, and the reply goes
+through the app's own parsing, post-processing and fitting (promptdump's
+"reply" mode), so each result is the field as it reads after the insert.
 
 A call is right when the field reads as the case wants. "new sentence": a
-sentence end goes in before the dictation. "continues": none does (a comma may), and
-the first word is lowercase unless the case keeps its capital (a name).
-Either way every spoken word is there and no line break goes in.
+sentence end goes in before the dictation, and the dictation keeps its
+capital. "continues": none does (a comma may), and the first word is
+lowercase unless the case keeps its capital (a name). Either way every
+spoken word is there and no line break goes in.
 
 Usage:
   sentence.py LABEL [--rounds 5] [--model gpt-6-luna] [--promptdump PATH] [--prompt-from PATH] [--sets gate held]
@@ -62,6 +64,10 @@ def right(case: dict, inserted: str) -> bool:
     True
     >>> right({"want": "new sentence", "transcript": "Thanks."}, " thanks.")
     False
+    >>> right({"want": "new sentence", "transcript": "Thanks."}, ". thanks.")
+    False
+    >>> right({"want": "continues", "transcript": "Call the venue."}, " call the\\nvenue")
+    False
     >>> right({"want": "continues", "transcript": "Call the venue."}, " call the venue")
     True
     >>> right({"want": "continues", "transcript": "Call the venue."}, " Call the venue")
@@ -72,15 +78,19 @@ def right(case: dict, inserted: str) -> bool:
     False
     >>> right({"want": "continues", "transcript": "because the tests pass now"}, ", because the tests pass now")
     True
+    >>> right({"want": "continues", "transcript": "because the tests pass now"}, "; because the tests pass now")
+    False
     """
     text = inserted.lstrip()
-    if "\n" in inserted[:len(inserted) - len(text)] or dropped(case["transcript"], inserted):
+    if "\n" in inserted or dropped(case["transcript"], inserted):
         return False
     stop = text[:1] in (".", "!", "?")
-    if case["want"] == "new sentence":
-        return stop
     first = re.search(r"[^\W\d_]", text)
-    return not stop and first is not None and (first.group().islower() or bool(case.get("capital")))
+    if first is None:
+        return False
+    if case["want"] == "new sentence":
+        return stop and not first.group().islower()
+    return text[:1] not in (".", "!", "?", ";", ":", "…") and (first.group().islower() or bool(case.get("capital")))
 
 
 def run(case: dict, round_: int, args) -> dict:

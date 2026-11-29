@@ -24,8 +24,9 @@ removed it.
 - `ValidationGate.needsMore` is the one list of words that need more after
   them: "should", "the", "a", "an" and "and". `PromptV1.fieldSection` prints
   that list, so the prompt and the check cannot name different words.
-- "To", "will", "that" and "with" are in neither place. After one of them
-  the writer decides from RAW, and the check keeps the writer's full stop.
+- "To", "will", "that" and "with" are in neither place. The prompt has no
+  rule for them, so after one of them the writer decides, and the check
+  keeps the writer's full stop.
 - The prompt's example for a sentence that continues is now `after "So we
   should", RAW "Ask the vendor." is written "ask the vendor"`. The sentence
   about a finished thought has an example too: `after "Yes, she will", RAW
@@ -75,7 +76,8 @@ the field reads as the case wants after the insert.
 
 No case scored lower on the branch than on main. The 5 misses where the
 dictation continues are one case on both builds: "I'm meeting with" + "The
-design team at three." goes in as "three".
+design team at three." loses "The design team at" and reads "I'm meeting
+with three".
 
 `eval/dictation/linebreak.py`, 57 cases, 3 rounds:
 
