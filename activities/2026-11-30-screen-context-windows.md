@@ -22,19 +22,26 @@ not slow dictation (TextEdit gate p90 at most 3.0 s).
   channel counts) and `ScreenReads` decides: the first window at once, any
   other window or title after 0.5 s in front, and a window that stays in
   front again after 2 s, in case it was scrolled. Rapid switching reads
-  nothing, and one read runs at a time.
+  nothing, and one read runs at a time. The window in front at the start
+  is the one dictated into even when its read fails.
 - **Which are kept.** The window dictated into and the seven most recent
   others. Going back to a window adds its new lines to the page already
   held.
-- **The last look.** Key-up no longer drops a read in progress. The
-  writing request waits for it at most 0.3 s after the transcript is
-  ready, which is time the speech model was using anyway.
+- **The last look.** Key-up no longer drops a first read of a window that
+  is in progress. It may finish until 0.7 s after key-up, which is about
+  when the transcript arrives, and the writing request waits for it until
+  then at most. A read that has already run 1.5 s at key-up is stopped,
+  as before.
 - **What is sent.** The window dictated into as its lines, as before. A
   window looked at as its names and identifiers only, and only when it
   shows a name or identifier that was said. The first window's share of
   the 6,000 characters counts double. A page too long for its share keeps
   the lines that hold something said, then lines from the top.
-- With one window, the writing request is byte for byte what it was.
+- When no other window is sent, the writing request is byte for byte what
+  it was, for a window of any length.
+- **The echo guard.** `ValidationGate.droppingEcho` also drops a line
+  number the writer adds after the field's own, and a whole earlier line
+  of the field written again. See "What the reviews found".
 
 ## Why names and identifiers, not lines
 
@@ -124,11 +131,22 @@ a path heard as one name, an opening line that reads like a heading
 dropped, and once a spoken word replaced by the screen's ("eu-west-2" for
 "London").
 
+The runs' outputs and the scorer's files are not in the repository:
+`eval/dictation/results/` is ignored, as for the other evals. The code was
+changed after the scored runs (see "What the reviews found"). All 98
+prompts of the cases, with and without `--glance`, are byte for byte those
+of the scored build, so the scores stand for the merged code.
+
 Other checks:
 - With every looked-at window swapped for an unrelated one (`--glance`),
-  1 of 72 calls left out a sentence, against 3 of 72 on main.
+  1 of 72 calls left out a sentence, and 1 of 72 on main with the same
+  windows.
 - The 38 prompts of the D1 to D4 eval are byte for byte main's, so those
-  scores cannot move.
+  scores cannot move. So are 300 of 300 random one-window prompts, 193 of
+  them from a window over 6,000 characters.
+- `echo.py`, 39 cases × 3, six of them with two looked-at windows: the
+  writer repeated the field's text in 1 of 117 calls and 0 of 117 were
+  inserted.
 - `PromptV1.screenContext` on eight pages of 12,000 characters takes
   7.6 ms on the Mac mini (M2).
 
@@ -143,6 +161,80 @@ cases are no longer blind, so the table gives the first batch's score from
 before the third fix. The second batch was scored once, after the code was
 frozen. I saw its reach list (two spellings not sent) and changed nothing
 for it.
+
+## Latency gate
+
+TextEdit, signed and notarized builds in test mode with screen context on,
+key-up to the last change of the text, on the M2 Mac mini. Thirteen timed
+dictations a run after one warm-up, runs interleaved (0.8.0, branch,
+branch, 0.8.0), p90 by linear interpolation. The bar is 3.0 s.
+
+| Build | p50 | p90 | max |
+| --- | --- | --- | --- |
+| 0.8.0 (94), 26 dictations | 2308 ms | 2512 ms | 2619 ms |
+| This change at f600fff1, 26 dictations | 2304 ms | 2546 ms | 3648 ms |
+
+GATE2
+
+The 3648 ms was one writer call that took 2885 ms. The call started 18 ms
+after the transcript, so nothing waited for the screen. The same clip's
+call took 2159 ms in the branch's other run and 1754 and 1788 ms on 0.8.0;
+the median writer call was the same on both builds (1609 to 1639 ms). The
+branch's prompt was about 2.2 KB larger, since it now holds the text of
+a read that 0.8.0 dropped.
+
+In the first minute after launch no OCR finished on that Mac, on either
+build (0.8.0's first read took 5.8 s, the branch's 21 and 40 s). The branch
+waited its 0.3 s for them, and its first two dictations took 2532 and
+2567 ms against 2216 and 2221 ms. That is why a read that has run 1.5 s
+is now stopped at key-up. After that minute a read took 145 to 255 ms.
+
+Three live dictations with other windows, on the branch build: both
+Safari tabs were read and the writer took "INV-77231", "ZEP-4410" and a
+name from them; a second TextEdit document was read and gave "Halvorsen",
+"Thirumalai Venkataraman" and "PO-55812"; a document turned to 1.0 s
+before key-up was read 0.32 s before it and gave "KB-30917". Two faults
+showed. The writer inserted the line above the cursor before the first
+dictation (see below). And it wrote "Siobhan Ni FhJAOJA" for a name the
+second document showed as "Siobhan Ní Fhaoláin": the OCR's reading of the
+accented name, most likely, which is the last of the known gaps.
+
+## What the reviews found
+
+Claude Fable 5.2 reviewed the change and failed it once; two review bots
+commented. What changed after the scored runs:
+
+- **One long window.** A window over 6,000 characters dictated into, with
+  no other window, was no longer cut from the top, so "byte for byte what
+  it was" held only up to 6,000 characters. It is cut from the top again.
+- **The wait.** It ran after the transcript was ready, up to 0.3 s. It is
+  now counted from key-up.
+- **Which window is dictated into.** When the first read failed, the next
+  window read took its place and went out as lines, and a tab that shared
+  most of its lines with the first window was added to its page. The
+  first window is now fixed at the start, and nothing is added to it.
+- **Reads that were lost.** A read with a tenth or less of new lines was
+  thrown away (a contact's name in a pane that was empty). A window whose
+  title changed more often than every half second was never read. A title
+  that only counted unread messages blocked the other tabs of its window.
+  A page longer than 12,000 characters was read every 2.5 s without rest.
+- **Spellings that were lost.** A window that was left out hid its
+  spellings from the windows after it. A name that opens a sentence did
+  not count as said. A window in a script other than Latin sent nothing.
+- **Echo.** With looked-at windows in the prompt, the writer numbers a
+  note itself more often. On numbered notes with two looked-at windows it
+  opened with another line's number ("[4] ..." after "[90] ") in 6 of 36
+  calls, which the echo guard let through; with one window it opened
+  with the field's own number in 4 of 36, which the guard drops. On the
+  signed build it wrote the whole line above the cursor once in three
+  dictations. The guard now drops both. A first version that dropped
+  only a number in the field's own brackets still let 1 of 36 through
+  ("9. ..." after "[95] "), so any number written as a marker is dropped
+  there. `echo.py` has six such cases: 0 of 18 calls inserted one.
+- **The eval.** `--glance` gave main the real windows, so "3 of 72 on
+  main" was not a glance figure; it is 1 of 72. A spelling inside a longer
+  word counted ("page 2" in "page 20"); no score changed when that was
+  fixed.
 
 ## Known gaps
 
@@ -165,6 +257,15 @@ for it.
 - A long number with no letter in it (an account or acknowledgement
   number) and an address that starts with its number are not sent from a
   looked-at window. The second held-out batch has one of each.
+- A window that stays in front is read again on a schedule, and a re-read
+  in progress at key-up is stopped. A scroll in the last two seconds
+  before key-up can be missed.
+- A tab beside the window dictated into is a lookup. So is that window
+  itself when its title changes: it is read again, and its names go out
+  once more as a looked-at window's.
+- The eval has no case with two tabs that share most of their lines, no
+  window over 6,000 characters dictated into, and no page in a script
+  other than Latin. `ScreenReadsTests` covers those rules, not a model.
 - A looked-at window's small-letter words are not sent unless they sound
   like a said word, so a lowercase command name heard as other words
   ("engine x") is not corrected from another window.
@@ -181,5 +282,8 @@ for it.
   in front is read again every 2 s at first, then less often.
 - A looked-at window is sent as names and identifiers, not sentences, and
   not at all when nothing on it was said.
-- The wait for a read in progress is 0.3 s at most, inside the time the
-  transcript takes, not at key-up.
+- The wait for a read in progress ends 0.7 s after key-up. With a
+  transcript that arrives sooner, a dictation can wait up to the
+  difference, about a tenth of a second.
+- In a script other than Latin, every word of a looked-at window is sent,
+  not only names.
