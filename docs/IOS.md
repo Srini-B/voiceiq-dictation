@@ -873,7 +873,8 @@ growing both ways from the middle on the live meeting waveform's scale
 (`VQWave.height(rms:)`: −60 dBFS and quieter flat, −15 dBFS full
 height, so steady speech stands at about two thirds and louder speech keeps
 its shape). A window under a fifth of the height, about −51 dBFS
-(`VQWave.silence`), is silence: a faint 3 pt nub in the middle, as is a
+(`VQWave.silence`), is silence: a small faint 2 pt dot in the middle, the dot row fading
+out at the old end and to 35% at the newest, as is a
 slot with no bar yet, so the waveform spans its width from the first frame.
 The newest bar is at the right edge with no now-dot (cyron removed it from
 every waveform, 2026-11-29), older ones scrolling off to the left. The

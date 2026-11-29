@@ -133,7 +133,14 @@ private struct WaveBars: View {
                     draw(mid - 1 - max(up, Self.width), up, youColor)
                     draw(mid + 1, CGFloat(call) * half, callColor)
                 } else {
-                    draw(mid - max(up, Self.width / 2), up * 2, youColor)
+                    if up * 2 < Self.width {
+                        // One track at rest: the dictation waveform's small dot.
+                        let dot = VQWave.idleDot
+                        context.fill(Path(ellipseIn: CGRect(x: x + (Self.width - dot) / 2, y: (mid - dot / 2).rounded(),
+                                                            width: dot, height: dot)), with: .color(youColor))
+                    } else {
+                        draw(mid - max(up, Self.width / 2), up * 2, youColor)
+                    }
                 }
             }
         }
