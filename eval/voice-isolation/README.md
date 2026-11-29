@@ -26,6 +26,10 @@ installed signed app on a Mac.
 4. From the app log, write `takes.jsonl` (fields in `score.py`): the
    `capture start: …ms` and `first buffer: …ms` lines, frames recorded, and
    whether the take failed (no frames, "Mic didn't start", a fallback).
+   A fallback ("voice isolation off for … until relaunch") switches that
+   input to raw for every later dictation until the app relaunches, so
+   relaunch after one, and count an `on/` take only if its `engine running`
+   line ends in "voice isolation"; a take recorded raw goes in as failed.
 5. `score.py CLIPS/references.json off.json on.json takes.jsonl`.
 
 ## Limits
