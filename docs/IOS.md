@@ -829,8 +829,8 @@ meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
 pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
 from a faint line on the live meeting waveform's scale
 (`VQWave.height(rms:)`: −15 dBFS full height, so steady speech stands at
-about two thirds; a bar shorter than it is wide is not drawn, so silence
-is the 1 pt line alone), the newest at the right
+about two thirds; a bar under a fifth of the height, about −51 dBFS
+(`VQWave.silence`), is not drawn, so silence is the 1 pt line alone), the newest at the right
 edge with no now-dot (cyron removed it from every waveform, 2026-11-29),
 older ones scrolling off to the left. The view turns each mic level back into its RMS
 (`AudioLevelCurve.rms(fromLevel:)`): the level's own curve saturates near

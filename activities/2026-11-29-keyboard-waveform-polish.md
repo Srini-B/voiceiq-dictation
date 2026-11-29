@@ -40,8 +40,10 @@ and line. They differ in what they're fed:
 - Silence is the line alone. cyron called the collapsed Mac pill "Ugly":
   in its small dark capsule a quiet room drew a row of 3 pt nubs, each
   standing apart above the line. On the two-sided meeting waveform the
-  same nub lies across the line and disappears into it. A bar shorter
-  than it is wide is no longer drawn, and the line is 1 pt in
+  same nub lies across the line and disappears into it. A bar under a
+  fifth of the height (about −51 dBFS, `VQWave.silence`) is no longer
+  drawn; a first cut that skipped only bars shorter than 3 pt still drew
+  a −55 dBFS room as dots in the 104×32 pill, and the line is 1 pt in
   `VQ.Colors.faint` (half a point at half opacity before), so it alone
   shows the waveform is listening.
 - Keyboard: 5 pt above and below the waveform in the row (4 pt in
@@ -51,6 +53,14 @@ and line. They differ in what they're fed:
 
 Not changed: the dark-mode blue between the keys (#5786F0) and the waveform
 (#7098F5). PR #178 (redesign leftovers) unifies it on `VQ.Colors.accent`.
+
+## Known limit
+
+The mic level saturates near −21 dBFS, which is 0.87 on the meeting scale,
+so speech louder than that stands at a flat 87%. The Simulator's `say`
+phrase is −12 to −17 dBFS throughout, so both its keyboard capture and the
+meeting waveform fed the same audio draw flat tops. Showing loud speech's
+own shape would need the capture to report its RMS alongside the level.
 
 ## Verification
 

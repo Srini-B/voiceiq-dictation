@@ -12,6 +12,10 @@ public enum VQWave {
     /// Room between the newest bar and the edge, where the dot sits.
     public static let nowInset: CGFloat = 14
 
+    /// One-sided bars under this height, 0 to 1 (about −51 dBFS on the scale
+    /// below), are not drawn: a quiet room is the line alone at every size.
+    public static let silence: Float = 0.2
+
     /// A live bar's height, 0 to 1, for a buffer's RMS: the live meeting
     /// waveform's scale. −60 dBFS and quieter is a nub and −15 fills, so
     /// steady speech stands at about two thirds and the pauses between words dip.
@@ -73,11 +77,11 @@ private struct OneSidedBars: Shape {
         for (age, level) in levels.reversed().enumerated() {
             let x = right - width - CGFloat(age) * VQWave.pitch
             guard x >= rect.minX else { break }
-            let height = rect.height * CGFloat(min(max(level, 0), 1))
             // Silence is the line alone. On the two-sided meeting waveform a
             // silent bar's nub lies across its line; standing on this one, a
             // quiet room drew a row of dots (cyron on the Mac pill: "Ugly").
-            guard height >= width else { continue }
+            guard level >= VQWave.silence else { continue }
+            let height = max(width, rect.height * CGFloat(min(level, 1)))
             path.addRoundedRect(in: CGRect(x: x, y: rect.maxY - height, width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
