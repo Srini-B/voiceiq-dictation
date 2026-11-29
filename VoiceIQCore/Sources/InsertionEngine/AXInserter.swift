@@ -80,9 +80,9 @@ public enum AXInserter {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The text around the cursor of the focused field, when it belongs to
-    /// `targetPID` and says where its cursor is. Read right before inserting.
-    public static func surroundingText(targetPID: pid_t?) -> SurroundingText? {
+    /// The focused element, when it belongs to `targetPID`. Read right
+    /// before inserting.
+    static func focusedElement(targetPID: pid_t?) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         var focusedRef: CFTypeRef?
@@ -91,7 +91,25 @@ public enum AXInserter {
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid else { return nil }
-        return surroundingText(of: element)
+        return element
+    }
+
+    /// What a line break does in `element` (`FieldKind`): a text area is a
+    /// document unless its app is a chat, a terminal or a code editor, or
+    /// VoiceiQ presses Return after the text there; a text field, search
+    /// field or combo box is one line; any other role (a web area, a
+    /// group) is unknown, so only the layout's own breaks go in.
+    static func fieldKind(of element: AXUIElement, context: DictationContext) -> FieldKind? {
+        var roleRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
+              let role = roleRef as? String else { return nil }
+        switch role {
+        case "AXTextArea":
+            return FieldKind.document.inApp(context.targetAppBundleID, page: context.focusedField?.pageURL,
+                                            returnSends: ReturnAfterPaste.isWanted(for: context))
+        case "AXTextField", "AXSearchField", "AXComboBox": return .singleLine
+        default: return nil
+        }
     }
 
     nonisolated static func surroundingText(of element: AXUIElement) -> SurroundingText? {

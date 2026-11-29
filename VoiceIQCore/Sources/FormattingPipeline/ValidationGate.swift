@@ -1,4 +1,5 @@
 import Foundation
+import VoiceIQBridge
 
 /// Strips the wrappers a model sometimes puts around its answer.
 public enum ValidationGate {
@@ -48,6 +49,38 @@ public enum ValidationGate {
         }
         return text
     }
+
+    /// The start the writing model asked for (`LineStart`), held to what
+    /// was said. A spoken "new line" or "new paragraph" that opens the
+    /// transcript, followed by a pause mark, decides it. After a finished
+    /// sentence, a break stays only for a sign-off ("Thanks, Arun") or the
+    /// next of a run of labelled lines ("Wednesday: ..." under
+    /// "Tuesday: ..."); anything else said there goes on the same line.
+    /// MEASURED 2026-11-29 (eval/dictation/linebreak.py, 55 cases × 3):
+    /// GPT-6 Luna asked for a new paragraph after a finished sentence that
+    /// the dictation went on from in 8 of 165 calls.
+    public static func checkedStart(_ start: LineStart, text: String, before: String, transcript: String) -> LineStart {
+        let range = NSRange(transcript.startIndex..., in: transcript)
+        if let match = spokenBreak.firstMatch(in: transcript, range: range),
+           let kind = Range(match.range(at: 1), in: transcript) {
+            return transcript[kind].lowercased() == "line" ? .newLine : .newParagraph
+        }
+        guard start != .sameLine else { return start }
+        let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
+        let closing: Set<Character> = ["\"", "'", "”", "’", ")", "]"]
+        guard let last = line.last(where: { !$0.isWhitespace && !closing.contains($0) }), ".!?…".contains(last)
+        else { return start }
+        let labelled = { (text: Substring) in text.range(of: #"^\s*[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,2}: \S"#, options: .regularExpression) != nil }
+        if text.range(of: signOff, options: [.regularExpression, .caseInsensitive]) != nil
+            || labelled(line) && labelled(Substring(text)) { return start }
+        return .sameLine
+    }
+
+    nonisolated(unsafe) private static let spokenBreak = try! NSRegularExpression(
+        pattern: #"^\W*(?:(?:um|uh|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
+
+    /// "Thanks, Arun.", "Best regards,\nMeera", "Cheers!"
+    private static let signOff = #"^(?:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)[,.!]?(?:\s+[\p{L}.'’-]+){0,3}[.!]?$"#
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number

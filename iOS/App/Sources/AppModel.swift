@@ -692,7 +692,7 @@ final class AppModel: ObservableObject {
             // Handled: a keyboard opened later must not type it as well.
             store.insertedDeliveryID = delivery.id
             let before = UIPasteboard.general.changeCount
-            UIPasteboard.general.string = delivery.text
+            UIPasteboard.general.string = LineStart.dropped(from: delivery.text)
             // UIPasteboard bumps changeCount at the end of the current event
             // loop, so read it on the next pass.
             DispatchQueue.main.async {

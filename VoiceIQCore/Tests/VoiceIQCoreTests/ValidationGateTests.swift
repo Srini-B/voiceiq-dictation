@@ -1,3 +1,4 @@
+import VoiceIQBridge
 import XCTest
 @testable import VoiceIQCore
 
@@ -66,6 +67,32 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("2. Call the venue.", before: "That makes 12.", transcript: "call the venue"),
                        "2. Call the venue.")
         XCTAssertEqual(ValidationGate.droppingEcho("[1]", before: "[1] ", transcript: "okay"), "[1]")
+    }
+
+    /// The writer's answer, with "start" written before or after "text".
+    func testReadsTheAnswerInEitherFieldOrder() {
+        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"start":"new paragraph","text":"Thanks."}"#)?.start, .newParagraph)
+        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"text":"Thanks.","start":"new line"}"#)?.start, .newLine)
+        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"{"text":"Thanks."}"#)?.start, .sameLine)
+        XCTAssertEqual(PromptV1.dictationAnswer(fromJSON: #"working {"start":"same line","text":"Hi."}"#)?.text, "Hi.")
+    }
+
+    /// A break the writer asks for after a finished sentence stays only for
+    /// a sign-off, the next labelled line, or a spoken "new paragraph",
+    /// which also decides it when the writer missed it.
+    func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
+        let body = "Hi Priya,\n\nThe venue confirmed the booking."
+        func start(_ asked: LineStart, _ text: String, before: String = body, said: String? = nil) -> LineStart {
+            ValidationGate.checkedStart(asked, text: text, before: before, transcript: said ?? text)
+        }
+        XCTAssertEqual(start(.newParagraph, "They need the headcount by Monday."), .sameLine)
+        XCTAssertEqual(start(.newParagraph, "Thanks, Arun."), .newParagraph)
+        XCTAssertEqual(start(.newParagraph, "Thanks for the update.", before: "Hi Priya,"), .newParagraph)
+        XCTAssertEqual(start(.newLine, "Wednesday: updated billing.", before: "Monday: moved it.\nTuesday: fixed it."), .newLine)
+        XCTAssertEqual(start(.sameLine, "The second phase starts in April.",
+                             said: "New paragraph. The second phase starts in April."), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "Call the bank.", said: "Um, new line, call the bank."), .newLine)
+        XCTAssertEqual(start(.sameLine, "New line of products ships today."), .sameLine)
     }
 
     func testLeavesInternalQuotesAlone() {

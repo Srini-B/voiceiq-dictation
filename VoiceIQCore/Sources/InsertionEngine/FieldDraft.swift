@@ -252,7 +252,9 @@ public final class FieldDraft: TextDraft {
         // An empty text takes the draft out (`DraftStage.withdraw`): the
         // text it went in over comes back, selected as it was.
         let withdrawing = text.isEmpty
-        let written = withdrawing ? replaced : span.surrounding(in: reading.value)?.fitted(text) ?? text
+        var around = span.surrounding(in: reading.value)
+        around?.kind = AXInserter.fieldKind(of: element, context: context)
+        let written = withdrawing ? replaced : around?.fitted(text) ?? LineStart.dropped(from: text)
         guard written != span.text else { return true }
         // A field written only by ⌘V can't take the draft out: a Delete
         // posted over it would also delete a key the user typed meanwhile.

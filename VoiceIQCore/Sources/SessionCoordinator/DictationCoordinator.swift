@@ -660,7 +660,7 @@ public final class DictationCoordinator: ObservableObject {
         var draftNoticeFirst = false
         switch shown {
         case .shown, .pending:
-            if await draft?.draft.replace(with: outcome.cleanedTranscript) != true { draftNotice = Self.keptDraftNotice }
+            if await draft?.draft.replace(with: outcome.inserted) != true { draftNotice = Self.keptDraftNotice }
             insertionOutcome = .inserted
         case .lost:
             draftNotice = Self.keptDraftNotice
@@ -671,7 +671,7 @@ public final class DictationCoordinator: ObservableObject {
             insertionOutcome = .inserted
         case .notInserted:
             draft?.end()
-            insertionOutcome = await insertion.insert(outcome.cleanedTranscript, context: job.context)
+            insertionOutcome = await insertion.insert(outcome.inserted, context: job.context)
         }
         if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
         let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice

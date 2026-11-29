@@ -141,10 +141,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
             // transcript goes in once both have had 15 s.
-            let attempt: @Sendable () async throws -> String = { [client] in
+            let attempt: @Sendable () async throws -> (text: String, start: LineStart) = { [client] in
                 try await client.write(prompt: prompt, model: model, deadline: 15)
             }
-            let written = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
+            let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written),
                                                        before: context.focusedField?.surroundingText?.before ?? "", transcript: raw)
             let text = EmailLayout.apply(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -155,9 +155,12 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            return TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                       cleanedTranscript: ReplacementEngine.apply(rules, to: text),
-                                       modelID: "\(transcript.modelID)+\(model)/writing-rules")
+            var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
+                                             cleanedTranscript: ReplacementEngine.apply(rules, to: text),
+                                             modelID: "\(transcript.modelID)+\(model)/writing-rules")
+            result.lineStart = ValidationGate.checkedStart(start, text: text, before: context.focusedField?.surroundingText?.before ?? "",
+                                                           transcript: raw)
+            return result
         } catch TranscriptionError.emptyTranscript {
             throw TranscriptionError.emptyTranscript
         } catch {

@@ -35,8 +35,11 @@ PRICES = {"gpt-6-luna": (0.10, 0.01, 0.50), "gemini-3.5-flash-lite": (0.30, 0.03
           "gemini-3.8-flash": (0.75, 0.075, 3.75), "claude-haiku-5-5": (0.10, 0.01, 0.50),
           "gemma-4-31b": (0.14, 0.14, 0.40), "gemini-2.5-flash-lite": (0.10, 0.01, 0.40)}
 REALTIME_PER_HOUR = 0.30
-SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"],
-          "additionalProperties": False}
+# PromptV1.dictationSchema: the text, and where it starts next to the text before the cursor.
+SCHEMA = {"type": "object",
+          "properties": {"text": {"type": "string"},
+                         "start": {"type": "string", "enum": ["same line", "new line", "new paragraph"]}},
+          "required": ["text", "start"], "additionalProperties": False}
 
 
 def prompt_for(case: dict, spec: dict, transcript: str, promptdump: str) -> str:
@@ -58,10 +61,12 @@ def post(text: str, promptdump: str, before: str = "", transcript: str = "") -> 
     return out.stdout.decode()
 
 
-def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, float, dict]:
+def call(prompt: str, model: str, effort: str | None, via: str, schema: dict = SCHEMA) -> tuple[str, float, dict]:
+    """The writer's text, the call's seconds, and its usage with its cost and
+    the whole reply ("content")."""
     body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 4000,
             "response_format": {"type": "json_schema", "json_schema": {"name": "dictation", "strict": True,
-                                                                        "schema": SCHEMA}}}
+                                                                        "schema": schema}}}
     if via == "openrouter":
         # The same model and request through OpenRouter, for when the gateway
         # is not funded; it reports each call's charge in usage.cost.
@@ -102,7 +107,7 @@ def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, fl
             + usage.get("completion_tokens", 0) * price_out) / 1e6
     if "cost" in usage:
         cost = usage["cost"]
-    return ("" if "<<NO_SPEECH>>" in text else text.strip()), seconds, dict(usage, writer_usd=cost)
+    return ("" if "<<NO_SPEECH>>" in text else text.strip()), seconds, dict(usage, writer_usd=cost, content=content)
 
 
 def main() -> None:

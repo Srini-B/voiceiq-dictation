@@ -347,7 +347,8 @@ final class KeyboardModel: ObservableObject {
             // Without Full Access the app's last dictation can't be read, not that there is none.
             return flash(hasFullAccess ? "Nothing dictated yet" : "Allow Full Access to paste dictations", for: 3, isProblem: false)
         }
-        guard insert(delivery.text) != nil, delivery.id != store.insertedDeliveryID else { return }
+        // Without the line break the writing model asked for where it was dictated.
+        guard insert(LineStart.dropped(from: delivery.text)) != nil, delivery.id != store.insertedDeliveryID else { return }
         store.markInserted(delivery)
         waitingResult = nil
         KeyboardLog.note("[\(instanceTag)] result typed with Paste last in \(Self.describe(currentField()))")
@@ -590,10 +591,10 @@ final class KeyboardModel: ObservableObject {
     private func typeOrAdd(_ offered: Delivery, documentID: UUID, into proxy: UITextDocumentProxy) -> KeyboardDraft? {
         guard let held = draft else {
             return KeyboardDraft.type(offered.text, id: offered.id, documentID: documentID, into: proxy,
-                                      fit: Self.fitted)
+                                      fit: fit())
         }
         return held.documentID == documentID
-            && held.add(offered.text, id: offered.id, to: proxy, fit: Self.fitted) ? held : nil
+            && held.add(offered.text, id: offered.id, to: proxy, fit: fit()) ? held : nil
     }
 
     /// The written text for a part of the draft (`Delivery.replacesDraft`).
@@ -616,7 +617,7 @@ final class KeyboardModel: ObservableObject {
             KeyboardLog.note("[\(instanceTag)] written text not typed: the keyboard moved to another field; the draft stays as heard")
             return
         }
-        switch held.replace(id, with: delivery.text, in: proxy, fit: Self.fitted) {
+        switch held.replace(id, with: delivery.text, in: proxy, fit: fit()) {
         case .replaced(let fitted):
             draft = nil
             // The cursor is right after the written text: Undo takes it
@@ -656,10 +657,33 @@ final class KeyboardModel: ObservableObject {
         keepDraft(.alone, because: moved ? "the keyboard moved to another field" : "no written text came")
     }
 
-    /// The fitting `insert` does, for a draft and its written text alike.
-    nonisolated private static func fitted(_ text: String, before: String, after: String) -> String {
-        SurroundingText(before: before, after: after).fitted(text)
+    /// The fitting `insert` does, for a draft and its written text alike,
+    /// in this field.
+    private func fit() -> KeyboardDraft.Fit {
+        let proxy = controller?.textDocumentProxy
+        let returnKey = proxy?.returnKeyType ?? nil, takesProse = fieldTakesProse, host = session?.host
+        return { text, before, after in
+            SurroundingText(before: before, after: after,
+                            kind: Self.fieldKind(before: before, returnKey: returnKey, takesProse: takesProse, host: host))
+                .fitted(text)
+        }
     }
+
+    /// What a line break does in the field (`FieldKind`). A keyboard can't
+    /// ask whether a field takes more than one line, so only text before the
+    /// cursor with a line break in it proves a document; a return key that
+    /// submits (Go, Search, Next) or a field for an address or a code is one
+    /// line, and a Send key or a chat app sends on Return.
+    nonisolated static func fieldKind(before: String, returnKey: UIReturnKeyType?, takesProse: Bool,
+                                      host: String?) -> FieldKind? {
+        if !takesProse || returnKey.map(submittingReturnKeys.contains) == true { return .singleLine }
+        if returnKey == .send { return .chat }
+        return before.contains(where: \.isNewline) ? FieldKind.document.inApp(host) : nil
+    }
+
+    nonisolated private static let submittingReturnKeys: Set<UIReturnKeyType> = [
+        .go, .google, .join, .next, .route, .search, .yahoo, .emergencyCall, .continue,
+    ]
 
     private func showNoticeIfNeeded() {
         guard let fresh = snapshot.notice, fresh.id != shownNoticeID,
@@ -682,7 +706,7 @@ final class KeyboardModel: ObservableObject {
         // Before the text around the cursor is read, which then has the draft in it.
         keepDraft(.beforeEdit, because: "this keyboard typed other text")
         let surrounding = surroundingText()
-        let fitted = surrounding?.fitted(text) ?? text
+        let fitted = surrounding?.fitted(text) ?? LineStart.dropped(from: text)
         editor?.type(fitted)
         return (fitted, surrounding?.before ?? "", surrounding?.after ?? "")
     }
@@ -696,8 +720,10 @@ final class KeyboardModel: ObservableObject {
     /// The text around the cursor (`SurroundingText(keyboardBefore:)`).
     private func surroundingText() -> SurroundingText? {
         guard let proxy = controller?.textDocumentProxy else { return nil }
-        return SurroundingText(keyboardBefore: proxy.documentContextBeforeInput,
-                               after: proxy.documentContextAfterInput, fieldHasText: proxy.hasText)
+        let before = proxy.documentContextBeforeInput
+        return SurroundingText(keyboardBefore: before, after: proxy.documentContextAfterInput, fieldHasText: proxy.hasText,
+                               kind: Self.fieldKind(before: before ?? "", returnKey: proxy.returnKeyType,
+                                                    takesProse: fieldTakesProse, host: session?.host))
     }
 }
 

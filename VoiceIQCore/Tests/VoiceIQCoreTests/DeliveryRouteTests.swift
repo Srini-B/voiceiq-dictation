@@ -255,6 +255,36 @@ final class DeliveryRouteTests: XCTestCase {
                        "\n\nThis is a separate paragraph.")
     }
 
+    /// A written text that starts with the line break the writing model
+    /// asked for starts a new line or paragraph only in a document, at the
+    /// end of a finished line, a greeting, a title or a list's entry; in a
+    /// chat, a code editor, a one-line field, mid-sentence or mid-line it
+    /// goes on the same line, and without a readable field it goes in
+    /// without the break.
+    func testAWrittenTextStartsANewLineOnlyWhereTheFieldTakesIt() {
+        func fit(_ before: String, _ text: String, after: String = "", _ kind: FieldKind? = .document) -> String {
+            SurroundingText(before: before, after: after, kind: kind).fitted(text)
+        }
+        XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck."), "\n\nThanks for the deck.")
+        XCTAssertEqual(fit("Thanks,", "\nArun"), "\nArun")
+        XCTAssertEqual(fit("Agenda:", "\n\nBudget review"), "\n\nBudget review")
+        XCTAssertEqual(fit("Vendor call", "\nThey can deliver by March."), "\nThey can deliver by March.")
+        XCTAssertEqual(fit("Packing\nPassport\nCharger", "\n\nSunscreen"), "\nSunscreen")
+        XCTAssertEqual(fit("Monday: done.\nTuesday: done.", "\n\nWednesday: done."), "\nWednesday: done.")
+        XCTAssertEqual(fit("Hi Priya,", "\n\nThanks.", .chat), " Thanks.")
+        XCTAssertEqual(fit("// Retries the upload.", "\nThen it gives up.", .code), " Then it gives up.")
+        XCTAssertEqual(fit("Done.", "\nNext.", .singleLine), " Next.")
+        XCTAssertEqual(fit("Done.", "\nNext.", nil), " Next.")
+        XCTAssertEqual(fit("# Status", "Green.", .singleLine), " Green.")
+        XCTAssertEqual(fit("We need to", "\n\nCall the venue."), " Call the venue.")
+        XCTAssertEqual(fit("Meeting with", "\nRahul tomorrow."), " Rahul tomorrow.")
+        XCTAssertEqual(fit("I called him,", "\n\nHe agreed."), " he agreed.")
+        XCTAssertEqual(fit("Done.", "\nand then more."), " And then more.")
+        XCTAssertEqual(fit("First point.", "\n\nNew idea.", after: " Second point."), " New idea.")
+        XCTAssertEqual(fit("Hi Priya,\n", "\n\nThanks."), "Thanks.")
+        XCTAssertEqual(LineStart.dropped(from: "\n\nThanks."), "Thanks.")
+    }
+
     func testAHandledResultForgetsWhatItsFieldHeld() {
         let result = Delivery(text: "On my way", createdAt: made, destination: field(messages, draft: hello),
                               stoppedAt: made)
