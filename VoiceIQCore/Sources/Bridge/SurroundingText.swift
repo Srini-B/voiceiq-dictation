@@ -121,7 +121,7 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     /// "And I'll" → "and I'll" after "Noted". Only a word from
     /// `midSentenceWords` written with one capital: a name, an acronym
     /// ("IT") or "I" is left as it is.
-    static func lowercasingFirstWord(_ text: String) -> String {
+    public static func lowercasingFirstWord(_ text: String) -> String {
         let word = text.prefix { $0.isLetter || $0 == "'" || $0 == "’" }
         // The whole word only: "A/B", "A4" and "In-N-Out" are spellings.
         let next = text.dropFirst(word.count).first

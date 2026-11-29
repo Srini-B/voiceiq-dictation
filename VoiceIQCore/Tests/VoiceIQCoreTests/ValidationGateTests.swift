@@ -111,7 +111,10 @@ final class ValidationGateTests: XCTestCase {
     /// A sentence end the writer put after a field that stops mid-sentence goes.
     func testContinuesASentenceTheFieldLeftOpen() {
         let open = "Thanks for the update. I think we should"
-        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open), "push the launch.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open), "Push the launch.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". The launch moves.", before: open), "the launch moves.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Alice tomorrow.", before: "Please send this to"), "Alice tomorrow.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". We should move on.", before: "It is what it is"), ". We should move on.")
         XCTAssertEqual(ValidationGate.continuingSentence(". I can push it.", before: open), "I can push it.")
         XCTAssertEqual(ValidationGate.continuingSentence("push it.", before: open), "push it.")
         XCTAssertEqual(ValidationGate.continuingSentence(". Next sentence.", before: "The build is green"), ". Next sentence.")
