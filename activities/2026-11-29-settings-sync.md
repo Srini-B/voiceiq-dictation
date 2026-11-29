@@ -51,8 +51,8 @@ changes:
 - A local change syncs once it has settled for a second, so the Mac sound
   volume slider makes one iCloud write per drag, not one per tick.
 - The first-download check no longer counts a Dictionary value the same launch
-  may have written itself. It counts a change from iCloud, or a VoiceiQ value
-  in the store before this launch's syncs write, and is kept as
+  may have written itself. It counts a value iCloud sent that is readable
+  here, or a VoiceiQ value in the store before this launch's syncs write. It is
   proved again on every launch, never stored (a backup restore brings the
   defaults back but not iCloud's store). Until then only this launch's edits go
   up, so a record restored from a backup waits too. Accepted gap: a value this

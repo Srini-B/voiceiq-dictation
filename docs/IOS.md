@@ -1138,8 +1138,8 @@ the wait keeps the real time. Quitting or going to the background syncs a
 waiting change at once (`SettingsSync.flush`).
 
 Until iCloud's first download is known to have finished, only edits made
-since this launch go up. That proof is a change notification from iCloud
-(not a quota violation), or a VoiceiQ value (Dictionary, writing rules or
+since this launch go up. That proof is a change from iCloud whose value is
+readable here (not a quota violation), or a VoiceiQ value (Dictionary, writing rules or
 settings) already in the store when the sync starts, before this launch's
 syncs write anything. It is proved again on every launch and never stored,
 because a restore from a backup brings the defaults back but not iCloud's

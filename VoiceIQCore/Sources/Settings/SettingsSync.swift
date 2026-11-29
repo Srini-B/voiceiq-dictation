@@ -249,15 +249,8 @@ public final class SettingsSync {
         started = true
         launchedAt = Date()
         let store = NSUbiquitousKeyValueStore.default
-        store.synchronize()
-        // Proof that iCloud's first download finished: a change from iCloud
-        // (below), or a VoiceiQ value already in the store before this
-        // launch's syncs write anything (this one starts first), which a
-        // download or an earlier launch left there. Known gap: values this
-        // install wrote in an earlier launch that ended before its download
-        // count too.
-        let voiceIQKeys = [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey]
-        cloudSeen = store.dictionaryRepresentation.keys.contains { voiceIQKeys.contains($0) || $0.hasPrefix(Self.keyPrefix) }
+        // Observe before synchronize(), so no change from iCloud is missed;
+        // the handler runs after start() returns, past the proof below.
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main
         ) { note in
@@ -267,13 +260,25 @@ public final class SettingsSync {
                 let sync = SettingsSync.shared
                 // A failed upload proves nothing about the download.
                 guard reason != NSUbiquitousKeyValueStoreQuotaViolationChange else { return }
-                // The first one also lets the settings held back for it go up.
+                // Proof only once a value iCloud sent is readable here: Apple
+                // describes the initial-sync reason as a download in progress.
                 let first = !sync.cloudSeen
-                sync.cloudSeen = true
+                    && keys?.contains(where: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil }) == true
+                if first { sync.cloudSeen = true }
+                // The first one also lets the settings held back for it go up.
                 guard first || keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
                 sync.reconcile(because: "iCloud change")
             }
         }
+        store.synchronize()
+        // Proof that iCloud's first download finished: a value iCloud sent
+        // (above), or a VoiceiQ value already in the store before this
+        // launch's syncs write anything (this one starts first), which a
+        // download or an earlier launch left there. Known gap: values this
+        // install wrote in an earlier launch that ended before its download
+        // count too.
+        let voiceIQKeys = [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey]
+        cloudSeen = store.dictionaryRepresentation.keys.contains { voiceIQKeys.contains($0) || $0.hasPrefix(Self.keyPrefix) }
         // Every defaults write, the App Group's included. Writes made in one
         // pass are looked at once, and only a changed shared setting starts a
         // reconcile, so its own writes end there.
@@ -290,6 +295,8 @@ public final class SettingsSync {
         settling?.cancel()
         settling = nil
         reconcile(because: "flush")
+        // Local writes reach disk after a short delay; the app may be gone by then.
+        NSUbiquitousKeyValueStore.default.synchronize()
     }
 
     /// Call when the app comes to the front: iOS delivers no change
