@@ -143,6 +143,8 @@ struct MeetingRecordingContent: View {
             }
         }
         .onHover { inside in if !inside { confirmingDiscard = false } }
+        // Collapsing answers Keep too, whichever hover callback SwiftUI delivers first.
+        .onChange(of: expanded) { _, open in if !open { confirmingDiscard = false } }
     }
 
     @ViewBuilder
