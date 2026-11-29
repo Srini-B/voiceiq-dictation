@@ -1,6 +1,7 @@
 #!/bin/bash
 # One-time setup of the App Store Connect CLI (asc, https://asccli.sh) on a
-# release Mac, so scripts/release-ios.sh can upload without a browser.
+# release Mac, so scripts/release-ios.sh can upload without a browser. Rerun it
+# after ASC_VERSION changes in scripts/install-asc.sh to upgrade asc.
 #
 # With a key downloaded from App Store Connect → Users and Access →
 # Integrations → App Store Connect API → Team Keys (App Manager role):
@@ -21,10 +22,15 @@ APP_ID=6816685189
 PROFILE=voiceiq
 KEY_DIR="$HOME/.asc/keys"
 
-if ! command -v asc >/dev/null; then
-  echo "▸ Installing asc"
-  brew install asc
+# The pinned asc goes to ~/.local/bin. An older Homebrew asc would shadow it
+# on PATH, so it is removed.
+if brew list asc >/dev/null 2>&1; then
+  echo "▸ Removing Homebrew's asc ($(asc --version | cut -d' ' -f1))"
+  brew uninstall asc
 fi
+"$(dirname "$0")/install-asc.sh" "$HOME/.local/bin"
+[[ "$(command -v asc)" == "$HOME/.local/bin/asc" ]] \
+  || { echo "error: put ~/.local/bin on PATH ahead of $(dirname "$(command -v asc || echo /none)")" >&2; exit 1; }
 asc telemetry disable >/dev/null
 
 if asc --profile "$PROFILE" apps view --id "$APP_ID" --output json >/dev/null 2>&1; then

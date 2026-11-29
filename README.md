@@ -279,7 +279,7 @@ Transcript text is logged as `private` and never appears in those logs.
 | --- | --- | --- |
 | Command | `./scripts/release.sh` | `./scripts/release-ios.sh` |
 | Signing | Developer ID Application | Apple Distribution + three App Store profiles |
-| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal") |
+| Output | Notarized, stapled DMG and ZIP in `build/release/` | Build on TestFlight ("VoiceiQ Internal", and "VoiceiQ Public" after Beta App Review) |
 | Publish | `./scripts/publish-github-release.sh`: GitHub Release with the Sparkle appcast | Automatic to the internal group |
 | Credentials | `APPLE_ID`, app-specific password, team ID | asc API key (`scripts/setup-asc.sh`, once) or a signed-in Xcode |
 
