@@ -82,6 +82,7 @@ struct DictationPane: View {
                         Text("Voice isolation")
                         Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it.")
                             .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                            .foregroundStyle(VQ.Colors.muted)
                     }
                     .onChange(of: voiceIsolation) { _, enabled in settings.setVoiceIsolation(enabled) }
                     Toggle("Mute other audio while dictating", isOn: $muteOtherAudio)
@@ -118,6 +119,7 @@ struct DictationPane: View {
                          ? "Sends what you dictated, in every app. Press Esc after you stop speaking to keep the text without sending it."
                          : "Sends what you dictated, only in these apps. Press Esc after you stop speaking to keep the text without sending it.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
                 .onChange(of: pressReturnApps) { _, apps in settings.setPressReturnApps(apps) }
 
@@ -128,6 +130,7 @@ struct DictationPane: View {
                 } footer: {
                     Text("English is the default. STT-3.7 languages are transcribed as you speak; languages marked Universal-2 are transcribed after you stop and take a few seconds longer.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
 
                 SpeechSourceSection(device: "Mac") { Text($0).font(VoiceIQUI.TypeScale.labelSmall()) }
@@ -153,6 +156,7 @@ struct DictationPane: View {
                 } footer: {
                     Text("The resting dot grows into a Dictate button on hover; click it for hands-free. Off = the pill appears only while dictating.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
 
                 Section {
@@ -168,6 +172,7 @@ struct DictationPane: View {
                 } footer: {
                     Text("AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: corrections you speak later fix what you said earlier, grammar is fixed, sentences are split by grammar rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
 
                 Section {
@@ -196,6 +201,7 @@ struct DictationPane: View {
                             HStack {
                                 Text(FileManager.default.displayName(atPath: markdownFolder.path))
                                     .lineLimit(1).truncationMode(.middle)
+                                    .foregroundStyle(VQ.Colors.muted)
                                     .help(markdownFolder.path)
                                 Button("Choose…") { chooseMarkdownFolder() }
                             }
@@ -204,6 +210,7 @@ struct DictationPane: View {
                 } footer: {
                     Text("Screen context reads the text in the window you're dictating into, on this Mac, when dictation starts and when you switch apps (never a password field or a password manager), and sends that text, not an image, so names and paths on screen are spelled right. It is read while you speak, so it adds almost nothing to a dictation. When a call app or a meeting tab is using the microphone, the pill asks before recording; the Meeting recording shortcut starts and stops a recording at any time. Notes appear under Meetings. While a meeting records, VoiceiQ reads the name tags in the call window on this Mac to name its speakers; no image is kept. With the calendar on, notes take the title of the event you're in and the spelling of its invitees' names, and your next meeting shows in Meetings and the menu-bar menu\(calendar || !CalendarMeetings.isDenied ? "" : "; calendar access is off in System Settings → Privacy & Security → Calendars"). With Save each meeting as Markdown on, each meeting's notes and transcript are saved to that folder as \u{201C}title date.md\u{201D} when its notes are made, and updated when you redo the notes, rename it or edit the transcript. A file you've changed yourself is never overwritten.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
             }
             .font(VoiceIQUI.TypeScale.body())

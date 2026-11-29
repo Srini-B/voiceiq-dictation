@@ -1,4 +1,5 @@
 import AppKit
+import VoiceIQCore
 import SwiftUI
 
 /// One choice in a `SearchablePicker`: what it sets and what it shows.
@@ -49,7 +50,7 @@ struct SearchablePicker<Value: Hashable>: View {
         Button { open = true } label: {
             HStack(spacing: 4) {
                 Text(summary).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(VQ.Colors.muted)
             }
         }
         .fixedSize()
@@ -99,7 +100,7 @@ struct SearchableList<Value: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
             HStack(spacing: VoiceIQUI.Spacing.xxs) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(VQ.Colors.muted)
                 TextField(prompt, text: $search)
                     .textFieldStyle(.plain)
                     .labelsHidden()
@@ -119,7 +120,7 @@ struct SearchableList<Value: Hashable>: View {
                         SearchableRow(label: option.name, checked: isSelected(option.value)) { choose(option.value) }
                     }
                     if matches.isEmpty && typed == nil && !(other != nil && search.isEmpty) {
-                        Text("No matches").foregroundStyle(.secondary).padding(VoiceIQUI.Spacing.xs)
+                        Text("No matches").foregroundStyle(VQ.Colors.muted).padding(VoiceIQUI.Spacing.xs)
                     }
                 }
             }
@@ -160,7 +161,7 @@ private struct SearchableRow: View {
             HStack {
                 Text(label)
                 Spacer()
-                if checked { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                if checked { Image(systemName: "checkmark").foregroundStyle(VQ.Colors.muted) }
             }
             .padding(.horizontal, VoiceIQUI.Spacing.xs)
             .padding(.vertical, 5)

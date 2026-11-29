@@ -156,7 +156,7 @@ private struct MainView: View {
             }
             Text("Settings")
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .padding(.horizontal, 14)
                 .padding(.top, 16)
                 .padding(.bottom, 4)
@@ -314,6 +314,7 @@ struct PrivacyPane: View {
                 } footer: {
                     Text("Dictations that still need you (a failed upload with Retry, text held for a secure field) stay until you deal with them.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
 
                 Section {
@@ -337,6 +338,7 @@ struct PrivacyPane: View {
                 } footer: {
                     Text("No middleman server, no account, no analytics, no keystroke logging. Only AssemblyAI, plus the AI providers of any coding agents you let read History and meetings.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 }
 
                 GranolaImportSection { Text("Import meetings").font(VoiceIQUI.TypeScale.labelSmall()) }
@@ -441,7 +443,7 @@ struct AdvancedPane: View {
                 if keyStatus == .savedOffline {
                     Text("You look offline — key saved; it'll be checked on your first dictation.")
                         .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                 }
                 HStack {
                     Button("Save & Validate") { saveAndValidate() }
@@ -465,6 +467,7 @@ struct AdvancedPane: View {
             } footer: {
                 Text("Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). Stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
             }
     }
 
@@ -486,6 +489,7 @@ struct AdvancedPane: View {
             } footer: {
                 Text("The writing model on AssemblyAI's LLM Gateway writes each dictation's transcript by the writing rules; it also writes meeting notes and answers meeting questions. Models get renamed — override here if one stops answering. Leave blank for the default — every edit saves as you type.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
             }
     }
 
@@ -493,9 +497,9 @@ struct AdvancedPane: View {
     private var keyStatusBadge: some View {
         switch keyStatus {
         case .missing:
-            Image(systemName: "key.slash").foregroundStyle(.secondary)
+            Image(systemName: "key.slash").foregroundStyle(VQ.Colors.muted)
         case .stored, .savedOffline:
-            Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            Image(systemName: "checkmark.circle").foregroundStyle(VQ.Colors.muted)
         case .validating:
             ProgressView().controlSize(.small)
         case .valid:

@@ -46,13 +46,13 @@ struct MeetingTranscriptColumn: View {
             }
             .buttonStyle(.borderless)
             .font(.system(size: 14))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VQ.Colors.muted)
             .frame(height: 28)
             .padding(.horizontal, VoiceIQUI.Spacing.s)
             .padding(.top, VoiceIQUI.Spacing.s)
             if let editing, edit != nil { editor(editing) }
             if shown.isEmpty {
-                Text("No matches").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("No matches").foregroundStyle(VQ.Colors.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // One text view for the whole transcript. A SwiftUI Text per segment with
                 // selection enabled froze the window on scroll at twenty minutes of speech.
@@ -89,7 +89,7 @@ struct MeetingTranscriptColumn: View {
                     .foregroundStyle(Color(nsColor: SpeakerPalette.color(segment.speaker, order: MeetingSpeaker.others(in: transcript))))
                 Spacer()
                 if let start = segment.start {
-                    Text(MeetingNotesPrompt.clock(start)).font(VoiceIQUI.TypeScale.numeric()).foregroundStyle(.secondary)
+                    Text(MeetingNotesPrompt.clock(start)).font(VoiceIQUI.TypeScale.numeric()).foregroundStyle(VQ.Colors.muted)
                 }
             }
             TextField("Text", text: $draft, axis: .vertical)
@@ -105,6 +105,7 @@ struct MeetingTranscriptColumn: View {
                 Button("Cancel") { editing = nil }
                 Button("Save", action: save)
                     .buttonStyle(.borderedProminent)
+                    .tint(VoiceIQUI.Colors.primaryFill)
                     .disabled(words.isEmpty)
             }
         }
@@ -171,7 +172,7 @@ struct MeetingTranscriptColumn: View {
             ]))
             if let start = first.start {
                 out.append(NSAttributedString(string: "  " + MeetingNotesPrompt.clock(start), attributes: [
-                    .font: time, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: head, Self.segmentKey: first.id,
+                    .font: time, .foregroundColor: NSColor(VQ.Colors.muted), .paragraphStyle: head, Self.segmentKey: first.id,
                 ]))
             }
             out.append(NSAttributedString(string: "\n", attributes: [.font: nameFont, .paragraphStyle: head, Self.segmentKey: first.id]))
@@ -188,7 +189,7 @@ struct MeetingTranscriptColumn: View {
                     ]))
                 }
                 words.append(NSAttributedString(string: segment.text + "\n", attributes: [
-                    .font: body, .foregroundColor: entry.aside ? NSColor.secondaryLabelColor : NSColor.labelColor,
+                    .font: body, .foregroundColor: entry.aside ? NSColor(VQ.Colors.muted) : NSColor.labelColor,
                     .paragraphStyle: style, Self.segmentKey: segment.id,
                 ]))
                 highlight(words)

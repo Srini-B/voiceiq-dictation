@@ -27,7 +27,7 @@ public enum VQ {
         /// Icons and secondary text that must read.
         public static let ink2 = dynamic(light: 0x3D414B, dark: 0xC9CBD2)
         /// Meta, previews and captions.
-        public static let muted = dynamic(light: 0x6E727C, dark: 0x8E929C)
+        public static let muted = dynamic(light: 0x686C76, dark: 0x8E929C)
         /// Placeholders and words still arriving. Never for text the user must read.
         public static let faint = dynamic(light: 0xA2A6AF, dark: 0x5D6169)
         /// The brand blue: buttons, links, selection and the Talk key.
@@ -37,6 +37,8 @@ public enum VQ {
         public static let accent = dynamic(light: 0x2252BC, dark: 0x7098F5)
         #endif
         public static let accentSoft = dynamic(light: 0xE8EEFB, dark: 0x1B2540)
+        /// A prominent button's fill under white text, in both appearances: white on the dark `accent` reads 2.8:1.
+        public static let accentFill = Color(vqHex: 0x2252BC)
         #if canImport(UIKit)
         public static let onAccent = Color(uiColor: onAccentUIColor)
         #else

@@ -23,12 +23,12 @@ struct MeetingNotesColumn<Live: View>: View {
     private func content(_ scroller: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.l) {
             if let kind = notes?.type.flatMap(MeetingKind.init(rawValue:)), kind != .general {
-                Text(kind.displayName).font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(.secondary)
+                Text(kind.displayName).font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(VQ.Colors.muted)
                     .padding(.bottom, -VoiceIQUI.Spacing.s)
             }
             VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
                 Text(meeting.displayTitle(notes: notes) ?? "Meeting").font(VoiceIQUI.TypeScale.headline())
-                Text(meeting.whenText).font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(.secondary)
+                Text(meeting.whenText).font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(VQ.Colors.muted)
                 if !speakers.isEmpty { people }
             }
             if let notes {
@@ -48,7 +48,7 @@ struct MeetingNotesColumn<Live: View>: View {
             } else if let step {
                 HStack(spacing: VoiceIQUI.Spacing.xs) {
                     ProgressView().controlSize(.small)
-                    Text(step).foregroundStyle(.secondary)
+                    Text(step).foregroundStyle(VQ.Colors.muted)
                 }
             }
             if let chat { MeetingChatTurns(chat: chat, scroller: scroller) }
@@ -89,7 +89,7 @@ struct MeetingNotesColumn<Live: View>: View {
             section(title) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
-                        Text("•").foregroundStyle(.secondary)
+                        Text("•").foregroundStyle(VQ.Colors.muted)
                         Text(item)
                     }
                 }
@@ -99,9 +99,9 @@ struct MeetingNotesColumn<Live: View>: View {
 
     private func action(_ item: ActionItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
-            Image(systemName: "circle").font(.system(size: 13)).foregroundStyle(.secondary)
+            Image(systemName: "circle").font(.system(size: 13)).foregroundStyle(VQ.Colors.muted)
             (Text(item.owner.map { "\($0): " } ?? "") + Text(item.text)
-                + Text(item.deadline.map { "  \($0)" } ?? "").foregroundColor(.secondary))
+                + Text(item.deadline.map { "  \($0)" } ?? "").foregroundColor(VQ.Colors.muted))
         }
         .padding(.leading, VoiceIQUI.Spacing.xxs)
     }

@@ -30,6 +30,7 @@ public struct GranolaImportSection<Header: View>: View {
             header
         } footer: {
             Text("In Granola, open Settings › Profile and click Generate CSV. Granola emails you a link to a ZIP of every meeting; choose that ZIP here. Notes, summaries and transcripts come across; Granola keeps no audio, attendees or meeting length.")
+                .foregroundStyle(VQ.Colors.muted)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .commaSeparatedText]) { result in
             switch result {
@@ -45,7 +46,7 @@ public struct GranolaImportSection<Header: View>: View {
         case .idle:
             Button("Import from Granola…") { picking = true }
         case .reading:
-            HStack { ProgressView().controlSize(.small); Text("Reading the export…").foregroundStyle(.secondary) }
+            HStack { ProgressView().controlSize(.small); Text("Reading the export…").foregroundStyle(VQ.Colors.muted) }
         case .preview(let plan):
             preview(plan)
         case .importing(let done, let total):
@@ -55,7 +56,7 @@ public struct GranolaImportSection<Header: View>: View {
         case .finished(let report):
             Label(report.imported == 1 ? "Imported 1 meeting" : "Imported \(report.imported) meetings", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-            if report.imported > 0 { Text("They are with your other meetings, with their notes and transcripts.").foregroundStyle(.secondary) }
+            if report.imported > 0 { Text("They are with your other meetings, with their notes and transcripts.").foregroundStyle(VQ.Colors.muted) }
             if report.existing > 0 { LabeledContent("Already in VoiceiQ, left as they are", value: "\(report.existing)") }
             skipped(report.skipped)
             Button("Done") { step = .idle }
@@ -80,7 +81,7 @@ public struct GranolaImportSection<Header: View>: View {
                 ForEach(Array(plan.new.reversed().prefix(200).enumerated()), id: \.offset) { _, meeting in
                     LabeledContent(meeting.title, value: meeting.createdAt.formatted(date: .abbreviated, time: .shortened))
                 }
-                if plan.new.count > 200 { Text("and \(plan.new.count - 200) more").foregroundStyle(.secondary) }
+                if plan.new.count > 200 { Text("and \(plan.new.count - 200) more").foregroundStyle(VQ.Colors.muted) }
             }
         }
         skipped(plan.skipped)
@@ -89,6 +90,7 @@ public struct GranolaImportSection<Header: View>: View {
             Spacer()
             Button(plan.new.count == 1 ? "Import 1 meeting" : "Import \(plan.new.count) meetings") { run(plan) }
                 .buttonStyle(.borderedProminent)
+                .tint(VQ.Colors.accentFill)
                 .disabled(plan.new.isEmpty)
         }
     }
@@ -101,7 +103,7 @@ public struct GranolaImportSection<Header: View>: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(skip.title ?? skip.place)
                         Text((skip.title == nil ? "" : "\(skip.place) · ") + skip.reason)
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
                 }
             }

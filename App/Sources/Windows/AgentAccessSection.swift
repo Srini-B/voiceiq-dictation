@@ -18,13 +18,13 @@ struct AgentAccessSection: View {
             Toggle("Let coding agents read History and meetings", isOn: $enabled)
                 .onChange(of: enabled) { _, on in settings.setAgentAccessEnabled(on) }
             LabeledContent("Status") {
-                Text(status).foregroundStyle(isFailed ? VoiceIQUI.Colors.error : .secondary)
+                Text(status).foregroundStyle(isFailed ? VoiceIQUI.Colors.error : VQ.Colors.muted)
             }
             if enabled {
                 ForEach(AgentClient.allCases) { client in
                     LabeledContent(client.name) {
                         HStack {
-                            Text(Self.describe(statuses[client])).foregroundStyle(.secondary)
+                            Text(Self.describe(statuses[client])).foregroundStyle(VQ.Colors.muted)
                             switch statuses[client] {
                             case .notSetUp: Button("Set Up") { change(client, add: true) }
                             case .needsUpdate: Button("Update") { change(client, add: true) }
@@ -64,7 +64,7 @@ struct AgentAccessSection: View {
                 }
                 Text(copied.map { "Copied the \($0)." } ?? "VoiceiQ adds itself to Claude Code, Codex and Amp when they're on this Mac, and keeps their key current. For Cursor, Gemini CLI and others, merge the copied JSON into their MCP settings.")
                     .font(VoiceIQUI.TypeScale.labelSmall())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
                 Link("Tools, routes and security", destination: URL(string: "https://github.com/Srini-B/voiceiq-dictation/blob/main/docs/AGENT_ACCESS.md")!)
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VQ.Colors.accent)
@@ -75,6 +75,7 @@ struct AgentAccessSection: View {
         } footer: {
             Text("Claude Code, Codex, Amp and other tools on this Mac can list and search your dictations and meetings, including the ones synced from your iPhone, and read a meeting's notes, transcript and questions. They can't change or delete anything. VoiceiQ answers only on 127.0.0.1, only while this is on, and only to requests carrying the access key, which stays in your Keychain and in the agents you give it to. Anything an agent reads goes to that agent's AI provider.")
                 .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                .foregroundStyle(VQ.Colors.muted)
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtAgentServerStateDidChange)) { _ in
             state = AgentServer.shared.state

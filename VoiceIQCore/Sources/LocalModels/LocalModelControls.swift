@@ -87,7 +87,7 @@ struct LocalModelRow: View {
                 } else if let languages {
                     Text(languages.count == 1 ? "Languages: \(languages[0].name)" : "\(languages.count) languages")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                 }
                 if case .downloading(let progress) = store.state {
                     ProgressView(value: progress)
@@ -96,7 +96,7 @@ struct LocalModelRow: View {
                 if case .failed(let message) = store.state {
                     Text(message)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                         .lineLimit(2)
                 }
             }
@@ -118,7 +118,7 @@ struct LocalModelRow: View {
         return Button(action: selection.select) {
             HStack(spacing: 8) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(VQ.Colors.muted))
                     .imageScale(.large)
                 Text(name)
                     .foregroundStyle(.primary)
@@ -144,7 +144,7 @@ struct LocalModelRow: View {
         case .downloading(let progress):
             HStack(spacing: 6) {
                 Text(progress.formatted(.percent.precision(.fractionLength(0))))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
                     .monospacedDigit()
                     .accessibilityHidden(true)
                 iconButton("xmark.circle.fill", label: "Cancel downloading \(name)") {
@@ -153,7 +153,7 @@ struct LocalModelRow: View {
             }
         case .ready:
             Text(size)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .monospacedDigit()
                 .accessibilityLabel("\(size) on disk")
             iconButton("trash", label: "Delete \(name)") { confirmingDelete = true }
@@ -179,7 +179,7 @@ struct LocalModelRow: View {
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .frame(minWidth: Self.minTarget, minHeight: Self.minTarget)
                 .contentShape(Rectangle())
         }

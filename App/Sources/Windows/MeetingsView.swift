@@ -143,7 +143,7 @@ struct MeetingsPane: View {
                 ForEach(Self.days(listed), id: \.start) { day in
                     Text(day.label)
                         .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                         .padding(.top, VoiceIQUI.Spacing.xs)
                         .selectionDisabled()
                         .listRowSeparator(.hidden)
@@ -160,9 +160,9 @@ struct MeetingsPane: View {
             .padding(.horizontal, 8)
             .overlay {
                 if meetings.isEmpty {
-                    Text("No meetings yet").foregroundStyle(.secondary)
+                    Text("No meetings yet").foregroundStyle(VQ.Colors.muted)
                 } else if listed.isEmpty {
-                    Text("No meetings in this folder").foregroundStyle(.secondary)
+                    Text("No meetings in this folder").foregroundStyle(VQ.Colors.muted)
                 }
             }
         }
@@ -179,12 +179,12 @@ struct MeetingsPane: View {
                         + Text(" \(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(MeetingRecordingStatus.clock(context.date.timeIntervalSince(since))) · Recording"))
                         .font(VoiceIQUI.TypeScale.labelSmall().monospacedDigit())
                         // Secondary on the selection read at 4.2:1 (Fable, M6).
-                        .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                        .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                         .lineLimit(1)
                 }
             } else {
                 Text(timeLine(meeting)).font(VoiceIQUI.TypeScale.labelSmall())
-                    .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                    .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                     .lineLimit(1)
             }
             let names = folders.names(of: meeting.id)
@@ -192,7 +192,7 @@ struct MeetingsPane: View {
                 // Text, not a Label: a list row gives a Label's icon a column of its own.
                 Text("\(Image(systemName: "folder")) \(names.joined(separator: ", "))")
                     .font(VoiceIQUI.TypeScale.labelSmall())
-                    .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                    .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                     .lineLimit(1)
             }
         }
@@ -231,12 +231,12 @@ struct MeetingsPane: View {
             if case .failed(let reason) = meeting.status {
                 // Waiting for AssemblyAI is not an error: it goes again by itself.
                 let waiting = meeting.waitsForService != nil
-                let tint = waiting ? Color.secondary : VoiceIQUI.Colors.error
+                let tint = waiting ? VQ.Colors.muted : VoiceIQUI.Colors.error
                 HStack(spacing: VoiceIQUI.Spacing.s) {
                     Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
                         .font(VoiceIQUI.TypeScale.body())
                         // `error` on its own 10% wash reads 3.44:1 in light; `recordText` reads 5.67:1 (5.09:1 dark).
-                        .foregroundStyle(waiting ? Color.secondary : VQ.Colors.recordText)
+                        .foregroundStyle(waiting ? VQ.Colors.muted : VQ.Colors.recordText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     // The reasons say "Press Retry"; More (…) has it too.
@@ -341,7 +341,7 @@ struct MeetingsPane: View {
             Spacer(minLength: VoiceIQUI.Spacing.s)
             if notes != nil, let step = step(meeting) {
                 ProgressView().controlSize(.small)
-                Text(step).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Text(step).foregroundStyle(VQ.Colors.muted).lineLimit(1).fixedSize()
                     .padding(.trailing, VoiceIQUI.Spacing.xs)
             }
             if notes != nil, meeting.status == .done, meeting.namesChangedSinceNotes {
@@ -351,6 +351,7 @@ struct MeetingsPane: View {
                     Label("Update notes", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(VoiceIQUI.Colors.primaryFill)
                 .fixedSize()
                 .disabled(busy)
                 .help("Write the notes again with the speaker names you set")
@@ -659,7 +660,7 @@ struct ExportToast: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VoiceIQUI.Colors.error)
                 Text("Couldn't export: \(reason)").lineLimit(2)
             }
-            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).foregroundStyle(.secondary)
+            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).foregroundStyle(VQ.Colors.muted)
         }
         .font(VoiceIQUI.TypeScale.body())
         .padding(.horizontal, VoiceIQUI.Spacing.m)

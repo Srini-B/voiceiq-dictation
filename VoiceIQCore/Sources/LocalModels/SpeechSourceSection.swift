@@ -60,13 +60,16 @@ public struct SpeechSourceSection<Header: View>: View {
         } header: {
             header("Speech")
         } footer: {
-            if !LocalModelSupport.isAvailable {
-                Text(LocalModelSupport.requirement)
-            } else if !dictationLocal, !hasKey {
-                Text("AssemblyAI needs your own AssemblyAI key. Without one, pick On device.")
-            } else if anyOnDevice {
-                Text(cleanupNote)
+            Group {
+                if !LocalModelSupport.isAvailable {
+                    Text(LocalModelSupport.requirement)
+                } else if !dictationLocal, !hasKey {
+                    Text("AssemblyAI needs your own AssemblyAI key. Without one, pick On device.")
+                } else if anyOnDevice {
+                    Text(cleanupNote)
+                }
             }
+            .foregroundStyle(VQ.Colors.muted)
         }
         .onChange(of: localModel) { _, model in settings.setLocalSpeechModel(model) }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
@@ -97,6 +100,7 @@ public struct SpeechSourceSection<Header: View>: View {
                                             : "Not used while Dictation is set to AssemblyAI.")
                         LocalModelFooter(localEnabled: dictationLocal, selection: localModel, hasKey: hasKey)
                     }
+                    .foregroundStyle(VQ.Colors.muted)
                 }
             }
             if shows([diarizer], offered: false) {
@@ -106,6 +110,7 @@ public struct SpeechSourceSection<Header: View>: View {
                     header("Meeting speakers")
                 } footer: {
                     Text("Tells the other people on a call apart, on this \(device). AssemblyAI transcribes every meeting; this model is downloaded for it without asking.")
+                        .foregroundStyle(VQ.Colors.muted)
                 }
             }
             if shows([englishTools], offered: dictationLocal) {
@@ -116,6 +121,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 } footer: {
                     Text(dictationLocal ? "Dictionary correction for English on-device dictation. Without it, on-device transcription still works."
                                        : "Not used while Dictation is set to AssemblyAI.")
+                        .foregroundStyle(VQ.Colors.muted)
                 }
             }
         }

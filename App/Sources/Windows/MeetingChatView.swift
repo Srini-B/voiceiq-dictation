@@ -43,7 +43,7 @@ struct MeetingChatTurns: View {
                     question(text)
                     HStack(spacing: VoiceIQUI.Spacing.xs) {
                         ProgressView().controlSize(.small)
-                        Text("Thinking").foregroundStyle(.secondary)
+                        Text("Thinking").foregroundStyle(VQ.Colors.muted)
                     }
                 case .failed(let text, let message):
                     question(text)

@@ -88,7 +88,7 @@ struct CostPane: View {
             }
             Text(footer)
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
         }
         .padding(.horizontal, VQ.Spacing.page)
         .padding(.top, VoiceIQUI.Spacing.s)
@@ -114,7 +114,7 @@ struct CostPane: View {
                         .minimumScaleFactor(0.7)
                     Text(p.title)
                         .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                 }
             }
             Spacer()
@@ -127,7 +127,7 @@ struct CostPane: View {
             if rows.isEmpty {
                 Text("No calls in this period")
                     .font(VoiceIQUI.TypeScale.body(grad: grad))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: VoiceIQUI.Spacing.l, verticalSpacing: 6) {
                     GridRow {
@@ -163,7 +163,7 @@ struct CostPane: View {
             if recent.isEmpty {
                 Text("Nothing recorded yet")
                     .font(VoiceIQUI.TypeScale.body(grad: grad))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
             } else {
                 ForEach(recent) { record in
                     HStack(spacing: VoiceIQUI.Spacing.s) {
@@ -172,7 +172,7 @@ struct CostPane: View {
                                 .font(VoiceIQUI.TypeScale.body(grad: grad))
                             Text("\(record.model) · \(UsageFormat.measure(record)) · \(record.at.formatted(date: .abbreviated, time: .shortened))")
                                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VQ.Colors.muted)
                         }
                         Spacer()
                         Text(money(record))
@@ -187,7 +187,7 @@ struct CostPane: View {
     }
 
     private func header(_ text: String) -> some View {
-        Text(text).font(VoiceIQUI.TypeScale.labelSmall(grad: grad)).foregroundStyle(.secondary)
+        Text(text).font(VoiceIQUI.TypeScale.labelSmall(grad: grad)).foregroundStyle(VQ.Colors.muted)
             .gridColumnAlignment(.trailing)
     }
 
