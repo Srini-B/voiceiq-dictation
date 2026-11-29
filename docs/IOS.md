@@ -2,9 +2,10 @@
 
 A full QWERTY keyboard with VoiceiQ dictation on one tap and a cursor control
 panel. The keyboard never records or calls a model. It sends
-commands to the VoiceiQ app, which records, transcribes with your own API key,
-and hands the text back.
-Like the Mac, it runs on AssemblyAI with your own AssemblyAI API key.
+commands to the VoiceiQ app, which records, transcribes, and hands the text
+back. With no key it transcribes on the device (Fluid Speech, a free
+download); with your own AssemblyAI key, AssemblyAI does, as on the Mac. Notes
+need the key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
 
 ## Targets
 
@@ -390,15 +391,14 @@ point at the wrong app. iOS offers no list of installed apps.
    switcher. It works for any app and resumes it where it was, including
    Safari. The app confirms it left the foreground a second later; if not,
    it falls through.
-2. The app's return URL: a user override from Settings, or the
-   `KnownAppSchemes` table. An `https` URL opens only as a universal link
+2. The app's return URL from the `KnownAppSchemes` table. An `https` URL opens only as a universal link
    (`universalLinksOnly`), so it never lands in Safari.
 3. The swipe-back screen.
 
 System UI hosts (SpringBoard, Spotlight, SafariViewService, Shortcuts UI and
-compose extensions) skip step 1. Each bounce is recorded per bundle ID and
-shown in Settings › Return to Apps; the session log has a
-`return to <bundle id>: launched | url opened | launch refused` line.
+compose extensions) skip step 1. Nothing about it is in Settings: it works
+without setup. The session log has a
+`return to <bundle id>: launched | launch did not leave the app | launch refused | url opened | url failed | no return link` line.
 
 History and Home show the target app's name from its bundle ID
 (`AppNames`): the built-in table first, then a name looked up once on the App
@@ -599,7 +599,8 @@ Permissions can be taken back after onboarding (2026-09-30):
   shows the Microphone line unchecked in Finish setup and "Set up" on
   Settings. A keyboard tap that opens the app (`startFromKeyboard`) no longer
   opens a session that cannot record and sends the user back to the host
-  app: with no API key or no microphone it stays in VoiceiQ with a banner and,
+  app: with no speech model (no key and the on-device model not downloaded) or
+no microphone it stays in VoiceiQ with a banner and,
   for the microphone, the Keyboard & Permissions sheet (Settings button when
   denied; when not yet asked it asks). Start meeting does the same. The
   Action button's intent throws `ActionButtonRefusal` with the reason
@@ -755,7 +756,13 @@ VoiceiQ adds no row.
 - VoiceiQ's look: the return, go and send keys, the slide-to-type trail and
   the trackpad selection use VoiceiQ's accent (the Dictate pill's blue), and
   the keys have the 1 pt under-shadow of VoiceiQ's keycaps
-  (`0002-voiceiq-style.patch`).
+  (`0002-voiceiq-style.patch`). That accent is `VQ.Colors.accent`, the app's
+  and the waveform's blue (`KeyboardPalette.accentUIColor` reads
+  `VQ.Colors.accentUIColor`). Its dark value is light, so the return key's
+  glyph and the accent picker's chosen letter use `onAccent` (#0B1430 in
+  dark, 6.5:1) instead of white, which read 2.8:1; key colour themes keep
+  white (`0012-voiceiq-accent-ink.patch`). The Dictate pill's mark and an
+  active row button use `onAccent` too.
 - With Learn how I type off, keeping a suggestion holds the word for the
   session only; Hex would otherwise save it to its learned words
   (`0004-voiceiq-learning-opt-out.patch`).
@@ -851,7 +858,7 @@ keyboard that appears mid-dictation, after an app switch or after being
 hidden, shows the dictation so far instead of starting empty. There is no
 live text: the words arrive once the dictation is written. While the text
 is written the strip shows only a spinner with "Writing…". The time counts
-on its own 0.5 s timer.
+on its own 0.5 s timer. The keyboard's accent is `VQ.Colors.accent` throughout.
 The bars are plain shapes redrawn on a timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).
@@ -1003,7 +1010,7 @@ Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
 Dictionary and Auto-learned sections (auto-learned words come from edits to
 dictations on the Mac and in the keyboard),
-stars, swipe to delete, and CSV import and export from the ⋯ menu.
+a Prioritized label (touch and hold a word to set it), swipe to delete, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud
@@ -1118,14 +1125,14 @@ runs. Everything needs Full Access.
 | Pill | Keyboard status plus Dynamic Island |
 | AX and paste insertion | `textDocumentProxy.insertText` |
 | Paste last | Paste last |
-| AssemblyAI API key | Same, in Settings › API Key and the iOS Keychain. The key card shows an SF Symbol tile (`BrandTile`) |
+| AssemblyAI API key | Optional, in Settings › Speech model, under the on-device card while no key is stored; saving one shows the AssemblyAI consent sheet first. The key syncs with the Mac through iCloud Keychain (`KeychainStore`, access group `G8K3545FJ2.io.blue.voiceiq.keys`) and shows on the other device within about 15 seconds of arriving; a synced key is used only after consent on this device, a device-only Keychain marker. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
 | Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |
 | `[transcription] timing:` and `[session] timing` debug log lines | Same lines, in the app's debug log file |
 | Microphone picker | Microphone: Automatic, iPhone or Bluetooth (see the voice session section) |
 | History, retry, crash recovery, retention | Same. The detail shows Pipeline, the seconds from Stop to the text being ready (`DictationRecord.pipelineSeconds`, as on the Mac; absent for dictations synced from the Mac), the cost and one row per stage and model (stage, model, call count when above one, summed cost; `UsageLine.lines` over `UsageStore.records(forSession:)`), and Copy turns into "Copied" with a checkmark and a success haptic for 1.5 s |
-| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same |
+| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same, hidden from Settings while no AssemblyAI key is stored |
 | Advanced: Writing model | Same, plus the session log |
 | Language picker in Settings › Dictation | Same, in Settings › Dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |

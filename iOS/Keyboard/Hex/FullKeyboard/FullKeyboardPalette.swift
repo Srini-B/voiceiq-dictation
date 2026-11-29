@@ -113,6 +113,13 @@ struct FullKeyboardPalette: Equatable {
         colors?.actionFill ?? KeyboardPalette.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light))
     }
     var actionPressedFill: UIColor { colors?.actionPressedFill ?? actionFill.withAlphaComponent(0.78) }
+    /// VoiceiQ: the glyph or word on `actionFill`. Its accent is light in dark mode,
+    /// where white read 2.8:1, so that takes its `onAccent`; themes keep white.
+    var actionInk: UIColor {
+        colors == nil
+            ? KeyboardPalette.onAccentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light))
+            : .white
+    }
     /// A send, go or search key that's off while the field is empty: Apple's grey (191, 192, 197;
     /// 121 on dark, iOS 27.2).
     /// With a theme, a step lighter than its keys, so it stays one of them.

@@ -37,6 +37,19 @@ public final class MeetingStore: @unchecked Sendable {
     /// As on disk, for sync: `loadTranscript`'s ids for repeated turns are not saved until an edit.
     func loadStoredTranscript(id: MeetingID) throws -> [TranscriptSegment] { try load([TranscriptSegment].self, from: requiredFolder(id).appendingPathComponent("transcript.json")) }
     public func loadNotes(id: MeetingID) throws -> MeetingNotes { try load(MeetingNotes.self, from: requiredFolder(id).appendingPathComponent("notes.json")) }
+    /// Every meeting's notes in one pass over the folder, which `loadNotes` lists
+    /// again for each meeting. Stops early, with what it has, once its task is cancelled.
+    public func allNotes() -> [MeetingID: MeetingNotes] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        var notes: [MeetingID: MeetingNotes] = [:]
+        for url in urls {
+            if Task.isCancelled { break }
+            guard let uuid = UUID(uuidString: String(url.lastPathComponent.suffix(36))),
+                  let note = try? load(MeetingNotes.self, from: url.appendingPathComponent("notes.json")) else { continue }
+            notes[MeetingID(uuid: uuid)] = note
+        }
+        return notes
+    }
     public func save(meta: MeetingMeta) throws { try save(meta, id: meta.id, name: "meta.json") }
     public func save(transcript: [TranscriptSegment], id: MeetingID) throws { try save(transcript, id: id, name: "transcript.json") }
     public func save(notes: MeetingNotes, id: MeetingID) throws { try save(notes, id: id, name: "notes.json") }

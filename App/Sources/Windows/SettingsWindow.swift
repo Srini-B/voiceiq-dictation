@@ -317,7 +317,9 @@ struct PrivacyPane: View {
                 }
 
                 Section {
-                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time")
+                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time") {
+                        leaves($0, $1)
+                    }
                     leaves("Text around the cursor", "Sent with each dictation, so it fits the text already there")
                     leaves("Where you are typing", "App name, window title and browser page address, with each dictation")
                     leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by AssemblyAI")
@@ -382,6 +384,7 @@ struct AdvancedPane: View {
     @State private var apiKey = ""
     @State private var keyStatus: KeyStatus = KeychainStore.loadAPIKey() == nil ? .missing : .stored
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""
+    @State private var confirmingRemove = false
 
     enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
 
@@ -401,11 +404,15 @@ struct AdvancedPane: View {
             }
             .font(VoiceIQUI.TypeScale.body())
         }
-        // Key saved elsewhere (onboarding, dev-file migration) while this pane is
-        // open: refresh the badge — but never clobber in-flight feedback.
+        // Key saved elsewhere (onboarding, dev-file migration, another device
+        // through iCloud Keychain) while this pane is open: refresh the badge,
+        // but never clobber in-flight feedback unless the key is gone.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "apiKey", keyStatus == .missing || keyStatus == .stored {
-                keyStatus = KeychainStore.loadAPIKey() == nil ? .missing : .stored
+            guard note.object as? String == "apiKey", keyStatus != .validating else { return }
+            let stored = KeychainStore.loadAPIKey() != nil
+            let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
+            if remote || keyStatus == .missing || keyStatus == .stored {
+                keyStatus = stored ? .stored : .missing
             }
         }
     }
@@ -440,7 +447,12 @@ struct AdvancedPane: View {
                     Button("Save & Validate") { saveAndValidate() }
                         .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
                     if hasStoredKey {
-                        Button("Remove Key…", role: .destructive) { removeKey() }
+                        Button("Remove Key…", role: .destructive) { confirmingRemove = true }
+                            .confirmationDialog("Remove your AssemblyAI key?", isPresented: $confirmingRemove) {
+                                Button("Remove Key", role: .destructive) { removeKey() }
+                            } message: {
+                                Text("With iCloud Keychain on, it's removed from your iPhone and iPad too.")
+                            }
                     }
                     Spacer()
                     Link("Get a key from AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
@@ -448,10 +460,10 @@ struct AdvancedPane: View {
                         .foregroundStyle(VQ.Colors.accent)
                 }
             } header: {
-                Text("AssemblyAI API key")
+                Text("AssemblyAI key (optional)")
                     .font(VoiceIQUI.TypeScale.labelSmall())
             } footer: {
-                Text("Stored in your Mac's Keychain and only ever sent to AssemblyAI. A new account gets $50 of free credit; the writing step needs a small balance on top, since the free credit doesn't cover the LLM Gateway.")
+                Text("Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). Stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
             }
     }

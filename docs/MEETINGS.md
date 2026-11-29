@@ -687,20 +687,22 @@ since a redo then would write over the change.
 
 ## Play and Download
 
-Every meeting and dictation detail has Play and Download for its audio.
-A dictation has a Play icon in the Mac header and a Play button on iPhone. A
-meeting plays from its playback bar (below): on the Mac it sits under the header,
-above both the notes and the transcript, so it keeps playing in any layout. On
-iPhone it is in the Audio card. Download is in the Mac header and under the bar
-on iPhone. Both are unavailable when the audio is not on the device: a dictation
-synced from the other device or removed by audio retention, or a meeting still
-recording. On the Mac the buttons are disabled and a meeting's playback bar is hidden. On iPhone they are hidden
+Every meeting and dictation detail plays from the same playback bar
+(`MeetingPlaybackBar`, [below](#meeting-waveforms)) and has Download. On the
+Mac the bar sits under the header; on a meeting it is above both the notes and
+the transcript, so it keeps playing in any layout. On iPhone it is in the
+dictation's Recording section and the note's Audio section
+(`RecordingAudioControls.swift`). Download is in the Mac header
+(`RecordingAudioButtons.swift`) and under the bar on iPhone. Both are
+unavailable when the audio is not on the device: a dictation synced from the
+other device or removed by audio retention, or a meeting still recording. On
+the Mac the bar is hidden and Download is disabled. On iPhone both are hidden
 and a line says the audio isn't on this device. Redo transcript and notes is
 disabled the same way.
 
 `RecordedAudio` (VoiceIQCore, `Support/RecordedAudio.swift`) makes one AAC
-`.m4a` per recording in its folder's `playback/` folder and both buttons use
-it. Deleting the recording, or its audio by retention or "never keep audio",
+`.m4a` per recording in its folder's `playback/` folder, and the playback bar
+and Download both use it. Deleting the recording, or its audio by retention or "never keep audio",
 removes the copy too; copies 0.7.1 (75) left in the temporary folder are
 deleted at launch. A
 dictation is its `audio.caf`. A meeting is `mic.caf` and `system.caf` mixed
@@ -734,18 +736,23 @@ figures.
   waveform has no call side and draws the room both ways from the line.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,
-  2×, kept across meetings and launches; dictations always play at 1×). Click or drag on the waveform to seek. Bars to
+  2×, kept across recordings and launches). A dictation uses the same bar with
+  its waveform drawn one-sided: its bars stand on a baseline along the bottom,
+  read from `audio.caf` the way a meeting's mic track is read. A short
+  dictation has fewer 100 ms levels than bars, so each bar blends its two
+  nearest levels. Click or drag on the waveform to seek. Bars to
   the left of the playhead are ink and the rest faint. The waveform comes
   from `MeetingLoudness.read`, which takes each track's 100 ms levels
   (`TrackAudio`) with its transcription gain, so a quiet call side draws as tall
   as the mic, and maps them from −50 dBFS (flat) to −10 dBFS (full). Each bar is
   the root mean square of its stretch, so steady talk keeps its shape and a short turn in a long call still shows. An empty `system.caf`, as on iPhone, means
-  no call side. The last eight waveforms read are kept, so reopening a meeting
-  doesn't read its tracks again, and choosing another meeting stops a read in
-  progress. Seeking waits until the length is known. On iPhone, a drag scrubs
+  no call side. The last eight meeting waveforms read are kept, so reopening a
+  meeting doesn't read its tracks again; dictations read in milliseconds and
+  are not kept. Choosing another recording stops a read in progress. With
+  VoiceOver, swiping up or down on the waveform moves 15 seconds, or a tenth
+  of a recording shorter than 150 seconds, and never less than a second. Seeking waits until the length is known. On iPhone, a drag scrubs
   only once it has moved sideways, so a vertical swipe over the waveform still
   scrolls the note. `RecordingPlayer` pauses, resumes, seeks and sets the rate. On iPhone, an audio interruption (a call, Siri) leaves it paused, so Play resumes from the same place; pressed while the call still holds the audio, it stays paused.
-  Dictations still use its `toggle` (play or stop).
 
 ## The pill in screen shares
 

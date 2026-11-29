@@ -109,12 +109,12 @@ struct MeetingsPane: View {
             } label: {
                 Label(recording ? "Stop recording" : "Record", systemImage: recording ? "stop.fill" : "record.circle")
                     // White on the pale dark-mode accent read at 2.8:1; Stop
-                    // sits on the darker error fill so white stays readable.
+                    // sits on the record fill so white stays readable.
                     .foregroundStyle(recording ? Color.white : VQ.Colors.onAccent)
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
-            .tint(recording ? VoiceIQUI.Colors.errorFill : VQ.Colors.accent)
+            .tint(recording ? VQ.Colors.recordFill : VQ.Colors.accent)
             .buttonStyle(.borderedProminent)
             .padding(.horizontal, VQ.Spacing.page)
             .padding(.top, nextMeeting.next == nil ? VoiceIQUI.Spacing.l : VoiceIQUI.Spacing.s)
@@ -128,8 +128,8 @@ struct MeetingsPane: View {
                               systemImage: engine.micMuted ? "mic.slash.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    // `error`, not gRed: red text on its own tint read at 4.1:1 (Fable, M6).
-                    .tint(engine.micMuted ? VoiceIQUI.Colors.error : nil)
+                    // recordText: record red on its own wash read near 3:1 in light.
+                    .tint(engine.micMuted ? VQ.Colors.recordText : nil)
                     .help(engine.micMuted ? "Record your voice again" : "Stop recording your voice; the other side keeps recording")
                 }
                 .controlSize(.large)
@@ -372,7 +372,7 @@ struct MeetingsPane: View {
                 .help("Write the notes again with the speaker names you set")
             }
             // Play is the bar under the header.
-            RecordingAudioButtons(audio: audio, play: false) { exported = $0 }
+            RecordingAudioButtons(audio: audio) { exported = $0 }
                 .buttonStyle(CircleButtonStyle())
             // Icon-only when narrow, so the folder menu keeps its words.
             if wide {
@@ -682,7 +682,7 @@ struct ExportToast: View {
         .padding(.vertical, VoiceIQUI.Spacing.xs)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .vqFloatingShadow()
         .frame(maxWidth: 560)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: result) {

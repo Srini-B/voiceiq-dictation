@@ -169,7 +169,7 @@ private struct ShortcutIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(active ? Color.white : Color.primary)
+                .foregroundStyle(active ? KeyboardPalette.onAccent : Color.primary)
                 .frame(width: TypingBridge.buttonWidth, height: height)
                 .background(Capsule().fill(active ? KeyboardPalette.accent : KeyboardPalette.key))
                 .shadow(color: .black.opacity(active ? 0 : 0.28), radius: 0, y: 1)
@@ -197,7 +197,7 @@ private struct DictateButton: View {
                 if writing || starting {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(writing ? KeyboardPalette.accent : .white)
+                        .tint(writing ? KeyboardPalette.accent : KeyboardPalette.onAccent)
                 } else {
                     // VoiceiQ's mark listens; the waveform in front of its face says "speak".
                     // Four 2 pt bars: SF's waveform has 1 pt strokes that blur on the pill.
@@ -217,7 +217,7 @@ private struct DictateButton: View {
                     .environment(\.layoutDirection, .leftToRight)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(KeyboardPalette.onAccent)
             .frame(width: TypingBridge.buttonWidth, height: height)
             .background(Capsule().fill(writing ? Color(.secondarySystemFill) : KeyboardPalette.accent))
         }
@@ -262,7 +262,8 @@ private struct RecordingStrip: View {
                 PillButton(
                     systemImage: "stop.fill",
                     label: "Done",
-                    fill: VQ.Colors.record,
+                    // recordFill: a white glyph on record red read 3:1 in dark.
+                    fill: VQ.Colors.recordFill,
                     foreground: .white,
                     height: buttonHeight,
                     action: model.micTapped

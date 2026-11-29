@@ -237,7 +237,7 @@ private struct WelcomeScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 WaveformView(level: demoLevel, processing: false)
                     .frame(width: 200, height: 48)
-                    .background(Capsule().fill(VoiceIQUI.Colors.surface).shadow(color: .black.opacity(0.15), radius: 10, y: 2))
+                    .background(Capsule().fill(VoiceIQUI.Colors.surface).vqFloatingShadow())
                 demoText
                     .frame(width: 420, height: 48)
                 PrimaryButton(title: "Get started", action: onNext)
@@ -323,7 +323,7 @@ private struct APIKeyScreen: View {
     private var showingField: Bool { !storedKeyExists || replacing }
 
     var body: some View {
-        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Mac's Keychain and only ever sent to AssemblyAI.") {
+        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI.") {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
@@ -363,7 +363,7 @@ private struct APIKeyScreen: View {
                             .frame(maxWidth: 320)
                     }
                     if saveFailed {
-                        Text("Couldn't save to your Mac's Keychain — try again.")
+                        Text("Couldn't save to your Keychain — try again.")
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.error)
                     }
@@ -389,6 +389,13 @@ private struct APIKeyScreen: View {
                     }
                 }
             }
+        }
+        // A key that syncs in from the iPhone completes this step too.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if note.object as? String == "apiKey", !validating, key.isEmpty { storedKeyExists = KeychainStore.hasModelKey }
+        }
+        .onChange(of: key) { _, value in
+            if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
         }
     }
 
@@ -933,8 +940,9 @@ private struct HowToScreen: View {
                                detail: "Types the most recent dictation again wherever the cursor is.")
                 }
                 .padding(VoiceIQUI.Spacing.m)
+                // A card: a hairline ring, no shadow (docs/design/redesign-2026-11.md).
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).fill(VoiceIQUI.Colors.surface)
-                    .shadow(color: .black.opacity(0.1), radius: 12, y: 2))
+                    .overlay(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).strokeBorder(VQ.Colors.hairline, lineWidth: 1)))
                 PrimaryButton(title: "Got it", action: onNext)
             }
         }

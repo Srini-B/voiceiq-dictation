@@ -234,6 +234,8 @@ private struct DictationRow: View {
                         ShareLink(item: record.displayText)
                     }
                     Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+                        // The menu's ink2 tint would grey its icon; the system red, as its title.
+                        .tint(.red)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))
@@ -242,6 +244,8 @@ private struct DictationRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                // Menu icons in ink2, as the toolbar menus; Delete keeps its red.
+                .tint(Theme.Colors.inkSecondary)
                 .accessibilityLabel("Actions")
             }
             .padding(.top, 2)
@@ -365,7 +369,7 @@ private struct SetupCard: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     Button { open(.key) } label: {
-                        SetupLine(title: "API key", done: status.hasKey)
+                        SetupLine(title: "Speech model", done: status.hasKey)
                     }
                     Divider().padding(.leading, 52)
                     Button { open(.keyboard) } label: {

@@ -50,6 +50,7 @@ final class DictationController {
 
     init() {
         KeychainStore.migrateDevKeyFileIfPresent()
+        KeychainStore.followSyncedKey()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
         let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
@@ -106,7 +107,7 @@ final class DictationController {
         // grant) is reported through the menu bar, not by re-running the
         // wizard on every launch.
         guard !SettingsStore().hasCompletedOnboarding else { return false }
-        return !KeychainStore.hasModelKey
+        return !DictationRoute.isAvailable
             || !KeystrokeAccess.isReady
             || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
     }
@@ -309,7 +310,7 @@ final class DictationController {
             engineActive = true
             if !DictationRoute.isAvailable {
                 // New-user path: dictation can't work yet — say exactly where to go.
-                onStatusChange?("Add your API key in Settings → Advanced")
+                onStatusChange?(Self.noSpeechModelStatus)
                 onStatusItemState?(.attention)
             } else if !KeystrokeAccess.mayPost {
                 // The key and AX insertion work; ⌘V, Return and typing don't.
@@ -385,9 +386,15 @@ final class DictationController {
         } else if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             onStatusChange?("Allow microphone access in System Settings to dictate")
         } else {
-            onStatusChange?("Add your API key in Settings → Advanced")
+            onStatusChange?(Self.noSpeechModelStatus)
         }
         onStatusItemState?(.attention)
+    }
+
+    /// No key and no on-device model: the free model where the Mac can run it.
+    private static var noSpeechModelStatus: String {
+        LocalModelSupport.isAvailable ? "Download the free speech model in Settings → Dictation"
+                                      : "Add your AssemblyAI key in Settings → Advanced"
     }
 
     func applyHotkeySettings() {
@@ -1115,8 +1122,8 @@ final class DictationController {
         switch failure {
         case .network: return "Couldn't reach \(providerName) — saved to History"
         case .auth:
-            if !KeychainStore.hasModelKey { return "Add your API key in Settings — recording saved to History" }
-            return "API key isn't working — saved to History"
+            if !KeychainStore.hasModelKey { return "Download the speech model or add an AssemblyAI key in Settings — recording saved to History" }
+            return "AssemblyAI key isn't working — saved to History"
         case .modelAccess:
             return SettingsStore().writingModelOverride != nil
                 ? "That model isn't available to your key — check Settings → Advanced. Saved to History"

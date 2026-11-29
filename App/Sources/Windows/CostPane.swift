@@ -67,18 +67,13 @@ struct CostPane: View {
             // Its own row: beside the totals, four sources squeezed them
             // into "$0.01…". Hidden when AssemblyAI is the only one.
             if sources.count > 1 { HStack {
-                Picker("Source", selection: $source) {
-                    ForEach(sources) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .onChange(of: source) { _, _ in reload() }
+                SegmentSwitch(label: "Provider", selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
+                    .onChange(of: source) { _, _ in reload() }
                 Spacer()
             } }
             summary
             HStack(spacing: VoiceIQUI.Spacing.m) {
-                SegmentSwitch(selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
+                SegmentSwitch(label: "Period", selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
                     .onChange(of: period) { _, _ in reloadBreakdown() }
                 Spacer(minLength: 0)
                 Toggle("Detailed", isOn: $detailed)

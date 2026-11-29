@@ -43,16 +43,17 @@ struct UsageView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    if sources.count > 1 {
-                        Picker("Source", selection: $source) {
+                    if sources.count > 4 {
+                        // Five names don't fit one line on a phone.
+                        Picker("Provider", selection: $source) {
                             ForEach(sources) { Text($0.displayName).tag($0) }
                         }
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.menu)
+                        .tint(Theme.Colors.ink)
+                    } else if sources.count > 1 {
+                        SegmentSwitch(label: "Provider", selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
                     }
-                    Picker("Period", selection: $period) {
-                        ForEach(Period.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    SegmentSwitch(label: "Period", selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
                     Card {
                         Text(money(total))
                             .font(Theme.Fonts.numeric(40, weight: 250)).foregroundStyle(Theme.Colors.ink)

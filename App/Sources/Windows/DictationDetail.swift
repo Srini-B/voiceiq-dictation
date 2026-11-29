@@ -27,13 +27,20 @@ struct DictationDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            // The meeting page's player, under the header in the same place.
+            if audio.isAvailable {
+                MeetingPlaybackBar(audio: audio, style: .voiceIQ)
+                    .padding(.horizontal, VQ.Spacing.page)
+                    // Room for the capsule's shadow above the text.
+                    .padding(.bottom, VoiceIQUI.Spacing.s)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xl) {
                     Text(metaLine)
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight, grad: grad))
                         .foregroundStyle(VQ.Colors.muted)
                     if heard != nil {
-                        SegmentSwitch(selection: $showsHeard, options: [("Written", false), ("What you said", true)])
+                        SegmentSwitch(label: "Version", selection: $showsHeard, options: [("Written", false), ("What you said", true)])
                     }
                     Text(shownText)
                         .font(GTFont.flex(VQ.TypeScale.body.size + 1, weight: VQ.TypeScale.body.weight, grad: grad))

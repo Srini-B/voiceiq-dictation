@@ -4,8 +4,11 @@
 
 Your voice goes from your Mac directly to AssemblyAI
 (`streaming.assemblyai.com`, `api.assemblyai.com` and its LLM Gateway,
-`llm-gateway.assemblyai.com`), using your own API key. Dictation,
-meetings and screen context all use it by default, and VoiceiQ sends nothing
+`llm-gateway.assemblyai.com`), using your own API key, when you add one. With
+a key, dictation, meetings and screen context all use it by default; without
+one, dictation runs on the device and nothing goes to AssemblyAI. On the
+iPhone and iPad, VoiceiQ lists what AssemblyAI will receive and asks before
+it saves a key. VoiceiQ sends nothing
 to any other model service. You can instead transcribe dictations on your
 Mac, iPhone or iPad (Settings → Dictation → Speech, see
 [ON_DEVICE.md](ON_DEVICE.md)); meetings always go to AssemblyAI. For a dictation
@@ -108,7 +111,11 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    and answers. The questions and answers are kept in `chat.json` in the
    meeting's folder and deleted with the meeting.
 5. **Your API key**, only in the request header to AssemblyAI. It is stored in
-   the macOS Keychain, never in files or preferences. Requests to AssemblyAI
+   the Keychain, never in files or preferences. With iCloud Keychain on, the
+   key syncs between your Mac, iPhone and iPad through iCloud Keychain, which
+   Apple end-to-end encrypts; VoiceiQ has no server of its own. Removing it on
+   one device removes it on the others. The coding agent access key stays on
+   the Mac. Requests to AssemblyAI
    also carry a User-Agent naming the app version, the platform and its
    version, and "dev" on development builds ("VoiceiQ/0.8.0 (macOS 27.0)",
    "VoiceiQ/0.8.0 (iOS 27.1)"), nothing that identifies you or your device.
@@ -160,7 +167,7 @@ provider's terms. It is off by default; details in
 - Your dictionary as a file, to anyone but you. Individual terms and
   "heard as" spellings are sent as described above. The
   dictionary itself (words,
-  "heard as" spellings, stars, and when entries were added or deleted) is
+  "heard as" spellings, which words are prioritized, and when entries were added or deleted) is
   kept in your own iCloud account, in VoiceiQ's key-value storage, so the Mac
   and iPhone apps share it. Your custom writing rules are kept there too, for the
   same reason. The final text of each finished dictation, with

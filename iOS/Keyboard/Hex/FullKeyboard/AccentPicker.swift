@@ -498,7 +498,7 @@ final class AccentCalloutView: UIView {
             }
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: optionFontSize, weight: isSelected ? .medium : .regular),
-                .foregroundColor: isSelected ? UIColor.white : palette.textBase,
+                .foregroundColor: isSelected ? palette.actionInk : palette.textBase,
             ]
             let size = (option as NSString).size(withAttributes: attributes)
             (option as NSString).draw(

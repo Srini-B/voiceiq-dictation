@@ -198,9 +198,11 @@ struct LocalModelRow: View {
 public struct LocalModelFooter: View {
     private let localEnabled: Bool
     @ObservedObject private var store: LocalModelStore
+    private let hasKey: Bool
 
-    public init(localEnabled: Bool, selection: LocalSpeechModel) {
+    public init(localEnabled: Bool, selection: LocalSpeechModel, hasKey: Bool) {
         self.localEnabled = localEnabled
+        self.hasKey = hasKey
         _store = ObservedObject(wrappedValue: .store(for: selection))
     }
 
@@ -208,8 +210,10 @@ public struct LocalModelFooter: View {
         if localEnabled {
             if store.state == .ready {
                 Text(Self.firstRunNote)
-            } else {
+            } else if hasKey {
                 Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
+            } else {
+                Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
             }
         }
     }
@@ -223,26 +227,36 @@ public struct LocalModelFooter: View {
 
 /// The privacy "Audio" row on both platforms. It follows the on-device
 /// setting, the selected model, and that model's download state, so it never
-/// claims audio stays local while the model is missing.
+/// claims audio stays local while the model is missing. Each app lays the
+/// row out from its label and value; the default is a `LabeledContent`.
 @MainActor
-public struct LocalAudioPrivacyRow: View {
+public struct LocalAudioPrivacyRow<Row: View>: View {
     private let provider: String
     private let cloudDescription: String
+    private let row: (_ label: String, _ value: String) -> Row
     @State private var localEnabled = SettingsStore().localTranscriptionEnabled
     @State private var model = SettingsStore().localSpeechModel
+    @State private var hasKey = KeychainStore.hasModelKey
 
     /// `provider` names the cloud provider; `cloudDescription` is the row's
     /// text while on-device transcription is off.
-    public init(provider: String, cloudDescription: String) {
+    public init(provider: String, cloudDescription: String,
+                @ViewBuilder row: @escaping (_ label: String, _ value: String) -> Row) {
         self.provider = provider
         self.cloudDescription = cloudDescription
+        self.row = row
     }
 
     public var body: some View {
-        Content(store: .store(for: model), localEnabled: localEnabled, provider: provider, cloudDescription: cloudDescription)
+        Content(store: .store(for: model), localEnabled: localEnabled, hasKey: hasKey, provider: provider,
+                cloudDescription: cloudDescription, row: row)
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
                 switch note.object as? String {
-                case "transcriptionSource": localEnabled = SettingsStore().localTranscriptionEnabled
+                case "transcriptionSource":
+                    localEnabled = SettingsStore().localTranscriptionEnabled
+                case KeychainStore.Secret.assemblyAI.settingKey:
+                    localEnabled = SettingsStore().localTranscriptionEnabled
+                    hasKey = KeychainStore.hasModelKey
                 case "onDeviceSpeechModel": model = SettingsStore().localSpeechModel
                 default: break
                 }
@@ -252,19 +266,31 @@ public struct LocalAudioPrivacyRow: View {
     private struct Content: View {
         @ObservedObject var store: LocalModelStore
         let localEnabled: Bool
+        let hasKey: Bool
         let provider: String
         let cloudDescription: String
+        let row: (String, String) -> Row
 
-        var body: some View {
-            LabeledContent("Audio") { Text(value) }
-        }
+        var body: some View { row("Audio", value) }
 
         private var value: String {
             let name = store.displayName
             guard localEnabled else { return cloudDescription }
+            // Without a key nothing can go to the provider.
+            guard hasKey else {
+                return store.state == .ready ? "Transcribed on device by \(name); never sent" : "Never sent; download \(name) to dictate"
+            }
             return store.state == .ready
                 ? "Transcribed on device by \(name); sent to \(provider) only if that fails"
                 : "\(name) unavailable, so sent to \(provider)"
+        }
+    }
+}
+
+extension LocalAudioPrivacyRow where Row == LabeledContent<Text, Text> {
+    public init(provider: String, cloudDescription: String) {
+        self.init(provider: provider, cloudDescription: cloudDescription) { label, value in
+            LabeledContent(label) { Text(value) }
         }
     }
 }
