@@ -237,9 +237,7 @@ private struct WelcomeScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 // The pill as it dictates: the meeting waveform's bars, one-sided.
                 DictationWave(level: demoLevel)
-                    // Bars stand on a baseline, so lift it: speech then sits mid-capsule, not low.
-                    .padding(.bottom, 8)
-                    .frame(width: 104, height: 36)
+                    .frame(width: 104, height: 32)
                     .padding(.horizontal, VoiceIQUI.Spacing.m)
                     .frame(height: 48)
                     .background(Capsule().fill(VoiceIQUI.Colors.surface).shadow(color: .black.opacity(0.15), radius: 10, y: 2))
