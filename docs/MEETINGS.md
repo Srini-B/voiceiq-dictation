@@ -689,8 +689,10 @@ since a redo then would write over the change.
   recording takes its length from the longer of `mic.caf` and `system.caf`,
   since only Stop records it. A failed meeting that builds before 0.8.0
   recovered with a length of 0 ("0 s") gets the same repair at the next
-  launch. A done one does not yet: saved before sync's first fetch, the
-  repair would count as an edit here and win over another device's edit.
+  launch. A done one is repaired once meeting sync's first fetch of the
+  launch has finished (or at launch when sync is off), and the new length
+  syncs: repaired before the fetch, it would count as an edit here and win
+  over another device's newer edit.
 - `MeetingEngine.processing` maps each meeting being processed to its step
   (`.transcribing` or `.summarizing`). The Mac header shows a spinner with
   "Transcribing" or "Making notes" while old notes stay on screen; iOS shows

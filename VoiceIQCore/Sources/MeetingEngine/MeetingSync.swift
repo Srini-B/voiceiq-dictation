@@ -34,6 +34,8 @@ public actor MeetingSync {
     private var fetchStarted: Date?
     /// The current fetch could not read the zone, so it may have missed deletes.
     private var zoneFetchFailed = false
+    /// `MeetingStore.measureDoneMeetings` has run in this process.
+    private var measured = false
 
     private init() {}
 
@@ -42,9 +44,12 @@ public actor MeetingSync {
     }
 
     public func start() {
-        guard observers.isEmpty, !CloudSync.isDisabledForTests else { return }
+        guard observers.isEmpty else { return }
+        // Without sync no other device's edit can be overwritten.
+        guard !CloudSync.isDisabledForTests else { Task { await measureDoneMeetings() }; return }
         guard HistorySync.hasContainerEntitlement else {
             Log.meeting.info("meeting sync: no iCloud container entitlement, meetings stay on this device")
+            Task { await measureDoneMeetings() }
             return
         }
         observers = [
@@ -136,6 +141,12 @@ public actor MeetingSync {
     private func onMain<T: Sendable>(_ body: @MainActor @Sendable (MeetingStore) -> T) async -> T {
         let store = store
         return await MainActor.run { body(store) }
+    }
+
+    private func measureDoneMeetings() async {
+        guard !measured else { return }
+        measured = true
+        await onMain { $0.measureDoneMeetings() }
     }
 
     private static func recordID(_ id: MeetingID) -> CKRecord.ID {
@@ -258,6 +269,7 @@ extension MeetingSync: CKSyncEngineDelegate {
                 fetchStarted = nil
                 let released = await onMain { $0.releaseHeld(before: started) }
                 syncEngine.state.add(pendingRecordZoneChanges: released.map { .saveRecord(Self.recordID($0)) })
+                await measureDoneMeetings()
             }
             // After every fetch, pushed or asked for, on the Mac as on the iPhone.
             await retryFailedImports()
