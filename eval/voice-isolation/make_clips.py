@@ -44,10 +44,9 @@ BABBLE_VOICES = ["Fred", "Tessa", "Rishi", "Fiona"]
 
 def say(text: str, voice: str, tmp: Path) -> np.ndarray:
     out = tmp / f"{abs(hash((text, voice)))}.wav"
-    try:
-        subprocess.run(["say", "-v", voice, "--data-format=LEI16@16000", "-o", str(out), text], check=True)
-    except subprocess.CalledProcessError:
-        subprocess.run(["say", "--data-format=LEI16@16000", "-o", str(out), text], check=True)
+    # A missing voice would silently become the default one, and the babble
+    # one voice repeated: stop instead.
+    subprocess.run(["say", "-v", voice, "--data-format=LEI16@16000", "-o", str(out), text], check=True)
     audio, rate = sf.read(out, dtype="float32")
     assert rate == RATE
     return audio if audio.ndim == 1 else audio.mean(axis=1)
