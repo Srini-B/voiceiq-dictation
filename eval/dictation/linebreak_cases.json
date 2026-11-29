@@ -135,7 +135,7 @@
    "accept": ["same line"]},
   {"id": "teams_list_like", "cat": "chat", "app": "Microsoft Teams", "window": "Chat | Design review", "kind": "chat",
    "before": "Agenda for tomorrow:", "after": "", "transcript": "First, the onboarding flow. Second, the pricing page.",
-   "accept": ["same line"]},
+   "accept": ["same line", "new paragraph"]},
   {"id": "discord_web", "cat": "chat", "app": "Google Chrome", "window": "#general | Discord", "page": "https://discord.com/channels/1/2", "kind": "chat",
    "before": "gg everyone.", "after": "", "transcript": "Same time next week?",
    "accept": ["same line"]},

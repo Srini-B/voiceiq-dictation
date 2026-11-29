@@ -259,7 +259,7 @@ final class DeliveryRouteTests: XCTestCase {
     /// end of a finished line, a greeting, a sign-off line, a title or a
     /// list's entry, and nowhere without one. In a chat, a code editor, a one-line field, mid-sentence or
     /// mid-line the text goes on the same line, and without a readable field
-    /// it goes in without the break.
+    /// it goes in without the break. A chat keeps the layout's own breaks.
     func testAWrittenTextStartsANewLineOnlyWhereTheFieldTakesIt() {
         func fit(_ before: String, _ text: String, after: String = "", _ kind: FieldKind? = .document) -> String {
             SurroundingText(before: before, after: after, kind: kind).fitted(text)
@@ -271,7 +271,9 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck.", nil), " Thanks for the deck.")
         XCTAssertEqual(fit("Please call", "Alice tomorrow."), " Alice tomorrow.")
         XCTAssertEqual(fit("Vendor call", "they can deliver by March."), " they can deliver by March.")
-        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), " - Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), "\n- Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .code), " - Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .singleLine), " - Eggs")
         XCTAssertEqual(fit("Agenda:", "\n\nBudget review"), "\n\nBudget review")
         XCTAssertEqual(fit("Vendor call", "\nThey can deliver by March."), "\nThey can deliver by March.")
         XCTAssertEqual(fit("Packing\nPassport\nCharger", "\n\nSunscreen"), "\nSunscreen")

@@ -680,7 +680,7 @@ final class AppModel: ObservableObject {
     private func copyWaitingResult() {
         guard let delivery = store.snapshot.delivery, delivery.isPending(handledID: store.insertedDeliveryID) else { return }
         store.insertedDeliveryID = delivery.id
-        UIPasteboard.general.string = delivery.text
+        UIPasteboard.general.string = LineStart.dropped(from: delivery.text)
         DispatchQueue.main.async { [store, session] in
             store.appPasteboardChangeCount = UIPasteboard.general.changeCount
             session.resultSettled()
