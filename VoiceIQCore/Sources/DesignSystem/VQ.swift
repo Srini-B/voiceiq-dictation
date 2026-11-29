@@ -1,3 +1,5 @@
+// Also compiled into the iPhone keyboard extension (project.yml), which links
+// only VoiceIQBridge: import only SwiftUI, UIKit or AppKit here.
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
