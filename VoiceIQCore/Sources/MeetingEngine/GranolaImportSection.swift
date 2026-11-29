@@ -91,7 +91,7 @@ public struct GranolaImportSection<Header: View>: View {
         }
     }
 
-    private static let keptNote = "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ."
+    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ." }
 
     private func meetings(_ count: Int) -> String { count == 1 ? "1 meeting" : "\(count) meetings" }
 
@@ -137,6 +137,7 @@ public struct GranolaImportSection<Header: View>: View {
                         Text("Nothing changed in Granola since the last import, or only what you've changed here")
                             .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(skipped) { skip in
                     VStack(alignment: .leading, spacing: 2) {
@@ -144,6 +145,7 @@ public struct GranolaImportSection<Header: View>: View {
                         Text((skip.title == nil ? "" : "\(skip.place) · ") + skip.reason)
                             .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }

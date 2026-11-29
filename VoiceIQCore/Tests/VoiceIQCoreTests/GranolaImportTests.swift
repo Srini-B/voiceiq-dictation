@@ -251,6 +251,7 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(plan.unchanged.map(\.id), old.meetings.map(\.id))
     }
 
+    @MainActor
     func testDeletedImportIDsSurviveTheTripThroughICloud() {
         let ids: Set<String> = [planning.uuid.uuidString, hiring.uuid.uuidString]
         XCTAssertEqual(MeetingFolderSync.decodeIDs(MeetingFolderSync.encodeIDs(ids)), ids)
