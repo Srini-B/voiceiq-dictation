@@ -84,7 +84,8 @@ struct WaveformView: View {
 }
 
 /// Dictation's live waveform on the pill: the mic level every 100 ms, as the
-/// meeting waveform samples, drawn one-sided (`OneSidedLiveWaveform`).
+/// meeting waveform samples, drawn one-sided (`OneSidedLiveWaveform`, which
+/// also handles Reduce Motion and VoiceOver).
 struct DictationWave: View {
     let level: LevelSource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -95,18 +96,11 @@ struct DictationWave: View {
             // Restarted when Reduce Motion changes: the loop keeps the value it began with.
             .task(id: reduceMotion) {
                 while !Task.isCancelled {
-                    let latest = level.value
-                    // Reduce Motion stops the scroll: every bar stands at the latest level,
-                    // updated twice a second rather than ten times.
-                    if reduceMotion {
-                        history = Array(repeating: latest, count: 30)
-                    } else {
-                        history.append(latest)
-                        if history.count > 30 { history.removeFirst(history.count - 30) }
-                    }
+                    history.append(level.value)
+                    if history.count > 30 { history.removeFirst(history.count - 30) }
+                    // Under Reduce Motion every bar shows the latest level, so update it calmly.
                     try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 100))
                 }
             }
-            .accessibilityHidden(true)
     }
 }
