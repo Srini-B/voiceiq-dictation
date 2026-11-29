@@ -95,7 +95,7 @@ struct PillView: View {
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                     DictationWave(level: model.level)
-                        .frame(width: 80, height: 28)
+                        .frame(width: 104, height: 32)
                     if expanded && locked {
                         HStack(spacing: VQ.Spacing.xs) {
                             cancelButton

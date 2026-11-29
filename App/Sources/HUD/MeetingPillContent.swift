@@ -163,7 +163,7 @@ struct MeetingRecordingContent: View {
             let level = levels() ?? (0, 0)
             return (you: level.mic.map { MeetingLoudness.live(rms: $0) }, call: MeetingLoudness.live(rms: level.call))
         }
-        .frame(width: 96, height: 28)
+        .frame(width: 104, height: 32)
         if expanded { controls } else if micMuted {
             // Not colour alone: grey dots on your side read much like a quiet mic.
             Image(systemName: "mic.slash.fill")
