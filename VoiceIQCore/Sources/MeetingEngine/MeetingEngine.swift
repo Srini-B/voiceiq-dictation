@@ -216,13 +216,15 @@ import VoiceIQSpeech
     /// keeps waiting (`waitsForService`) and goes again on its own.
     ///
     /// Only Stop records a meeting's length, so a cut-off recording takes its
-    /// tracks' length. So does one that builds before 0.8.0 recovered with a
-    /// length of 0, listed as "0 s".
+    /// tracks' length. So does a failed one that builds before 0.8.0
+    /// recovered with a length of 0, listed as "0 s". A done one waits: saved
+    /// here before sync's first fetch, the repair would count as an edit and
+    /// win over another device's newer edit to that meeting.
     private func failInterruptedRecordings() {
         for var meta in store.list() {
             let interrupted = meta.status == .recording || meta.status == .transcribing || meta.status == .summarizing
             var measured = false
-            if meta.durationSeconds == 0, meta.importedFrom == nil, let length = trackLength(meta), length > 0 {
+            if meta.durationSeconds == 0, meta.importedFrom == nil, meta.status != .done, let length = trackLength(meta), length > 0 {
                 meta.durationSeconds = length
                 // The old recovery set the end from a length of 0.
                 if meta.endedAt == meta.startedAt { meta.endedAt = nil }
