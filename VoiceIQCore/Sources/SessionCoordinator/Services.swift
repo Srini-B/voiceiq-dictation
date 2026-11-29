@@ -44,6 +44,10 @@ public struct TranscriptionResult: Equatable, Sendable {
     public var rawTranscript: String
     /// The text that is inserted.
     public var cleanedTranscript: String
+    /// Where the writing model starts the text relative to the text before
+    /// the cursor. Only the insert carries it (`inserted`); History and
+    /// Paste last keep the text alone.
+    public var lineStart: LineStart = .sameLine
     public var modelID: String
     /// A short note for the pill when the text went in without the writing
     /// rules, such as when the writing model refused for lack of balance.
@@ -55,6 +59,11 @@ public struct TranscriptionResult: Equatable, Sendable {
         self.modelID = modelID
         self.notice = notice
     }
+
+    /// The text for the insert: the line breaks that ask for its start
+    /// (`LineStart`), then the text. The insert makes them only where the
+    /// field takes them (`SurroundingText.fitted`).
+    public var inserted: String { lineStart.prefix + cleanedTranscript }
 }
 
 public enum TranscriptionError: Error, Equatable, Sendable {

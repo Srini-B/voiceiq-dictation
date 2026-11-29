@@ -1,4 +1,5 @@
 import Foundation
+import VoiceIQBridge
 
 /// Models and hosts. The writing model can be pinned in Settings → Advanced.
 public struct AssemblyAIConfig: Sendable, Equatable {
@@ -43,23 +44,24 @@ public actor AssemblyAIClient {
     // MARK: - LLM Gateway
 
     /// Writes a dictation: `prompt` carries the writing rules and the
-    /// transcript, and the model answers `{"text": ...}`. Returns the text,
-    /// or "" when the transcript held no speech.
-    public func write(prompt: String, model: String, deadline: TimeInterval) async throws -> String {
+    /// transcript, and the model answers `{"text": ..., "start": ...}`.
+    /// Returns the text, or "" when the transcript held no speech, and where
+    /// it starts relative to the text before the cursor.
+    public func write(prompt: String, model: String, deadline: TimeInterval) async throws -> (text: String, start: LineStart) {
         let reply = try await complete(
             messages: [["role": "user", "content": prompt]], model: model,
             schema: ("dictation", PromptV1.dictationSchema), deadline: deadline, stage: .cleanup)
-        guard let text = PromptV1.dictationText(fromJSON: reply) else {
+        guard let (text, start) = PromptV1.dictationAnswer(fromJSON: reply) else {
             Log.transcription.warning("dictation reply was not the JSON answer")
             throw TranscriptionError.network("malformed_answer")
         }
-        if text.contains(PromptV1.noSpeechToken) { return "" }
+        if text.contains(PromptV1.noSpeechToken) { return ("", .sameLine) }
         // A blank answer without the no-speech token is a writer failure, not
         // silence: the transcript goes in tidied instead.
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TranscriptionError.network("blank_answer")
         }
-        return text
+        return (text, start)
     }
 
     /// A conversation: `system`, then alternating user and assistant turns,

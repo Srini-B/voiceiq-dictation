@@ -9,6 +9,11 @@ import VoiceIQBridge
 // With {"output": "..."} instead, it prints the writer's answer after the
 // app's own post-processing (the echo guard, given "before" and "transcript",
 // and EmailLayout), as AssemblyAITranscriptionService does.
+// With {"reply": "..."}, the model's whole reply, it prints a JSON object:
+// "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
+// the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
+// "before" and "after" in a field of "kind" (SurroundingText.fitted), and
+// "field", the field's text afterwards.
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -23,13 +28,34 @@ struct Spec: Decodable {
     var after: String?
     var transcript: String?
     var output: String?
+    var reply: String?
+    var kind: String?
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
-if let output = spec.output {
+func postProcessed(_ output: String) -> String {
     let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "", transcript: spec.transcript ?? "")
-    print(EmailLayout.apply(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
-                            customRules: spec.customRules ?? ""), terminator: "")
+    let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                      before: spec.before ?? "")
+    let numbered = ValidationGate.restoringListNumber(continued,
+                                                      before: spec.before ?? "", transcript: spec.transcript ?? "")
+    return EmailLayout.apply(numbered, customRules: spec.customRules ?? "")
+}
+if let output = spec.output {
+    print(postProcessed(output), terminator: "")
+    exit(0)
+}
+if let reply = spec.reply {
+    let answer = PromptV1.dictationAnswer(fromJSON: reply)
+    let text = answer.map { postProcessed($0.text) } ?? ""
+    let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
+                                            transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
+    let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
+                                 kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
+    let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)
+    let result = ["text": text, "start": start.rawValue, "inserted": inserted,
+                  "field": around.before + inserted + around.after, "parsed": answer == nil ? "no" : "yes"]
+    print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self), terminator: "")
     exit(0)
 }
 let surrounding = (spec.before != nil || spec.after != nil)

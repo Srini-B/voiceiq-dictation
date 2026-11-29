@@ -126,22 +126,22 @@ extension AssemblyAIClient {
         }
     }
 
-    private enum Attempt: Sendable {
-        case first(Result<String, Error>)
-        case retry(Result<String, Error>)
+    private enum Attempt<Answer: Sendable>: Sendable {
+        case first(Result<Answer, Error>)
+        case retry(Result<Answer, Error>)
         case retryDue
     }
 
     /// Runs `first`; starts `retry` once `retryAfter` passes without an answer,
     /// or as soon as `first` fails with a connection error. Returns the first
     /// success. When every started attempt fails, throws the last error.
-    static func firstSuccess(
+    static func firstSuccess<Answer: Sendable>(
         retryAfter: TimeInterval,
-        first: @escaping @Sendable () async throws -> String,
-        retry: @escaping @Sendable () async throws -> String
-    ) async throws -> String {
+        first: @escaping @Sendable () async throws -> Answer,
+        retry: @escaping @Sendable () async throws -> Answer
+    ) async throws -> Answer {
         try Task.checkCancellation()
-        return try await withThrowingTaskGroup(of: Attempt.self) { group in
+        return try await withThrowingTaskGroup(of: Attempt<Answer>.self) { group in
             group.addTask { .first(await outcome(first)) }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(retryAfter * 1_000_000_000))
@@ -189,7 +189,7 @@ extension AssemblyAIClient {
         }
     }
 
-    private static func outcome(_ body: @Sendable () async throws -> String) async -> Result<String, Error> {
+    private static func outcome<Answer: Sendable>(_ body: @Sendable () async throws -> Answer) async -> Result<Answer, Error> {
         do { return .success(try await body()) } catch { return .failure(error) }
     }
 }
