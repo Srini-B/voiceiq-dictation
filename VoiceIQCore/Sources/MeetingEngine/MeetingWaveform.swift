@@ -182,6 +182,9 @@ public struct LiveMeetingWaveform: View {
             }
         }
         .frame(height: 56)
+        // The whole row is the VoiceOver element: the one-track waveform's
+        // shapes span only its nub row, which made a 3 pt focus target.
+        .contentShape(.accessibility, Rectangle())
         // Restarted when Reduce Motion changes: the loop keeps the value it began with.
         .task(id: reduceMotion) {
             while !Task.isCancelled {
