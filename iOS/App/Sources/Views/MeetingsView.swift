@@ -172,7 +172,7 @@ struct MeetingsView: View {
             // typed, suggested and seen on screen.
             var words = [rowTitle(meta), rowSource(meta) ?? ""] + meta.knownNames(notes)
             if let notes {
-                words += [notes.summary] + notes.decisions + notes.notes + notes.actions.map(\.text)
+                words += [notes.summary] + notes.decisions + notes.notes + notes.actions.flatMap { [$0.text, $0.owner ?? "", $0.deadline ?? ""] }
                 words += (notes.sections ?? []).flatMap { [$0.title] + $0.items }
             }
             return (meta.id, words.joined(separator: "\n"))
