@@ -380,7 +380,28 @@ struct DurationChip: View {
     }
 }
 
-/// The Talk key: a blue rounded square with the waveform mark. While a note
+/// VoiceiQ's talk mark, as on the keyboard's Dictate button: a short waveform
+/// in front of the VoiceiQ face. `TalkMark` is the keyboard's `DictateMark`
+/// made from `BrandMark` the same way, at 28 pt.
+struct TalkMark: View {
+    var height: CGFloat
+
+    var body: some View {
+        HStack(spacing: (height * 0.15).rounded()) {
+            HStack(alignment: .center, spacing: max(1.5, height * 0.075)) {
+                ForEach([0.4, 0.8, 0.55, 0.3], id: \.self) { share in
+                    Capsule().frame(width: max(2, (height * 0.1).rounded()), height: (height * share).rounded())
+                }
+            }
+            Image("TalkMark").resizable().scaledToFit().frame(height: height)
+        }
+        // The face looks left in every language, so the waveform stays in front of it.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The Talk key: a blue rounded square with the talk mark. While a note
 /// records it turns red with a stop square.
 struct TalkKey: View {
     let recording: Bool
@@ -394,7 +415,7 @@ struct TalkKey: View {
                 if recording {
                     RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white).frame(width: 18, height: 18)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.Colors.onAccent)
+                    TalkMark(height: 26).foregroundStyle(Theme.Colors.onAccent)
                 }
             }
             .frame(width: 60, height: 60)

@@ -203,7 +203,7 @@ struct GuideInstruction: View {
     }
 }
 
-/// VoiceiQ's Talk key: a blue rounded square with the waveform, red with a
+/// VoiceiQ's Talk key: a blue rounded square with the talk mark, red with a
 /// stop square while it records.
 struct TalkKeyGlyph: View {
     var size: CGFloat = 44
@@ -217,7 +217,7 @@ struct TalkKeyGlyph: View {
                 if recording {
                     RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: size * 0.26, height: size * 0.26)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
+                    TalkMark(height: (size * 0.45).rounded()).foregroundStyle(.white)
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: recording)

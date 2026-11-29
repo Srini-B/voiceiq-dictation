@@ -27,8 +27,9 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 - **VoiceiQ's own identity:**
   - Google Sans Flex, with light weights (300–350) for large titles;
   - the brand blue as the only accent;
-  - the Talk key, a blue rounded square with the waveform mark that turns red
-    while recording;
+  - the Talk key, a blue rounded square with the talk mark (a short waveform
+    in front of the VoiceiQ face, as on the keyboard's Dictate button) that
+    turns red while recording;
   - its own wording: "Written / What you said" and "Search what you said".
 
 ## Colour

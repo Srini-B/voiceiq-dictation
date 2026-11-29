@@ -35,3 +35,10 @@ Closes the items the November redesign (#151–#158, #177) left open.
     track, which nearly matched the grouped page.
 - The merged `redesign-all` branch was deleted from the remote; the
   `redesign-*` branches were already gone.
+- **Talk mark (cyron's feedback).** The Talk key on Home and Notes, and the
+  drawn Talk key in the keyboard guides and intro slides, show the keyboard
+  Dictate button's mark (a short waveform in front of the VoiceiQ face)
+  instead of the plain SF waveform. `TalkMark` in the app's asset catalogue
+  is made from `BrandMark` with the same ImageMagick steps as the keyboard's
+  `DictateMark` (brightness to alpha, trim), at 28 pt. The Mac shows no plain
+  blue waveform mark outside the pill, which another change owns.
