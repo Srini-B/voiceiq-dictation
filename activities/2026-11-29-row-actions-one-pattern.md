@@ -15,7 +15,7 @@ menu on Mac.
   Deleting a note still asks first, as on the Mac, since it removes the only
   copy of the audio: its swipe has no full-swipe delete and opens the alert.
   Swipe fills use the light accent in both appearances (white on the dark
-  accent read 2.8:1); Rename uses the system grey. So that no action is
+  accent read 2.8:1); Rename uses a dark grey. So that no action is
   swipe-only, a note's page now has Rename… and Delete… in its More menu and
   a dictation's page has a Delete button.
 - Mac. `RowMoreMenu` / `.rowActions` (App/Sources/DesignSystem/Components.swift):

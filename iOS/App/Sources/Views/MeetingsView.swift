@@ -221,6 +221,7 @@ struct MeetingsView: View {
                 // A redo running now would write over the new title.
                 if !model.meetings.isBusy(meta.id) {
                     Button("Rename", systemImage: "pencil") { titleDraft = rowTitle(meta); renaming = meta }
+                        .tint(Theme.Colors.swipeNeutral)
                 }
             }
             // Not onDelete: Apple documents that a custom swipe takes away its swipe

@@ -26,6 +26,9 @@ enum Theme {
         /// A swipe action's fill under the system's white label: the light
         /// accent in both appearances, since white on the dark accent reads 2.8:1.
         static let swipeAccent = VQ.Colors.dynamic(light: 0x2252BC, dark: 0x2252BC)
+        /// A secondary swipe action's fill: without a tint it takes the list's
+        /// accent, which in dark mode is the pale blue white can't be read on.
+        static let swipeNeutral = VQ.Colors.dynamic(light: 0x3D414B, dark: 0x3D414B)
         /// Recording state only.
         static let recording = VQ.Colors.record
         static let success = VQ.Colors.success
