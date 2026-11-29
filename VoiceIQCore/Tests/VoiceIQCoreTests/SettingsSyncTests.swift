@@ -29,7 +29,8 @@ final class SettingsSyncTests: XCTestCase {
     /// writes still reach iCloud here, the worst case.
     private func sync(_ device: inout Device, at seconds: TimeInterval, seesCloud: Bool = true) {
         let plan = SettingsSyncPlan.make(current: device.settings, ledger: device.ledger, remote: seesCloud ? cloud : [:],
-                                         now: Date(timeIntervalSince1970: seconds), existingInstall: device.existingInstall)
+                                         now: Date(timeIntervalSince1970: seconds), existingInstall: device.existingInstall,
+                                         cloudSeen: seesCloud)
         device.ledger = plan.ledger
         for (key, value) in plan.apply { device.settings[key] = value }
         cloud.merge(plan.upload) { $1 }
@@ -137,6 +138,20 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(mac.value("dictationLanguage"), .string("ta"))
     }
 
+    /// An install updating before iCloud's first download does not upload its
+    /// old settings over a newer change iCloud holds, which a reinstall of
+    /// the other device would then lose.
+    func testAnUpdateBeforeICloudsFirstDownloadKeepsNewerValuesInICloud() {
+        var mac = Device(), phone = Device(["dictationLanguage": .string("en")], existingInstall: true)
+        sync(&mac, at: 1)
+        mac.settings["dictationLanguage"] = .string("hi")
+        sync(&mac, at: 2)
+        sync(&phone, at: 3, seesCloud: false)
+        XCTAssertEqual(cloud["dictationLanguage"]?.value, .string("hi"))
+        sync(&phone, at: 4)
+        XCTAssertEqual(phone.value("dictationLanguage"), .string("hi"))
+    }
+
     /// A setting this device does not share (agent access, the microphone,
     /// where dictation is sent) is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {
@@ -152,7 +167,8 @@ final class SettingsSyncTests: XCTestCase {
         let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9)),
                       "transcriptionSource": SyncedSetting(value: .string("gemini"), updatedAt: Date(timeIntervalSince1970: 9))]
         let current = Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, SyncedValue?.none) })
-        let plan = SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date(), existingInstall: false)
+        let plan = SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date(), existingInstall: false,
+                                         cloudSeen: true)
         XCTAssertTrue(plan.apply.isEmpty)
         XCTAssertTrue(plan.ledger.isEmpty)
     }

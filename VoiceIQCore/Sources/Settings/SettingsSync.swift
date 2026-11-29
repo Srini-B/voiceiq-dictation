@@ -133,6 +133,8 @@ struct SettingsSyncPlan: Equatable {
     ///   - ledger: the record of the last reconcile; nil before the first.
     ///   - remote: what iCloud holds; empty before its first download.
     ///   - existingInstall: onboarding was finished before this build.
+    ///   - cloudSeen: iCloud's first download has finished, so `remote` is
+    ///     what iCloud holds.
     ///
     /// A value that differs from the record changed here since then and is
     /// stamped `now`, or just after the time it replaces when this device's
@@ -145,9 +147,12 @@ struct SettingsSyncPlan: Equatable {
     /// changes nothing the user set, and the next edit on either device
     /// syncs. On a new install or a reinstall, unset settings write nothing,
     /// so they take iCloud's, and onboarding's defaults never beat a restored
-    /// value.
+    /// value. Those oldest settings go up only once iCloud is known to have
+    /// downloaded (or holds settings already), so they never replace a newer
+    /// value iCloud has not shown yet; real edits go up at once.
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
-                     remote: [String: SyncedSetting], now: Date, existingInstall: Bool) -> SettingsSyncPlan {
+                     remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
+                     cloudSeen: Bool) -> SettingsSyncPlan {
         var local = ledger?.filter { current[$0.key] != nil } ?? [:]
         for (key, value) in current {
             guard let ledger else {
@@ -166,7 +171,9 @@ struct SettingsSyncPlan: Equatable {
             merged[key] = theirs
             if let stored = current[key], stored != theirs.value { apply[key] = theirs.value }
         }
+        let baselinesMayGo = cloudSeen || !remote.isEmpty
         for (key, mine) in local where remote[key].map({ mine.updatedAt > $0.updatedAt }) ?? true {
+            guard mine.updatedAt != .distantPast || baselinesMayGo else { continue }
             upload[key] = mine
         }
         return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload)
@@ -265,8 +272,11 @@ public final class SettingsSync {
         }
         let current = Self.read()
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
+        // `WritingRulesSync` writes its value only after comparing with
+        // iCloud, so finding it proves the first download finished.
+        let cloudSeen = store.object(forKey: WritingRulesSync.key) != nil || store.object(forKey: WritingRulesSync.legacyKey) != nil
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
-                                         existingInstall: existingInstall)
+                                         existingInstall: existingInstall, cloudSeen: cloudSeen)
 
         for setting in SharedSetting.here {
             if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }
