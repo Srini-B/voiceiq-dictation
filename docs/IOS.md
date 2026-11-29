@@ -1099,8 +1099,7 @@ when it changed. The later change wins per setting, so edits to two
 different settings on two devices both survive.
 
 Shared (`SharedSetting`):
-- both apps: tidy style, dictation language, voice isolation, and how long
-  audio and dictations are kept;
+- both apps: tidy style, dictation language and voice isolation;
 - Mac only, between the user's Macs: the resting dot, hiding the pill from
   screen sharing, sounds and their volume, muting other audio, Press Return
   after paste and its apps, copying recovered text, meeting detection and the
@@ -1116,7 +1115,9 @@ dictation goes (dictation source, cleanup source, the on-device model and its
 language, the writing model): the same choice means something else on a
 device that has not consented to AssemblyAI (#184), lacks the model, or has
 no key, and syncing it could send audio from a device the user meant to keep
-on device. Also per device: the microphone, the dictation key and shortcuts,
+on device. Retention (how long audio and dictations are kept) is per device
+too, so a change on one device never deletes History or audio on another.
+Also per device: the microphone, the dictation key and shortcuts,
 the pill's place, settings that need a permission on that device (calendar,
 screen text, pausing media), the Markdown folder, agent access, onboarding
 progress, AssemblyAI consent (in the Keychain) and debug switches.
@@ -1125,8 +1126,18 @@ progress, AssemblyAI consent (in the Keychain) and debug switches.
 (`settingsSync.ledger`). A shared setting whose stored value differs from the
 record changed on this device and is stamped with the time, or just after the
 time of the value it replaces when this device's clock is behind. A defaults
-write starts a reconcile only when a shared setting changed, so no setter has
-to call it. The iPhone also reconciles when it comes to the front.
+write counts only when a shared setting changed, so no setter has to call the
+sync; the change goes up once nothing has changed for a second
+(`settleDelay`), so a slider drag or typing a name is one iCloud write. The
+iPhone also reconciles when it comes to the front.
+
+Until iCloud's first download is known to have finished, only edits made
+since this launch go up. That proof is a change notification from iCloud, or
+a VoiceiQ value (Dictionary, writing rules or settings) already in the store
+when the sync starts, before this launch's syncs write anything; it is kept
+as `settingsSync.cloudSeen`. A record restored from a backup, or an update's
+settings, waits for it, so it never replaces a newer value iCloud has not
+shown yet.
 
 - First launch after a reinstall, or on a new device: the sync starts before
   onboarding. Settings nothing has set are not written, so iCloud's values
@@ -1136,11 +1147,8 @@ to call it. The iPhone also reconciles when it comes to the front.
 - Updating an install that finished onboarding to the first build with
   settings sync: every setting, set or not, counts as the oldest change, and
   where both devices have one each keeps its own. Updating changes nothing,
-  so a retention set on one device never deletes History on the other; the
-  next edit of a setting on either device syncs it. These oldest settings
-  go up only once iCloud is known to have downloaded (it has sent a change,
-  or holds settings, the Dictionary or writing rules), so they never replace a newer
-  value iCloud has not shown yet.
+  and the next edit of a setting on either device syncs it. Settings that
+  were unset never go up: absent already means the default.
 - iCloud off: the settings stay on the device and sync once iCloud is on.
 - Test mode (`DebugDisableCloudSync` or `DebugDataFolder`) never starts it.
 

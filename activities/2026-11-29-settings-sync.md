@@ -41,3 +41,18 @@ Verification: VoiceIQCore unit tests, which play out two devices and one iCloud
 value (concurrent edits, reset to default, reinstall before and after iCloud's
 first download, migration, per-device keys, and test mode), plus CI's Mac and
 iOS builds.
+
+## Follow-up the same day (after #207)
+
+The owner accepted keeping the speech route per device and asked for three
+changes:
+- Retention (how long audio and dictations are kept) is per device. A change
+  on one device must never delete History or audio on another.
+- A local change syncs once it has settled for a second, so the Mac sound
+  volume slider makes one iCloud write per drag, not one per tick.
+- The first-download check no longer counts a Dictionary value the same launch
+  may have written itself. It counts a change from iCloud, or a VoiceiQ value
+  in the store before this launch's syncs write, and is kept as
+  `settingsSync.cloudSeen`. Until then only this launch's edits go up, so a
+  record restored from a backup waits too.
+The note about keys added to the shared list later stays a code comment.
