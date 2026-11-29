@@ -120,6 +120,7 @@ struct AgentAccessSection: View {
 
     /// Reads each agent's config off the main thread: `~/.claude.json` can be large.
     private func refreshStatuses() {
+        guard AgentServer.writesAgentConfigs else { return }
         Task {
             statuses = await Task.detached(priority: .userInitiated) {
                 let key = AgentServer.accessKey() ?? ""
