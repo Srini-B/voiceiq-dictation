@@ -235,13 +235,13 @@ private struct WelcomeScreen: View {
     var body: some View {
         ScreenScaffold("Speak. It types.", "Press a key, say the thing, and polished text lands wherever your cursor is.") {
             VStack(spacing: VoiceIQUI.Spacing.m) {
-                // The pill as it dictates: the meeting waveform's bars, one-sided.
+                // The pill as it dictates.
                 DictationWave(level: demoLevel)
                     // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
                     .frame(width: 103, height: 32)
                     .padding(.horizontal, VoiceIQUI.Spacing.m)
                     .frame(height: 48)
-                    .background(Capsule().fill(VoiceIQUI.Colors.surface).shadow(color: .black.opacity(0.15), radius: 10, y: 2))
+                    .background(Capsule().fill(VoiceIQUI.Colors.surface).vqFloatingShadow())
                 demoText
                     .frame(width: 420, height: 48)
                 PrimaryButton(title: "Get started", action: onNext)
@@ -943,8 +943,9 @@ private struct HowToScreen: View {
                                detail: "Types the most recent dictation again wherever the cursor is.")
                 }
                 .padding(VoiceIQUI.Spacing.m)
+                // A card: a hairline ring, no shadow (docs/design/redesign-2026-11.md).
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).fill(VoiceIQUI.Colors.surface)
-                    .shadow(color: .black.opacity(0.1), radius: 12, y: 2))
+                    .overlay(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).strokeBorder(VQ.Colors.hairline, lineWidth: 1)))
                 PrimaryButton(title: "Got it", action: onNext)
             }
         }

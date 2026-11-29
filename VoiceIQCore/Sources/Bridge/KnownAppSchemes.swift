@@ -472,9 +472,9 @@ public enum KnownAppSchemes {
         "com.linear.ios.ShareExtension" // Linear share extension
     ]
 
-    /// The return URL for `bundleId`, preferring a user override.
-    public static func returnURL(forHostId bundleId: String, overrides: [String: String] = [:]) -> URL? {
-        (overrides[bundleId] ?? schemesByBundleId[bundleId]).flatMap(URL.init(string:))
+    /// The return URL for `bundleId`.
+    public static func returnURL(forHostId bundleId: String) -> URL? {
+        schemesByBundleId[bundleId].flatMap(URL.init(string:))
     }
 
     /// True for a host with no entry that is not known to lack one: a gap in the table.

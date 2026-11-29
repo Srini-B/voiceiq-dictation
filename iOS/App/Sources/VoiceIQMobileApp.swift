@@ -48,7 +48,6 @@ struct VoiceIQMobileApp: App {
             RootView()
                 .environmentObject(delegate.model)
                 .environmentObject(delegate.model.session)
-                .environmentObject(delegate.model.hostReturn)
                 .environmentObject(delegate.model.setup)
                 .tint(Theme.Colors.accent)
                 .onOpenURL { delegate.model.open($0) }

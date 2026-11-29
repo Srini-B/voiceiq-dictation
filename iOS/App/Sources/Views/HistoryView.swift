@@ -57,11 +57,7 @@ struct HistoryDetail: View {
                         .font(Theme.Fonts.footnote())
                         .foregroundStyle(Theme.Colors.muted)
                     if heard != nil {
-                        Picker("Version", selection: $showsHeard) {
-                            Text("Written").tag(false)
-                            Text("What you said").tag(true)
-                        }
-                        .pickerStyle(.segmented)
+                        SegmentSwitch(label: "Version", selection: $showsHeard, options: [(label: "Written", value: false), (label: "What you said", value: true)])
                     }
                     Text(shownText)
                         .font(Theme.Fonts.body())
@@ -103,7 +99,7 @@ struct HistoryDetail: View {
         var parts = [record.startedAt.formatted(date: .abbreviated, time: .shortened)]
         if let app = AppNames.name(for: record) { parts.append(app) }
         if let seconds = record.durationSeconds, seconds > 0 {
-            parts.append(MeetingPlaybackBar.clock(seconds))
+            parts.append(MeetingPlaybackBar.clock(max(1, seconds)))
         }
         return parts.joined(separator: " · ")
     }

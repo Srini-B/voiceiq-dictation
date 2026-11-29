@@ -40,7 +40,7 @@ struct DictationDetail: View {
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight, grad: grad))
                         .foregroundStyle(VQ.Colors.muted)
                     if heard != nil {
-                        SegmentSwitch(selection: $showsHeard, options: [("Written", false), ("What you said", true)])
+                        SegmentSwitch(label: "Version", selection: $showsHeard, options: [("Written", false), ("What you said", true)])
                     }
                     Text(shownText)
                         .font(GTFont.flex(VQ.TypeScale.body.size + 1, weight: VQ.TypeScale.body.weight, grad: grad))
@@ -99,7 +99,7 @@ struct DictationDetail: View {
         var parts = [record.startedAt.formatted(date: .abbreviated, time: .shortened)]
         if let app = record.targetAppName { parts.append(app) }
         if let seconds = record.durationSeconds, seconds > 0 {
-            parts.append(MeetingPlaybackBar.clock(seconds))
+            parts.append(MeetingPlaybackBar.clock(max(1, seconds)))
         }
         return parts.joined(separator: " · ")
     }

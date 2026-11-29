@@ -33,7 +33,7 @@ enum VoiceIQUI {
         /// Fills under white text in both modes: `primary` and `error` turn
         /// pale in dark mode, and white on the brand red reads under 4.5:1.
         static let primaryFill = Color(hex: 0x2252BC)
-        static let errorFill = Color(hex: 0xC4343A)
+        static let errorFill = VQ.Colors.recordFill
         static let success = VQ.Colors.success
 
         // Brand quad — waveform, processing sweep, and celebration ONLY.

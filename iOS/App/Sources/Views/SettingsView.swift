@@ -4,10 +4,10 @@ import VoiceIQCore
 
 /// The pages under Settings, in sidebar order.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case keys, keyboard, dictation, dictionary, returnApps, privacy, cost, advanced
+    case keys, keyboard, dictation, dictionary, privacy, cost, advanced
     var id: String { rawValue }
 
-    static let primary: [SettingsSection] = [.keys, .keyboard, .dictation, .dictionary, .returnApps]
+    static let primary: [SettingsSection] = [.keys, .keyboard, .dictation, .dictionary]
     static let secondary: [SettingsSection] = [.privacy, .cost, .advanced]
 
     var title: String {
@@ -16,7 +16,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .keyboard: return "Keyboard & Permissions"
         case .dictation: return "Dictation"
         case .dictionary: return "Dictionary"
-        case .returnApps: return "Return to Apps"
         case .privacy: return "Privacy"
         case .cost: return "Cost"
         case .advanced: return "Advanced"
@@ -29,7 +28,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .keyboard: return "keyboard"
         case .dictation: return "waveform"
         case .dictionary: return "character.book.closed"
-        case .returnApps: return "arrow.uturn.backward"
         case .privacy: return "hand.raised"
         case .cost: return "chart.bar"
         case .advanced: return "slider.horizontal.3"
@@ -42,7 +40,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .keyboard: KeyboardSetupView()
         case .dictation: DictationSettingsView()
         case .dictionary: DictionaryView()
-        case .returnApps: ReturnAppsView()
         case .privacy: PrivacyView()
         case .cost: UsageView()
         case .advanced: AdvancedView()
@@ -256,76 +253,6 @@ private struct CustomRulesView: View {
         .settingsPage(title: "Custom Rules", keyboard: true)
         .onDisappear { SettingsStore().setCustomWritingRules(text) }
     }
-}
-
-struct ReturnAppsView: View {
-    @EnvironmentObject private var hostReturn: HostReturn
-
-    var body: some View {
-        List {
-            if hostReturn.records.isEmpty {
-                Text("Apps you dictate in appear here")
-                    .font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted)
-                    .listRowBackground(Theme.Colors.surface)
-            }
-            ForEach(hostReturn.records) { record in
-                NavigationLink { ReturnAppDetail(record: record) } label: {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(AppNames.displayName(for: record.bundleID)).font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.ink)
-                        Text(statusText(record)).font(Theme.Fonts.caption())
-                            .foregroundStyle(record.lastReturn == .noScheme || record.lastReturn == .openFailed ? Theme.Colors.recording : Theme.Colors.muted)
-                    }
-                }
-                .listRowBackground(Theme.Colors.surface)
-            }
-        }
-        .settingsPage(title: "Return to Apps")
-    }
-
-    private func statusText(_ record: HostReturn.Record) -> String {
-        if hostReturn.returnURL(for: record.bundleID) != nil, record.lastReturn != .openFailed { return "Returns automatically" }
-        return (record.lastReturn ?? .noScheme).label
-    }
-}
-
-private struct ReturnAppDetail: View {
-    @EnvironmentObject private var hostReturn: HostReturn
-    let record: HostReturn.Record
-    @State private var custom = ""
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("Bundle ID") {
-                    Text(record.bundleID).font(Theme.Fonts.code).textSelection(.enabled)
-                }
-                LabeledContent("Dictations", value: record.uses.formatted())
-                if let url = KnownAppSchemes.returnURL(forHostId: record.bundleID) {
-                    LabeledContent("Built-in link", value: url.absoluteString)
-                }
-            }
-            Section {
-                TextField("app-scheme://", text: $custom)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .onSubmit(saveOverride)
-                HStack { Spacer(); Button("Save", action: saveOverride).buttonStyle(.compactPrimary) }
-            } header: { SettingsSectionHeader("Custom return link") }
-            Section {
-                HStack {
-                    Spacer()
-                    Button("Forget") {
-                        hostReturn.forget(record.bundleID)
-                    }
-                    .buttonStyle(.compactDestructive)
-                    Spacer()
-                }
-            }
-        }
-        .settingsPage(title: AppNames.displayName(for: record.bundleID), keyboard: true)
-        .onAppear { custom = hostReturn.overrides[record.bundleID] ?? "" }
-    }
-
-    private func saveOverride() { hostReturn.setOverride(custom, for: record.bundleID) }
 }
 
 struct PrivacyView: View {

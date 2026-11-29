@@ -53,6 +53,56 @@ extension ButtonStyle where Self == PillButtonStyle {
     static var compactDestructive: PillButtonStyle { PillButtonStyle(kind: .destructive, compact: true) }
 }
 
+/// Options in a fill capsule, the selected one on the canvas with a hairline
+/// ring, as on the Mac. Drawn from the tokens: a segmented `Picker` lays its
+/// own grey over any track colour set on it.
+struct SegmentSwitch<Value: Hashable>: View {
+    /// What VoiceOver calls the switch, as a picker's title.
+    let label: String
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { index in
+                segment(options[index].label, value: options[index].value)
+            }
+        }
+        // 3, so the selected option's ring clears the track's at the ends.
+        .padding(3)
+        // A hairline ring, so the track still shows on a grouped page, where fill nearly matches it.
+        .background(Capsule().fill(Theme.Colors.porcelain).overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1)))
+        // Four options on one line: past this size they would truncate.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // One control for VoiceOver, named like the picker it replaces.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+
+    private func segment(_ label: String, value: Value) -> some View {
+        let selected = value == selection
+        return Button { selection = value } label: {
+            Text(label)
+                .font(Theme.Fonts.flex(14, weight: 500, style: .subheadline))
+                .foregroundStyle(selected ? Theme.Colors.ink : Theme.Colors.inkSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, Theme.Spacing.s)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background {
+                    if selected {
+                        Capsule().fill(Theme.Colors.canvas)
+                            .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        // Borderless, so each option takes its own tap inside a List row.
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 // MARK: - Surfaces
 
 struct Card<Content: View>: View {
@@ -321,7 +371,7 @@ struct DurationChip: View {
     let seconds: Double
 
     var body: some View {
-        Label(MeetingPlaybackBar.clock(seconds), systemImage: "waveform")
+        Label(MeetingPlaybackBar.clock(max(1, seconds)), systemImage: "waveform")
             .labelStyle(.titleAndIcon)
             .font(Theme.Fonts.flex(12.5, weight: 500, style: .caption1).monospacedDigit())
             .foregroundStyle(Theme.Colors.inkSecondary)
@@ -331,7 +381,28 @@ struct DurationChip: View {
     }
 }
 
-/// The Talk key: a blue rounded square with the waveform mark. While a note
+/// VoiceiQ's talk mark, as on the keyboard's Dictate button: a short waveform
+/// in front of the VoiceiQ face. `TalkMark` is the keyboard's `DictateMark`
+/// made from `BrandMark` the same way, at 28 pt.
+struct TalkMark: View {
+    var height: CGFloat
+
+    var body: some View {
+        HStack(spacing: (height * 0.15).rounded()) {
+            HStack(alignment: .center, spacing: max(1.5, height * 0.075)) {
+                ForEach([0.4, 0.8, 0.55, 0.3], id: \.self) { share in
+                    Capsule().frame(width: max(2, (height * 0.1).rounded()), height: (height * share).rounded())
+                }
+            }
+            Image("TalkMark").resizable().scaledToFit().frame(height: height)
+        }
+        // The face looks left in every language, so the waveform stays in front of it.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The Talk key: a blue rounded square with the talk mark. While a note
 /// records it turns red with a stop square.
 struct TalkKey: View {
     let recording: Bool
@@ -345,7 +416,7 @@ struct TalkKey: View {
                 if recording {
                     RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white).frame(width: 18, height: 18)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.Colors.onAccent)
+                    TalkMark(height: 26).foregroundStyle(Theme.Colors.onAccent)
                 }
             }
             .frame(width: 60, height: 60)
@@ -354,7 +425,7 @@ struct TalkKey: View {
                     .fill(recording ? VQ.Colors.recordSoft : .clear)
                     .padding(-6)
             )
-            .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+            .vqFloatingShadow()
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
@@ -386,7 +457,7 @@ struct DockCapsule<Label: View>: View {
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .background(Capsule().fill(Theme.Colors.surface))
                 .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+                .vqFloatingShadow()
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScaleStyle())

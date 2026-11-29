@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 enum KeyboardPalette {
-    static let accentUIColor = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.341, green: 0.525, blue: 0.941, alpha: 1)
-            : UIColor(red: 0.133, green: 0.322, blue: 0.737, alpha: 1)
-    }
-    static let accent = Color(accentUIColor)
+    /// VoiceiQ's accent, one blue with the app and the waveform. Its dark value
+    /// is light, so what sits on it uses `onAccent`, not white (white read 2.8:1).
+    static let accentUIColor = VQ.Colors.accentUIColor
+    static let accent = VQ.Colors.accent
+    static let onAccentUIColor = VQ.Colors.onAccentUIColor
+    static let onAccent = VQ.Colors.onAccent
     static let recording = VQ.Colors.record
     static let keyUIColor = UIColor { traits in
         traits.userInterfaceStyle == .dark ? .systemGray4 : .systemBackground

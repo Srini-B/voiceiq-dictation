@@ -67,19 +67,13 @@ struct MeetingNotesColumn<Live: View>: View {
         return (transcript.contains { $0.speaker == MeetingSpeaker.you } ? [MeetingSpeaker.you] : []) + others
     }
 
-    /// Everyone heard, each in their transcript colour, the note owner first.
+    /// Everyone heard, in plain muted text, the note owner first; their colours stay in the transcript.
     private var people: some View {
-        let others = MeetingSpeaker.others(in: transcript)
         let names = speakers.map { meeting.displayName($0, notes: notes) }
-        // A non-breaking space keeps each dot with its name when the line wraps.
-        return zip(speakers, names).enumerated().reduce(Text("")) { line, entry in
-            let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 7))
-                .foregroundColor(Color(nsColor: SpeakerPalette.color(entry.element.0, order: others)))
-            return line + Text(entry.offset == 0 ? "" : "     ") + dot + Text("\u{00A0}" + entry.element.1)
-        }
-        .font(VoiceIQUI.TypeScale.labelSmall())
-        .foregroundStyle(.secondary)
-        .accessibilityLabel("With " + names.joined(separator: ", "))
+        return Text(names.joined(separator: ", "))
+            .font(VoiceIQUI.TypeScale.labelSmall())
+            .foregroundStyle(VQ.Colors.muted)
+            .accessibilityLabel("With " + names.joined(separator: ", "))
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

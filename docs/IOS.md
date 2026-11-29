@@ -391,15 +391,14 @@ point at the wrong app. iOS offers no list of installed apps.
    switcher. It works for any app and resumes it where it was, including
    Safari. The app confirms it left the foreground a second later; if not,
    it falls through.
-2. The app's return URL: a user override from Settings, or the
-   `KnownAppSchemes` table. An `https` URL opens only as a universal link
+2. The app's return URL from the `KnownAppSchemes` table. An `https` URL opens only as a universal link
    (`universalLinksOnly`), so it never lands in Safari.
 3. The swipe-back screen.
 
 System UI hosts (SpringBoard, Spotlight, SafariViewService, Shortcuts UI and
-compose extensions) skip step 1. Each bounce is recorded per bundle ID and
-shown in Settings › Return to Apps; the session log has a
-`return to <bundle id>: launched | url opened | launch refused` line.
+compose extensions) skip step 1. Nothing about it is in Settings: it works
+without setup. The session log has a
+`return to <bundle id>: launched | launch did not leave the app | launch refused | url opened | url failed | no return link` line.
 
 History and Home show the target app's name from its bundle ID
 (`AppNames`): the built-in table first, then a name looked up once on the App
@@ -757,7 +756,13 @@ VoiceiQ adds no row.
 - VoiceiQ's look: the return, go and send keys, the slide-to-type trail and
   the trackpad selection use VoiceiQ's accent (the Dictate pill's blue), and
   the keys have the 1 pt under-shadow of VoiceiQ's keycaps
-  (`0002-voiceiq-style.patch`).
+  (`0002-voiceiq-style.patch`). That accent is `VQ.Colors.accent`, the app's
+  and the waveform's blue (`KeyboardPalette.accentUIColor` reads
+  `VQ.Colors.accentUIColor`). Its dark value is light, so the return key's
+  glyph and the accent picker's chosen letter use `onAccent` (#0B1430 in
+  dark, 6.5:1) instead of white, which read 2.8:1; key colour themes keep
+  white (`0012-voiceiq-accent-ink.patch`). The Dictate pill's mark and an
+  active row button use `onAccent` too.
 - With Learn how I type off, keeping a suggestion holds the word for the
   session only; Hex would otherwise save it to its learned words
   (`0004-voiceiq-learning-opt-out.patch`).
@@ -842,7 +847,7 @@ dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
 shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
 bar stands at the latest level (in the shared view). The time counts on its
-own 0.5 s timer.
+own 0.5 s timer. The keyboard's accent is `VQ.Colors.accent` throughout.
 The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).
@@ -994,7 +999,7 @@ Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
 Dictionary and Auto-learned sections (auto-learned words come from edits to
 dictations on the Mac and in the keyboard),
-stars, swipe to delete, and CSV import and export from the ⋯ menu.
+a Prioritized label (touch and hold a word to set it), swipe to delete, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud

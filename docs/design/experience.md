@@ -208,7 +208,7 @@ One main window ("[App]" from menu → History/Dictionary), plus standard macOS 
 - Row click → detail: full text with **Cleaned / Raw toggle** (raw transcript always preserved), audio player (while audio retained per retention setting), "Add words to Dictionary" quick action, metadata footer (model, duration, app).
 - Empty state: original four-color abstract mini-illustration + "Nothing here yet. Hold fn and say hello."
 
-**Dictionary** (single screen): top field "Add a word or phrase…"; entries list: word, optional "Gemini hears it as…" misspelling mapping (one rule per word), star to prioritize, sparkle ✨ badge on auto-learned entries; search; CSV import/export via context menu. Learned entries flow in from the auto-learn loop with a toast (§7).
+**Dictionary** (single screen): top field "Add a word or phrase…"; entries list: word, optional "Gemini hears it as…" misspelling mapping (one rule per word), "Prioritize" from the row's context menu (right-click on Mac, touch and hold on iPhone), shown as a "Prioritized" label on the row, sparkle ✨ badge on auto-learned entries; search; CSV import/export via context menu. Learned entries flow in from the auto-learn loop with a toast (§7).
 
 **Settings** (4 tabs, that's the cap):
 1. **General** — hotkey recorder (PTT + hands-free), double-tap-lock toggle, launch at login, idle indicator (Always/While dictating), language (Auto-detect + preferred-languages list)

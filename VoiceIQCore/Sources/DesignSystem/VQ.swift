@@ -31,21 +31,45 @@ public enum VQ {
         /// Placeholders and words still arriving. Never for text the user must read.
         public static let faint = dynamic(light: 0xA2A6AF, dark: 0x5D6169)
         /// The brand blue: buttons, links, selection and the Talk key.
+        #if canImport(UIKit)
+        public static let accent = Color(uiColor: accentUIColor)
+        #else
         public static let accent = dynamic(light: 0x2252BC, dark: 0x7098F5)
+        #endif
         public static let accentSoft = dynamic(light: 0xE8EEFB, dark: 0x1B2540)
+        #if canImport(UIKit)
+        public static let onAccent = Color(uiColor: onAccentUIColor)
+        #else
         public static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x0B1430)
+        #endif
         /// Recording only.
         public static let record = dynamic(light: 0xE5484D, dark: 0xFF5F5F)
         public static let recordSoft = dynamic(light: 0xFDE8E8, dark: 0x3A1A1B)
+        /// A Stop button's fill under white text, in both appearances: white on `record` reads under 4.5:1.
+        public static let recordFill = Color(vqHex: 0xC4343A)
+        /// Red text and tints on a pale wash, such as a muted mic: `record` reads near 3:1 there in light.
+        public static let recordText = dynamic(light: 0xB3282E, dark: 0xFF5F5F)
         public static let success = dynamic(light: 0x1C8C52, dark: 0x4CC38A)
         public static let warning = dynamic(light: 0xB25E09, dark: 0xF0A44B)
         /// The floating Mac pill stays dark in both appearances so it reads over any app.
         public static let pill = Color(vqHex: 0x121419)
         public static let onPill = Color(vqHex: 0xF2F3F5)
 
+        #if canImport(UIKit)
+        /// `accent` and `onAccent` for UIKit drawing that resolves a colour per
+        /// appearance, such as the keyboard's keys: a SwiftUI `Color` turned into
+        /// a `UIColor` may not keep its dark value.
+        public static let accentUIColor = dynamicUIColor(light: 0x2252BC, dark: 0x7098F5)
+        public static let onAccentUIColor = dynamicUIColor(light: 0xFFFFFF, dark: 0x0B1430)
+
+        public static func dynamicUIColor(light: UInt32, dark: UInt32) -> UIColor {
+            UIColor { $0.userInterfaceStyle == .dark ? UIColor(vqHex: dark) : UIColor(vqHex: light) }
+        }
+        #endif
+
         public static func dynamic(light: UInt32, dark: UInt32) -> Color {
             #if canImport(UIKit)
-            Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(vqHex: dark) : UIColor(vqHex: light) })
+            Color(uiColor: dynamicUIColor(light: light, dark: dark))
             #else
             Color(nsColor: NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(vqHex: dark) : NSColor(vqHex: light)
@@ -80,6 +104,14 @@ public enum VQ {
         public static let talkKey: CGFloat = 20
     }
 
+    /// The one shadow, under floating things only: the dock and its Talk key,
+    /// the player, banners and menus. Pages and cards are flat.
+    public enum Shadow {
+        public static let color = Color.black.opacity(0.10)
+        public static let radius: CGFloat = 14
+        public static let y: CGFloat = 6
+    }
+
     /// One type style: a Google Sans Flex size and variable weight.
     public struct TypeStyle: Sendable {
         public let size: CGFloat
@@ -108,6 +140,13 @@ public enum VQ {
         public static let meta = TypeStyle(size: 12, weight: 400)
         public static let caption = TypeStyle(size: 11, weight: 500)
         #endif
+    }
+}
+
+extension View {
+    /// `VQ.Shadow`, for something that floats over the page.
+    public func vqFloatingShadow() -> some View {
+        shadow(color: VQ.Shadow.color, radius: VQ.Shadow.radius, y: VQ.Shadow.y)
     }
 }
 
