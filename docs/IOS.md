@@ -840,7 +840,7 @@ dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip
 shows only a spinner with "Writing…". Reduce Motion stops the scroll: every
 bar stands at the latest level (in the shared view). The time counts on its
-own 0.5 s timer. The keyboard's accent is `VQ.Colors.accent` throughout.
+own 0.5 s timer.
 The bars are plain shapes redrawn on a 0.06 s timer: a `Canvas` inside
 `TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
 (0.6.23).

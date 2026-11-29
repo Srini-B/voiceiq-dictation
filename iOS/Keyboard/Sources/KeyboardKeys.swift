@@ -2,8 +2,12 @@ import SwiftUI
 import UIKit
 
 enum KeyboardPalette {
-    static let accentUIColor = UIColor(VQ.Colors.accent)
-    static let accent = VQ.Colors.accent
+    static let accentUIColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.341, green: 0.525, blue: 0.941, alpha: 1)
+            : UIColor(red: 0.133, green: 0.322, blue: 0.737, alpha: 1)
+    }
+    static let accent = Color(accentUIColor)
     static let recording = VQ.Colors.record
     static let keyUIColor = UIColor { traits in
         traits.userInterfaceStyle == .dark ? .systemGray4 : .systemBackground

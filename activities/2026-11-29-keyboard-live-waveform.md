@@ -37,16 +37,16 @@ end).
   scrolling left. Same data (`SharedStore.levelBars`), the same 0.06 s timer
   and plain shapes, which is what draws on a device.
 - The elapsed time counts on its own timer instead of `Text(timerInterval:)`.
-- Review follow-ups (Fable 5.2): the bars get the row's full height (no
-  vertical padding); the shared view keeps left-to-right order in every
-  language, owns Reduce Motion and hides itself from VoiceOver; its line
-  stops where the bars do, as the meeting waveform's; Cancel has the key
-  edge shadow of the shortcut it replaces; the keyboard's accent
-  (`KeyboardPalette.accent`, the Dictate pill) is now `VQ.Colors.accent`, so
-  dark mode has one blue (#7098F5 instead of #5786F0).
-- The keyboard compiles the shared DesignSystem folder (VQ tokens and the
-  waveform; `VoiceIQCore/Sources/DesignSystem`, project.yml) because it links only
-  VoiceIQBridge. `KeyboardPalette.recording` is now `VQ.Colors.record`.
+- Review follow-ups (Fable 5.2): the bars get the strip's height less the
+  dot's room (no vertical padding; 25 pt on an iPhone in portrait); the
+  shared view keeps left-to-right order in every language, owns Reduce
+  Motion and hides itself from VoiceOver; its line stops where the bars do,
+  as the meeting waveform's; Cancel has the key edge shadow of the shortcut
+  it replaces. The keyboard's own accent (Dictate pill, Hex's return key)
+  stays as it was: moving it to `VQ.Colors.accent` risked losing its dark
+  value where Hex resolves the UIColor, and white on the lighter dark blue
+  falls to 2.8:1. Dark mode keeps two close blues (#5786F0 keys, #7098F5
+  waveform) until that is done with a UIKit token and `onAccent`.
 
 ## Release
 
