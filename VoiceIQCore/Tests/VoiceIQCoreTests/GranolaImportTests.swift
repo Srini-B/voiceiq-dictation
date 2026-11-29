@@ -295,6 +295,26 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(try store.loadTranscript(id: planning).map(\.text), ["Newer."])
     }
 
+    /// An update stopped after writing Granola's notes, before meta.json:
+    /// the next import finishes it rather than taking the notes for an edit.
+    @MainActor
+    func testAnUpdateCutShortIsFinishedByTheNextImport() async throws {
+        _ = try await importFixture()
+        var export = try GranolaImport.read(try fixture("granola-export"))
+        export.meetings[0].title = "Atlas launch"
+        export.meetings[0].summary = "Revised in Granola."
+        try store.save(notes: try XCTUnwrap(GranolaImport.notes(export.meetings[0])), id: planning)
+
+        let plan = GranolaImport.plan(export, store: store)
+        XCTAssertEqual(plan.updated.map(\.id), [planning])
+        _ = await GranolaImport.run(plan, store: store)
+        let meta = try XCTUnwrap(store.list().first { $0.id == planning })
+        XCTAssertEqual(meta.title, "Atlas launch")
+
+        export.meetings[0].summary = "Revised again."
+        XCTAssertEqual(GranolaImport.plan(export, store: store).updated.map(\.id), [planning])
+    }
+
     /// Deleted after the preview was made, before Import was clicked.
     @MainActor
     func testAMeetingDeletedAfterThePreviewIsNotBroughtBack() async throws {

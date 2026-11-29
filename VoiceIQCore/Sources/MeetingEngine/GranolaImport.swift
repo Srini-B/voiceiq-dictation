@@ -561,7 +561,10 @@ public enum GranolaImport {
             transcript: meeting.hasTranscriptColumn ? theirs.transcript : last?.transcript ?? theirs.transcript)
         // Granola's version, removals included, so the new baseline always
         // describes a part that is either Granola's or the user's.
-        if meeting.hasNotesColumns, here.notes != theirs.notes, here.notes == last?.notes {
+        // Granola's new notes under the old title: an update cut short after
+        // its first write (meta.json goes last), finished now.
+        let cutShort = digest(TitledNotes(title: old.title, notes: notes))
+        if meeting.hasNotesColumns, here.notes != theirs.notes, here.notes == last?.notes || here.notes == cutShort {
             refresh.notes = .some(notes)
             refresh.meta.title = meeting.title
         }
