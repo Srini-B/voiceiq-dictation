@@ -26,7 +26,7 @@ struct PillView: View {
     private var expanded: Bool { hovering || assistive }
     private var assistive: Bool { voiceOver || switchControl }
     /// One KVO subscription for the app, not one per redraw.
-    private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
+    @MainActor private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
         .receive(on: RunLoop.main)
 
     var body: some View {
