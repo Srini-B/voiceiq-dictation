@@ -133,12 +133,15 @@ Checks:
   pull request either: no case's field ends in "to", "that" or "will" or
   starts with "Good", and each case states its field kind. The runs'
   replies are not in the repository.
-- The reviewer (Claude Fable 5.2) ran 70 writer calls of its own on fields
-  ending in those words. Where the field was a finished sentence ("I agree
-  with that", "That's who I sent it to") and the writer opened with a full
-  stop, main dropped the stop and this build keeps it: 10 of 40 calls
-  right, against 0. In the 30 calls on unfinished fields the writer wrote
-  no stop, so the guard did not act on either build.
+- The reviewer (a thread started on Claude Fable 5.2) ran writer calls of
+  its own: 14 fields it chose, 5 rounds each, 60 of the 70 calls on fields
+  ending in "to", "that" or "will". It is a small sample of chosen
+  sentences, not a rate. Of the 30 calls where such a field was a finished
+  sentence ("I agree with that", "That's who I sent it to"), 10 came out
+  right on this build and none on main: the writer opened with a full
+  stop, main dropped it and this build keeps it. In the 30 calls on
+  unfinished fields the writer wrote no stop, so the guard did not act on
+  either build.
 
 ## Known gaps
 
@@ -147,12 +150,15 @@ Checks:
 - The chat windows Facebook and LinkedIn open over a feed page have the
   feed's address and stay documents.
 - X's chat may also live on `chat.x.com`, which is matched only under
-  `/i/chat`. Not confirmed in a signed-in browser.
+  `/i/chat` and `/messages`. Not confirmed in a signed-in browser.
 - A page captured without its path does not match an entry that has one.
   The window's own address is read first and should carry the path; an
   address bar that shows only the host would not.
 - The stop guard still drops a full stop after "with", which can also end
   a sentence ("That's the team I work with" + ". They ship on Fridays.").
+  In the reviewer's 35 calls on fields ending in "with", the guard fired
+  10 times, each time on a finished sentence, and never on an unfinished
+  one, where the writer wrote no stop.
 - Found by the reviewer on main, in 0.8.0, and not touched here: the
   writing prompt tells the writer that text ending in "should", "will",
   "to" or "that" stops mid-sentence, and the writer then joins a finished
@@ -164,9 +170,10 @@ Checks:
 - Google Chat's pane inside Gmail differs from mail only by the URL's
   fragment, which the app does not read, so it stays a document.
   `mail.google.com/chat` is a chat.
-- Hosts without a path in `chatPages` (`claude.ai`, `chatgpt.com`,
-  `perplexity.ai`) match the whole site and its subdomains, so a text area
-  on a settings or docs page there counts as a chat and loses the break
+- Hosts without a path in `chatPages` (`app.slack.com`, `discord.com`,
+  `claude.ai`, `chatgpt.com`, `perplexity.ai`) match the whole site and
+  its subdomains, so a text area on a Slack canvas, `support.discord.com`
+  or a settings or docs page there counts as a chat and loses the break
   the writing model asked for. It keeps the layout's own breaks.
 - The page is read when the dictation starts; a page opened before the
   insert is not seen.
