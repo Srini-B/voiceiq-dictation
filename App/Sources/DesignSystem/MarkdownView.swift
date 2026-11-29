@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VoiceIQCore
 
 /// Lays out a Markdown answer block by block: paragraphs, headings, lists
 /// with markers, code in a box, quotes with a bar, and tables as a grid.
@@ -19,6 +20,8 @@ struct MarkdownView: View {
     var body: some View {
         MarkdownBlocksView(blocks: blocks, style: style, spacing: size * 0.6)
             .foregroundStyle(color)
+            // Link runs draw in the tint; the asset accent is darker in dark mode for alert buttons.
+            .tint(VQ.Colors.accent)
             .textSelection(.enabled)
     }
 }

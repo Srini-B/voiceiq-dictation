@@ -138,6 +138,7 @@ struct LocalModelRow: View {
         case .notDownloaded:
             Button("Download (\(size))") { store.download() }
                 .buttonStyle(.borderless)
+                .tint(VQ.Colors.accent)
                 .frame(minHeight: Self.minTarget)
                 .contentShape(Rectangle())
                 .accessibilityLabel("Download \(name), \(size)")
@@ -170,6 +171,7 @@ struct LocalModelRow: View {
         case .failed:
             Button("Retry") { store.download() }
                 .buttonStyle(.borderless)
+                .tint(VQ.Colors.accent)
                 .frame(minHeight: Self.minTarget)
                 .contentShape(Rectangle())
                 .accessibilityLabel("Retry downloading \(name)")

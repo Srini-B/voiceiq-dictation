@@ -71,6 +71,15 @@ dark). Every pill surface (capsule, tinted chip, success badge, and the
 macOS 14–15 fallbacks) has a 1-point white rim at 22% so its edge shows over a
 dark window.
 
+The Mac app's AccentColor asset, which AppKit uses for controls the app does
+not draw (alert default buttons, switches, checkboxes, focus rings), is
+#2252BC in light and #3A6FD8 in dark: white reads 4.7:1 on the dark value,
+where `accent` #7098F5 read 2.8:1, and the fill still reads 3.5:1 against a
+dark window. Links, Markdown links and borderless text buttons set `accent`
+as their tint (Links also as their text colour), so they keep 6:1 on dark
+pages. macOS uses the asset only while the user's accent setting is
+Multicolor.
+
 ## Type (Google Sans Flex)
 
 | Style | iPhone | Mac | Use |
