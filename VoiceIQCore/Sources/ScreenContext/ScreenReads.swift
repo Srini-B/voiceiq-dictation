@@ -55,10 +55,12 @@ public struct ScreenReads: Sendable {
     /// A page stops growing here; its oldest lines go first.
     static let pageLimit = 12_000
     /// How long after key-up a page still being read is waited for. The
-    /// transcript takes about 0.6 s to arrive (602 to 629 ms on the latency
-    /// gate of 2026-11-30, once 1211 ms), and the prompt is built then, so
-    /// the wait costs a dictation a tenth of a second at most, and only
-    /// when a read takes that long: they took 0.15 to 0.26 s on that Mac.
+    /// prompt is built when the transcript arrives, so the wait costs a
+    /// dictation this minus the transcript's time at most: a tenth of a
+    /// second for the 0.6 s the speech service took on the latency gates
+    /// of 2026-11-30 (544 to 639 ms, once 1211 ms), where the waits logged
+    /// were 21 to 105 ms. A read took 0.15 to 0.26 s on that Mac, and 0.85 s
+    /// for a window of 8,900 characters.
     public static let lastReadWait: TimeInterval = 0.7
     /// A read still running this long after it began is not waited for at
     /// key-up, and is stopped: one that slow (in the first minute after
