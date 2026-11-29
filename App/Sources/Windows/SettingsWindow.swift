@@ -460,6 +460,7 @@ struct AdvancedPane: View {
                     Link("Get a key from AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
                         .foregroundStyle(VQ.Colors.accent)
+                        .foregroundStyle(VQ.Colors.accent)
                 }
             } header: {
                 Text("AssemblyAI key (optional)")
