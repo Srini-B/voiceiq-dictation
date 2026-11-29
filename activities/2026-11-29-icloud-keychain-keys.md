@@ -51,6 +51,17 @@ on the Mac or the iPhone should appear on the other, so nobody enters it twice.
   `release.sh` and `release-ios.sh` stop if the signed app lacks the shared
   group. A test checks both entitlements files against `KeychainStore`.
 
+- With #184's consent gate: consent on the iPhone is a this-device-only
+  Keychain marker (`assemblyai-consent`), not a UserDefaults date, because
+  an iCloud backup restored to another phone carries defaults and that phone
+  would then use a synced key without the sheet. No build with the default
+  shipped, so it isn't migrated. `keepConsentForDeviceOnlyKey` runs before
+  the move to iCloud Keychain, so existing iPhone keys keep working. The poll
+  follows the stored key whatever the consent, so a key from the Mac shows as
+  "Not in use" until the user agrees; a key removed on another device also
+  withdraws this device's consent. The DEBUG unconsented-key seed is
+  Simulator only, since on a device it would sync.
+
 **Rollback.** Builds without the group read only the device item, which the
 migration removed, so after a rollback the key must be entered again.
 

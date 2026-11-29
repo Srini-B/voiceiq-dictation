@@ -153,7 +153,7 @@ public enum KeychainStore {
         _ = SecItemDelete(itemQuery(.device, account: consentAccount, service: service) as CFDictionary)
         var marker = itemQuery(.device, account: consentAccount, service: service)
         marker[kSecAttrLabel as String] = "VoiceiQ — AssemblyAI consent on this device"
-        marker[kSecValueData as String] = Data(ISO8601DateFormatter().string(from: Date()).utf8)
+        marker[kSecValueData as String] = Data("1".utf8)
         marker[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         var status = SecItemAdd(marker as CFDictionary, nil)
         if status == errSecMissingEntitlement {
@@ -180,6 +180,14 @@ public enum KeychainStore {
         Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
     }
 
+    /// Removing the key, here or on another device, withdraws this device's
+    /// consent: a key added later asks again.
+    private static func withdrawConsent() {
+        #if !os(macOS)
+        delete(account: consentAccount, service: keyService(for: .assemblyAI), from: [.device, .login])
+        #endif
+    }
+
     /// Posts `apiKeySaved` on success, so meetings waiting for AssemblyAI go.
     @discardableResult
     public static func saveAPIKey(_ key: String) -> Bool {
@@ -190,11 +198,9 @@ public enum KeychainStore {
         return true
     }
 
-    /// Removing the key also withdraws this device's consent: a key added
-    /// later, here or from another device, asks again.
     @discardableResult
     public static func deleteAPIKey(notify: Bool = false) -> Bool {
-        delete(account: consentAccount, service: keyService(for: .assemblyAI), from: [.device, .login])
+        withdrawConsent()
         let deleted = delete(.assemblyAI, notify: notify)
         lastSeenAPIKey.withLock { $0 = (nil, $0.changes + 1) }
         deleteReplacedKey()
@@ -247,7 +253,13 @@ public enum KeychainStore {
         if !UserDefaults.standard.bool(forKey: movedToICloudKey), moveDeviceKeyToICloud() {
             UserDefaults.standard.set(true, forKey: movedToICloudKey)
         }
-        let key = storedAPIKey()
+        let key: String?
+        switch read(account: Secret.assemblyAI.rawValue, service: service, from: stores(for: .assemblyAI)) {
+        case .found(let found): key = found
+        // Removed on another device while this app was closed.
+        case .absent: key = nil; withdrawConsent()
+        case .failed: key = nil
+        }
         lastSeenAPIKey.withLock { $0.key = key }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(5))
@@ -277,6 +289,7 @@ public enum KeychainStore {
         }
         guard changed else { return }
         Log.permissions.info("KeychainStore: AssemblyAI key \(key == nil ? "removed" : "saved", privacy: .public) on another device")
+        if key == nil { withdrawConsent() }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .gtSettingDidChange, object: Secret.assemblyAI.settingKey,
                                             userInfo: [changedOnOtherDevice: true])

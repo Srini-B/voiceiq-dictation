@@ -184,7 +184,8 @@ iPad, `KeychainStore.loadAPIKey()`, which every AssemblyAI call and
 another device through iCloud Keychain sends nothing and the device stays on
 device. The key card shows such a key as "Not in use" with "Review and use",
 which opens the same sheet. `storedAPIKey()` reads the key whatever the
-consent, for that card only. Removing the key clears consent. A
+consent, for that card only. Removing the key, on this device or on another one (the iPhone notices
+within about 15 seconds, or at its next launch), clears consent. A
 device-only key saved by a build from before the sheet keeps working
 (`keepConsentForDeviceOnlyKey`, at launch and each time the app comes to
 the foreground; at launch it runs before `followSyncedKey` moves that key
