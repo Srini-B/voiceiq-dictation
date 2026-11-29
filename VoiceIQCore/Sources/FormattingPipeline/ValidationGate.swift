@@ -94,7 +94,12 @@ public enum ValidationGate {
               let first = text.first, !first.isNumber,
               let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;]/#),
               (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
-        return "\(number + 1)\(item.2) " + text.prefix(1).uppercased() + text.dropFirst()
+        // The writer kept the number as a word ("Three, rent a car."): it becomes the marker.
+        var rest = Substring(text)
+        if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
+            rest = text[kept.range.upperBound...]
+        }
+        return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
 

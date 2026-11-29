@@ -108,6 +108,8 @@ final class ValidationGateTests: XCTestCase {
                        "Rent a car.")
         XCTAssertEqual(ValidationGate.restoringListNumber("3. Rent a car.", before: list, transcript: "Three, rent a car."),
                        "3. Rent a car.")
+        XCTAssertEqual(ValidationGate.restoringListNumber("Three, rent a car.", before: list, transcript: "Three, rent a car."),
+                       "3. Rent a car.")
     }
 
     func testLeavesInternalQuotesAlone() {

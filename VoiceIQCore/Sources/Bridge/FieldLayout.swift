@@ -147,8 +147,9 @@ public enum FieldLayout {
     /// comment line, which the new line would not be part of. Whatever the
     /// writing model `asked`: the body after a greeting that opens the field
     /// ("Hi Priya,") and a sign-off ("Thanks, Arun") after the body go after
-    /// a blank line, and the name under a sign-off line ("Thanks,") on the
-    /// next line. Where the model asked for a break: after a finished
+    /// a blank line; the name under a sign-off line ("Thanks,"), the next
+    /// short entry of a list without markers, and a sentence under a title
+    /// (the field's one short line, "Vendor call") on the next line. Where the model asked for a break: after a finished
     /// sentence or a lead-in ("Agenda:"), the break asked for; after a title
     /// (the field's one line) or an entry of a list without markers
     /// ("Passport" under "Charger"), one line break. A paragraph is a blank
@@ -166,9 +167,13 @@ public enum FieldLayout {
         if previous == ",", earlier == nil, startsWith(line, greetings, within: 4) { return asked == .newLine ? "\n" : paragraph }
         if previous == ",", earlier != nil, opensParagraph, startsWith(line, signOffs, within: 3) { return "\n" }
         if endsSentence(line), earlier != nil || field.count > 40, isSignOff(text) { return paragraph }
+        // The next entry of a list without markers ("Sunscreen" under "Headphones").
+        let listed = fieldLines.dropLast().last.map { isEntry($0) || $0.hasSuffix(":") } ?? true
+        if earlier != nil, listed, isEntry(line), !text.contains("\n"), isEntry(Substring(text)) { return "\n" }
+        // A sentence the writer started with a capital under a title.
+        if earlier == nil, isEntry(line), text.split(separator: "\n").first.map({ endsSentence($0) }) == true { return "\n" }
         guard asked != .sameLine else { return nil }
         if endsSentence(line) || previous == ":" { return asked == .newLine ? "\n" : paragraph }
-        let listed = fieldLines.dropLast().last.map { isEntry($0) || $0.hasSuffix(":") } ?? true
         return isEntry(line) && listed ? "\n" : nil
     }
 
@@ -191,10 +196,12 @@ public enum FieldLayout {
 
     /// A mail's sign-off on its own: "Thanks, Arun.", "Best regards,\nMeera", "Cheers!".
     public static func isSignOff(_ text: String) -> Bool {
-        text.range(of: signOff, options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: signOff, options: .regularExpression) != nil
     }
 
-    private static let signOff = #"^(?:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)[,.!]?(?:\s+[\p{L}.'’-]+){0,3}[.!]?$"#
+    /// The sign-off alone, or after a comma the name it signs: one to three
+    /// capitalised words. "Best to avoid this." is a sentence.
+    private static let signOff = #"^(?i:thanks|thank you|many thanks|regards|best|best regards|kind regards|warm regards|warmly|cheers|sincerely|yours|love|take care)(?:[.!]?|,\s+\p{Lu}[\p{L}'’-]*\.?(?: \p{Lu}[\p{L}'’-]*\.?){0,2}[.!]?)$"#
     private static let commentMarkers = ["//", "/*", "*", "#", "--", ";", "%", "<!--"]
     private static let greetings: Set<String> = ["hi", "hello", "hey", "dear", "greetings", "good", "hiya", "namaste", "vanakkam"]
     private static let signOffs: Set<String> = [
