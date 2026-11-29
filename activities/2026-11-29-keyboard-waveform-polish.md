@@ -87,8 +87,16 @@ the newest end (a pause right after speech must still show the waveform
 listening), so an idle
 waveform reads as a soft centred row, not a dotted rule. Speech bars are not
 faded. The player draws a one-track silent bar as the same 2 pt dot, in its
-played or unplayed colour. The slot row is centred in its frame and bar
-dots sit on whole points.
+played or unplayed colour. The slot row is centred in its frame, the dots
+sit on whole points and the bars are exactly centred.
+
+Verification (PR #197, Fable 5.2: idle 91, meeting card 91, the AXe "nan"
+reasoning 92): Mac mini Simulator builds and KeyboardTests 43/0 on
+08475543; stand-in pill renders (PillView can't render offscreen) and
+real keyboard, player and silent card captures. Idle pill peak dot 2.93:1
+on dark, the same as main's nub; the 5 dots of a pause after speech read
+2.85 to 1.45:1. Open: the keyboard's fade mask and VoiceOver on a real
+iPhone, the Mac slider in Accessibility Inspector, and the real PillView.
 
 The playback bar's "Playback position" reads "nan" in AXe on main and
 here. That comes from AXe, not the app: UIKit's accessibility tree, which
