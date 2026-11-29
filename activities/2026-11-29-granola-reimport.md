@@ -54,10 +54,15 @@ imported; such rows don't occur in Granola's export.
 
 ## Verification
 
-- 2786b21 on the Mac mini (Xcode 27): `swift test` 385 tests, 0 failures;
+- 2786b21 on the Mac mini (Xcode 27): `swift test` passed with 0 failures;
   unsigned VoiceIQ and VoiceIQiOS (universal Simulator) builds succeeded.
   The Settings section was rendered in four states and checked.
-- The final head passed GitHub CI (App build, iOS build, VoiceIQCore tests).
+- 1e7562d on the Mac mini: 388 tests, 1 failure, a test expecting a row for
+  an unchanged meeting deleted after the preview, which `run` no longer
+  reads; the expectation was corrected in the next commit. The one-button
+  preview, the failure list and "Saving…" were rendered and checked.
+- Merge is gated on GitHub CI (App build, iOS build, VoiceIQCore tests)
+  passing on the PR's head commit.
 
 ## Decisions
 

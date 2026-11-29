@@ -344,7 +344,8 @@ final class GranolaImportTests: XCTestCase {
         let report = await GranolaImport.run(plan, store: store)
         XCTAssertEqual([report.imported, report.updated], [0, 0])
         XCTAssertEqual(store.list().map(\.id), [planning])
-        XCTAssertEqual(report.skipped.suffix(2).map(\.reason), ["You deleted it in VoiceiQ", "You deleted it in VoiceiQ"])
+        XCTAssertEqual(report.skipped.last?.title, "Hiring sync")
+        XCTAssertEqual(report.skipped.last?.reason, "You deleted it in VoiceiQ")
     }
 
     func testFilesThatAreNotAGranolaExportAreRefusedWithAReason() throws {
@@ -373,6 +374,16 @@ final class GranolaImportTests: XCTestCase {
         let rows = try GranolaImport.csvRows("\u{FEFF}a,b\r\n\"x, \"\"y\"\"\",\"line 1\nline 2\"\r\n")
         XCTAssertEqual(rows, [["a", "b"], ["x, \"y\"", "line 1\nline 2"]])
         XCTAssertThrowsError(try GranolaImport.csvRows("a,\"never closed\n"))
+    }
+
+    /// Every imported meeting keeps these digests. If a change to the notes
+    /// or transcript models, or to their encoding, moves them, each one would
+    /// look edited here and stop taking Granola's changes: such a change needs
+    /// a migration of `importBaseline`.
+    func testBaselineDigestsStayTheSame() throws {
+        let meeting = try GranolaImport.read(try fixture("granola-export")).meetings[0]
+        XCTAssertEqual(GranolaImport.baseline(meeting), ImportBaseline(notes: "68240ca444747d63c7ecad09ff0bf01b",
+                                                                       transcript: "c68e4ff95836919ca59b7b263268a402"))
     }
 
     func testANonUUIDDocumentIDAlwaysMapsToTheSameMeeting() {

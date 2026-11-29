@@ -50,8 +50,10 @@ public struct GranolaImportSection<Header: View>: View {
         case .preview(let plan):
             preview(plan)
         case .importing(let done, let total):
-            ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                Text(total == 0 ? "Saving…" : "Importing \(done) of \(total) meetings…")
+            if total == 0 {
+                ProgressView("Saving…")
+            } else {
+                ProgressView(value: Double(done), total: Double(total)) { Text("Importing \(done) of \(total) meetings…") }
             }
         case .finished(let report):
             Label(headline(report), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
