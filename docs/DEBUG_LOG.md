@@ -171,6 +171,15 @@ test -s /Users/Shared/voiceiq-pre-test.plist && defaults delete io.blue.voiceiq 
 | `DebugDisableCloudSync` | None of the five syncs starts: meetings and History (CloudKit), the Dictionary, writing rules and meeting folders (iCloud key-value storage). The AssemblyAI key stays on the device too: it goes under the service `io.blue.voiceiq.sync-off` (the agent access key keeps its own) (unless `DebugDataFolder` names a test service), and the app neither reads nor saves nor deletes the synced iCloud Keychain copy, so a run with only this switch starts without the owner's key. | Mac, iPhone |
 | `DebugDataFolder` | An absolute path that replaces ~/Library/Application Support/VoiceiQ for everything the app stores. VoiceiQ's keys go to the Keychain under the service `io.blue.voiceiq.test:<path>` instead of `io.blue.voiceiq`, so a new folder starts with no AssemblyAI or agent access key, never sees the synced iCloud Keychain key, and saves keys on this device only, like a fresh install, and the real keys aren't read or changed. Enter the AssemblyAI key in the test app's Settings for a run that needs one, or put it in ~/.config/voiceiq/apikey.dev before launch (the app moves it into the test service and deletes the file). | Mac |
 
+With either default set, coding agent access (Settings › Advanced) leaves the
+Claude Code, Codex and Amp configs alone: `AgentServer.writesAgentConfigs` is
+false, so turning access on neither adds VoiceiQ to ~/.claude.json,
+~/.codex/config.toml or ~/.config/amp/settings.json nor removes it. Those files
+are in the real home folder, outside the test data folder; on 2026-11-29 a test
+copy wrote into them on the Mac mini. Settings says "Test mode: VoiceiQ doesn't
+change Claude Code, Codex or Amp settings." The local server still runs, so a
+test can call it with the copied key.
+
 Both are read once, at launch, from the app's own defaults domain, so
 `defaults delete <domain>` turns them off too. Check the menu lines after a
 reset. Each is logged (`iCloud sync off: DebugDisableCloudSync is set`,

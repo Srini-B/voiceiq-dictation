@@ -20,7 +20,11 @@ struct AgentAccessSection: View {
             LabeledContent("Status") {
                 Text(status).foregroundStyle(isFailed ? VoiceIQUI.Colors.error : VQ.Colors.muted)
             }
-            if enabled {
+            if enabled && !AgentServer.writesAgentConfigs {
+                Text("Test mode: VoiceiQ doesn't change Claude Code, Codex or Amp settings.")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VQ.Colors.muted)
+            } else if enabled {
                 ForEach(AgentClient.allCases) { client in
                     LabeledContent(client.name) {
                         HStack {
