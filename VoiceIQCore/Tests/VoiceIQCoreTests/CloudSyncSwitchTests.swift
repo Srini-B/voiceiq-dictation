@@ -40,6 +40,25 @@ final class CloudSyncSwitchTests: XCTestCase {
         XCTAssertFalse(KeychainStore.stores(for: .assemblyAI).contains(.iCloud))
     }
 
+    #if os(macOS)
+    /// A test run must not edit the real ~/.claude.json, Codex or Amp configs:
+    /// either test default turns the writes off.
+    func testTestModeLeavesAgentConfigsAlone() {
+        let savedSwitch = CloudSync.isDisabledForTests, savedFolder = FileLayout.testDataFolder
+        defer { CloudSync.isDisabledForTests = savedSwitch; FileLayout.testDataFolder = savedFolder }
+        CloudSync.isDisabledForTests = false
+        FileLayout.testDataFolder = nil
+        XCTAssertTrue(AgentServer.writesAgentConfigs)
+
+        FileLayout.testDataFolder = URL(fileURLWithPath: "/tmp/probe-data")
+        XCTAssertFalse(AgentServer.writesAgentConfigs)
+
+        FileLayout.testDataFolder = nil
+        CloudSync.isDisabledForTests = true
+        XCTAssertFalse(AgentServer.writesAgentConfigs)
+    }
+    #endif
+
     /// iCloud Keychain shares the key only inside a group both apps hold;
     /// each app's own group must stay first, the default for other items.
     func testBothAppsHoldTheSharedKeychainGroupAfterTheirOwn() throws {

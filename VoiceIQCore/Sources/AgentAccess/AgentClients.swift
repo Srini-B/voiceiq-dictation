@@ -72,7 +72,7 @@ public enum AgentClient: String, CaseIterable, Identifiable, Sendable {
 
     /// Adds the server or updates its key. Does nothing when it is already
     /// current, or when the tool isn't installed or its config can't be edited.
-    public func install(key: String, home: URL) throws {
+    func install(key: String, home: URL) throws {
         guard [.notSetUp, .needsUpdate].contains(status(key: key, home: home)) else { return }
         try write(home: home) { text in
             switch self {
@@ -86,7 +86,7 @@ public enum AgentClient: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Takes out VoiceiQ's server, if it is there.
-    public func remove(home: URL) throws {
+    func remove(home: URL) throws {
         guard case .ours? = try? currentEntry(home: home) else { return }
         try write(home: home) { text in
             switch self {

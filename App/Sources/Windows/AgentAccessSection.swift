@@ -21,7 +21,8 @@ struct AgentAccessSection: View {
                 Text(status).foregroundStyle(isFailed ? VoiceIQUI.Colors.error : VQ.Colors.muted)
             }
             if enabled && !AgentServer.writesAgentConfigs {
-                Text("Test mode: VoiceiQ doesn't change Claude Code, Codex or Amp settings.")
+                Text("Test mode: VoiceiQ doesn't change Claude Code, Codex or Amp settings."
+                     + (FileLayout.testDataFolder != nil ? " The local server doesn't start with a test data folder." : ""))
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VQ.Colors.muted)
             } else if enabled {
