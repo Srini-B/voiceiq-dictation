@@ -80,9 +80,12 @@ struct MeetingsPane: View {
         }
         .onChange(of: folders.filter) { _, _ in showFirstIfHidden() }
         // Named: from a row's ⋯ menu the detail pane may show another meeting.
-        .confirmationDialog("Delete \u{201C}\(meetings.first { $0.id == dialogID }.map(title) ?? "this meeting")\u{201D}?",
+        .confirmationDialog(meetings.first { $0.id == dialogID }.map { "Delete \u{201C}\(title($0))\u{201D}?" } ?? "Delete this meeting?",
                             isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive, action: remove)
+        } message: {
+            // Its row's second line: recurring meetings share a title.
+            Text(meetings.first { $0.id == dialogID }.map(timeLine) ?? "")
         }
         .alert("Rename Meeting", isPresented: $renaming) {
             TextField("Title", text: $titleDraft)
