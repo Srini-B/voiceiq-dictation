@@ -51,10 +51,10 @@ AssemblyAI with *your* key. No middleman server, no account, no
 analytics, no keystroke logging — one provider, and you can read every
 line of the code that talks to it. Each dictation also sends the app, window
 and page you are in and the text around the cursor, so the dictation fits
-what is already in the field. Screen context (the text in the window you dictate into, read
-on the Mac while you speak and sent with each dictation so on-screen names and
-paths are spelled right; no image is sent) can be switched off in
-Settings → Dictation.
+what is already in the field. Screen context (the text in the window you dictate into and
+the names and identifiers in the windows and tabs you switch to while speaking, read on the
+Mac and sent with each dictation so on-screen names and paths are spelled right; no image
+is sent) can be switched off in Settings → Dictation.
 See [PRIVACY.md](docs/PRIVACY.md).
 
 **Your jargon, spelled right.** Names and product terms go in the Dictionary,
@@ -257,7 +257,7 @@ VoiceIQCore/        all engine logic, headless and testable
   HistoryStore/         GRDB index, recovery, retry queue, retention
   MeetingEngine/        call detection, mic + system audio taps, diarized notes
   AgentAccess/          local API and MCP server for coding agents (Mac)
-  ScreenContext/        on-device OCR of the screen on app switch, for spelling
+  ScreenContext/        on-device OCR of the windows in front while dictating, for spelling
   Learning/             dictionary auto-learn from your edits
   Usage/                token metering, price book, cost ledger
   Bridge/               VoiceIQBridge: keyboard ↔ app protocol, return-link table
