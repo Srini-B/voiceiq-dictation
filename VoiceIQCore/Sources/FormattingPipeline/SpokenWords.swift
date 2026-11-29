@@ -1,0 +1,293 @@
+import Foundation
+
+/// The words of one dictation, for choosing what `PromptV1.screenContext`
+/// sends of the screen: the lines that hold something the speaker said when
+/// a window's text is longer than its share (`score`), and from a window
+/// the speaker looked at, its names and identifiers (`spellings`), whether
+/// any of them was said (`namesSomethingSaid`), and what the transcript has
+/// in an identifier's place (`heard`). A name or term the speech model has
+/// not met is often heard as a sound-alike or as two or three words ("thiru
+/// navukarasu", "eng 4821"), so words also match by sound and run together.
+struct SpokenWords {
+    private var said = Set<String>()
+    private var sounds = Set<String>()
+    /// The words the transcript writes with a capital inside a sentence,
+    /// which is how the speech model writes what it takes for a name.
+    private var named = Set<String>()
+    private var namedSounds = Set<String>()
+    /// The transcript word by word, and where each run of up to eight of
+    /// them stands, by the letters and digits of the run.
+    private let heard: [Substring]
+    private var heardRuns: [String: Range<Int>] = [:]
+    /// Whether each screen word met so far was said, and whether it is a
+    /// spelling: a window repeats its words.
+    private var met: [String: Bool] = [:]
+    private var spelled: [String: Bool] = [:]
+
+    init(_ transcript: String) {
+        heard = transcript.split(whereSeparator: \.isWhitespace).map(Self.bare).filter { !$0.isEmpty }
+        for start in heard.indices {
+            var letters = ""
+            for end in start..<min(start + 8, heard.count) {
+                letters += Self.words(in: String(heard[end])).joined()
+                if letters.count >= 6, heardRuns[letters] == nil { heardRuns[letters] = start..<(end + 1) }
+            }
+        }
+        let words = Self.words(in: transcript)
+        for (index, word) in words.enumerated() {
+            add(word)
+            if index + 1 < words.count { add(word + words[index + 1]) }
+            if index + 2 < words.count { add(word + words[index + 1] + words[index + 2]) }
+        }
+        var opensSentence = true, before = ""
+        for token in transcript.split(whereSeparator: \.isWhitespace) {
+            let bare = Self.bare(token), isName = !opensSentence && bare.first?.isUppercase == true
+            for word in Self.words(in: String(bare)) where isName && Self.tells(word) {
+                for name in [word, before + word] {
+                    named.insert(name)
+                    if let sound = Self.sound(of: name) { namedSounds.insert(sound) }
+                }
+                before = word
+            }
+            if !isName { before = "" }
+            opensSentence = token.last.map { ".!?".contains($0) } ?? false
+        }
+    }
+
+    /// Whether `line` shows a name or an identifier that was said: an
+    /// identifier said whole or in two of its words ("PAY-3187" for a heard
+    /// "Pay 3187"), or a word with a capital that the transcript has as a
+    /// name, by its letters or its sound ("Kalaivani" for "Kalivani"). A
+    /// capital alone does not count: every window has a File, a View and a
+    /// Search, and most dictations say one of them.
+    mutating func namesSomethingSaid(_ line: String) -> Bool {
+        Self.terms(in: line).contains { term in
+            let whole = term.words.joined()
+            if term.isIdentifier {
+                return wasSaid(whole) || term.words.filter { wasSaid($0) }.count >= 2
+            }
+            return term.isCapitalized && (named.contains(whole) || term.words.contains { word in
+                named.contains(word) || Self.sound(of: word).map(namedSounds.contains) == true
+            })
+        }
+    }
+
+    /// How much of `line` was said: 0 when nothing was. A term that reads as
+    /// a name, an identifier or a path counts more than a plain word, and
+    /// one said whole ("BIO-1042-S2" for a heard "Bio 1042S2") counts three
+    /// times: a page of file names shares its dates and endings with what
+    /// was said, and only one line holds the name itself.
+    mutating func score(_ line: String) -> Int {
+        var score = 0
+        for term in Self.terms(in: line) {
+            let weight = term.isIdentifier ? 4 : term.isCapitalized ? 3 : 1
+            if term.words.count > 1, wasSaid(term.words.joined()) {
+                score += 3 * weight * term.words.count
+            } else {
+                for word in term.words where wasSaid(word) { score += weight }
+            }
+        }
+        return score
+    }
+
+    /// What the transcript has where the speaker read `shown` off a window:
+    /// the same letters and digits in the same order as other words or with
+    /// other marks ("DLT Template ID" for dlt_template_id, "Pay 3187" for
+    /// PAY-3187). Nil when the transcript has it as shown or not at all, and
+    /// for anything that is not three words or more or holds no digit:
+    /// "sign in" is seldom signIn.
+    func heard(as shown: Substring) -> String? {
+        let words = Self.words(in: String(shown))
+        guard words.count >= 3 || shown.contains(where: \.isNumber), shown.contains(where: \.isLetter),
+              let run = heardRuns[words.joined()] else { return nil }
+        let heard = self.heard[run].joined(separator: " ")
+        return heard == shown || self.heard.contains(shown) ? nil : heard
+    }
+
+    /// The names and identifiers in `line`, as the window spells them: each
+    /// run of neighbouring words that start with a capital, read as an
+    /// identifier or a path, or sound like a word that was said and spelled
+    /// another way ("paise" for a heard "pies"). A word of up to three
+    /// letters between two of them stays ("Leonardo da Vinci", "Bank of
+    /// Baroda"), and so does a number after one when it was said ("Rua das
+    /// Flores 118, Apt 3B": without it, the writing model took the 118 out
+    /// of what was said). The line's other plain words and numbers are left
+    /// out, and `;` or `:` ends a run: with every number after a name kept,
+    /// two dictations lost their opening sentence in 19 of 48 calls, against
+    /// 0 of 48 (2026-11-30).
+    mutating func spellings(in line: String) -> [String] {
+        var runs: [String] = [], run: [Substring] = [], between: Substring?
+        func endRun() {
+            if let last = run.last {
+                run[run.count - 1] = Self.bare(last)
+                runs.append(run.joined(separator: " "))
+            }
+            run = []
+            between = nil
+        }
+        for token in line.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+            let bare = Self.bare(token)
+            if isSpelling(bare) {
+                if let between { run.append(between) }
+                between = nil
+                run.append(run.isEmpty ? token.drop(while: { $0 != bare.first }) : token)
+                if token.last == ";" || token.last == ":" { endRun() }
+            } else if !run.isEmpty, between == nil, token.count <= 3, token.allSatisfy(\.isLetter), !Self.joiners.contains(String(token)) {
+                between = token
+            } else if !run.isEmpty, between == nil, bare.allSatisfy(\.isNumber), wasSaid(String(bare)) {
+                run.append(token)
+            } else {
+                endRun()
+            }
+        }
+        endRun()
+        return runs
+    }
+
+    private mutating func isSpelling(_ token: Substring) -> Bool {
+        // Most of a window is small plain words: no capital, digit or mark, and too short to match by sound.
+        if token.utf8.count < 5, token.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }) { return false }
+        let token = String(token)
+        if let known = spelled[token] { return known }
+        let isSpelling = isSpelling(uncached: token)
+        spelled[token] = isSpelling
+        return isSpelling
+    }
+
+    private func isSpelling(uncached token: String) -> Bool {
+        guard let first = token.first, let term = Self.terms(in: token).first else { return false }
+        if first.isUppercase {
+            // "Kalpetta", "Ní", "PM"; not the "The", "In" or "I'll" that opens a sentence.
+            return token != "A" && term.words[0] != "i" && !(term.words.count == 1 && Self.common.contains(term.words[0]))
+        }
+        if term.isIdentifier {
+            // "KCR-88412", "v4.12.3", "2026-11-29"; not "14", "1,200" or "06:40".
+            return token.contains(where: \.isLetter) || token.dropFirst().dropLast().contains(where: { "-/._".contains($0) })
+        }
+        return term.words.contains { word in
+            word.count >= 5 && !said.contains(word) && Self.sound(of: word).map(sounds.contains) == true
+        }
+    }
+
+    /// A word without the quotes, brackets and sentence punctuation around
+    /// it. A closing bracket that the word itself opens stays: "14.3(b)".
+    private static func bare(_ token: Substring) -> Substring {
+        var bare = token
+        while let first = bare.first, opening.contains(first) { bare = bare.dropFirst() }
+        while let last = bare.last {
+            if let opener = openers[last] {
+                guard bare.filter({ $0 == opener }).count < bare.filter({ $0 == last }).count else { break }
+            } else if !closing.contains(last) {
+                break
+            }
+            bare = bare.dropLast()
+        }
+        return bare
+    }
+
+    private static let opening = Set("\"'`([{‹“‘")
+    private static let closing = Set("\"'`›”’,;:!?….")
+
+    private static let joiners: Set<String> = ["and", "or", "the", "for", "to", "in", "on", "at", "by", "is", "was", "are", "but", "if", "as", "vs"]
+    private static let openers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+
+    private mutating func wasSaid(_ word: String) -> Bool {
+        if let known = met[word] { return known }
+        let was = Self.tells(word) && (said.contains(word) || Self.sound(of: word).map(sounds.contains) == true)
+        met[word] = was
+        return was
+    }
+
+    private mutating func add(_ word: String) {
+        guard Self.tells(word) else { return }
+        said.insert(word)
+        if let sound = Self.sound(of: word) { sounds.insert(sound) }
+    }
+
+    /// Lowercase runs of letters and digits, accents removed.
+    static func words(in text: String) -> [String] {
+        terms(in: text).flatMap(\.words)
+    }
+
+    /// One run of characters between spaces: its words, lowercase, split
+    /// where punctuation or a capital inside it splits them ("getUserById",
+    /// "fix/webhook-retry"), whether it starts with a capital, and whether
+    /// it reads as an identifier: it holds a digit, a capital after its
+    /// first letter, or one of `_-/.@#` before a letter or digit.
+    private struct Term {
+        var words: [String] = []
+        var isIdentifier = false
+        var isCapitalized = false
+    }
+
+    private static func terms(in text: String) -> [Term] {
+        guard text.utf8.allSatisfy({ $0 < 128 }) else {
+            let plain = text.folding(options: .diacriticInsensitive, locale: nil)
+            return terms(in: String(decoding: plain.utf8.map { $0 < 128 ? $0 : 32 }, as: UTF8.self))
+        }
+        // ASCII bytes, without Foundation: this runs on every line of a long
+        // window just before the writing model is called.
+        var terms: [Term] = [], term = Term(), word: [UInt8] = []
+        var previous: UInt8 = 32, marked = false
+        func endWord() {
+            if !word.isEmpty { term.words.append(String(decoding: word, as: UTF8.self)) }
+            word.removeAll(keepingCapacity: true)
+        }
+        for byte in text.utf8 {
+            let isUpper = byte >= 65 && byte <= 90, isDigit = byte >= 48 && byte <= 57
+            if isUpper || isDigit || (byte >= 97 && byte <= 122) {
+                if isUpper, previous >= 97, previous <= 122 { endWord() }
+                if previous == 32 || previous == 9 {
+                    term.isCapitalized = isUpper
+                } else if isUpper || marked {
+                    term.isIdentifier = true
+                }
+                if isDigit { term.isIdentifier = true }
+                word.append(isUpper ? byte + 32 : byte)
+                marked = false
+            } else {
+                endWord()
+                if byte == 32 || byte == 9 {
+                    if !term.words.isEmpty { terms.append(term) }
+                    term = Term()
+                    marked = false
+                } else {
+                    marked = marked || "_-/.@#".utf8.contains(byte)
+                }
+            }
+            previous = byte
+        }
+        endWord()
+        if !term.words.isEmpty { terms.append(term) }
+        return terms
+    }
+
+    /// Whether a word says anything about which line it came from: not a
+    /// word every page holds.
+    private static func tells(_ word: String) -> Bool {
+        if word.contains(where: \.isNumber) { return word.count >= 2 }
+        return word.count >= 3 && !common.contains(word)
+    }
+
+    /// A word's consonants as they sound (`SoundAlikeSpelling.SoundKey`, with
+    /// romanized spellings evened out), so "Tirunavukarasu" finds
+    /// "Thirunavukkarasu" and "Cafca" finds "Kafka". Nil for a word too short
+    /// to match by sound alone.
+    static func sound(of word: String) -> String? {
+        guard word.count >= 4, word.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        let key = SoundAlikeSpelling.SoundKey(SoundAlikeSpelling.folded(word, romanized: true)).consonants
+        return key.count >= 3 ? key : nil
+    }
+
+    private static let common: Set<String> = [
+        "the", "and", "for", "that", "this", "with", "you", "your", "are", "was", "were", "have", "has", "had", "not",
+        "but", "can", "will", "would", "could", "should", "from", "they", "them", "their", "there", "then", "than",
+        "what", "when", "where", "which", "who", "why", "how", "all", "any", "one", "two", "out", "our", "its", "his",
+        "her", "him", "she", "about", "into", "over", "also", "just", "like", "been", "being", "some", "more", "most",
+        "other", "these", "those", "here", "please", "thanks", "thank", "yes", "okay", "let", "get", "got", "see",
+        "need", "want", "know", "think", "make", "take", "use", "new", "now", "today", "going", "does", "did", "done",
+        "after", "before", "because", "still", "very", "well", "back", "only", "each", "both", "same", "next",
+        "in", "on", "at", "to", "if", "is", "it", "of", "or", "as", "by", "we", "no", "so", "do", "my", "an", "be", "up",
+        "go", "he", "me", "us", "am",
+    ]
+}

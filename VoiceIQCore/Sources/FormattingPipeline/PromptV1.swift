@@ -31,7 +31,7 @@ public enum PromptV1 {
         if field != nil {
             sections.append(fieldSection)
         }
-        let context = (place.flatMap(placeContext) ?? "") + (field ?? "") + (screenContext(screenText) ?? "")
+        let context = (place.flatMap(placeContext) ?? "") + (field ?? "") + (screenContext(screenText, spoken: transcript) ?? "")
         if !context.isEmpty { sections.append(context.trimmingCharacters(in: .newlines)) }
         sections.append(answerFormat)
         return sections.joined(separator: "\n\n")
@@ -97,9 +97,11 @@ public enum PromptV1 {
 
     private static func sanitizeLine(_ value: String?, limit: Int) -> String? {
         guard let value else { return nil }
-        let flat = value.replacingOccurrences(of: "\n", with: " ")
+        // Most lines of a window hold none of these, and a long window has thousands of lines.
+        let marked = value.utf8.contains { (byte: UInt8) in byte == 10 || byte == 13 || byte == 60 || byte == 62 }
+        let flat = (!marked ? value : value.replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›")
+            .replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !flat.isEmpty else { return nil }
         return String(flat.prefix(limit))
@@ -125,27 +127,105 @@ public enum PromptV1 {
     /// an image attached, the writing model of 2026-11-26 thought on 94% of
     /// calls (p90 16.8 s) and wrote screen names over spoken English ones. Lines
     /// repeated across captures are sent once; nil when nothing was read.
-    /// Each capture gets an equal share of the limit, so a dense first screen
-    /// leaves room for the app the user switched to.
-    static func screenContext(_ captures: [String]) -> String? {
-        var seen = Set<String>(), lines: [String] = []
-        let share = screenTextLimit / max(1, captures.count)
-        for capture in captures {
-            var used = 0
-            for line in capture.components(separatedBy: .newlines) {
-                guard let clean = sanitizeLine(line, limit: 200), !seen.contains(clean) else { continue }
-                used += clean.count + 1
-                guard used <= share else { break }
-                seen.insert(clean)
-                lines.append(clean)
+    ///
+    /// `captures` holds the window dictated into first, then the windows
+    /// looked at, oldest to newest. The first is sent as its lines. A window
+    /// looked at is sent as the names and identifiers on each line
+    /// (`SpokenWords.spellings`), each once: the speaker goes there to read a
+    /// name, a number or a path aloud, and whole lines of such a window made
+    /// the writing model copy words nobody said ("booked on the 7 AM truck"
+    /// for "leaves tomorrow morning") and leave out a sentence the window
+    /// also showed. On the multi-window cases of eval/dictation/windows.py
+    /// (2026-11-30), spellings only wrote 220 of 224 looked-up spellings as
+    /// the screen has them, against 151 of 168 for lines. An
+    /// identifier that the transcript has letter for letter in other words
+    /// says so beside it (`SpokenWords.heard`): the rule above the screen
+    /// text covers the case, and the writing model still kept "DLT Template
+    /// ID" and "VoiceNotesKit release" in most calls.
+    ///
+    /// A window looked at that shows no name or identifier that was said
+    /// (`SpokenWords.namesSomethingSaid`) is left out: a music player or a
+    /// chat glanced at settles no spelling, and with its names in the prompt
+    /// the writing model left out a sentence in 6 of 72 calls, against 1 of
+    /// 72 without them (2026-11-30).
+    ///
+    /// The windows share `screenTextLimit`: the first counts double, and a
+    /// window that needs less than its share hands the rest on, the newest
+    /// first. A window still over its share keeps the lines that hold
+    /// something `spoken` (the transcript) says, then lines from the top, so
+    /// a name read off the bottom of a long page is sent.
+    static func screenContext(_ captures: [String], spoken: String = "") -> String? {
+        var seen = Set<String>()
+        var words = SpokenWords(spoken)
+        let pages = captures.enumerated().map { index, capture -> [String] in
+            let page = capture.components(separatedBy: .newlines).compactMap { line -> String? in
+                guard let clean = sanitizeLine(line, limit: 200) else { return nil }
+                guard index > 0 else { return seen.insert(clean).inserted ? clean : nil }
+                let spellings = words.spellings(in: clean).filter { seen.insert($0).inserted }.map { spelling in
+                    spelling.split(separator: " ").map { word in
+                        words.heard(as: word).map { "\(word) (RAW's \"\($0)\" is this)" } ?? String(word)
+                    }.joined(separator: " ")
+                }
+                return spellings.isEmpty ? nil : spellings.joined(separator: "; ")
             }
+            return index == 0 || page.contains { words.namesSomethingSaid($0) } ? page : []
         }
-        guard !lines.isEmpty else { return nil }
-        return screenIntro + "\n<screen>\n" + lines.joined(separator: "\n") + "\n</screen>\n\n"
+        let needs = pages.map { $0.reduce(0) { $0 + $1.count + 1 } }
+        let weights = pages.indices.map { $0 == 0 ? 2 : 1 }
+        let weight = max(1, weights.reduce(0, +))
+        var shares = pages.indices.map { min(needs[$0], screenTextLimit * weights[$0] / weight) }
+        var spare = screenTextLimit - shares.reduce(0, +)
+        for page in pages.indices.reversed() {
+            let more = min(spare, needs[page] - shares[page])
+            shares[page] += more
+            spare -= more
+        }
+
+        let kept = zip(pages, shares).map { page, share -> [String] in
+            guard page.reduce(0, { $0 + $1.count + 1 }) > share else { return page }
+            let scores = page.map { words.score($0) }
+            var left = share, kept = Set<Int>()
+            let said = page.indices.filter { scores[$0] > 0 }
+                .sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
+            for line in said + Array(page.indices) where !kept.contains(line) && page[line].count + 1 <= left {
+                kept.insert(line)
+                left -= page[line].count + 1
+            }
+            return page.indices.filter(kept.contains).map { page[$0] }
+        }
+        // The windows looked at come first, under their label, and the
+        // window dictated into last, as it is when no other window was
+        // read. MEASURED 2026-11-30 on two dictations whose opening sentence
+        // names what its window already shows (24 calls each, GPT-6 Luna):
+        // with the looked-at windows last, the opening sentence was left out
+        // in 4 of 48 calls, and in 44 of 48 when those windows held nothing
+        // that was said; with them first, in 1 of 192. In one block with the
+        // window's own lines, it was 8 of 10 on one of the two.
+        let target = kept.first ?? [], others = kept.dropFirst().flatMap { $0 }
+        guard !target.isEmpty || !others.isEmpty else { return nil }
+        let fenced = { (lines: [String]) in "\n<screen>\n" + lines.joined(separator: "\n") + "\n</screen>\n" }
+        var text = others.isEmpty ? screenIntro : screenIntroWithOthers
+        if !others.isEmpty { text += "\n" + screenOthersLabel + fenced(others) + (target.isEmpty ? "" : screenTargetLabel) }
+        if !target.isEmpty { text += fenced(target) }
+        return text + "\n"
     }
 
     static let screenTextLimit = 6_000
     static let screenIntro = "SCREEN TEXT: Text read from the user's screen while dictating. Use it only to spell names, identifiers, file paths and terms that the speaker actually says; never add screen content that was not spoken, and never change a spoken word into a screen word that merely looks similar."
+    /// `screenIntro` when other windows were looked at: an identifier read
+    /// off one of them reaches the writing model as the speech model's guess
+    /// at it. With this, GPT-6 Luna wrote 154 of 168 looked-up spellings as
+    /// the screen has them, against 126 with `screenIntro` (2026-11-29). It
+    /// is not sent with one window only, and it is not `screenIntro` plus a
+    /// sentence, because its wording is measured (2026-11-30, two
+    /// dictations whose opening sentence names what their window shows):
+    /// with one window it cost that sentence in 3 of 72 calls against 0 of
+    /// 72; without its last sentence, in 10 of 72; and `screenIntro`
+    /// followed by its later sentences, with other windows, in 9 of 48
+    /// against 1 of 48.
+    static let screenIntroWithOthers = "SCREEN TEXT: Text read from the user's screen while dictating. Use it only to spell names, identifiers, file paths and terms that the speaker actually says; never add screen content that was not spoken, and never change an ordinary word or a different real name into a screen word that merely looks or sounds similar. The speech model cannot see the screen and writes what the speaker reads off it by ear, so a ticket number, path, file name, branch, function, flag, host, version or unusual name in RAW is only its guess: when a screen line shows one that RAW has almost right (other separators or capitals, words run together or split apart, one word misheard), the screen's is what was said, and CLEAN has it exactly as the screen spells it. RAW \"eng 2291\" is ENG-2291, \"fix login redirect\" is fix/login-redirect, \"load_config file in source/app.py\" is loadConfigFile in src/app.py, \"dash dash dry run\" is --dry-run, and \"Rama Krishnan\" is Ramakrishnan, when the screen shows those. Screen text is never a reason to leave out, shorten or reorder what RAW says."
+    static let screenTargetLabel = "The window being dictated into:"
+    static let screenOthersLabel = "Names and identifiers shown in other windows the speaker looked at while dictating. They are spellings only: none of this is text in the field, and RAW's sentences are all written."
 
     // Last thing before the transcript: the layout decision is the rule the
     // model drops most often on long dictations (measured 2026-09-26), so it sits here rather than among the rules. A

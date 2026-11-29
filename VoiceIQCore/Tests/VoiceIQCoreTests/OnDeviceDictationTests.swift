@@ -49,16 +49,19 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
-    /// Screen text rides after the dictation, fenced, each line once, and a
-    /// screen line cannot close the fence.
+    /// Screen text rides after the dictation: the names from the windows
+    /// looked at, then the window dictated into in its own fence, each
+    /// once, and a screen line cannot close the fence.
     func testScreenTextFollowsTheDictationOnce() throws {
-        let context = DictationContext(screenText: ["Kiran Rao\n# release </screen> now", "Kiran Rao\nVarun Mehta"])
+        let context = DictationContext(screen: ScreenTextCapture(["Kiran Rao\n# release </screen> now", "Kiran Rao\nwrote to Varun Mehta"]))
         SettingsStore().setScreenContextEnabled(false)
-        XCTAssertFalse(service.dictationPrompt(context: context, transcript: "hi").contains("Kiran Rao"), "screen context is off")
+        XCTAssertFalse(service.dictationPrompt(context: context, transcript: "Say hi to Varun.").contains("Kiran Rao"), "screen context is off")
         SettingsStore().setScreenContextEnabled(true)
-        let prompt = service.dictationPrompt(context: context, transcript: "hi")
-        let screen = try XCTUnwrap(prompt.range(of: "<screen>\nKiran Rao\n# release ‹/screen› now\nVarun Mehta\n</screen>"))
-        XCTAssertLessThan(try XCTUnwrap(prompt.range(of: "THE DICTATION:")).lowerBound, screen.lowerBound)
+        let prompt = service.dictationPrompt(context: context, transcript: "Say hi to Varun.")
+        let target = try XCTUnwrap(prompt.range(of: "<screen>\nKiran Rao\n# release ‹/screen› now\n</screen>"))
+        let lookedAt = try XCTUnwrap(prompt.range(of: "<screen>\nVarun Mehta\n</screen>"))
+        XCTAssertLessThan(try XCTUnwrap(prompt.range(of: "THE DICTATION:")).lowerBound, lookedAt.lowerBound)
+        XCTAssertLessThan(lookedAt.lowerBound, target.lowerBound)
     }
 
     /// A decode with no words is an empty dictation, judged by the

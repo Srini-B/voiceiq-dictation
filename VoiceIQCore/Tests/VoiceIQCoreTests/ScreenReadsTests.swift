@@ -1,0 +1,213 @@
+import XCTest
+@testable import VoiceIQCore
+
+final class ScreenReadsTests: XCTestCase {
+    private let mail = FrontWindow(id: 1, title: "Compose - Gmail")
+    private let ticket = FrontWindow(id: 1, title: "PAY-3187 - Jira")
+    private let chat = FrontWindow(id: 2, title: "#payments - Slack")
+    private let files = FrontWindow(id: 3, title: "Invoices")
+
+    /// A dictation's windows on a clock: each `fronts` entry puts a window,
+    /// showing `text`, in front from `at` on. Every read takes `readTakes`
+    /// and sees the text in front when it began; one of a window no longer
+    /// in front fails. Returns what was kept and which windows were read when.
+    private func watch(_ fronts: [(at: Double, window: FrontWindow?, text: String)], until end: Double,
+                       readTakes: Double = 0.4, limit: Int = 6) -> (reads: ScreenReads, asked: [(at: Double, window: FrontWindow)]) {
+        var reads = ScreenReads(limit: limit)
+        var asked: [(at: Double, window: FrontWindow)] = []
+        var running: (window: FrontWindow, text: String, done: Double)?
+        func front(_ time: Double) -> (at: Double, window: FrontWindow?, text: String)? { fronts.last { $0.at <= time } }
+        for step in 0...Int(end / 0.25) {
+            let time = Double(step) * 0.25
+            if let read = running, read.done <= time {
+                reads.finished(read.window, text: read.text, at: read.done)
+                running = nil
+            }
+            if let window = reads.tick(front: front(time)?.window, at: time) {
+                asked.append((time, window))
+                running = (window, front(time)?.text ?? "", time + readTakes)
+            }
+        }
+        return (reads, asked)
+    }
+
+    func testTheWindowInFrontAtTheStartIsReadAtOnceAndOnlyOnce() {
+        let watched = watch([(0, mail, "Hi Meenal,")], until: 30)
+
+        XCTAssertEqual(watched.asked.map(\.at), [0])
+        XCTAssertEqual(watched.reads.texts, ["Hi Meenal,"])
+    }
+
+    func testATabThatStaysInFrontIsReadAndAWindowPassedThroughIsNot() {
+        let watched = watch([(0, mail, "Hi Meenal,"), (2, chat, "Ioana 10:42"), (2.25, ticket, "Assignee Thirunavukkarasu Vel"),
+                             (5, mail, "Hi Meenal,")], until: 8)
+
+        XCTAssertEqual(watched.asked.map(\.window).prefix(2), [mail, ticket])
+        XCTAssertEqual(watched.asked[1].at, 2.75, "half a second after the tab came to the front")
+        XCTAssertEqual(watched.reads.texts, ["Hi Meenal,", "Assignee Thirunavukkarasu Vel"])
+    }
+
+    func testGoingBackAndForthKeepsEachPageOnceWithTheTargetFirst() {
+        let watched = watch([(0, mail, "Hi Meenal,"), (2, ticket, "Assignee Thirunavukkarasu Vel"), (4, mail, "Hi Meenal,"),
+                             (6, chat, "Ioana 10:42"), (8, mail, "Hi Meenal,"), (10, ticket, "Assignee Thirunavukkarasu Vel"),
+                             (12, mail, "Hi Meenal,")], until: 14)
+
+        XCTAssertEqual(watched.reads.texts, ["Hi Meenal,", "Ioana 10:42", "Assignee Thirunavukkarasu Vel"])
+        XCTAssertEqual(watched.asked.filter { $0.window == mail }.count, 1, "the target is read once")
+    }
+
+    func testTheOldestLookupMakesRoomAndTheTargetStays() {
+        let watched = watch([(0, mail, "target"), (2, ticket, "first"), (4, chat, "second"), (6, files, "third")],
+                            until: 8, limit: 3)
+
+        XCTAssertEqual(watched.reads.texts, ["target", "second", "third"])
+    }
+
+    func testAScrolledPageIsReadAgainAndKeepsWhatBothViewsShowed() {
+        let top = (1...20).map { "step \($0)" }.joined(separator: "\n")
+        let scrolled = (15...34).map { "step \($0)" }.joined(separator: "\n")
+        let watched = watch([(0, mail, "target"), (2, chat, top), (5, chat, scrolled), (9, mail, "target")], until: 10)
+
+        XCTAssertEqual(watched.reads.texts.count, 2)
+        XCTAssertEqual(watched.reads.texts[1].components(separatedBy: "\n"), (1...34).map { "step \($0)" })
+    }
+
+    func testAPageThatStaysTheSameIsReadLessAndLessOften() {
+        let watched = watch([(0, mail, "target"), (1, chat, "Ioana 10:42")], until: 61)
+
+        // Each read takes 0.4 s; the rests after them are 2, 2, 2, 4, 8 and 16 s.
+        XCTAssertEqual(watched.asked.filter { $0.window == chat }.map(\.at), [1.5, 4, 6.5, 9, 13.5, 22, 38.5])
+    }
+
+    func testATitleThatChangesOverTheSameTextIsNotAnotherPage() {
+        let text = (1...10).map { "line \($0)" }.joined(separator: "\n")
+        let fronts = (0..<60).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: text) }
+        let watched = watch([(0, mail, "target")] + fronts, until: 61)
+
+        XCTAssertEqual(watched.reads.texts, ["target", text])
+        XCTAssertLessThanOrEqual(watched.asked.count, 8, "left alone for longer each time")
+    }
+
+    func testOnlyAPageNotHeldYetIsWorthWaitingFor() {
+        var reads = ScreenReads()
+        XCTAssertEqual(reads.tick(front: mail, at: 0), mail)
+        reads.finished(mail, text: "target", at: 0.4)
+        XCTAssertNil(reads.tick(front: chat, at: 1))
+        XCTAssertFalse(reads.isReadingNewPage)
+
+        XCTAssertEqual(reads.tick(front: chat, at: 1.5), chat)
+        XCTAssertTrue(reads.isReadingNewPage)
+        reads.finished(chat, text: "Ioana 10:42", at: 1.9)
+        XCTAssertFalse(reads.isReadingNewPage)
+
+        XCTAssertEqual(reads.tick(front: chat, at: 4), chat, "read again in case it was scrolled")
+        XCTAssertFalse(reads.isReadingNewPage)
+    }
+
+    func testAReadThatFailsKeepsNothingAndNoWindowInFrontReadsNothing() {
+        var reads = ScreenReads()
+        XCTAssertNil(reads.tick(front: nil, at: 0))
+        XCTAssertEqual(reads.tick(front: chat, at: 1), chat, "the first window that may be read")
+        reads.finished(chat, text: "", at: 1.4)
+
+        XCTAssertEqual(reads.texts, [])
+    }
+
+    // MARK: - The prompt's share of each window
+
+    private func page(_ name: String, lines: Int) -> String {
+        (1...lines).map { "\(name)-\($0) is the name on this line of the window" }.joined(separator: "\n")
+    }
+
+    private func screenLines(_ captures: [String], spoken: String = "") -> [String] {
+        // The window dictated into is the last block of the prompt and the first capture.
+        let prompt = PromptV1.screenContext(captures, spoken: spoken) ?? ""
+        return prompt.components(separatedBy: "<screen>\n").dropFirst().reversed().flatMap {
+            $0.components(separatedBy: "\n</screen>")[0].components(separatedBy: "\n")
+        }
+    }
+
+    private func characters(_ lines: [String], from name: String) -> Int {
+        lines.filter { $0.hasPrefix(name) }.reduce(0) { $0 + $1.count + 1 }
+    }
+
+    func testTheWindowDictatedIntoGetsTwiceALookupsShareWithinTheLimit() {
+        let lines = screenLines([page("target", lines: 400), page("older", lines: 400), page("newer", lines: 400)],
+                                spoken: "it is older 1 or newer 1")
+
+        XCTAssertEqual(characters(lines, from: "target"), 3_000, accuracy: 60)
+        XCTAssertEqual(characters(lines, from: "older"), 1_500, accuracy: 60)
+        XCTAssertEqual(characters(lines, from: "newer"), 1_500, accuracy: 60)
+        XCTAssertLessThanOrEqual(lines.reduce(0) { $0 + $1.count + 1 }, PromptV1.screenTextLimit)
+    }
+
+    func testAShortWindowHandsTheRestOfItsShareToTheOthers() {
+        let lines = screenLines([page("target", lines: 5), page("lookup", lines: 900)], spoken: "see lookup 1")
+
+        XCTAssertEqual(lines.filter { $0.hasPrefix("target") }.count, 5)
+        XCTAssertGreaterThan(characters(lines, from: "lookup"), 5_700)
+    }
+
+    func testAWindowLookedAtIsSentAsItsNamesAndIdentifiers() {
+        let chat = """
+        Jordan Pierce  9:02 AM
+        WH-55102-K is booked on tomorrow's 7am truck from Apapa, paperwork attached (see Clause 14.3(b)).
+        the driver is Dr. Folasade Adeyemi-Cole and the log is in ~/logs/dispatch_2026-11.csv
+        """
+
+        XCTAssertEqual(screenLines(["The mail being written", chat], spoken: "The order is WH 55102K."), [
+            "The mail being written",
+            "Jordan Pierce",
+            "WH-55102-K (RAW's \"WH 55102K\" is this); 7am; Apapa; Clause 14.3(b)",
+            "Dr. Folasade Adeyemi-Cole; ~/logs/dispatch_2026-11.csv",
+        ])
+    }
+
+    func testASmallWordBetweenTwoNamesAndASaidNumberAfterOneStayWithThem() {
+        let lines = screenLines(["target", "painted by Leonardo da Vinci and Raphael for the Bank of Baroda\nVilla Rosa 12 or Rua das Flores 118, Apt 3B from 3 pm"],
+                                spoken: "It was painted by Leonardo, and the flat is at Rua das Flores 118.")
+
+        XCTAssertEqual(lines, ["target", "Leonardo da Vinci; Raphael; Bank of Baroda", "Villa Rosa; Rua das Flores 118, Apt 3B"])
+    }
+
+    func testANameIsSentOnceHoweverOftenTheWindowsShowIt() {
+        let lines = screenLines(["Kiran Rao", "reply from Kiran Rao\nKiran Rao and Varun Mehta", "Varun Mehta wrote"],
+                                spoken: "Please ask Varun today.")
+
+        XCTAssertEqual(lines, ["Kiran Rao", "Varun Mehta"])
+    }
+
+    func testAnIdentifierSaysWhatWasHeardInItsPlace() {
+        let code = "dlt_template_id: string\nsignIn(user)\nVoiceNotesKit-Release\nfeat/retry-budget-v2"
+        let heard = "Add the DLT Template ID field, then sign in and build VoiceNotesKit release on feat/retry-budget-v2."
+
+        XCTAssertEqual(screenLines(["target", code], spoken: heard), [
+            "target",
+            "dlt_template_id (RAW's \"DLT Template ID\" is this)",
+            "signIn(user)",
+            "VoiceNotesKit-Release (RAW's \"VoiceNotesKit release\" is this)",
+            "feat/retry-budget-v2",
+        ])
+    }
+
+    func testAWindowThatNamesNothingSaidIsLeftOut() {
+        let music = "Search\nLibrary\nPaper Lanterns  Mira Castellanos  3:47\nPlay"
+        let chat = "Kalaivani Sundaresan  9:02 AM\nsent the purchase order"
+
+        // "search" and "play" were said; so is every window's menu.
+        XCTAssertEqual(screenLines(["target", music], spoken: "Search for the order and play it back to Kalivani."), ["target"])
+        XCTAssertEqual(screenLines(["target", music, chat], spoken: "Search for the order and play it back to Kalivani."),
+                       ["target", "Kalaivani Sundaresan"])
+    }
+
+    func testALineThatWasSaidIsSentFromTheBottomOfALongPage() {
+        let long = page("log", lines: 900) + "\nAssignee Thirunavukkarasu Vel\non branch fix/webhook-retry-502"
+        let heard = "Tirunavukarasu is the assignee and the branch is fix webhook retry 502"
+
+        XCTAssertTrue(screenLines(["target", long], spoken: heard).contains("Assignee Thirunavukkarasu Vel"))
+        XCTAssertTrue(screenLines(["target", long], spoken: heard).contains("fix/webhook-retry-502 (RAW's \"fix webhook retry 502\" is this)"))
+        XCTAssertFalse(screenLines(["target", long], spoken: "Please review log 3 today").contains("Assignee Thirunavukkarasu Vel"))
+        // A page that fits is sent whole, in its own order.
+        XCTAssertEqual(screenLines(["target", "Asha\nBala\nChitra"], spoken: "Ask Chitra or Bala."), ["target", "Asha", "Bala", "Chitra"])
+    }
+}
