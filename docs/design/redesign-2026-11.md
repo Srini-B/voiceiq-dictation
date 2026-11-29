@@ -63,8 +63,8 @@ Granola sections too), captions and chips. `muted` reads 5.3:1 on white, 4.9:1
 on `grouped`, 4.6:1 on a Settings card and 4.7:1 on `fill`. On a selected row,
 meta and chips switch to the system primary, so they turn white on the
 selection fill. Prominent buttons with white labels ("Save", "Update notes",
-the Granola "Import") fill #2252BC (`primaryFill`, or `accentFill` in
-VoiceIQCore; white reads 7:1), since white on the dark accent (#7098F5) reads
+the Granola "Import") fill `accentFill` (#2252BC; `primaryFill` on the Mac points at it;
+white reads 7:1), since white on the dark accent (#7098F5) reads
 2.8:1. The speaker card's "Another line" uses `ink2`, because the card is
 tinted with the speaker's colour; Record keeps `accent` under `onAccent` (6.5:1 in
 dark). Every pill surface (capsule, tinted chip, success badge, and the

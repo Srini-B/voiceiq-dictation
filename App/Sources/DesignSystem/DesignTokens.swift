@@ -32,7 +32,7 @@ enum VoiceIQUI {
         static let onErrorContainer = VQ.Colors.record
         /// Fills under white text in both modes: `primary` and `error` turn
         /// pale in dark mode, and white on the brand red reads under 4.5:1.
-        static let primaryFill = Color(hex: 0x2252BC)
+        static let primaryFill = VQ.Colors.accentFill
         static let errorFill = VQ.Colors.recordFill
         static let success = VQ.Colors.success
 
