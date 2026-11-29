@@ -63,6 +63,18 @@ and line. They differ in what they're fed:
 Not changed: the dark-mode blue between the keys (#5786F0) and the waveform
 (#7098F5). PR #178 (redesign leftovers) unifies it on `VQ.Colors.accent`.
 
+## Every single-track waveform centred (round 4)
+
+cyron, on the Mac History dictation player that #182 had drawn one-sided
+on a bottom baseline: "Waveform needs to be centred vertically with no
+underline, I've told this before. A line when top and bottom bars appear
+is fine." One-sided means one track, not bars on a line. `WaveBars` loses
+its `oneSided` mode: a track with no call side (a dictation's playback, an
+iPhone meeting live or played back) draws your side both ways from the
+middle, and the centre line is drawn only when there is a call side to
+divide from yours. The dictation player, the keyboard strip and the Mac
+dictation pill now all draw one track the same way.
+
 ## Loud speech (review round 3)
 
 The first cut turned the mic level back into its RMS. The level saturates
