@@ -4,7 +4,7 @@ import VoiceIQCore
 
 /// Settings › Dictionary, as on the Mac: search, add with "Heard as", the
 /// user's words and the auto-learned ones (learned from fixes to dictations on
-/// the Mac and in the iPhone keyboard, synced through iCloud), stars, and CSV
+/// the Mac and in the iPhone keyboard, synced through iCloud), prioritized words, and CSV
 /// import and export.
 struct DictionaryView: View {
     private let store = DictionaryStore()
@@ -54,6 +54,10 @@ struct DictionaryView: View {
             Section {
                 Text("\(entries.count) \(entries.count == 1 ? "word" : "words")")
                     .font(Theme.Fonts.footnote()).foregroundStyle(Theme.Colors.muted)
+            } footer: {
+                if !entries.isEmpty {
+                    Text("Touch and hold a word to prioritize it. Each dictation uses up to 100 of your words, prioritized ones first.")
+                }
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search your dictionary")
@@ -107,16 +111,21 @@ struct DictionaryView: View {
                 }
             }
             Spacer()
-            Button {
-                store.toggleStar(id: entry.id)
-                reload()
-            } label: {
-                Image(systemName: entry.starred ? "star.fill" : "star")
-                    .foregroundStyle(Theme.Colors.accent)
-                    .frame(width: 44, height: 44)
+            if entry.starred {
+                Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
+        }
+        .contextMenu { prioritizeButton(entry) }
+        .swipeActions(edge: .leading) { prioritizeButton(entry).tint(Theme.Colors.accent) }
+    }
+
+    /// A prioritized word goes first in the list sent with each dictation, so
+    /// it stays in when the Dictionary is longer than that list can hold.
+    private func prioritizeButton(_ entry: DictionaryEntry) -> some View {
+        Button(entry.starred ? "Don't Prioritize" : "Prioritize",
+               systemImage: entry.starred ? "arrow.down.to.line" : "arrow.up.to.line") {
+            store.toggleStar(id: entry.id)
+            reload()
         }
     }
 

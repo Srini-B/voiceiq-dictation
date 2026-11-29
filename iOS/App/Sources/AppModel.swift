@@ -252,9 +252,6 @@ final class AppModel: ObservableObject {
             }
             accept(command)
             handle(command)
-            if command.action == .start, let host = command.hostBundleID {
-                hostReturn.note(host: host, outcome: .inPlace)
-            }
         }
         if let request = store.activityRequest, request.id != lastActivityRequestID,
            Date().timeIntervalSince(request.issuedAt) < KeyboardCommand.maximumAge {

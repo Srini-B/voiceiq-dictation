@@ -142,19 +142,10 @@ struct DictionaryView: View {
         }
     }
 
-    /// One word on a hairline row: star, the spelling, what it is heard as.
+    /// One word on a hairline row: the spelling, what it is heard as, and
+    /// "Prioritized" when it goes first in the list sent with each dictation.
     private func entryRow(_ entry: DictionaryEntry) -> some View {
         HStack(alignment: .center, spacing: VoiceIQUI.Spacing.s) {
-            Button {
-                store.toggleStar(id: entry.id)
-                reload()
-            } label: {
-                Image(systemName: entry.starred ? "star.fill" : "star")
-                    .foregroundStyle(entry.starred ? VQ.Colors.accent : VQ.Colors.faint)
-            }
-            .buttonStyle(.plain)
-            .help("Starred words are prioritized")
-
             HStack(spacing: VoiceIQUI.Spacing.xs) {
                 Text(entry.term)
                     .font(VoiceIQUI.TypeScale.bodyLarge(grad: grad))
@@ -169,6 +160,11 @@ struct DictionaryView: View {
             }
             .help([entry.term, subtitle(entry)].compactMap { $0 }.joined(separator: "\n"))
             Spacer(minLength: 0)
+            if entry.starred {
+                Text("Prioritized")
+                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                    .foregroundStyle(VQ.Colors.accent)
+            }
             Button {
                 store.remove(id: entry.id)
                 reload()
@@ -184,6 +180,13 @@ struct DictionaryView: View {
         }
         .frame(minHeight: 40)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
+                store.toggleStar(id: entry.id)
+                reload()
+            }
+        }
     }
 
     private func subtitle(_ entry: DictionaryEntry) -> String? {
@@ -203,9 +206,10 @@ struct DictionaryView: View {
 
     private var footer: some View {
         HStack {
-            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")")
+            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")\(entries.isEmpty ? "" : " · Right-click a word to prioritize it. Each dictation uses up to 100 words, prioritized ones first.")")
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                 .foregroundStyle(feedback == nil ? VQ.Colors.muted : VoiceIQUI.Colors.primary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Import CSV…", action: importCSV)
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))

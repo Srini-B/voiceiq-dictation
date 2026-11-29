@@ -391,15 +391,15 @@ point at the wrong app. iOS offers no list of installed apps.
    switcher. It works for any app and resumes it where it was, including
    Safari. The app confirms it left the foreground a second later; if not,
    it falls through.
-2. The app's return URL: a user override from Settings, or the
-   `KnownAppSchemes` table. An `https` URL opens only as a universal link
+2. The app's return URL from the `KnownAppSchemes` table (or a link the user
+   saved in the former Settings › Return to Apps page, still honoured). An `https` URL opens only as a universal link
    (`universalLinksOnly`), so it never lands in Safari.
 3. The swipe-back screen.
 
 System UI hosts (SpringBoard, Spotlight, SafariViewService, Shortcuts UI and
-compose extensions) skip step 1. Each bounce is recorded per bundle ID and
-shown in Settings › Return to Apps; the session log has a
-`return to <bundle id>: launched | url opened | launch refused` line.
+compose extensions) skip step 1. Nothing about it is in Settings: it works
+without setup. The session log has a
+`return to <bundle id>: launched | url opened | launch refused | no return link` line.
 
 History and Home show the target app's name from its bundle ID
 (`AppNames`): the built-in table first, then a name looked up once on the App
