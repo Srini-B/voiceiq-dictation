@@ -115,8 +115,8 @@ struct DictionaryView: View {
                 Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
             }
         }
+        // Not a swipe action: a custom one would take away onDelete's swipe to remove.
         .contextMenu { prioritizeButton(entry) }
-        .swipeActions(edge: .leading) { prioritizeButton(entry).tint(Theme.Colors.accent) }
     }
 
     /// A prioritized word goes first in the list sent with each dictation, so
