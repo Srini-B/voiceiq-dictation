@@ -236,7 +236,8 @@ def run(case: dict, round_: int, args) -> dict:
             if attempt == 5 or "429" not in str(error):
                 raise
             time.sleep(20)
-    text = post(text, args.promptdump, case.get("before", ""), case["transcript"])
+    # The build that wrote the prompt also checks the answer, as in the app.
+    text = post(text, args.as_main or args.promptdump, case.get("before", ""), case["transcript"])
     print(f"{case['id']:<28} r{round_} {seconds:5.2f}s  {text[:90]!r}", flush=True)
     return {"id": case["id"], "round": round_, "output": text, "reach": reach(case, prompt),
             "screen_chars": len(screen_block(prompt)), "seconds": round(seconds, 3),
