@@ -1198,6 +1198,7 @@ regenerated in the portal under the same names.
 
 ```bash
 ./scripts/release-ios.sh                # test, archive, verify, upload with asc
+                                        # (on main, also the public group)
 UPLOAD=none ./scripts/release-ios.sh    # stop before the upload
 ```
 

@@ -6,7 +6,7 @@
 #   UPLOAD=none scripts/release-ios.sh     # everything except the upload
 #   TEST_NOTES_FILE=notes.txt scripts/release-ios.sh   # TestFlight "What to Test"
 #   SKIP_TESTS=1 scripts/release-ios.sh
-#   TESTFLIGHT_PUBLIC=1 scripts/release-ios.sh   # also the public group (default below)
+#   TESTFLIGHT_PUBLIC=0 scripts/release-ios.sh   # skip the public group (on by default on main)
 #
 # The build number is CURRENT_PROJECT_VERSION, shared with the Mac app; the
 # script stops if TestFlight already has it. asc signs in with the ASC_KEY_ID,
@@ -16,9 +16,9 @@
 # Steps: preflight → scripts/test.sh → build number → scripts/archive-ios.sh →
 # verify signatures → upload → wait for processing → What to Test → public
 # group and Beta App Review. The "VoiceiQ Internal" TestFlight group has
-# automatic distribution and picks the build up. Once TESTFLIGHT_PUBLIC is 1,
-# the external "VoiceiQ Public" group (public link) gets it after Beta App
-# Review approves it. See
+# automatic distribution and picks the build up; for a release from main, the
+# external "VoiceiQ Public" group (public link) gets it after Beta App Review
+# approves it. See
 # docs/RELEASING.md "iPhone (TestFlight)".
 
 set -euo pipefail
@@ -28,10 +28,13 @@ APP_ID=6816685189
 TEAM_ID=G8K3545FJ2
 GROUP="VoiceiQ Internal"
 PUBLIC_GROUP="VoiceiQ Public"
-# Every release goes to PUBLIC_GROUP once this is 1. It stays 0 until main has
-# the free on-device default (AssemblyAI key optional) and the onboarding
-# "Continue" fix, so the first build Beta App Review sees has both.
-TESTFLIGHT_PUBLIC="${TESTFLIGHT_PUBLIC:-0}"
+# Every release from main goes to PUBLIC_GROUP and Beta App Review, like GROUP.
+# This was turned on once main had the free on-device default and onboarding
+# without a required key, so the first build Beta App Review saw had both.
+# Other branches stay internal unless TESTFLIGHT_PUBLIC=1 is set.
+if [[ -z "${TESTFLIGHT_PUBLIC:-}" ]]; then
+  [[ "$(git branch --show-current)" == main ]] && TESTFLIGHT_PUBLIC=1 || TESTFLIGHT_PUBLIC=0
+fi
 if [[ -n "${ASC_KEY_ID:-}" ]]; then
   asc_auth=()
 else
@@ -44,6 +47,7 @@ IPA=build/ios/export/VoiceiQ.ipa
 fail() { echo "error: $*" >&2; exit 1; }
 
 echo "▸ Preflight"
+echo "  Public group: TESTFLIGHT_PUBLIC=$TESTFLIGHT_PUBLIC (default is 1 only on branch main)"
 # The release Mac keeps the distribution key in its own keychain, unlocked with
 # a password file only the release user can read (docs/RELEASING.md).
 signing_keychain="$HOME/Library/Keychains/voiceiq-signing.keychain-db"
@@ -153,9 +157,10 @@ if [[ "$UPLOAD" == asc ]]; then
   fi
   # asc first checks what Beta App Review needs (Test Information, export
   # compliance), then adds the build to the external group and submits it, or
-  # reuses the build's earlier submission on a rerun. Testers on the public
-  # link get it once Apple approves. A failure here leaves the build on
-  # "$GROUP" and the release goes on; rerun this command once it is fixed.
+  # reuses the build's earlier submission when run again by hand. Testers on
+  # the public link get it once Apple approves. A failure here leaves the build
+  # on "$GROUP" and the release goes on; a job rerun stops at the build-number
+  # check, so run the command by hand (docs/RELEASING.md).
   if [[ "$TESTFLIGHT_PUBLIC" != 1 ]]; then
     echo "  Not sending build $BUILD to \"$PUBLIC_GROUP\" (TESTFLIGHT_PUBLIC is not 1)"
   elif ! asc ${asc_auth[@]+"${asc_auth[@]}"} publish testflight --app "$APP_ID" \
@@ -163,7 +168,7 @@ if [[ "$UPLOAD" == asc ]]; then
       --submit --confirm --timeout 15m --output table; then
     echo "::error title=TestFlight public group::Build $BUILD is on \"$GROUP\" but was not added to \"$PUBLIC_GROUP\" or submitted for Beta App Review; see the asc error above (docs/RELEASING.md)"
   fi
-  asc ${asc_auth[@]+"${asc_auth[@]}"} testflight groups list --app "$APP_ID" --output table
+  asc ${asc_auth[@]+"${asc_auth[@]}"} testflight groups list --app "$APP_ID" --output table || true
 else
   # Xcode's signed-in account uploads the archive. Run this from the logged-in
   # desktop session: signing needs the unlocked login keychain.
@@ -182,6 +187,7 @@ PLIST
   xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" \
     -exportPath build/ios/upload -allowProvisioningUpdates
   echo "Uploaded. \"$GROUP\" has automatic distribution, so the build reaches it after processing."
+  echo "\"$PUBLIC_GROUP\" is not updated with UPLOAD=xcode (docs/RELEASING.md)."
 fi
 
 echo "✓ VoiceiQ iOS $VERSION ($BUILD) is on TestFlight"
