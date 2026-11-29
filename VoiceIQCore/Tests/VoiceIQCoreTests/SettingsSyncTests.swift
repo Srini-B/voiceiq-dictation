@@ -96,6 +96,22 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(plan.upload.isEmpty)
     }
 
+    /// A setting changed and changed back while settling is still the latest
+    /// choice.
+    func testAChangeBackWhileSettlingStillBeatsAnEarlierRemoteChange() {
+        var mac = Device(["dictationLanguage": .string("en")]), phone = Device()
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        phone.settings["dictationLanguage"] = .string("ta")
+        sync(&phone, at: 10.2)
+        let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                         now: Date(timeIntervalSince1970: 11.5), existingInstall: false, cloudSeen: true,
+                                         launchedAt: .distantPast,
+                                         changedAt: ["dictationLanguage": Date(timeIntervalSince1970: 10.5)])
+        XCTAssertTrue(plan.apply.isEmpty)
+        XCTAssertEqual(plan.upload["dictationLanguage"]?.value, .string("en"))
+    }
+
     func testGoingBackToTheDefaultSyncs() {
         var mac = Device(), phone = Device()
         sync(&mac, at: 1)

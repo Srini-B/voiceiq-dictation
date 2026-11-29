@@ -169,7 +169,9 @@ struct SettingsSyncPlan: Equatable {
                 continue
             }
             let previous = ledger[key]
-            guard previous.map({ $0.value != value }) ?? (value != nil) else { continue }
+            // A change seen while settling counts even when it ended back at
+            // the recorded value: it is still the latest choice.
+            guard changedAt[key] != nil || (previous.map({ $0.value != value }) ?? (value != nil)) else { continue }
             let after = previous.map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
             local[key] = SyncedSetting(value: value, updatedAt: max(changedAt[key] ?? now, after))
         }
