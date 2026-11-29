@@ -363,8 +363,10 @@ extension View {
                 // colors follow the system appearance: in dark mode over a white
                 // page the pill turned light grey under light text. A surface
                 // fill keeps the pill dark in dark mode and light in light mode.
+                // The light rim keeps the dark pill's edge visible over a dark window.
                 self.background(Capsule().fill(VQ.Colors.pill.opacity(0.88)))
                     .glassEffect(.regular, in: .capsule)
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1))
             }
         } else {
             self.background(

@@ -56,6 +56,13 @@ tokens (`VoiceIQMotion`) and the sound design in that file still apply.
 | warning | #B25E09 | #F0A44B | Needs attention |
 | pill / onPill | #121419 / #F2F3F5 | same | The floating Mac pill, dark in both appearances |
 
+On the Mac, secondary text uses `muted`, not the system `.secondary` grey
+(#808080 on white, 3.9:1): row meta, form footers, captions and chips. A
+selected row keeps the system primary so its text turns white on the
+selection fill. Prominent Mac buttons are tinted `primaryFill` (#2252BC), since
+white on the dark accent (#7098F5) reads 2.8:1. The pill has a 1-point white
+rim at 22% so its edge shows over a dark window.
+
 ## Type (Google Sans Flex)
 
 | Style | iPhone | Mac | Use |

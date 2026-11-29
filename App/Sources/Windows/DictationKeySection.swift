@@ -63,7 +63,7 @@ struct DictationKeySection: View {
             if trigger == .middleMouse {
                 Text("Hold the middle button for half a second to start or stop. Clicks still reach the app.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
             }
             if let conflict {
                 Text(conflict)
@@ -216,9 +216,9 @@ private struct PermissionRow: View {
         LabeledContent(title) {
             HStack(spacing: 8) {
                 Image(systemName: granted ? "checkmark.circle" : "exclamationmark.circle")
-                    .foregroundStyle(granted ? AnyShapeStyle(.secondary) : AnyShapeStyle(VQ.Colors.warning))
+                    .foregroundStyle(granted ? AnyShapeStyle(VQ.Colors.muted) : AnyShapeStyle(VQ.Colors.warning))
                 Text(granted ? "Granted" : "Not granted")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
                 if !granted {
                     Button("Open System Settings") {
                         onOpen()

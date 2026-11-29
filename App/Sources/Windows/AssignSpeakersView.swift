@@ -60,7 +60,7 @@ struct AssignSpeakersView: View {
                 .lineLimit(1)
                 .fixedSize()
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .disabled(turns.count < 2)
                 .help("Hear another line from this speaker")
                 Button {
@@ -117,7 +117,7 @@ private struct SpeakerNamePicker: View {
         Button { open = true } label: {
             HStack(spacing: 3) {
                 Text(name).font(GTFont.flex(12, weight: 600)).foregroundStyle(color)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(VQ.Colors.muted)
             }
         }
         .popover(isPresented: $open, arrowEdge: .bottom) {

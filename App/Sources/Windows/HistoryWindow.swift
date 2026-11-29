@@ -113,7 +113,7 @@ struct HistoryPane: View {
     private var searchField: some View {
         HStack(spacing: VoiceIQUI.Spacing.xs) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
             TextField("Search your dictations", text: $query)
                 .textFieldStyle(.plain)
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
@@ -186,7 +186,7 @@ struct HistoryPane: View {
             ForEach(groupedTimeline, id: \.day) { group in
                 Text(group.day)
                     .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
                     .padding(.top, VoiceIQUI.Spacing.xs)
                     .selectionDisabled()
                     .listRowSeparator(.hidden)
@@ -200,7 +200,7 @@ struct HistoryPane: View {
         .focused($listFocused)
         // Row text lands on the page margin, under the title and search field.
         .padding(.horizontal, 8)
-        .overlay { if records.isEmpty { Text(query.isEmpty ? "No dictations" : "No matches").foregroundStyle(.secondary) } }
+        .overlay { if records.isEmpty { Text(query.isEmpty ? "No dictations" : "No matches").foregroundStyle(VQ.Colors.muted) } }
         // ⌘C copies the selected dictation, as FluidVoice's history does (altic-dev/FluidVoice).
         .onCopyCommand {
             guard let text = selected?.displayText, !text.isEmpty else { return [] }
@@ -213,7 +213,7 @@ struct HistoryPane: View {
             Circle().fill(VQ.Colors.warning).frame(width: 6, height: 6)
             Text("Needs attention (\(attention.count))")
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button("Discard All") {
@@ -249,7 +249,7 @@ struct HistoryPane: View {
                     record.startedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()),
                 ].compactMap { $0 }.joined(separator: " · "))
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                .foregroundStyle(selection == record.id ? HierarchicalShapeStyle.primary : .secondary)
+                .foregroundStyle(selection == record.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                 .lineLimit(1)
             }
             Spacer()
@@ -320,7 +320,7 @@ struct HistoryPane: View {
             }
             .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
             // Secondary on the blue selection read under 4.5:1, as on Meetings.
-            .foregroundStyle(selection == record.id ? HierarchicalShapeStyle.primary : .secondary)
+            .foregroundStyle(selection == record.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
             .monospacedDigit()
             Text(record.displayText.isEmpty ? "—" : record.displayText.prefix(220).split(whereSeparator: \.isNewline).joined(separator: " "))
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
@@ -350,14 +350,14 @@ struct HistoryPane: View {
             if Date().timeIntervalSince(record.startedAt) < 300 {
                 chip("Ready to paste", color: VoiceIQUI.Colors.primary)
             } else {
-                chip("Wasn't pasted", color: Color.secondary)
+                chip("Wasn't pasted", color: VQ.Colors.muted)
             }
         case .recovered:
             chip("Recovered", color: VoiceIQUI.Colors.primary)
         case .heldSecure:
-            chip("Kept — secure field", color: Color.secondary)
+            chip("Kept — secure field", color: VQ.Colors.muted)
         case .cancelled:
-            chip("Cancelled", color: Color.secondary)
+            chip("Cancelled", color: VQ.Colors.muted)
         default:
             EmptyView()
         }
@@ -396,7 +396,7 @@ struct HistoryPane: View {
                 .font(VoiceIQUI.TypeScale.display(grad: grad))
             Text("Press \(SettingsStore().dictationTrigger.displayName) and say hello.")
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
             Spacer()
         }
         .frame(maxWidth: .infinity)
