@@ -35,7 +35,9 @@ struct Spec: Decodable {
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 func postProcessed(_ output: String) -> String {
     let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "", transcript: spec.transcript ?? "")
-    let numbered = ValidationGate.restoringListNumber(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
+    let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                      before: spec.before ?? "")
+    let numbered = ValidationGate.restoringListNumber(continued,
                                                       before: spec.before ?? "", transcript: spec.transcript ?? "")
     return EmailLayout.apply(numbered, customRules: spec.customRules ?? "")
 }

@@ -145,11 +145,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 try await client.write(prompt: prompt, model: model, deadline: 15)
             }
             let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
-            let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written),
-                                                       before: context.focusedField?.surroundingText?.before ?? "", transcript: raw)
-            let numbered = ValidationGate.restoringListNumber(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                              before: context.focusedField?.surroundingText?.before ?? "",
-                                                              transcript: raw)
+            let before = context.focusedField?.surroundingText?.before ?? ""
+            let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw)
+            let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
+            let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             let text = EmailLayout.apply(numbered, customRules: settings.customWritingRules)
             // "" is the writer's no-speech answer; an answer that was only
             // artifacts ("CLEAN:") is a writer failure, tidied below.
@@ -160,7 +159,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
                                              cleanedTranscript: ReplacementEngine.apply(rules, to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
-            result.lineStart = ValidationGate.checkedStart(start, text: text, before: context.focusedField?.surroundingText?.before ?? "",
+            result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
             return result
         } catch TranscriptionError.emptyTranscript {

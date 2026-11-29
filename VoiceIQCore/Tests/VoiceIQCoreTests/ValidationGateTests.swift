@@ -108,6 +108,15 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(start(.sameLine, "Best to avoid this.", before: "Review notes\nThe layout looks clean."), .sameLine)
     }
 
+    /// A sentence end the writer put after a field that stops mid-sentence goes.
+    func testContinuesASentenceTheFieldLeftOpen() {
+        let open = "Thanks for the update. I think we should"
+        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open), "push the launch.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". I can push it.", before: open), "I can push it.")
+        XCTAssertEqual(ValidationGate.continuingSentence("push it.", before: open), "push it.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Next sentence.", before: "The build is green"), ". Next sentence.")
+    }
+
     /// The writer left out the number of the list's next item that was said.
     func testRestoresTheNextItemsNumber() {
         let list = "1. Book the flights\n2. Reserve the hotel"

@@ -91,6 +91,27 @@ public enum ValidationGate {
     /// A new subject the speaker marks as one: "Separately, ...".
     private static let newSubject = #"^(?:separately|on (?:another|a different|a separate|an unrelated) note|moving on|unrelated|next steps)\b"#
 
+    /// The written text without a sentence end the writer put before it
+    /// when the text before the cursor stops on a word that needs more
+    /// after it: after "I think we should", ". Push the launch" is
+    /// "push the launch". "I" and words with a capital inside keep theirs.
+    public static func continuingSentence(_ text: String, before: String) -> String {
+        let last = before.trimmingCharacters(in: .whitespaces).split(separator: " ").last.map { $0.lowercased() } ?? ""
+        guard needsMore.contains(last), let mark = text.first, ".!?".contains(mark) else { return text }
+        let rest = text.dropFirst().drop { $0 == " " }
+        let word = rest.prefix { $0.isLetter }
+        guard let first = word.first, !rest.isEmpty else { return text }
+        guard word != "I", !word.dropFirst().contains(where: \.isUppercase) else { return String(rest) }
+        return first.lowercased() + rest.dropFirst()
+    }
+
+    /// Words a sentence can't stop on, as `PromptV1.fieldSection` lists them.
+    private static let needsMore: Set<String> = [
+        "should", "will", "would", "could", "can", "must", "to", "the", "a", "an", "and", "or", "but", "with",
+        "that", "of", "for", "in", "on", "at", "from", "by", "about", "my", "our", "your", "their", "is", "are",
+        "was", "were", "be", "we", "i", "you", "they",
+    ]
+
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
     /// is "3. Rent a car.", which the layout then puts on its own line. Only
