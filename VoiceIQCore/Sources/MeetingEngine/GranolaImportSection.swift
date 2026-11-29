@@ -59,6 +59,17 @@ public struct GranolaImportSection<Header: View>: View {
             LabeledContent("Updated", value: "\(report.updated)")
             LabeledContent("Skipped", value: "\(report.unchanged + report.skipped.count)")
             skipped(report.skipped, unchanged: report.unchanged)
+            if !report.failed.isEmpty {
+                Label("Couldn't import \(meetings(report.failed.count))", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                ForEach(report.failed) { failure in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(failure.title ?? failure.place)
+                        Text("\(failure.place) · \(failure.reason)").font(.footnote).foregroundStyle(VQ.Colors.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             if report.updated > 0 { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
             Button("Done") { step = .idle }
         case .failed(let reason):

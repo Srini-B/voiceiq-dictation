@@ -74,6 +74,8 @@ public struct GranolaImportReport: Sendable {
     public var updated: Int
     public var unchanged: Int
     public var skipped: [GranolaSkip]
+    /// Meetings that could not be written, with the error.
+    public var failed: [GranolaSkip] = []
 }
 
 public enum GranolaImportError: Error, LocalizedError, Equatable {
@@ -506,8 +508,8 @@ public enum GranolaImport {
                     if refresh.meta != refresh.old { try store.save(meta: refresh.meta) }
                     if refresh.replacesContent { report.updated += 1 } else { report.unchanged += 1 }
                 } catch {
-                    report.skipped.append(GranolaSkip(place: place, title: meeting.title,
-                                                      reason: "Couldn't update: \(error.localizedDescription)"))
+                    report.failed.append(GranolaSkip(place: place, title: meeting.title,
+                                                     reason: "Couldn't update: \(error.localizedDescription)"))
                 }
                 continue
             }
@@ -530,8 +532,8 @@ public enum GranolaImport {
             } catch {
                 // Half written would read as imported next time; take it out.
                 if let folder = store.folder(for: meeting.id) { try? FileManager.default.removeItem(at: folder) }
-                report.skipped.append(GranolaSkip(place: place, title: meeting.title,
-                                                  reason: "Couldn't save: \(error.localizedDescription)"))
+                report.failed.append(GranolaSkip(place: place, title: meeting.title,
+                                                 reason: "Couldn't save: \(error.localizedDescription)"))
             }
         }
         progress(work)

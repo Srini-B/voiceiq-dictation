@@ -23,7 +23,7 @@ nothing to import it reads **Nothing to import**, or **Done** when meetings
 imported by 0.8.0 still need their baseline saved (see below); then it is
 the only button, so the baselines are saved either way. After
 the import, the same section shows how many meetings were new, updated and
-skipped.
+skipped, and lists any it couldn't write, with the error.
 
 Import the newest export whenever you like. Each import brings the meetings
 that are new since the last one and Granola's changes to the ones already
