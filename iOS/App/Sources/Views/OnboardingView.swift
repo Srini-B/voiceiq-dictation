@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Four pages, each one benefit and the permission behind it: the microphone
-/// (with VoiceiQ's keyboard dictating), a model key, the keyboard in Settings,
-/// and switching to it. Each page watches `SetupMonitor`: when what it asks
-/// for is done, it shows the check and moves on by itself; the last page
-/// stays, with its field to dictate into. The page is saved as the user
+/// Three pages, each one benefit and the permission behind it: the microphone
+/// (with VoiceiQ's keyboard dictating), the keyboard in Settings, and
+/// switching to it. No API key: dictation runs on the device without one, and
+/// a key goes in Settings (or arrives from the Mac through iCloud Keychain).
+/// Each page watches `SetupMonitor`: when what it asks for is done, it shows
+/// the check and moves on by itself; the last page stays, with its field to
+/// dictate into. The page is saved as the user
 /// moves, because iOS may end the app while they are in Settings.
 struct OnboardingView: View {
     let onFinished: () -> Void
@@ -26,7 +28,7 @@ struct OnboardingView: View {
     @State private var keyboardShown = false
 
     enum Step: Int, CaseIterable {
-        case microphone, keys, addKeyboard, switchKeyboard
+        case microphone, addKeyboard, switchKeyboard
 
         /// Whether what this page asks for is done. Pages the user finishes by
         /// tapping Continue are never done on their own.
@@ -39,7 +41,6 @@ struct OnboardingView: View {
             // The keyboard reports in only once it has run with Full Access,
             // so one signal proves both.
             case .switchKeyboard: return status.fullAccess
-            case .keys: return false
             }
         }
 
@@ -159,7 +160,6 @@ struct OnboardingView: View {
         Group {
             switch step {
             case .microphone: MicrophonePage()
-            case .keys: KeysPage()
             case .addKeyboard: AddKeyboardPage()
             case .switchKeyboard: SwitchKeyboardPage()
             }
@@ -175,12 +175,6 @@ struct OnboardingView: View {
         let status = setup.status
         VStack(spacing: Theme.Spacing.s) {
             switch step {
-            case .keys:
-                Button("Continue", action: advance).buttonStyle(.primaryPill)
-                    .disabled(!status.hasKey)
-                if !status.hasKey {
-                    Button("Add a key later", action: advance).buttonStyle(.secondaryPill)
-                }
             case .microphone:
                 if status.micGranted {
                     continueButton
@@ -334,15 +328,6 @@ private struct MicrophonePage: View {
                               state: status.micGranted ? .done("Allowed") : .todo)
             }
             LiveActivitiesOffCard()
-        }
-    }
-}
-
-private struct KeysPage: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            StepTitle(title: Text("Connect a model"), detail: Text("VoiceiQ runs on your own API key."))
-            ModelKeysForm()
         }
     }
 }

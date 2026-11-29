@@ -619,11 +619,13 @@ no microphone it stays in VoiceiQ with a banner and,
 Onboarding saves its page in `MobileSettings.onboardingPage`,
 so a trip to Settings resumes on the same page.
 
-Onboarding (`OnboardingView`, 0.8.0) has four pages, each one benefit and
+Onboarding (`OnboardingView`, 0.8.0) has three pages, each one benefit and
 the permission behind it, with no separate intro slides: the microphone
 ("Talk. VoiceiQ types.", over `DictationScene`, VoiceiQ's keyboard
-dictating a reply), the API key, adding the keyboard in Settings, and
-switching to it with the globe key. Page titles stay on one line, shrinking
+dictating a reply), adding the keyboard in Settings, and switching to it
+with the globe key. It asks for no API key: dictation runs on the device
+without one, and an AssemblyAI key goes in Settings › Speech model (or
+arrives from the Mac through iCloud Keychain). Page titles stay on one line, shrinking
 to fit except at the accessibility text sizes. Each page's
 `Step.isDone(_:)` reads `SetupStatus`: microphone granted (and Live
 Activities on, so the card about them on that page can be read), keyboard added

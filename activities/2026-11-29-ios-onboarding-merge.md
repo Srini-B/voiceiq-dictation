@@ -9,11 +9,12 @@ never on screen; and the Try it page added nothing.
 
 What changed:
 
-- Four pages instead of three slides and five setup pages: the microphone
-  ("Talk. VoiceiQ types.", with VoiceiQ's keyboard dictating a reply), the
-  model key, adding the keyboard, and switching to it. `IntroSlides.swift`
-  is gone. The saved page moved to a new key (`mobileOnboardingPage`) so a
-  half-finished six-page onboarding doesn't resume on the wrong page.
+- Three pages instead of three slides and five setup pages: the microphone
+  ("Talk. VoiceiQ types.", with VoiceiQ's keyboard dictating a reply),
+  adding the keyboard, and switching to it. `IntroSlides.swift` is gone.
+  The API key page went too (cyron, 2026-11-29): dictation works without a
+  key since #184, and the key lives in Settings, where #186's sync fills it.
+  The saved page moved to a new key (`mobileOnboardingPage`).
 - Titles stay on one line, shrinking to fit below the accessibility sizes.
 - `VoiceIQKeyboardDrawing` copies the real keyboard: the suggestion row's
   cursor control, Paste last and blue Dictate pill with `TalkMark`
@@ -51,7 +52,7 @@ Verification:
   status and Skip for now sit above it. On the SE the status detail was
   clipped; with the last page's spacing cut from 16 to 12 pt it fits
   on one line above Skip for now (a7d16d50).
-- All four titles on one line; page 1's Continue and the denied-microphone
+- All titles on one line; page 1's Continue and the denied-microphone
   notice checked.
 - Fable 5.2 review over four rounds (80, 88, 84, 92), each round's
   findings fixed.
