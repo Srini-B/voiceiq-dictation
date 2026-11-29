@@ -37,4 +37,29 @@ The review of the first draft (Fable, High) found its examples were ES2004a's ow
 
 Ship only if AMI M5 goes up and neither synthetic set (s3 94.0, s3-echo 94.3 from #165) drops more than 0.5. Each set gets 3 notes-only runs on the same transcripts as its baseline. Two checks added after review: s4 (whose "we sign for one year. Dana, you'll run the negotiation?" must not become an "Everyone" action), and AMI ES2004b, unseen, with notes from main and from this branch on one transcript. Same judge, no Gemini.
 
-Result: see below.
+## Result
+
+Judge: the Fable thread (T-01a216f5). No Gemini. All runs are notes-only on the baseline transcripts, except one fresh ES2004b transcription.
+
+| Head | Set | Runs | Mean | Bar | Result |
+|---|---|---|---|---|---|
+| 7cc59253 | AMI ES2004a | 90, 89, 89 | 89.3 | above 90.3 | fail: the group step was dropped |
+| 7cc59253 | s3 / s3-echo | 94.0 / 93.3 | | 93.5 / 93.8 | s3-echo fail: "then" deadlines |
+| 7cc59253 | ES2004b, main / branch | 89.7 / 90.0 | | no harm | same |
+| 806c0277 | s3 | 94, 94, 94 | 94.0 | 93.5 | pass |
+| 806c0277 | s3-echo | 94, 95, 94 | 94.3 | 93.8 | pass |
+| 806c0277 | s4 | 94, 94, 93 | 93.7 | no "Everyone", Dana owns the call | pass |
+| dba73a2d | AMI ES2004a | 91, 90, 91 | **90.7** | above 90.3 | pass |
+
+How the AMI notes changed:
+
+- At 7cc59253 and 806c0277, the first draft had no action in every AMI run. The prompt says a group step is an action, but the model still left out ES2004a's loosely said "we're all gonna go off and do our individual things".
+- The no-action retry quoted only "I'll" lines, which in this meeting are icebreaker chatter, so it came back empty in 2 of 3 runs.
+- dba73a2d makes the retry also quote group lines ("we're all", "we'll each", "each of us", and "everyone will" from CodeRabbit). The action is then present in 3 of 3 runs, owned by Everyone. It names the work from the meeting's own 02:22 line, not from a prompt example.
+- In 2 of 3 runs the first draft still drops the step, so the retry recovers it with a second notes call. Making the first draft keep it is a later prompt change.
+- The other two rules hold. No price or target sits under Risks unless someone doubted it (was 3 of 3). No line is credited to the wrong person.
+- The margin, 0.4 on three runs, is inside run-to-run spread: "no longer worse, probably a little better".
+
+One thing that is not M5: from 7cc59253 on, most branch AMI runs name far-side Speaker 2 "Sarah". That cluster carries an echo of the Project Manager saying "Hi. I'm Sarah.", and the speaker-name rule names a voice that introduces itself. In the eval the owner is labelled "Project Manager", so nothing stops a second "Sarah". In the app the owner's own name holds it ("never give one name to two labels"). M1–M4 were identical to each run's own baseline (round 3, compare.py).
+
+Code review: Fable approved at 2672f425. The first draft had 1 High and 3 Medium findings, all fixed; later rounds found only Lows, all fixed or noted. CodeRabbit's one finding was fixed.
