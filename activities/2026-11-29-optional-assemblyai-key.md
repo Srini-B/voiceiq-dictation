@@ -18,6 +18,10 @@ in the Space.
 - iPhone Settings › Speech model (was API key): the on-device card (download,
   progress, Ready) while no key is stored, then the optional AssemblyAI card.
   Saving a key shows `AssemblyAIConsentSheet` first.
+- Consent is per device and gates the key itself: `KeychainStore.loadAPIKey()`
+  returns nil on the iPhone and iPad until the user agreed there, so a key
+  synced from the Mac (PR #186, iCloud Keychain) sends nothing until "Review
+  and use". Keys saved on the device by earlier builds keep working.
 - Notes without a key: a plain card above the recorder with "Add your
   AssemblyAI key". Meeting failure text names the account, not a missing
   "API key".

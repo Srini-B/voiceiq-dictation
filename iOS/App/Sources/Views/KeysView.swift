@@ -102,11 +102,15 @@ private struct OnDeviceCard: View {
 }
 
 /// The saved-or-not AssemblyAI key, with its purpose, a field and its actions.
-/// A key is saved only after the user agrees to what AssemblyAI receives;
-/// nothing goes to AssemblyAI without a key, so that is before the first upload.
+/// VoiceiQ uses a key only once the user has agreed on this device to what
+/// AssemblyAI receives (`KeychainStore.hasAssemblyAIConsent`): before saving
+/// one here, or, for a key that arrived from another device, from this card.
 private struct KeyCard: View {
     @State private var text = ""
     @State private var stored = false
+    @State private var consented = KeychainStore.hasAssemblyAIConsent
+    /// Agreeing to an already stored key, from the consent sheet.
+    @State private var reviewingStored = false
     @State private var replacing = false
     @State private var checking = false
     @State private var message: String?
@@ -122,20 +126,30 @@ private struct KeyCard: View {
                 BrandTile(systemImage: "waveform", size: 32)
                 Text("AssemblyAI").font(Theme.Fonts.headline()).foregroundStyle(Theme.Colors.ink)
                 Spacer(minLength: 0)
-                if stored {
+                if stored && consented {
                     StatusChip(text: "Saved", tone: .done)
+                } else if stored {
+                    StatusChip(text: "Not in use", tone: .pending)
                 } else {
                     StatusChip(text: "Optional", tone: .off)
                 }
             }
-            Text(stored
+            Text(stored && !consented
+                 ? "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to AssemblyAI."
+                 : stored
                  ? "Your own AssemblyAI account transcribes and writes your dictations and notes. Your key is stored in this \(UIDevice.current.localizedModel)'s Keychain and only ever sent to AssemblyAI."
                  : "Use your own AssemblyAI account (optional). It adds cloud transcription, the writing step and Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in this \(UIDevice.current.localizedModel)'s Keychain and is only ever sent to AssemblyAI.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if stored && !replacing {
+            if stored && !consented {
+                HStack(spacing: Theme.Spacing.s) {
+                    Button("Review and use") { reviewingStored = true }.buttonStyle(.compactPrimary)
+                    Spacer(minLength: 0)
+                    Button("Remove", action: remove).buttonStyle(.compactDestructive)
+                }
+            } else if stored && !replacing {
                 HStack(spacing: Theme.Spacing.s) {
                     Text("••••••••••••")
                         .font(Theme.Fonts.code)
@@ -184,12 +198,20 @@ private struct KeyCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppear { stored = KeychainStore.loadAPIKey() != nil }
-        .sheet(isPresented: Binding(get: { awaitingConsent != nil }, set: { if !$0 { awaitingConsent = nil } })) {
+        .onAppear(perform: refresh)
+        // A key added or removed on another device arrives through iCloud Keychain.
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { refresh() }
+        }
+        .sheet(isPresented: Binding(get: { awaitingConsent != nil || reviewingStored },
+                                    set: { if !$0 { awaitingConsent = nil; reviewingStored = false } })) {
             AssemblyAIConsentSheet(agree: {
+                KeychainStore.recordAssemblyAIConsent()
                 if let key = awaitingConsent { save(key) }
                 awaitingConsent = nil
-            }, decline: { awaitingConsent = nil })
+                reviewingStored = false
+                refresh()
+            }, decline: { awaitingConsent = nil; reviewingStored = false })
         }
     }
 
@@ -200,9 +222,14 @@ private struct KeyCard: View {
                 .strokeBorder(focused ? Theme.Colors.accent : Theme.Colors.hairline, lineWidth: focused ? 1.5 : 0.5))
     }
 
+    private func refresh() {
+        stored = KeychainStore.storedAPIKey() != nil
+        consented = KeychainStore.hasAssemblyAIConsent
+    }
+
     private func remove() {
         _ = KeychainStore.deleteAPIKey(notify: true)
-        stored = false
+        refresh()
         replacing = false
         message = nil
     }
@@ -222,7 +249,8 @@ private struct KeyCard: View {
         message = nil
         unchecked = check == .unreachable
         focused = false
-        awaitingConsent = key
+        // Replacing a key this device already agreed to use asks nothing new.
+        if consented { save(key) } else { awaitingConsent = key }
     }
 
     private func save(_ key: String) {
@@ -231,7 +259,7 @@ private struct KeyCard: View {
             return
         }
         text = ""
-        stored = true
+        refresh()
         replacing = false
         message = unchecked ? "Saved. It will be checked on your first dictation." : nil
     }
@@ -259,7 +287,7 @@ struct AssemblyAIConsentSheet: View {
                         CheckLine(title: "Dictation text and its context", detail: "To write it by your writing rules: the text, your Dictionary terms, the app's name and the text around the cursor.", done: true)
                         CheckLine(title: "Notes", detail: "A note's audio, for its transcript and summary, and the questions you ask about it.", done: true)
                     }
-                    Text("AssemblyAI handles this data under its own terms and privacy policy. VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop; without a key nothing is sent to AssemblyAI.")
+                    Text("AssemblyAI handles this data under its own terms and privacy policy. VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop. Without a key, or until you agree here, nothing is sent to AssemblyAI.")
                         .font(Theme.Fonts.footnote())
                         .foregroundStyle(Theme.Colors.muted)
                         .fixedSize(horizontal: false, vertical: true)
