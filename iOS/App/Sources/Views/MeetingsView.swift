@@ -189,6 +189,8 @@ struct MeetingsView: View {
         Menu("Folders", systemImage: "folder") { MeetingFolderToggles(model: folders, meeting: meta.id) }
         Button("Delete…", systemImage: "trash", role: .destructive) { deleting = meta }
             .disabled(model.meetings.isBusy(meta.id))
+            // The menu's ink2 tint would grey its icon; the system red, as its title.
+            .tint(.red)
     }
 
     private func row(_ meta: MeetingMeta) -> some View {
