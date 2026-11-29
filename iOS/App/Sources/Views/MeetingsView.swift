@@ -481,7 +481,7 @@ private struct MeetingRow<Actions: View>: View {
 private struct MeetingDetail: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    /// Deleted on another device while open.
+    /// Deleted while open, on another device or from the list beside it (iPad).
     @State private var gone = false
     /// The large title has scrolled under the bar, which then shows it instead.
     @State private var titleHidden = false
@@ -522,7 +522,7 @@ private struct MeetingDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     if gone {
-                        Card { Text("This note was deleted on another device.").font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted) }
+                        Card { Text("This note was deleted.").font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted) }
                     }
                     let filedIn = folders.names(of: meta.id)
                     if !filedIn.isEmpty && !gone {
