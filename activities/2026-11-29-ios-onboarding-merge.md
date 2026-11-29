@@ -22,12 +22,20 @@ What changed:
   cursor control, Paste last and blue Dictate pill with `TalkMark`
   (from PR #178), the letter keys, and while recording, Cancel, the timer
   and Stop in one capsule over the red level glow.
-- Open VoiceiQ Settings: Settings' private addresses don't work for a
-  third-party app (`settings-navigation://` has no handler; `app-prefs:` shows
-  Settings' home page). The app now carries an empty `Settings.bundle`, the
-  usual fix for the public URL landing on the home page, but in the iOS 27
-  Simulator it still lands there. Not fixed until a TestFlight device shows
-  otherwise; page 3 keeps the Apps › VoiceiQ › Keyboards path line.
+- Open VoiceiQ Settings still opens Settings' home page, not VoiceiQ's
+  page, on a cold-booted iOS 27 Simulator (iPhone 18 Pro, 2026-11-29). Tried:
+  - `UIApplication.openSettingsURLString`, right after install and again
+    60 s later once Settings listed VoiceiQ: home page.
+  - The same with an empty `Settings.bundle` in the app: home page.
+  - `UIApplication.openNotificationSettingsURLString`: home page too.
+  - Private routes (`settings-navigation://…/<bundle ID>`, which has no
+    handler for a third-party app; `app-prefs:<bundle ID>`, home page) are
+    out: the build goes to Beta App Review, and private API use would be a
+    2.5.1 rejection (release owner's call). `LSApplicationWorkspace` was
+    never built or run.
+  The public URL stays, and page 3 names the path, Apps › VoiceiQ ›
+  Keyboards. To revisit on a TestFlight device; if it shows no difference
+  either, the Settings bundle goes.
 - The switch page focuses its field as it opens, so the keyboard and its
   globe key are up. Above the field it shows only the VoiceiQ keyboard's top
   row, so title, row, field and status fit above the keyboard; the footer
