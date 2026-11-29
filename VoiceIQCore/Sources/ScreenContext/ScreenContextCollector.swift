@@ -114,7 +114,7 @@ public final class ScreenContextCollector {
             )
             // Checked again: the app, the window or the tab in front can
             // change during the awaits, and the picture is of what is there now.
-            guard !Task.isCancelled, Self.mayRead(), Self.frontWindow() == front else { return "" }
+            guard !Task.isCancelled, Self.mayRead(), reads.isReading(Self.frontWindow()) else { return "" }
             return await ScreenText.read(image, vocabulary: vocabulary)
         } catch is CancellationError {
         } catch {

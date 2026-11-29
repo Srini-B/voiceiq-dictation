@@ -8,9 +8,10 @@ final class ScreenReadsTests: XCTestCase {
     private let files = FrontWindow(id: 3, title: "Invoices")
 
     /// A dictation's windows on a clock: each `fronts` entry puts a window,
-    /// showing `text`, in front from `at` on. Every read takes `readTakes`
-    /// and sees the text in front when it began; one of a window no longer
-    /// in front fails. Returns what was kept and which windows were read when.
+    /// showing `text`, in front from `at` on. Every read takes `readTakes`.
+    /// Its picture is taken 0.2 s after it is asked for and shows what is in
+    /// front then; the read fails when that is no longer what it was asked
+    /// for. Returns what was kept and which windows were read when.
     private func watch(_ fronts: [(at: Double, window: FrontWindow?, text: String)], until end: Double,
                        readTakes: Double = 0.4, limit: Int = 6) -> (reads: ScreenReads, asked: [(at: Double, window: FrontWindow)]) {
         var reads = ScreenReads(limit: limit)
@@ -25,7 +26,8 @@ final class ScreenReadsTests: XCTestCase {
             }
             if let window = reads.tick(front: front(time)?.window, at: time) {
                 asked.append((time, window))
-                running = (window, front(time)?.text ?? "", time + readTakes)
+                let shown = front(time + 0.2)
+                running = (window, reads.isReading(shown?.window) ? shown?.text ?? "" : "", time + readTakes)
             }
         }
         return (reads, asked)
@@ -124,7 +126,7 @@ final class ScreenReadsTests: XCTestCase {
         let shared = (1...12).map { "menu \($0)" }.joined(separator: "\n")
         let watched = watch([(0, mail, shared + "\nHi Meenal,"), (2, ticket, shared + "\nbooked on the 7am truck")], until: 4)
 
-        XCTAssertEqual(watched.reads.texts, [shared + "\nHi Meenal,", shared + "\nbooked on the 7am truck"])
+        XCTAssertEqual(watched.reads.texts, [shared + "\nHi Meenal,", "booked on the 7am truck"])
     }
 
     func testATargetReadLateIsNotAddedToATabThatSharesItsLines() {
@@ -150,6 +152,54 @@ final class ScreenReadsTests: XCTestCase {
 
         XCTAssertEqual(watched.asked.dropFirst().first?.at, 1.5)
         XCTAssertEqual(watched.reads.texts, ["target", "make: done"])
+
+        let dictatedInto = watch(spinner.map { ($0.at - 1, $0.window, $0.text) }, until: 10)
+        XCTAssertEqual(dictatedInto.asked.map(\.at), [0], "the target is read once, whatever its title does")
+        XCTAssertEqual(dictatedInto.reads.texts, ["make: done"])
+    }
+
+    func testTabsPassedThroughInUnderHalfASecondAreNotRead() {
+        let tabs = ["Health portal", "Bank", "Payslips", "Inbox", "PAY-3187 - Jira"].enumerated().map {
+            (at: 2 + Double($0.offset) * 0.3, window: Optional(FrontWindow(id: 1, title: $0.element)), text: $0.element)
+        }
+        let watched = watch([(0, mail, "target")] + tabs, until: 6)
+
+        XCTAssertEqual(watched.reads.texts, ["target", "PAY-3187 - Jira"])
+        XCTAssertEqual(watched.asked[1].at, 3.75, "half a second after the last tab came to the front")
+    }
+
+    func testChatsWithShortNamesAreEachKept() {
+        let chats = ["Anna", "John", "Ravi"].enumerated().map {
+            (at: 2 + Double($0.offset) * 2, window: Optional(FrontWindow(id: 2, title: "\($0.element) - Slack")), text: "\($0.element) 10:42")
+        }
+        XCTAssertEqual(watch([(0, mail, "target")] + chats, until: 8).reads.texts, ["target", "Anna 10:42", "John 10:42", "Ravi 10:42"])
+    }
+
+    func testADocumentWhoseTitleDiffersOnlyInItsNumberIsReadSoonAndACountIsNot() {
+        let first = FrontWindow(id: 3, title: "Invoice 77231.pdf"), second = FrontWindow(id: 3, title: "Invoice 77232.pdf")
+        let watched = watch([(0, mail, "target"), (1, first, "Rasmussen Logistics ApS"), (40, second, "Kowalczyk Brand")], until: 42)
+        XCTAssertEqual(watched.asked.last?.at, 40.5)
+        XCTAssertEqual(watched.reads.texts, ["target", "Rasmussen Logistics ApS\nKowalczyk Brand"])
+
+        let inbox = (0..<60).map { (at: 1 + Double($0), window: Optional(FrontWindow(id: 2, title: "(\($0)) Inbox")), text: "Ioana 10:42") }
+        let counted = watch([(0, mail, "target")] + inbox, until: 61)
+        XCTAssertLessThanOrEqual(counted.asked.count, 9, "at most one read more than under a title that stays")
+    }
+
+    func testATabOfTheWindowDictatedIntoHoldsOnlyWhatTheTargetDoesNotShow() {
+        let sidebar = (1...50).map { "channel \($0)" }.joined(separator: "\n")
+        let chatA = FrontWindow(id: 2, title: "#payments - Slack"), chatB = FrontWindow(id: 2, title: "Kalaivani - Slack")
+        let watched = watch([(0, chatA, sidebar + "\nIoana 10:42"), (2, chatB, sidebar + "\nKalaivani Sundaresan 10:44")], until: 4)
+
+        XCTAssertEqual(watched.reads.texts, [sidebar + "\nIoana 10:42", "Kalaivani Sundaresan 10:44"])
+    }
+
+    func testTheWindowDictatedIntoUnderAnotherTitleIsNotALookup() {
+        let edited = FrontWindow(id: 1, title: "Compose (Draft saved) - Gmail")
+        let watched = watch([(0, mail, "Hi Meenal,\nSend"), (3, edited, "Hi Meenal,\nSend")], until: 40)
+
+        XCTAssertEqual(watched.reads.texts, ["Hi Meenal,\nSend"])
+        XCTAssertEqual(watched.asked.map(\.at), [0, 3.5], "read once more to see it is the same window, then left alone")
     }
 
     func testAPageTooLongToHoldIsNotReadWithoutRest() {
