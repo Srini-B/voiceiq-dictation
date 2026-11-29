@@ -827,14 +827,20 @@ nothing covers it, and it does not depend on the time showing. It is the
 meeting waveform drawn one-sided (`OneSidedLiveWaveform` in
 `VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
 pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent` rising
-from a faint baseline, silence a nub, the loudest speech the waveform's
-full height,
-the newest at the right beside the red dot for now, older ones scrolling
-off to the left. The DesignSystem folder (VQ tokens and the waveform) is
-compiled into the keyboard, which links only VoiceIQBridge. The app keeps the levels (`LevelBars`:
-one per mic level it writes, at most every 0.06 s, smoothed with a fast
-attack and slow release, newest 256 kept) and publishes them as
-`SharedStore.levelBars`; the keyboard redraws every 0.06 s. A keyboard that
+from a faint baseline on the live meeting waveform's scale
+(`VQWave.height(rms:)`: −60 dBFS and quieter a nub, −15 dBFS full height,
+so steady speech stands at about two thirds), the newest at the right
+beside the red dot for now, which rests on the line, older ones scrolling
+off to the left. The view turns each mic level back into its RMS
+(`AudioLevelCurve.rms(fromLevel:)`): the level's own curve saturates near
+−21 dBFS and drew steady talk as a row of full bars. The DesignSystem
+folder (VQ tokens and the waveform) and `AudioLevelCurve.swift` are
+compiled into the keyboard, which links only VoiceIQBridge. The waveform
+has 5 pt above and below it in the row (4 pt in landscape). The app keeps
+the levels (`LevelBars`: one per 100 ms mic window, unsmoothed as the
+meeting waveform's, newest 256 kept) and publishes them as
+`SharedStore.levelBars`; the keyboard checks for new ones 30 times a second
+and redraws when one arrives. A keyboard that
 appears mid-dictation, after an app switch or after being hidden, shows the
 dictation so far instead of starting empty. There is no live text: the words
 arrive once the dictation is written. While the text is written the strip

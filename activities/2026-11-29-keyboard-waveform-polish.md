@@ -1,0 +1,49 @@
+# Keyboard waveform: polished to match the meeting waveform (2026-11-29)
+
+## Why
+
+After #180 cyron compared the keyboard's recording strip with the in-app
+meeting waveform: "Somehow the waveform on the above is not looking elegant
+as on inside the app." His video showed most bars standing at full height,
+a picket fence with a few dips, and the red now-dot hanging below the line
+next to the time.
+
+## Cause
+
+Both waveforms use the same bars (3 pt on a 5 pt pitch, `VQWave`), colour
+and line. They differ in what they're fed:
+
+- The meeting waveform maps each 100 ms buffer's RMS from −60 dBFS (a nub)
+  to −15 dBFS (full), unsmoothed, so steady speech stands at about two
+  thirds and every pause between words dips.
+- The keyboard and the Mac dictation pill drew the mic level
+  (`AudioLevelCurve`), a compressive curve that lifts quiet speech to
+  mid-range and saturates near −21 dBFS. On top of that, `LevelBars`
+  smoothed it with a fast attack and a slow release, which held the bars up
+  between words. Ordinary speech filled the row.
+
+## What changed
+
+- `OneSidedLiveWaveform` turns each level back into its RMS
+  (`AudioLevelCurve.rms(fromLevel:)`) and draws it on the meeting scale
+  (`VQWave.height(rms:)`). The Mac pill uses the same view, so it changes
+  the same way and the two still match. `AudioLevelCurve.swift` is compiled
+  into the keyboard and KeyboardTests targets, as the DesignSystem folder
+  already is.
+- `LevelBars` keeps each 100 ms level as is.
+- The red dot rests on the line with the bars. Centred on the line, as on
+  the two-sided meeting waveform, half of it hung below the row's content.
+- The bars' right edge snaps to whole points.
+- Keyboard: 5 pt above and below the waveform in the row (4 pt in
+  landscape), the shared levels checked 30 times a second instead of every
+  0.06 s so the bars step left evenly every 100 ms, and the time in medium
+  weight instead of semibold.
+
+Not changed: the dark-mode blue between the keys (#5786F0) and the waveform
+(#7098F5). PR #178 (redesign leftovers) unifies it on `VQ.Colors.accent`.
+
+## Verification
+
+See the PR for before and after Simulator captures from the lobsters-mac-mini
+runner, the in-app meeting waveform for comparison, KeyboardTests and the
+VoiceIQCore tests, and the Fable 5.2 review.
