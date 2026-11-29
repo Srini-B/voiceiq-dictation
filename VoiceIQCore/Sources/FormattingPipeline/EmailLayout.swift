@@ -11,8 +11,7 @@ enum EmailLayout {
     /// The user's own writing rules decide layout when they speak of it
     /// ("Keep messages in a single paragraph"); the writer has followed them.
     static func apply(_ text: String, customRules: String = "") -> String {
-        guard customRules.range(of: #"\b(paragraphs?|line ?breaks?|new ?lines?|single line|one line|one block|layout)\b"#, options: [.regularExpression, .caseInsensitive]) == nil
-        else { return text }
+        guard !rulesDecideLayout(customRules) else { return text }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let range = NSRange(trimmed.startIndex..., in: trimmed)
         guard let match = pattern.firstMatch(in: trimmed, range: range),
@@ -35,6 +34,12 @@ enum EmailLayout {
         var signed = String(trimmed[name])
         if signed.hasSuffix("."), (signed.split(separator: " ").last?.count ?? 0) > 2 { signed.removeLast() }
         return "\(trimmed[greeting])\n\n\(opened)\n\n\(trimmed[signOff]),\n\(signed)"
+    }
+
+    /// Whether the user's writing rules speak of layout.
+    static func rulesDecideLayout(_ customRules: String) -> Bool {
+        customRules.range(of: #"\b(paragraphs?|line ?breaks?|new ?lines?|single line|one line|one block|layout)\b"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static let name = #"\p{Lu}[\p{L}'’-]*\.?(?: \p{Lu}[\p{L}'’-]*\.?){0,2}"#

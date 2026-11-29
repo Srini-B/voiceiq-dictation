@@ -141,40 +141,66 @@ public enum FieldLayout {
         return startGap(before: before, after: after, text: text, asked: asked) ?? gap
     }
 
-    /// Where a dictation in a document starts a new line or paragraph. Only
-    /// where the cursor ends a line of prose, with nothing after it on that
-    /// line, and the dictation does not start lowercase; never after a
-    /// comment line, which the new line would not be part of. Whatever the
-    /// writing model `asked`: the body after a greeting that opens the field
-    /// ("Hi Priya,") and a sign-off ("Thanks, Arun") after the body go after
-    /// a blank line; the name under a sign-off line ("Thanks,"), the next
-    /// short entry of a list without markers, and a sentence under a title
-    /// (the field's one short line, "Vendor call") on the next line. Where the model asked for a break: after a finished
-    /// sentence or a lead-in ("Agenda:"), the break asked for; after a title
-    /// (the field's one line) or an entry of a list without markers
-    /// ("Passport" under "Charger"), one line break. A paragraph is a blank
-    /// line, or one line break in a field whose paragraphs are single lines.
+    /// The line break the writing model asked for, in a document, where one
+    /// may go: the cursor ends a line of prose, with nothing after it on
+    /// that line, and the dictation does not start lowercase; never after a
+    /// comment line, which the new line would not be part of. After a
+    /// finished sentence, a lead-in ("Agenda:") or a greeting that opens the
+    /// field ("Hi Priya,"), the break asked for; after a sign-off line
+    /// ("Thanks,"), a title (the field's one short line) or an entry of a
+    /// list without markers, one line break. A paragraph is a blank line,
+    /// or one line break in a field whose paragraphs are single lines.
     private static func startGap(before: String, after: String, text: String, asked: LineStart) -> String? {
-        guard let next = text.first, !next.isLowercase,
+        guard asked != .sameLine, let next = text.first, !next.isLowercase,
               after.drop(while: { $0 == " " || $0 == "\t" }).first.map(\.isNewline) ?? true else { return nil }
         let field = String(before.reversed().drop { $0 == " " || $0 == "\t" }.reversed())
-        let fieldLines = lines(field).map { $0.drop { $0 == " " || $0 == "\t" } }
+        let fieldLines = trimmedLines(field)
         guard let previous = field.last, !previous.isNewline, let line = fieldLines.last,
               kind(of: line) == .prose, !commentMarkers.contains(where: line.hasPrefix) else { return nil }
         let paragraph = field.contains("\n") && !field.contains("\n\n") ? "\n" : "\n\n"
-        let earlier = fieldLines.dropLast().last { !$0.isEmpty }
-        let opensParagraph = fieldLines.dropLast().last.map(\.isEmpty) ?? true
-        if previous == ",", earlier == nil, startsWith(line, greetings, within: 4) { return asked == .newLine ? "\n" : paragraph }
-        if previous == ",", earlier != nil, opensParagraph, startsWith(line, signOffs, within: 3) { return "\n" }
-        if endsSentence(line), earlier != nil || field.count > 40, isSignOff(text) { return paragraph }
-        // The next entry of a list without markers ("Sunscreen" under "Headphones").
+        if endsSentence(line) || previous == ":" || greets(fieldLines) { return asked == .newLine ? "\n" : paragraph }
         let listed = fieldLines.dropLast().last.map { isEntry($0) || $0.hasSuffix(":") } ?? true
-        if earlier != nil, listed, isEntry(line), !text.contains("\n"), isEntry(Substring(text)) { return "\n" }
-        // A sentence the writer started with a capital under a title.
-        if earlier == nil, isEntry(line), text.split(separator: "\n").first.map({ endsSentence($0) }) == true { return "\n" }
-        guard asked != .sameLine else { return nil }
-        if endsSentence(line) || previous == ":" { return asked == .newLine ? "\n" : paragraph }
-        return isEntry(line) && listed ? "\n" : nil
+        return signsOff(fieldLines) || isEntry(line) && listed ? "\n" : nil
+    }
+
+    /// The start a dictation takes from the shape of the text before it,
+    /// whatever the writing model wrote: the body after a greeting that
+    /// opens the field ("Hi Priya,") and a sign-off ("Thanks, Arun") after
+    /// a body start a new paragraph; the name under a sign-off line
+    /// ("Thanks,") and the next short entry of a list without markers
+    /// ("Sunscreen" under "Charger" under "Passport") a new line. Nil
+    /// otherwise, and for a dictation that starts lowercase.
+    public static func expectedStart(before: String, text: String) -> LineStart? {
+        guard let next = text.first, !next.isLowercase else { return nil }
+        let fieldLines = trimmedLines(String(before.reversed().drop(while: \.isWhitespace).reversed()))
+        guard let line = fieldLines.last, !line.isEmpty, kind(of: line) == .prose else { return nil }
+        if greets(fieldLines) { return .newParagraph }
+        if signsOff(fieldLines) { return .newLine }
+        let body = fieldLines.count > 1 || line.count > 40
+        if endsSentence(line), body, isSignOff(text) { return .newParagraph }
+        let entries = fieldLines.suffix(3)
+        if entries.count == 3, entries.dropFirst().allSatisfy(isEntry), entries.first.map({ isEntry($0) || $0.hasSuffix(":") }) == true,
+           !text.contains("\n"), isEntry(Substring(text)) { return .newLine }
+        return nil
+    }
+
+    /// The field's lines with their indents taken off.
+    private static func trimmedLines(_ field: String) -> [Substring] {
+        lines(field).map { $0.drop { $0 == " " || $0 == "\t" } }
+    }
+
+    /// The field's only line is a greeting: "Hi Priya,", "Dear team,".
+    private static func greets(_ fieldLines: [Substring]) -> Bool {
+        guard let line = fieldLines.last, line.hasSuffix(",") else { return false }
+        return fieldLines.dropLast().allSatisfy(\.isEmpty) && startsWith(line, greetings, within: 4)
+    }
+
+    /// The last line is a sign-off ("Thanks,", "Best regards,") that
+    /// follows a body, after a blank line.
+    private static func signsOff(_ fieldLines: [Substring]) -> Bool {
+        guard let line = fieldLines.last, line.hasSuffix(","), fieldLines.count > 2,
+              fieldLines[fieldLines.count - 2].isEmpty else { return false }
+        return startsWith(line, signOffs, within: 3)
     }
 
     /// Whether `line` has at most `count` words and starts with one of `words`.

@@ -47,7 +47,7 @@ if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
     let text = answer.map { postProcessed($0.text) } ?? ""
     let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
-                                            transcript: spec.transcript ?? "")
+                                            transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)

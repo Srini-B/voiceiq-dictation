@@ -83,8 +83,9 @@ final class ValidationGateTests: XCTestCase {
     /// which also decides it when the writer missed it.
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
         let body = "Hi Priya,\n\nThe venue confirmed the booking."
-        func start(_ asked: LineStart, _ text: String, before: String = body, said: String? = nil) -> LineStart {
-            ValidationGate.checkedStart(asked, text: text, before: before, transcript: said ?? text)
+        func start(_ asked: LineStart, _ text: String, before: String = body, said: String? = nil,
+                   rules: String = "") -> LineStart {
+            ValidationGate.checkedStart(asked, text: text, before: before, transcript: said ?? text, customRules: rules)
         }
         XCTAssertEqual(start(.newParagraph, "They need the headcount by Monday."), .sameLine)
         XCTAssertEqual(start(.newParagraph, "Thanks, Arun."), .newParagraph)
@@ -95,6 +96,16 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(start(.sameLine, "Call the bank.", said: "Um, new line, call the bank."), .newLine)
         XCTAssertEqual(start(.sameLine, "New line of products ships today."), .sameLine)
         XCTAssertEqual(start(.newParagraph, "Separately, the office is closed on Monday."), .newParagraph)
+        // The field's shape decides a mail's body, sign-off and name, and a list's next entry.
+        XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,"), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "Thanks for the deck.", before: "Hi Priya,",
+                             rules: "Keep messages in a single paragraph."), .sameLine)
+        XCTAssertEqual(start(.sameLine, "Thanks, Arun."), .newParagraph)
+        XCTAssertEqual(start(.sameLine, "Arun", before: body + "\n\nThanks,"), .newLine)
+        XCTAssertEqual(start(.sameLine, "Sunscreen", before: "Packing\nPassport\nCharger"), .newLine)
+        XCTAssertEqual(start(.sameLine, "Alice tomorrow.", before: "Please call"), .sameLine)
+        XCTAssertEqual(start(.sameLine, "Alice tomorrow.", before: "Agenda:\nPlease call"), .sameLine)
+        XCTAssertEqual(start(.sameLine, "Best to avoid this.", before: "Review notes\nThe layout looks clean."), .sameLine)
     }
 
     /// The writer left out the number of the list's next item that was said.

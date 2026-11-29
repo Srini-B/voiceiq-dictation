@@ -52,7 +52,10 @@ public enum ValidationGate {
 
     /// The start the writing model asked for (`LineStart`), held to what
     /// was said. A spoken "new line" or "new paragraph" that opens the
-    /// transcript, followed by a pause mark, decides it. After a finished
+    /// transcript, followed by a pause mark, decides it. Unless the user's
+    /// writing rules speak of layout, the shape of the field decides next
+    /// (`FieldLayout.expectedStart`: a mail's body, sign-off and name, a
+    /// list's next entry), whatever the writer wrote. After a finished
     /// sentence, a break stays only for a sign-off ("Thanks, Arun") or the
     /// next of a run of labelled lines ("Wednesday: ..." under
     /// "Tuesday: ..."), or a new subject the speaker marks ("Separately,");
@@ -60,12 +63,16 @@ public enum ValidationGate {
     /// (eval/dictation/linebreak.py, 55 cases × 3): without this, GPT-6 Luna
     /// asked for a new paragraph after a finished sentence that the
     /// dictation went on from in 8 of 165 calls; with it, 0.
-    public static func checkedStart(_ start: LineStart, text: String, before: String, transcript: String) -> LineStart {
+    public static func checkedStart(_ start: LineStart, text: String, before: String, transcript: String,
+                                    customRules: String = "") -> LineStart {
         let range = NSRange(transcript.startIndex..., in: transcript)
         if let match = spokenBreak.firstMatch(in: transcript, range: range),
            let kind = Range(match.range(at: 1), in: transcript) {
             return transcript[kind].lowercased() == "line" ? .newLine : .newParagraph
         }
+        // The user's own writing rules decide layout when they speak of it.
+        if EmailLayout.rulesDecideLayout(customRules) { return start }
+        if let expected = FieldLayout.expectedStart(before: before, text: text) { return expected }
         guard start != .sameLine else { return start }
         let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
         let closing: Set<Character> = ["\"", "'", "”", "’", ")", "]"]

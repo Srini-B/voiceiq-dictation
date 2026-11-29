@@ -161,7 +161,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                                              cleanedTranscript: ReplacementEngine.apply(rules, to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: context.focusedField?.surroundingText?.before ?? "",
-                                                           transcript: raw)
+                                                           transcript: raw, customRules: settings.customWritingRules)
             return result
         } catch TranscriptionError.emptyTranscript {
             throw TranscriptionError.emptyTranscript
