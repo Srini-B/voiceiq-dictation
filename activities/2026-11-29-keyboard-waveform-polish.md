@@ -72,7 +72,9 @@ is fine." One-sided means one track, not bars on a line. `WaveBars` loses
 its `oneSided` mode: a track with no call side (a dictation's playback, an
 iPhone meeting live or played back) draws your side both ways from the
 middle, and the centre line is drawn only when there is a call side to
-divide from yours. The dictation player, the keyboard strip and the Mac
+divide from yours. The iPhone's live meeting card, which hears the room on
+one track, draws `LiveDictationWaveform` (faint silence nubs across the
+width from the start, no now-dot). The dictation player, the keyboard strip and the Mac
 dictation pill now all draw one track the same way.
 
 ## Loud speech (review round 3)

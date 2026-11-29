@@ -166,11 +166,17 @@ public struct LiveMeetingWaveform: View {
                 .fixedSize()
                 .padding(.vertical, 4)
             }
-            WaveBars(bars: history, trailing: true)
-                .padding(.trailing, VQWave.nowInset)
-                .overlay(alignment: .trailing) {
-                    Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
-                }
+            if hearsCall {
+                WaveBars(bars: history, trailing: true)
+                    .padding(.trailing, VQWave.nowInset)
+                    .overlay(alignment: .trailing) {
+                        Circle().fill(VQ.Colors.record).frame(width: VQWave.nowDot, height: VQWave.nowDot)
+                    }
+            } else {
+                // One track: drawn as dictation is, centred with faint nubs for
+                // silence across the width from the start, and no now-dot.
+                LiveDictationWaveform(heights: history.map { $0.you ?? 0 })
+            }
         }
         .frame(height: 56)
         .task {
@@ -229,8 +235,8 @@ private struct WaveLegendLabelStyle: LabelStyle {
 /// The playback bar for every recording, meetings and dictations alike: play
 /// and pause, back 15 seconds, the time, the waveform to tap or drag to a
 /// moment, the length, and the speed. A meeting draws both sides (you above
-/// the line, the call below); a dictation draws its one side standing on a
-/// baseline.
+/// the line, the call below); a dictation, with one track, draws it centred
+/// both ways with no line.
 public struct MeetingPlaybackBar: View {
     let audio: RecordedAudio
     let style: WaveformStyle
