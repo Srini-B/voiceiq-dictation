@@ -549,7 +549,7 @@ Rules added 2026-11-26 after a Fable judge scored the notes
   that add something.
 - When the notes come back with no action items but the transcript has a
   line with "I'll", "I will", "I can" or "I'm going to", or a group line
-  ("we're all", "we'll each", "each of us", added 2026-11-29), the request is
+  ("we're all", "we'll each", "each of us", "everyone will", added 2026-11-29), the request is
   sent once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
 - When `byElimination` names a far-side voice the notes left unnamed, the
   notes are written once more with that name (`MeetingEngine.writeNotes`), so
