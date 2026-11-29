@@ -17,9 +17,13 @@ iPhone Settings › Return to Apps page was of no use to users.
 
 - Mac and iPhone Dictionary: no star button. "Prioritize" / "Don't Prioritize"
   is in the row's context menu (right-click on Mac; touch and hold on iPhone; not a
-  swipe, which would take away swipe-to-remove). A prioritized row shows "Prioritized". The footer says how
-  to prioritize and what it does. The stored `starred` field, its sync and its
+  swipe, which would take away swipe-to-remove). A prioritized row shows "Prioritized". A hint says how to
+  prioritize and what it does, only once it can matter: past 100 words, or when
+  a word is prioritized already (user-added words already rank above learned
+  ones). The stored `starred` field, its sync and its
   ranking are unchanged, so existing stars become "Prioritized" words.
 - iPhone Settings: the Return to Apps section is gone. `HostReturn` keeps only
   the return itself; the per-app record list and the override editor that fed
-  the page are removed. Return links a user had already saved are still read.
+  the page are removed, and their stored data is cleared on launch. Saved
+  custom return links are no longer used: with no page left to fix a wrong
+  one, the built-in table is the safer default.

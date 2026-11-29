@@ -206,7 +206,7 @@ struct DictionaryView: View {
 
     private var footer: some View {
         HStack {
-            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")\(entries.isEmpty ? "" : " · Right-click a word to prioritize it. Each dictation uses up to 100 words, prioritized ones first.")")
+            Text(feedback ?? "\(entries.count) \(entries.count == 1 ? "word" : "words")\(DictionaryStore.prioritizingMatters(entries) ? " · Right-click a word to prioritize it. Each dictation uses about 100 words, prioritized ones first." : "")")
                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                 .foregroundStyle(feedback == nil ? VQ.Colors.muted : VoiceIQUI.Colors.primary)
                 .fixedSize(horizontal: false, vertical: true)

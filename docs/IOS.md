@@ -391,15 +391,14 @@ point at the wrong app. iOS offers no list of installed apps.
    switcher. It works for any app and resumes it where it was, including
    Safari. The app confirms it left the foreground a second later; if not,
    it falls through.
-2. The app's return URL from the `KnownAppSchemes` table (or a link the user
-   saved in the former Settings › Return to Apps page, still honoured). An `https` URL opens only as a universal link
+2. The app's return URL from the `KnownAppSchemes` table. An `https` URL opens only as a universal link
    (`universalLinksOnly`), so it never lands in Safari.
 3. The swipe-back screen.
 
 System UI hosts (SpringBoard, Spotlight, SafariViewService, Shortcuts UI and
 compose extensions) skip step 1. Nothing about it is in Settings: it works
 without setup. The session log has a
-`return to <bundle id>: launched | url opened | launch refused | no return link` line.
+`return to <bundle id>: launched | launch did not leave the app | launch refused | url opened | url failed | no return link` line.
 
 History and Home show the target app's name from its bundle ID
 (`AppNames`): the built-in table first, then a name looked up once on the App
@@ -994,7 +993,7 @@ Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
 Dictionary and Auto-learned sections (auto-learned words come from edits to
 dictations on the Mac and in the keyboard),
-stars, swipe to delete, and CSV import and export from the ⋯ menu.
+a Prioritized label (touch and hold a word to set it), swipe to delete, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud

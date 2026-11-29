@@ -7,17 +7,23 @@ import VoiceIQCore
 /// return link, else the user swipes back.
 @MainActor
 final class HostReturn {
-    /// Return links users saved in the former Settings › Return to Apps page;
-    /// read so they keep working.
-    private let overrides = UserDefaults.standard.dictionary(forKey: "hostReturn.overrides") as? [String: String] ?? [:]
     /// How long to wait for the recording to start before leaving the app.
     /// Leaving earlier than the engine start risks iOS refusing the mic.
     static let recordingWaitCeiling: TimeInterval = 0.6
 
     static let ownBundleID = Bundle.main.bundleIdentifier ?? "io.blue.voiceiq.ios"
 
+    init() {
+        // Left by the former Settings › Return to Apps page: the apps the
+        // keyboard was used in, and return links that page let users save.
+        // With no page to see or clear them, a wrong saved link would win
+        // over the built-in table for good.
+        UserDefaults.standard.removeObject(forKey: "hostReturn.records")
+        UserDefaults.standard.removeObject(forKey: "hostReturn.overrides")
+    }
+
     private func returnURL(for host: String) -> URL? {
-        KnownAppSchemes.returnURL(forHostId: host, overrides: overrides)
+        KnownAppSchemes.returnURL(forHostId: host)
     }
 
     /// Hosts that are not apps the user can be sent back to: system UI and

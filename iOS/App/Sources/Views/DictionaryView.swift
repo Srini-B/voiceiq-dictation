@@ -38,6 +38,10 @@ struct DictionaryView: View {
                         .buttonStyle(.compactPrimary)
                         .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            } footer: {
+                if DictionaryStore.prioritizingMatters(entries) {
+                    Text("Touch and hold a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                }
             }
             if !manual.isEmpty {
                 Section {
@@ -54,10 +58,6 @@ struct DictionaryView: View {
             Section {
                 Text("\(entries.count) \(entries.count == 1 ? "word" : "words")")
                     .font(Theme.Fonts.footnote()).foregroundStyle(Theme.Colors.muted)
-            } footer: {
-                if !entries.isEmpty {
-                    Text("Touch and hold a word to prioritize it. Each dictation uses up to 100 of your words, prioritized ones first.")
-                }
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search your dictionary")
@@ -123,7 +123,7 @@ struct DictionaryView: View {
     /// it stays in when the Dictionary is longer than that list can hold.
     private func prioritizeButton(_ entry: DictionaryEntry) -> some View {
         Button(entry.starred ? "Don't Prioritize" : "Prioritize",
-               systemImage: entry.starred ? "arrow.down.to.line" : "arrow.up.to.line") {
+               systemImage: entry.starred ? "pin.slash" : "pin") {
             store.toggleStar(id: entry.id)
             reload()
         }

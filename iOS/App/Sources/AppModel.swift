@@ -13,7 +13,7 @@ final class AppModel: ObservableObject {
     let coordinator: DictationCoordinator
     let meetings: MeetingEngine
     let session = VoiceSession()
-    let hostReturn = HostReturn()
+    private let hostReturn = HostReturn()
     let setup = SetupMonitor()
     let historyStore: HistoryStore?
     let transcription: AssemblyAITranscriptionService
