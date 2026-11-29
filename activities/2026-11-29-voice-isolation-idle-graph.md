@@ -38,8 +38,9 @@
 - Never hold a voice-processing graph idle: `prewarm()` does nothing when the
   next graph would use voice processing, and a dictation with the setting on
   builds its graph at start. This costs the warm start for voice isolation
-  users only (building a raw graph measured 75–135 ms on Bluetooth; the
-  voice-processing build time is in the Verification section), against
+  users only: a cold voice-processing start measured 1.8–1.9 s
+  (`capture start`) on the Mac mini, against about 0.3 s for a raw one. The
+  warm voice-processing start it replaces was not measured. Against that,
   other audio ducked 30 dB all day and broken meetings.
 - A dictation started while a meeting records gets
   `allowsVoiceProcessing = false` from `DictationController`'s audio factory
@@ -53,13 +54,12 @@
 
 ## Known gaps
 
-- A meeting started during a voice-isolation dictation, or within 5 s after
-  it ends (the stopped engine is held 5 s, see `tearDownEngine`), overlaps a
-  live voice-processing graph for the rest of that dictation plus 5 s, which
-  can be long for a hands-free dictation. What `MicTap` records then is
-  unverified: it reads the format once at attach and re-attaches only on a
-  rate or channel-count change, so its track may stay empty or come back
-  short. Not introduced by this change.
+- A meeting started during a voice-isolation dictation loses its mic track.
+  Measured: the dictation started 1.9 s before the meeting and stopped 5 s
+  into it; the 20.2 s meeting's `mic.caf` held 9.6 s, silent from start to
+  end, even after the dictation ended. `MicTap` reads the format once at
+  attach and re-attaches only on a rate or channel-count change. Not
+  introduced by this change; tracked as a follow-up issue.
 - With the setting on, a dictation during a meeting records raw but starts
   cold: the pool prewarms with voice processing allowed, so it keeps no
   graph. Left as is.
@@ -68,7 +68,28 @@
 
 ## Verification
 
-See the PR for the signed-build check on the Mac mini.
+Signed, notarized build of 2c4f2d65 on the Mac mini, test mode, Voice
+isolation on, input Jump Desktop Audio, output the speakers:
+
+- Idle: `prewarm skipped: voice isolation builds its graph at start` and no
+  prepared graph. A raw IOProc beside the idle app got 4,620,288 bytes in
+  3 s, the 8-channel size (9.2 MB before the fix).
+- Meeting with the setting on, a spoken WAV played over the speakers:
+  `mic stopped: frames=385530` (24.10 s) for a 24.10 s meeting; system track
+  peak −4.2 dBFS, RMS −20.7 dBFS (−37.1 / −52.2 before); transcribed, notes
+  written.
+- Dictation during a meeting: `engine running (start; hw=48000Hz/8ch,
+  device=80)` with no voice isolation, 5.9 s recorded, transcript right;
+  the meeting kept its mic (382,458 frames for 23.9 s) and its system track
+  (peak −3.0 dBFS).
+- Not verifiable on this rig: a voice-isolation dictation of audio played
+  into the Jump Desktop loopback records digital silence (−120 dBFS), with
+  or without this change; the loopback's own output is part of the
+  voice-processing graph, so playback into it is likely cancelled as echo
+  (inferred). The raw path through the same loopback recorded and
+  transcribed correctly. Capture still ends at the stop press (`tail
+  drained … up to key-up`).
+- CI: VoiceIQCore tests, Mac and iOS app builds pass.
 
 ## Rollback
 
