@@ -120,6 +120,7 @@ private struct KeyCard: View {
     @State private var awaitingConsent: String?
     /// AssemblyAI could not be reached to check the waiting key.
     @State private var unchecked = false
+    @State private var confirmingRemove = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -139,8 +140,8 @@ private struct KeyCard: View {
             Text(stored && !consented
                  ? "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to AssemblyAI."
                  : stored
-                 ? "Your own AssemblyAI account transcribes and writes your dictations and notes. Your key is stored in this \(UIDevice.current.localizedModel)'s Keychain and only ever sent to AssemblyAI."
-                 : "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in this \(UIDevice.current.localizedModel)'s Keychain and is only ever sent to AssemblyAI.")
+                 ? "Your own AssemblyAI account transcribes and writes your dictations and notes. Your key is stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your Mac and other devices, and removing it here removes it there too."
+                 : "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +150,7 @@ private struct KeyCard: View {
                 HStack(spacing: Theme.Spacing.s) {
                     Button("Review and use") { reviewingStored = true }.buttonStyle(.compactPrimary)
                     Spacer(minLength: 0)
-                    Button("Remove", action: remove).buttonStyle(.compactDestructive)
+                    Button("Remove") { confirmingRemove = true }.buttonStyle(.compactDestructive)
                 }
             } else if stored && !replacing {
                 HStack(spacing: Theme.Spacing.s) {
@@ -158,7 +159,7 @@ private struct KeyCard: View {
                         .foregroundStyle(Theme.Colors.muted)
                     Spacer(minLength: 0)
                     Button("Replace") { replacing = true; focused = true }.buttonStyle(.compactSecondary)
-                    Button("Remove", action: remove).buttonStyle(.compactDestructive)
+                    Button("Remove") { confirmingRemove = true }.buttonStyle(.compactDestructive)
                 }
                 .padding(.leading, Theme.Spacing.m)
                 .padding(.trailing, 6)
@@ -207,9 +208,19 @@ private struct KeyCard: View {
             if ProcessInfo.processInfo.arguments.contains("-previewAssemblyAIConsent") { reviewingStored = true }
             #endif
         }
-        // A key added or removed on another device arrives through iCloud Keychain.
+        // A key added or removed on another device arrives through iCloud
+        // Keychain. Never swap out a field the user is typing in…
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { refresh() }
+            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey, text.isEmpty, !checking { refresh() }
+        }
+        // …and catch up on a change skipped while it held text.
+        .onChange(of: text) { _, value in
+            if value.isEmpty, !checking { refresh() }
+        }
+        .confirmationDialog("Remove your AssemblyAI key?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove Key", role: .destructive, action: remove)
+        } message: {
+            Text("With iCloud Keychain on, it's removed from your Mac and other devices too.")
         }
         .sheet(isPresented: Binding(get: { awaitingConsent != nil || reviewingStored },
                                     set: { if !$0 { awaitingConsent = nil; reviewingStored = false } })) {

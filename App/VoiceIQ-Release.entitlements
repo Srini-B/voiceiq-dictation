@@ -36,5 +36,13 @@
 	</array>
 	<key>com.apple.developer.icloud-container-environment</key>
 	<string>Production</string>
+	<!-- The AssemblyAI key syncs with the iPhone app through iCloud Keychain
+	     in the .keys group, which VoiceIQiOS lists too (KeychainStore). The
+	     app's own group stays first, the default for every other item. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>G8K3545FJ2.io.blue.voiceiq</string>
+		<string>G8K3545FJ2.io.blue.voiceiq.keys</string>
+	</array>
 </dict>
 </plist>

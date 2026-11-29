@@ -1109,7 +1109,7 @@ runs. Everything needs Full Access.
 | Pill | Keyboard status plus Dynamic Island |
 | AX and paste insertion | `textDocumentProxy.insertText` |
 | Paste last | Paste last |
-| AssemblyAI API key | Optional, in Settings › Speech model and the iOS Keychain, under the on-device card while no key is stored; saving one shows the AssemblyAI consent sheet first. The key card shows an SF Symbol tile (`BrandTile`) |
+| AssemblyAI API key | Optional, in Settings › Speech model, under the on-device card while no key is stored; saving one shows the AssemblyAI consent sheet first. The key syncs with the Mac through iCloud Keychain (`KeychainStore`, access group `G8K3545FJ2.io.blue.voiceiq.keys`) and shows on the other device within about 15 seconds of arriving; a synced key is used only after consent on this device, a device-only Keychain marker. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
 | Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |

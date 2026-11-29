@@ -110,7 +110,8 @@ you through it:
    Settings → Dictation), and meetings wait for a key. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
-   in your macOS Keychain and only ever sent to AssemblyAI. You can change it
+   in your Keychain, syncs to your iPhone and iPad with iCloud Keychain, and is
+   only ever sent to AssemblyAI. You can change it
    later in Settings → Advanced.
 2. **Allow the microphone** — say hello and it advances by itself.
 3. **Allow Accessibility** — macOS requires this for any app that types into
@@ -201,9 +202,10 @@ where you were typing.
 - **One trip to the app, once.** The first tap starts a background session and
   sends you back to the app you were in. After that the mic starts in place,
   and the session shows in the Dynamic Island until you end it.
-- **Same settings as the Mac.** AssemblyAI with your own key (stored in the iOS
+- **Same settings as the Mac.** AssemblyAI with your own key (stored in the
   Keychain, under Settings › Speech model; optional, since without one the
-  iPhone dictates on device), dictionary, writing rules, History and
+  iPhone dictates on device; a key saved on the Mac arrives through iCloud
+  Keychain and is used once you agree on the iPhone), dictionary, writing rules, History and
   Cost.
 - **Meetings are a recorder (Notes on iPhone).** Record in the app, stop, and the notes are
   written with the same pipeline as on the Mac. The iPhone records the room

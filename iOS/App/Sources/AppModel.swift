@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
         FormattingSettingsMigration.removeLiveTranscriptionSettings()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
+        KeychainStore.followSyncedKey()
         let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
         transcription = AssemblyAITranscriptionService(client: client)
         historyStore = try? HistoryStore.standard()
@@ -533,7 +534,8 @@ final class AppModel: ObservableObject {
         needsForeground = false
         // Again here: at launch the Keychain may not have been readable yet.
         #if DEBUG
-        // The seeded key is device-only; keeping consent for it would undo the seed.
+        // Where the build lacks the keychain group, the seeded key is device-only,
+        // and keeping consent for it would undo the seed.
         if !ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
             KeychainStore.keepConsentForDeviceOnlyKey()
         }

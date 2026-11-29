@@ -176,17 +176,20 @@ AssemblyAI (dictation audio, dictation text with its writing context, Notes
 audio and questions) and saves the key only after "Agree and use AssemblyAI".
 
 Replacing a key on a device that already agreed saves it without the sheet.
-Consent is per device: `KeychainStore.hasAssemblyAIConsent`, a date in this
-device's own defaults (`assemblyAIConsentAt`), never synced. On the iPhone and
+Consent is per device: `KeychainStore.hasAssemblyAIConsent`, a this-device-only
+Keychain item (account `assemblyai-consent`), which neither iCloud Keychain
+nor an iCloud backup restored to another phone carries. On the iPhone and
 iPad, `KeychainStore.loadAPIKey()`, which every AssemblyAI call and
 `hasModelKey` read, returns nil until it is set, so a key that arrives from
 another device through iCloud Keychain sends nothing and the device stays on
 device. The key card shows such a key as "Not in use" with "Review and use",
 which opens the same sheet. `storedAPIKey()` reads the key whatever the
-consent, for that card only. Removing the key clears consent. A
+consent, for that card only. Removing the key, on this device or on another one (the iPhone notices
+within about 15 seconds, or at its next launch), clears consent. A
 device-only key saved by a build from before the sheet keeps working
-(`keepConsentForDeviceOnlyKey`, at launch and each time the app comes to the foreground), so with a key stored nothing
-changes. The Mac needs no consent.
+(`keepConsentForDeviceOnlyKey`, at launch and each time the app comes to
+the foreground; at launch it runs before `followSyncedKey` moves that key
+to iCloud Keychain), so with a key stored nothing changes. The Mac needs no consent.
 
 Notes still need AssemblyAI. Without a key the Notes tab shows "Notes use your
 own AssemblyAI account" above the recorder, with "Add your AssemblyAI key";

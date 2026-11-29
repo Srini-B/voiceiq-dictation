@@ -111,7 +111,11 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    and answers. The questions and answers are kept in `chat.json` in the
    meeting's folder and deleted with the meeting.
 5. **Your API key**, only in the request header to AssemblyAI. It is stored in
-   the macOS Keychain, never in files or preferences. Requests to AssemblyAI
+   the Keychain, never in files or preferences. With iCloud Keychain on, the
+   key syncs between your Mac, iPhone and iPad through iCloud Keychain, which
+   Apple end-to-end encrypts; VoiceiQ has no server of its own. Removing it on
+   one device removes it on the others. The coding agent access key stays on
+   the Mac. Requests to AssemblyAI
    also carry a User-Agent naming the app version, the platform and its
    version, and "dev" on development builds ("VoiceiQ/0.8.0 (macOS 27.0)",
    "VoiceiQ/0.8.0 (iOS 27.1)"), nothing that identifies you or your device.

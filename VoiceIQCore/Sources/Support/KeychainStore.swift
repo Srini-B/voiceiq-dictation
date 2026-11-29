@@ -1,18 +1,40 @@
 import Foundation
+import os
 import Security
 import VoiceIQBridge
 
-/// API-key storage per TN3137: SecItem + data-protection keychain when the build
-/// carries the keychain-access-groups entitlement (provisioned/notarized builds),
-/// with a graceful fallback to the login keychain for dev and fork builds that
-/// lack it (errSecMissingEntitlement, -34018). Never UserDefaults/JSON
-/// (Superwhisper's documented failure).
+/// API-key storage per TN3137: the data-protection keychain when the build
+/// carries a provisioning profile (notarized Mac builds, App Store iPhone
+/// builds), with a graceful fallback to the login keychain for dev and fork
+/// builds that lack it (errSecMissingEntitlement, -34018). Never
+/// UserDefaults/JSON (Superwhisper's documented failure).
+///
+/// The AssemblyAI key syncs between the Mac and iPhone apps through iCloud
+/// Keychain: a synchronizable item in `sharedAccessGroup`, which both apps
+/// list in `keychain-access-groups`. With iCloud Keychain off the item stays
+/// on the device and syncs once it is turned on. The agent access key, test
+/// mode's keys and builds with `DebugDisableCloudSync` stay on the device.
 public enum KeychainStore {
     /// In test mode (`DebugDataFolder`, docs/DEBUG_LOG.md) VoiceiQ's keys live
     /// under a service named after the test folder, apart from the real ones:
     /// a new folder starts with no keys, and the owner's keys stay untouched.
     private static let service = FileLayout.testDataFolder.map { "io.blue.voiceiq.test:" + $0.path } ?? "io.blue.voiceiq"
+
+    /// `DebugDisableCloudSync` alone gives the keys that would sync a service
+    /// of their own, so a key saved during such a run is never moved to
+    /// iCloud Keychain afterwards. The agent access key keeps its service.
+    private static func keyService(for secret: Secret) -> String {
+        secret.syncsAcrossDevices && FileLayout.testDataFolder == nil && CloudSync.isDisabledForTests
+            ? "io.blue.voiceiq.sync-off" : service
+    }
     private static let legacyService = "com.ammaar.jot"
+
+    /// The access group the Mac and iPhone apps share
+    /// (`keychain-access-groups` in App/VoiceIQ-Release.entitlements and
+    /// project.yml). iCloud Keychain shows an item to another app only inside
+    /// a group both hold. Each app lists its own group first, which stays the
+    /// default for the items that don't sync; the synced add names this one.
+    static let sharedAccessGroup = "G8K3545FJ2.io.blue.voiceiq.keys"
 
     /// One keychain item per secret. `rawValue` is the `kSecAttrAccount`.
     public enum Secret: String {
@@ -34,6 +56,29 @@ public enum KeychainStore {
             case .agentAccess: "agentAccessKey"
             }
         }
+
+        /// Provider keys sync through iCloud Keychain; the agent access key
+        /// opens this Mac's local API and means nothing on another device.
+        var syncsAcrossDevices: Bool { self == .assemblyAI }
+    }
+
+    /// Where an item lives, in the order `load` prefers them.
+    enum Store: CaseIterable {
+        /// Data-protection keychain, synchronizable, in `sharedAccessGroup`.
+        case iCloud
+        /// Data-protection keychain, this device only.
+        case device
+        /// The macOS login keychain (dev and fork builds); on iOS the same
+        /// keychain as `device`.
+        case login
+    }
+
+    /// The stores this process reads, writes and deletes for `secret`. Test
+    /// mode and `DebugDisableCloudSync` leave out `.iCloud`, so a test run
+    /// neither sees the owner's synced key nor saves or removes one.
+    static func stores(for secret: Secret) -> [Store] {
+        let syncs = secret.syncsAcrossDevices && FileLayout.testDataFolder == nil && !CloudSync.isDisabledForTests
+        return syncs ? Store.allCases : [.device, .login]
     }
 
     /// Accounts of the keys older builds stored for OpenAI, ElevenLabs,
@@ -42,23 +87,27 @@ public enum KeychainStore {
 
     /// Deletes the retired keys; see `SettingsStore.removeRetiredSettingsOnce`.
     public static func deleteRetiredKeys() {
-        for account in retiredAccounts where delete(account: account, service: service) {
+        for account in retiredAccounts where delete(account: account, service: service, from: [.device, .login]) {
             Log.permissions.info("KeychainStore: deleted retired \(account, privacy: .public)")
         }
     }
 
-    private static func baseQuery(service: String = service, secret: Secret, dataProtection: Bool) -> [String: Any] {
-        baseQuery(service: service, account: secret.rawValue, dataProtection: dataProtection)
-    }
-
-    private static func baseQuery(service: String, account: String, dataProtection: Bool) -> [String: Any] {
+    private static func itemQuery(_ store: Store, account: String, service: String = service) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        if dataProtection {
+        switch store {
+        case .iCloud:
             query[kSecUseDataProtectionKeychain as String] = true
+            query[kSecAttrSynchronizable as String] = true
+        case .device:
+            // Without kSecAttrSynchronizable a query matches only items that
+            // stay on the device.
+            query[kSecUseDataProtectionKeychain as String] = true
+        case .login:
+            break
         }
         return query
     }
@@ -75,27 +124,45 @@ public enum KeychainStore {
 
     /// The stored key, agreed to on this device or not. Only the key card
     /// reads it, to offer a key that arrived from another device.
-    public static func storedAPIKey() -> String? { load(.assemblyAI, service: service) }
+    public static func storedAPIKey() -> String? { load(.assemblyAI) }
 
-    private static let consentKey = "assemblyAIConsentAt"
+    /// This device's consent marker: a device-only item, so neither iCloud
+    /// Keychain nor a backup restored to another phone carries it. (Defaults
+    /// are restored from iCloud backup, which would let a restored phone use
+    /// a synced key without the sheet.)
+    static let consentAccount = "assemblyai-consent"
 
     /// Whether the user agreed on this device to what AssemblyAI receives
-    /// (`AssemblyAIConsentSheet` on the iPhone and iPad). Kept in this
-    /// device's defaults, never synced: a key can reach the device through
-    /// iCloud Keychain without anyone agreeing here. The Mac, which ships
-    /// outside App Review and has no consent sheet, needs only the key.
+    /// (`AssemblyAIConsentSheet` on the iPhone and iPad). A key can reach the
+    /// device through iCloud Keychain without anyone agreeing here. The Mac,
+    /// which ships outside App Review and has no consent sheet, needs only
+    /// the key.
     public static var hasAssemblyAIConsent: Bool {
         #if os(macOS)
         return true
         #else
-        return UserDefaults.standard.object(forKey: consentKey) != nil
+        if case .found = read(account: consentAccount, service: keyService(for: .assemblyAI), from: [.device, .login]) { return true }
+        return false
         #endif
     }
 
     /// Records consent, before the key is saved or for a key already stored.
     /// Posts the key's change, since the usable key changes with it.
     public static func recordAssemblyAIConsent() {
-        UserDefaults.standard.set(Date(), forKey: consentKey)
+        let service = keyService(for: .assemblyAI)
+        _ = SecItemDelete(itemQuery(.device, account: consentAccount, service: service) as CFDictionary)
+        var marker = itemQuery(.device, account: consentAccount, service: service)
+        marker[kSecAttrLabel as String] = "VoiceiQ — AssemblyAI consent on this device"
+        marker[kSecValueData as String] = Data("1".utf8)
+        marker[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        var status = SecItemAdd(marker as CFDictionary, nil)
+        if status == errSecMissingEntitlement {
+            // Unsigned builds (Simulator Debug): the plain keychain.
+            marker = itemQuery(.login, account: consentAccount, service: service)
+            marker[kSecValueData as String] = Data("1".utf8)
+            status = SecItemAdd(marker as CFDictionary, nil)
+        }
+        if status != errSecSuccess { Log.permissions.error("KeychainStore: couldn't record AssemblyAI consent (\(status))") }
         NotificationCenter.default.post(name: .gtSettingDidChange, object: Secret.assemblyAI.settingKey)
         // A stored key just became usable: meetings waiting for one go.
         if storedAPIKey() != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
@@ -103,37 +170,41 @@ public enum KeychainStore {
 
     /// A key that only this device holds was saved here by a build from
     /// before the consent sheet, when typing it in was the agreement. It
-    /// keeps working, so with a key stored nothing changes. A key from
-    /// iCloud Keychain is synchronizable and still asks.
+    /// keeps working. A key from iCloud Keychain is synchronizable and still
+    /// asks. Runs before `followSyncedKey` moves that key to iCloud Keychain.
     public static func keepConsentForDeviceOnlyKey() {
-        guard !hasAssemblyAIConsent else { return }
-        for dataProtection in [true, false] {
-            var query = baseQuery(service: service, secret: .assemblyAI, dataProtection: dataProtection)
-            query[kSecAttrSynchronizable as String] = kCFBooleanFalse
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-            if SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess {
-                // Posts the change, so views and waiting notes already up see the key.
-                recordAssemblyAIConsent()
-                Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
-                return
-            }
-        }
+        guard !hasAssemblyAIConsent,
+              case .found = read(account: Secret.assemblyAI.rawValue, service: keyService(for: .assemblyAI), from: [.device, .login])
+        else { return }
+        recordAssemblyAIConsent()
+        Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
+    }
+
+    /// Removing the key, here or on another device, withdraws this device's
+    /// consent: a key added later asks again.
+    private static func withdrawConsent() {
+        #if !os(macOS)
+        delete(account: consentAccount, service: keyService(for: .assemblyAI), from: [.device, .login])
+        #endif
     }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for AssemblyAI go.
     @discardableResult
     public static func saveAPIKey(_ key: String) -> Bool {
         guard save(key, for: .assemblyAI) else { return false }
+        lastSeenAPIKey.withLock { $0 = (key, $0.changes + 1) }
+        deleteReplacedKey()
         NotificationCenter.default.post(name: .apiKeySaved, object: nil)
         return true
     }
 
-    /// Removing the key also withdraws this device's consent: a key added
-    /// later, here or from another device, asks again.
     @discardableResult
     public static func deleteAPIKey(notify: Bool = false) -> Bool {
-        UserDefaults.standard.removeObject(forKey: consentKey)
-        return delete(.assemblyAI, notify: notify)
+        withdrawConsent()
+        let deleted = delete(.assemblyAI, notify: notify)
+        lastSeenAPIKey.withLock { $0 = (nil, $0.changes + 1) }
+        deleteReplacedKey()
+        return deleted
     }
 
     /// Whether an AssemblyAI key is stored and may be used on this device.
@@ -142,48 +213,213 @@ public enum KeychainStore {
     /// Deletes the Gemini key builds before AssemblyAI stored, here and under
     /// the pre-VoiceiQ service; see `SettingsStore.removeGeminiSettingsOnce`.
     public static func deleteGeminiKey() {
-        for service in [service, legacyService] where delete(account: "gemini-api-key", service: service) {
+        for service in [service, legacyService] where delete(account: "gemini-api-key", service: service, from: [.device, .login]) {
             Log.permissions.info("KeychainStore: deleted the Gemini key")
         }
     }
 
+    // MARK: - iCloud Keychain
+
+    /// `userInfo` key of the `.gtSettingDidChange` posted for a key that
+    /// another device saved or removed (true).
+    public static let changedOnOtherDevice = "changedOnOtherDevice"
+
+    /// The AssemblyAI key as this process last saved, removed or noticed it.
+    /// `changes` counts saves and removals here, so a poll that read the
+    /// keychain before one of them drops its stale result.
+    private static let lastSeenAPIKey = OSAllocatedUnfairLock<(key: String?, changes: Int)>(initialState: (nil, 0))
+    @MainActor private static var syncTimer: DispatchSourceTimer?
+    /// Set once a launch found iCloud Keychain usable and moved (or dropped)
+    /// the device key; later launches skip the move.
+    static let movedToICloudKey = "keychainKeyMovedToICloud"
+    /// A device key that lost to a different synced key, kept on this device
+    /// only so it can be recovered (Keychain Access on the Mac).
+    static let replacedAccount = "assemblyai-api-key.before-sync"
+
+    /// Call once at launch. Moves a key earlier builds kept on this device
+    /// into iCloud Keychain, then checks every 15 seconds, off the main
+    /// thread, for a key another device saved, changed or removed: iCloud
+    /// Keychain tells the app nothing, so screens that show the key would
+    /// otherwise wait for a relaunch. Builds without any profile (dev and
+    /// fork builds) skip both; a build with a profile but not the group
+    /// retries the move at each launch and polls the device key.
+    @MainActor
+    public static func followSyncedKey() {
+        guard syncTimer == nil, stores(for: .assemblyAI).contains(.iCloud) else { return }
+        guard read(account: Secret.assemblyAI.rawValue, service: service, from: [.iCloud]) != .failed(errSecMissingEntitlement) else {
+            Log.permissions.info("KeychainStore: no keychain group for iCloud Keychain in this build; the key stays on this device")
+            return
+        }
+        if !UserDefaults.standard.bool(forKey: movedToICloudKey), moveDeviceKeyToICloud() {
+            UserDefaults.standard.set(true, forKey: movedToICloudKey)
+        }
+        let key: String?
+        switch read(account: Secret.assemblyAI.rawValue, service: service, from: stores(for: .assemblyAI)) {
+        case .found(let found): key = found
+        // Removed on another device while this app was closed.
+        case .absent: key = nil; withdrawConsent()
+        case .failed: key = nil
+        }
+        lastSeenAPIKey.withLock { $0.key = key }
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(5))
+        // @Sendable: otherwise the handler inherits this function's main-actor
+        // isolation, and Swift 6 traps when it runs on the utility queue.
+        timer.setEventHandler { @Sendable in noticeSyncedChange() }
+        timer.resume()
+        syncTimer = timer
+    }
+
+    /// Posts `.gtSettingDidChange` ("apiKey", `changedOnOtherDevice`), and
+    /// `apiKeySaved` for a new key, on the main queue when the stored key
+    /// differs from the one this process last saw. A read that fails (a
+    /// locked keychain, say) changes nothing.
+    public static func noticeSyncedChange() {
+        let changesBefore = lastSeenAPIKey.withLock { $0.changes }
+        let key: String?
+        switch read(account: Secret.assemblyAI.rawValue, service: service, from: stores(for: .assemblyAI)) {
+        case .found(let found): key = found
+        case .absent: key = nil
+        case .failed: return
+        }
+        let changed = lastSeenAPIKey.withLock { seen in
+            guard seen.changes == changesBefore, seen.key != key else { return false }
+            seen.key = key
+            return true
+        }
+        guard changed else { return }
+        Log.permissions.info("KeychainStore: AssemblyAI key \(key == nil ? "removed" : "saved", privacy: .public) on another device")
+        if key == nil { withdrawConsent() }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .gtSettingDidChange, object: Secret.assemblyAI.settingKey,
+                                            userInfo: [changedOnOtherDevice: true])
+            if key != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
+        }
+    }
+
+    /// Moves the key builds before 0.8 saved on this device only into iCloud
+    /// Keychain. When iCloud Keychain already holds a key, that one is kept
+    /// and this device's copy, if different, goes to `replacedAccount`; when
+    /// two devices move at the same moment, iCloud Keychain keeps one of the
+    /// two. Either way both devices end up with one key. The device copy is
+    /// deleted only once the key is in iCloud Keychain. Returns whether
+    /// iCloud Keychain was usable, which ends the move for good.
+    @discardableResult
+    static func moveDeviceKeyToICloud() -> Bool {
+        let account = Secret.assemblyAI.rawValue
+        let synced = read(account: account, service: service, from: [.iCloud])
+        let local: String
+        switch read(account: account, service: service, from: [.device, .login]) {
+        case .found(let key): local = key
+        // Locked (before the first unlock, or a locked login keychain):
+        // try again at the next launch.
+        case .failed: return false
+        case .absent:
+            if case .failed = synced { return false }
+            return true
+        }
+        switch synced {
+        case .failed(let status):
+            Log.permissions.error("KeychainStore: iCloud Keychain unreadable (\(status)); the key stays on this device")
+            return false
+        case .absent:
+            let status = add(local, for: .assemblyAI, to: .iCloud)
+            guard status == errSecSuccess else {
+                Log.permissions.error("KeychainStore: couldn't move the AssemblyAI key to iCloud Keychain (\(status))")
+                return false
+            }
+            Log.permissions.info("KeychainStore: moved the AssemblyAI key to iCloud Keychain")
+        case .found(let key) where key != local:
+            var backup = itemQuery(.device, account: replacedAccount)
+            backup[kSecAttrLabel as String] = "VoiceiQ — AssemblyAI API key replaced by the synced one"
+            backup[kSecValueData as String] = Data(local.utf8)
+            backup[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            _ = SecItemDelete(itemQuery(.device, account: replacedAccount) as CFDictionary)
+            let status = SecItemAdd(backup as CFDictionary, nil)
+            guard status == errSecSuccess else {
+                Log.permissions.error("KeychainStore: couldn't keep this device's different AssemblyAI key (\(status)); left it in place")
+                return false
+            }
+            Log.permissions.info("KeychainStore: iCloud Keychain holds a different AssemblyAI key; kept this device's as \(replacedAccount, privacy: .public)")
+        case .found:
+            Log.permissions.info("KeychainStore: iCloud Keychain already holds this AssemblyAI key")
+        }
+        delete(account: account, service: service, from: [.device, .login])
+        return true
+    }
+
+    /// The kept key goes once the user saves or removes a key themselves.
+    private static func deleteReplacedKey() {
+        guard stores(for: .assemblyAI).contains(.iCloud) else { return }
+        _ = SecItemDelete(itemQuery(.device, account: replacedAccount) as CFDictionary)
+    }
+
     // MARK: - Coding agent access
 
-    public static func loadAgentAccessKey() -> String? { load(.agentAccess, service: service) }
+    public static func loadAgentAccessKey() -> String? { load(.agentAccess) }
 
     @discardableResult
     public static func saveAgentAccessKey(_ key: String) -> Bool { save(key, for: .agentAccess) }
 
     // MARK: - Generic
 
-    private static func load(_ secret: Secret, service: String) -> String? {
-        for dataProtection in [true, false] {
-            var query = baseQuery(service: service, secret: secret, dataProtection: dataProtection)
+    private static func load(_ secret: Secret) -> String? {
+        if case .found(let key) = read(account: secret.rawValue, service: keyService(for: secret), from: stores(for: secret)) { return key }
+        return nil
+    }
+
+    enum Read: Equatable {
+        case found(String)
+        /// Every store answered "no such item", or that this build can't use it.
+        case absent
+        case failed(OSStatus)
+    }
+
+    /// The first store holding the item, in order.
+    static func read(account: String, service: String = service, from stores: [Store]) -> Read {
+        var failure: OSStatus?
+        for store in stores {
+            var query = itemQuery(store, account: account, service: service)
             query[kSecReturnData as String] = true
             query[kSecMatchLimit as String] = kSecMatchLimitOne
             var item: CFTypeRef?
             let status = SecItemCopyMatching(query as CFDictionary, &item)
             if status == errSecSuccess, let data = item as? Data, let key = String(data: data, encoding: .utf8) {
                 DebugLog.registerSecret(key)
-                return key
+                return .found(key)
+            }
+            if status != errSecItemNotFound, status != errSecMissingEntitlement || stores.count == 1 {
+                failure = failure ?? status
             }
         }
-        return nil
+        return failure.map(Read.failed) ?? .absent
     }
 
     private static func save(_ key: String, for secret: Secret) -> Bool {
         DebugLog.registerSecret(key)
-        delete(secret, service: service)
-        for dataProtection in [true, false] {
-            var attributes = baseQuery(secret: secret, dataProtection: dataProtection)
-            attributes[kSecAttrLabel as String] = secret.label
-            attributes[kSecValueData as String] = Data(key.utf8)
-            if dataProtection {
-                attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            }
-            let status = SecItemAdd(attributes as CFDictionary, nil)
+        let stores = stores(for: secret)
+        let service = keyService(for: secret)
+        // A synced key is changed in place: a delete then a failed add would
+        // remove it from every device.
+        if stores.contains(.iCloud) {
+            let status = SecItemUpdate(itemQuery(.iCloud, account: secret.rawValue, service: service) as CFDictionary,
+                                       [kSecValueData as String: Data(key.utf8)] as CFDictionary)
             if status == errSecSuccess {
-                Log.permissions.info("KeychainStore: \(secret.rawValue, privacy: .public) saved (\(dataProtection ? "data-protection" : "login", privacy: .public) keychain)")
+                delete(account: secret.rawValue, service: service, from: [.device, .login])
+                Log.permissions.info("KeychainStore: \(secret.rawValue, privacy: .public) updated (iCloud keychain)")
+                NotificationCenter.default.post(name: .gtSettingDidChange, object: secret.settingKey)
+                return true
+            }
+            if status != errSecItemNotFound, status != errSecMissingEntitlement {
+                Log.permissions.error("KeychainStore: update failed (\(status))")
+                return false
+            }
+        }
+        delete(account: secret.rawValue, service: service, from: stores)
+        for store in stores {
+            let status = add(key, for: secret, to: store, service: service)
+            if status == errSecSuccess {
+                Log.permissions.info("KeychainStore: \(secret.rawValue, privacy: .public) saved (\(String(describing: store), privacy: .public) keychain)")
                 NotificationCenter.default.post(name: .gtSettingDidChange, object: secret.settingKey)
                 return true
             }
@@ -191,29 +427,43 @@ public enum KeychainStore {
                 Log.permissions.error("KeychainStore: save failed (\(status))")
                 return false
             }
-            // -34018: unprovisioned build — fall through to the login keychain.
+            // -34018: the build lacks the entitlement this store needs (the
+            // shared group, or any profile at all): try the next one.
+            Log.permissions.notice("KeychainStore: \(String(describing: store), privacy: .public) keychain unavailable (-34018)")
         }
         return false
     }
 
+    private static func add(_ key: String, for secret: Secret, to store: Store, service: String = service) -> OSStatus {
+        var attributes = itemQuery(store, account: secret.rawValue, service: service)
+        attributes[kSecAttrLabel as String] = secret.label
+        attributes[kSecValueData as String] = Data(key.utf8)
+        switch store {
+        case .iCloud:
+            attributes[kSecAttrAccessGroup as String] = sharedAccessGroup
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        case .device:
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        case .login:
+            break
+        }
+        return SecItemAdd(attributes as CFDictionary, nil)
+    }
+
     private static func delete(_ secret: Secret, notify: Bool) -> Bool {
-        let deleted = delete(secret, service: service)
+        let deleted = delete(account: secret.rawValue, service: keyService(for: secret), from: stores(for: secret))
         if deleted, notify {
             NotificationCenter.default.post(name: .gtSettingDidChange, object: secret.settingKey)
         }
         return deleted
     }
 
+    /// Deleting from `.iCloud` deletes the key on every device.
     @discardableResult
-    private static func delete(_ secret: Secret, service: String) -> Bool {
-        delete(account: secret.rawValue, service: service)
-    }
-
-    @discardableResult
-    private static func delete(account: String, service: String) -> Bool {
+    private static func delete(account: String, service: String, from stores: [Store]) -> Bool {
         var deleted = false
-        for dataProtection in [true, false] {
-            let status = SecItemDelete(baseQuery(service: service, account: account, dataProtection: dataProtection) as CFDictionary)
+        for store in stores {
+            let status = SecItemDelete(itemQuery(store, account: account, service: service) as CFDictionary)
             deleted = deleted || status == errSecSuccess
         }
         return deleted
