@@ -233,6 +233,10 @@ import VoiceIQSpeech
         }
     }
 
+    /// A discarded recording whose files stayed. Its banner has no Retry:
+    /// beside this, Retry reads as retrying the delete.
+    nonisolated public static let undeletedReason = "This recording was discarded, but its files could not be deleted. Delete it from the list."
+
     /// What the meeting shows after the app closed on it, by the step it was on.
     static func interruptedReason(_ status: MeetingStatus) -> String {
         switch status {
@@ -377,7 +381,7 @@ import VoiceIQSpeech
             // The audio stays and the meeting is listed, so nothing goes without the user knowing.
             Log.meeting.error("discarded meeting could not be deleted: \(String(describing: error), privacy: .public)")
             meta.endedAt = Date(); meta.durationSeconds = max(micDuration, systemDuration)
-            meta.status = .failed("This recording was discarded, but its files could not be deleted. Delete it from the list.")
+            meta.status = .failed(Self.undeletedReason)
             try? store.save(meta: meta)
             onNotice?("Couldn't delete the recording — see \(MeetingFailure.listName)")
         }
