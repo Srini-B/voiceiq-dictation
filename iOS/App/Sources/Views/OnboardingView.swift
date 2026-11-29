@@ -65,14 +65,15 @@ struct OnboardingView: View {
             let started = step
             guard started.isDone(setup.status), !stayPut else { return }
             if !voiceOver { completions += 1 }
-            guard !started.isLast else { return }
             if voiceOver {
                 // After VoiceOver has read the alert closing or the new page.
                 try? await Task.sleep(for: .seconds(0.6))
                 guard !Task.isCancelled else { return }
-                UIAccessibility.post(notification: .announcement, argument: "Done. Continue when you’re ready.")
+                UIAccessibility.post(notification: .announcement,
+                                     argument: started.isLast ? "VoiceiQ keyboard is on." : "Done. Continue when you’re ready.")
                 return
             }
+            guard !started.isLast else { return }
             try? await Task.sleep(for: .seconds(1.4))
             guard !Task.isCancelled, step == started else { return }
             advance()
@@ -98,7 +99,7 @@ struct OnboardingView: View {
 
     /// Whether the page will move on by itself, so it offers no Continue.
     private var autoAdvancing: Bool {
-        step.isDone(setup.status) && !stayPut && !voiceOver && !step.isLast
+        step.isDone(setup.status) && !stayPut && !voiceOver
     }
 
     /// Continue for a done page. While the page is about to move on by itself
@@ -200,7 +201,7 @@ struct OnboardingView: View {
 
     private func advance() {
         UIApplication.shared.endEditing()
-        guard let next = Step(rawValue: step.rawValue + 1) else { return finish() }
+        guard let next = Step(rawValue: step.rawValue + 1) else { return }
         forward = true
         stayPut = false
         step = next
@@ -364,19 +365,20 @@ private struct AddKeyboardPage: View {
 }
 
 /// The field takes focus as the page opens, so the keyboard is up with its
-/// globe key in view; above it, the VoiceiQ keyboard to look for.
+/// globe key in view; under the field, the VoiceiQ keyboard to look for.
 private struct SwitchKeyboardPage: View {
     @EnvironmentObject private var setup: SetupMonitor
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         let status = setup.status
+        // Title, field and status first: with the keyboard up they are what
+        // fits above it. The drawing of what to look for comes after.
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             StepTitle(title: Text("Hold \(Image(systemName: "globe")) to switch"),
-                      detail: Text("Then pick VoiceiQ. It looks like this."))
-            VoiceIQKeyboardDrawing(state: .idle, keyHeight: 30, showsGlobe: true)
-                .accessibilityHidden(true)
+                      detail: Text("Then pick VoiceiQ. Its keyboard is drawn below."))
             TextField("Dictate here with VoiceiQ", text: $text, axis: .vertical)
                 .font(Theme.Fonts.body())
                 .lineLimit(1...3)
@@ -388,11 +390,13 @@ private struct SwitchKeyboardPage: View {
             // The keyboard reports in only once it runs with Full Access, so
             // one line covers both.
             SetupCheckRow(symbol: "character.cursor.ibeam",
-                          title: status.fullAccess ? "VoiceiQ keyboard is on" : "Waiting for the VoiceiQ keyboard",
+                          title: status.fullAccess ? "VoiceiQ keyboard is on" : "Waiting for VoiceiQ",
                           detail: status.fullAccess ? "Tap its Dictate button and say something." : "On VoiceiQ and nothing ticks? Allow Full Access.",
                           state: status.fullAccess ? .done("Ready") : .todo) {
                 Button("Settings", action: openAppSettings).buttonStyle(.compactSecondary)
             }
+            VoiceIQKeyboardDrawing(state: .idle, keyHeight: 26)
+                .accessibilityHidden(true)
             if UIDevice.isPad {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     GroupLabel(text: "Hardware keyboard")
@@ -401,8 +405,10 @@ private struct SwitchKeyboardPage: View {
             }
         }
         // After the page has slid in: focus during the move drops the keyboard.
+        // With VoiceOver, after the title has been read.
         .task {
-            try? await Task.sleep(for: .seconds(0.45))
+            try? await Task.sleep(for: .seconds(voiceOver ? 2.5 : 0.45))
+            guard !Task.isCancelled else { return }
             focused = true
         }
     }

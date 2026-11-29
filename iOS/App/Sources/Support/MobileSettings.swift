@@ -61,7 +61,10 @@ enum MobileSettings {
     /// (0.9.0): the old six-page numbers would land on the wrong page.
     static var onboardingPage: Int {
         get { defaults.integer(forKey: "mobileOnboardingPage") }
-        set { defaults.set(newValue, forKey: "mobileOnboardingPage") }
+        set {
+            defaults.set(newValue, forKey: "mobileOnboardingPage")
+            defaults.removeObject(forKey: "mobileOnboardingStep")
+        }
     }
 
     /// How long the session keeps the mic open after a dictation, so the next

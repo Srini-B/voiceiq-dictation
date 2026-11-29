@@ -30,4 +30,16 @@ What changed:
   whose switch step shows a picture of its keyboard above the open system
   keyboard.
 
-Verification: see the PR (Simulator pass on the Mac mini, Fable review).
+Verification:
+
+- VoiceIQiOS builds unsigned for the iPhone 18 Pro Simulator (iOS 27) on the
+  Mac mini. The first build hit a Swift type-checker crash ("failed to produce
+  diagnostic") from a method reference in a ternary with nil; a typed
+  `backAction` property fixed it.
+- Fable 5.2 review, first round 80/100. Fixed: the last page didn't fit above
+  the keyboard (title, field and status now come first, the drawing is
+  shorter); VoiceOver announcement on the last page; the focus task now
+  respects cancellation; the drawing's emoji key, glow direction and feather,
+  dark-mode blue and key metrics; the Settings link from the keyboard uses the
+  same deep link; dead code (TalkKeyGlyph's recording look, Wordmark).
+- Simulator screenshots and video: in the PR.

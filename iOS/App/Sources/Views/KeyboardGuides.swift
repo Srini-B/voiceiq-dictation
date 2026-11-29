@@ -1,9 +1,8 @@
 import SwiftUI
 
-// Animated how-tos for the two things iOS makes the user do by hand: turning
-// the keyboard on in Settings, and switching to it with the globe key. Both
-// are simple drawings in the app's own tokens that loop while on screen; with
-// Reduce Motion each holds its most telling frame.
+// Drawings for setup: turning the keyboard on in Settings, switching to it
+// with the globe key, and the VoiceiQ keyboard itself. They loop while on
+// screen; with Reduce Motion each holds its most telling frame.
 
 /// VoiceiQ's page in Settings, then Keyboards: the VoiceiQ switch, Allow Full
 /// Access and its alert, with a caption for each step under the drawing.
@@ -203,24 +202,15 @@ struct GuideInstruction: View {
     }
 }
 
-/// VoiceiQ's Talk key: a blue rounded square with the talk mark, red with a
-/// stop square while it records.
+/// VoiceiQ's Talk key: a blue rounded square with the talk mark.
 struct TalkKeyGlyph: View {
     var size: CGFloat = 44
-    var recording = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: size / 3, style: .continuous)
-            .fill(recording ? Theme.Colors.recording : Theme.Colors.accent)
+            .fill(Theme.Colors.accent)
             .frame(width: size, height: size)
-            .overlay {
-                if recording {
-                    RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: size * 0.26, height: size * 0.26)
-                } else {
-                    TalkMark(height: (size * 0.45).rounded()).foregroundStyle(Theme.Colors.onAccent)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: recording)
+            .overlay { TalkMark(height: (size * 0.45).rounded()).foregroundStyle(Theme.Colors.onAccent) }
     }
 }
 
@@ -445,18 +435,18 @@ struct DictationScene: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.s) {
-            HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
-                Text(phase == .typed ? "Running ten minutes late. Start without me, I’ll catch up!" : "Message")
-                    .font(Theme.Fonts.callout())
-                    .foregroundStyle(phase == .typed ? Theme.Colors.ink : Theme.Colors.faint)
-                    .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Only fade in: the outgoing text leaves at once, so two
-                    // never show on top of each other.
-                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                    .id(phase == .typed)
-            }
-            .padding(.horizontal, 14)
+            Text(phase == .typed ? "Running ten minutes late. Start without me, I’ll catch up!" : "Message")
+                .font(Theme.Fonts.callout())
+                .foregroundStyle(phase == .typed ? Theme.Colors.ink : Theme.Colors.faint)
+                // Two lines kept for the sentence, so the keyboard below
+                // doesn't jump when it arrives.
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                // Only fade in: the outgoing text leaves at once, so two
+                // never show on top of each other.
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                .id(phase == .typed)
+                .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.Colors.surface))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1))
@@ -469,8 +459,9 @@ struct DictationScene: View {
     }
 }
 
-/// VoiceiQ's keyboard as it looks in use, drawn from its own sizes and
-/// colours (`KeyboardView`, `FullKeyboardPalette`): the suggestion row with
+/// VoiceiQ's keyboard as it looks in use, drawn after its own colours and
+/// proportions (`KeyboardView`, `FullKeyboardPalette`, `KeyboardMetrics`),
+/// scaled to the page: the suggestion row with
 /// cursor control, Paste last and the blue Dictate pill, the letter keys, and
 /// while it records, Cancel, the timer and Stop in one capsule over the red
 /// glow that rises with the voice.
@@ -487,6 +478,8 @@ struct VoiceIQKeyboardDrawing: View {
 
     private static let backdrop = Theme.Colors.dynamic(light: 0xDFE1E6, dark: 0x17181A)
     private static let key = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : .white })
+    /// The keyboard's blue (`KeyboardPalette.accent`), a shade off the app's in dark.
+    private static let accent = Theme.Colors.dynamic(light: 0x2252BC, dark: 0x5786F0)
     private static let label = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : .black })
     private static let stripText = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.58) : UIColor(white: 0, alpha: 0.67) })
     /// The keyboard's recording red (`KeyboardPalette.recording`).
@@ -500,11 +493,11 @@ struct VoiceIQKeyboardDrawing: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let gap: CGFloat = 5
-            let unit = (proxy.size.width - 2 * 4 - 9 * gap) / 10
+            let gap: CGFloat = 6
+            let unit = (proxy.size.width - 2 * Self.side - 9 * gap) / 10
             VStack(spacing: 0) {
                 suggestionRow.frame(height: 44)
-                VStack(spacing: 9) {
+                VStack(spacing: rowGap) {
                     letterRow(rows[0], unit: unit, gap: gap)
                     letterRow(rows[1], unit: unit, gap: gap)
                     HStack(spacing: gap) {
@@ -514,13 +507,15 @@ struct VoiceIQKeyboardDrawing: View {
                         Spacer(minLength: 0)
                         functionKey("delete.left").frame(width: unit * 1.3)
                     }
+                    // 123 and the emoji key share two and a half pitches, as return does.
                     HStack(spacing: gap) {
-                        keyCap { Text("123").font(.system(size: 15)) }.frame(width: unit * 2 + gap)
+                        keyCap { Text("123").font(.system(size: 15)) }.frame(width: (unit + gap) * 1.25 - gap)
+                        functionKey("face.smiling").frame(width: (unit + gap) * 1.25 - gap)
                         keyCap { EmptyView() }
-                        functionKey("return").frame(width: unit * 2 + gap)
+                        functionKey("return").frame(width: (unit + gap) * 2.5 - gap)
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Self.side)
                 if showsGlobe {
                     HStack {
                         Image(systemName: "globe")
@@ -536,10 +531,14 @@ struct VoiceIQKeyboardDrawing: View {
                 }
             }
         }
-        .frame(height: 44 + 4 * keyHeight + 3 * 9 + (showsGlobe ? 38 : 8))
+        .frame(height: 44 + 4 * keyHeight + 3 * rowGap + (showsGlobe ? 38 : 8))
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Self.backdrop))
         .animation(.easeInOut(duration: 0.25), value: state)
     }
+
+    private static let side: CGFloat = 6.5
+    /// The keyboard's 11 pt between 42 pt keys, scaled with the keys.
+    private var rowGap: CGFloat { (keyHeight * 11 / 42).rounded() }
 
     private var recordingSeconds: Int? {
         if case .recording(let seconds) = state { return seconds }
@@ -582,7 +581,7 @@ struct VoiceIQKeyboardDrawing: View {
                             Text(word).font(.system(size: 15)).foregroundStyle(Self.stripText).frame(maxWidth: .infinity)
                         }
                     }
-                    pill(fill: Theme.Colors.accent) { TalkMark(height: 20).foregroundStyle(.white) }
+                    pill(fill: Self.accent) { TalkMark(height: 20).foregroundStyle(.white) }
                         .scaleEffect(state == .pressing ? 0.97 : 1)
                         .overlay(TouchDot(visible: state == .pressing, size: 40))
                 }
@@ -593,9 +592,10 @@ struct VoiceIQKeyboardDrawing: View {
         .padding(.horizontal, 6)
     }
 
+    /// Cancel and Stop are 15 pt bold, the shortcut icons 16 pt semibold.
     private func pill<Label: View>(fill: Color, shadow: Bool = false, @ViewBuilder label: () -> Label) -> some View {
         label()
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: shadow ? 16 : 15, weight: shadow ? .semibold : .bold))
             .frame(width: 44, height: 34)
             .background(Capsule().fill(fill).shadow(color: .black.opacity(shadow ? 0.28 : 0), radius: 0, y: 1))
     }
@@ -613,7 +613,7 @@ struct VoiceIQKeyboardDrawing: View {
     }
 
     private func keyCap<Label: View>(@ViewBuilder label: () -> Label) -> some View {
-        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+        RoundedRectangle(cornerRadius: 7.9, style: .continuous)
             .fill(Self.key)
             .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
             .overlay(label().foregroundStyle(Self.label))
@@ -622,7 +622,8 @@ struct VoiceIQKeyboardDrawing: View {
 }
 
 /// The recording row's glow (the keyboard's `LevelGlow`): a red fill rising
-/// from the bottom as loud as the voice, here a made-up voice that moves.
+/// from the bottom as loud as the voice, here a made-up voice, newest on the
+/// right, so it moves leftward as the real one does.
 private struct RecordingGlow: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -633,6 +634,10 @@ private struct RecordingGlow: View {
             GlowCurve(time: reduceMotion ? 0 : t)
                 .fill(LinearGradient(colors: [color.opacity(0.6), color.opacity(0.18)], startPoint: .bottom, endPoint: .top))
                 .blur(radius: 2)
+                // A bright bottom edge reads as a divider, so it feathers out.
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.84),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
         }
         .accessibilityHidden(true)
     }
@@ -644,7 +649,7 @@ private struct RecordingGlow: View {
             let count = max(2, Int(rect.width / 8) + 1)
             let step = rect.width / CGFloat(count - 1)
             let points = (0..<count).map { index -> CGPoint in
-                let x = Double(index) * 0.45 - time * 2.2
+                let x = Double(index) * 0.45 + time * 2.2
                 let level = max(0, min(1, 0.35 + 0.3 * sin(x) + 0.2 * sin(x * 2.3 + 1)))
                 return CGPoint(x: CGFloat(index) * step, y: rect.maxY - rect.height * (0.08 + 0.92 * level))
             }

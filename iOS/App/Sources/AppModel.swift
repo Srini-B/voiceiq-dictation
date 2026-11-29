@@ -398,7 +398,7 @@ final class AppModel: ObservableObject {
             banner = nil
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         case .settings:
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            openAppSettings()
         case nil:
             break
         }
