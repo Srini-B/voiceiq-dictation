@@ -41,3 +41,25 @@ Verification: VoiceIQCore unit tests, which play out two devices and one iCloud
 value (concurrent edits, reset to default, reinstall before and after iCloud's
 first download, migration, per-device keys, and test mode), plus CI's Mac and
 iOS builds.
+
+## Follow-up the same day (after #207)
+
+The owner accepted keeping the speech route per device and asked for three
+changes:
+- Retention (how long audio and dictations are kept) is per device. A change
+  on one device must never delete History or audio on another.
+- A local change syncs once it has settled for a second, so the Mac sound
+  volume slider makes one iCloud write per drag, not one per tick.
+- The first-download check no longer counts a Dictionary value the same launch
+  may have written itself. It counts a value iCloud sent that is readable
+  here, or a VoiceiQ value in the store before this launch's syncs write. It is
+  proved again on every launch, never stored (a backup restore brings the
+  defaults back but not iCloud's store). Until then only this launch's edits go
+  up, so a record restored from a backup waits too. Accepted gap: a value this
+  install wrote in an earlier launch that ended before its download also counts
+  as proof; iCloud key-value storage gives no signal for an empty download.
+- Review rounds (Codex, Fable 5.2) added: a waiting change is stamped with the
+  time it was last seen and that time survives a quit; a change back to the
+  recorded value while settling still counts; quitting or backgrounding syncs
+  a waiting change at once.
+The note about keys added to the shared list later stays a code comment.

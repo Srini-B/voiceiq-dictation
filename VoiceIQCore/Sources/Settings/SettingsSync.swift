@@ -32,13 +32,12 @@ struct SharedSetting: Sendable {
     /// writing model) stays on each device: the same choice means different
     /// things on a device without consent (#184), without the model
     /// downloaded, or without a key, and could send audio to AssemblyAI that
-    /// the user meant to keep on that device.
+    /// the user meant to keep on that device. Retention stays on each device
+    /// too: a change on one must never delete History or audio on another.
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
         .init(key: "dictationLanguage", kind: .string),
         .init(key: "voiceIsolation", kind: .bool),
-        .init(key: "audioRetentionDays", kind: .int),
-        .init(key: "transcriptRetentionDays", kind: .int),
     ]
 
     /// Mac preferences, shared with the user's other Macs.
@@ -64,8 +63,8 @@ struct SharedSetting: Sendable {
         .map { SharedSetting(key: $0, kind: .bool, inAppGroup: true) }
 
     /// The ones this app reads and syncs; another platform's are left alone.
-    /// Everything else stays on each device: the speech route above, the
-    /// microphone, the dictation key and shortcuts, the pill's place,
+    /// Everything else stays on each device: the speech route and retention
+    /// above, the microphone, the dictation key and shortcuts, the pill's place,
     /// anything that needs a permission here (calendar, screen text, pausing
     /// media), the Markdown folder, agent access, onboarding, AssemblyAI
     /// consent (in the Keychain) and debug switches.
@@ -135,6 +134,9 @@ struct SettingsSyncPlan: Equatable {
     ///   - existingInstall: onboarding was finished before this build.
     ///   - cloudSeen: iCloud's first download has finished, so `remote` is
     ///     what iCloud holds.
+    ///   - launchedAt: when this launch started the sync.
+    ///   - changedAt: when a change to a setting was last seen, if earlier
+    ///     than `now`; such a change is stamped then.
     ///
     /// A value that differs from the record changed here since then and is
     /// stamped `now`, or just after the time it replaces when this device's
@@ -147,12 +149,16 @@ struct SettingsSyncPlan: Equatable {
     /// changes nothing the user set, and the next edit on either device
     /// syncs. On a new install or a reinstall, unset settings write nothing,
     /// so they take iCloud's, and onboarding's defaults never beat a restored
-    /// value. Those oldest settings go up only once iCloud is known to have
-    /// downloaded (or holds settings already), so they never replace a newer
-    /// value iCloud has not shown yet; real edits go up at once.
+    /// value.
+    ///
+    /// Until iCloud's first download has finished, only edits made since this
+    /// launch go up: they are the newest. Anything older, an update's
+    /// settings or a record restored from a backup, waits, so it never
+    /// replaces a newer value iCloud has not shown yet. An update's unset
+    /// settings never go up: absent already means the default.
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
                      remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
-                     cloudSeen: Bool) -> SettingsSyncPlan {
+                     cloudSeen: Bool, launchedAt: Date, changedAt: [String: Date] = [:]) -> SettingsSyncPlan {
         // A key added to the shared list in a later build is stamped as a
         // change the first time an install with a record sees it set; give it
         // a baseline of its own before then if that build ships an update.
@@ -163,9 +169,11 @@ struct SettingsSyncPlan: Equatable {
                 continue
             }
             let previous = ledger[key]
-            guard previous.map({ $0.value != value }) ?? (value != nil) else { continue }
+            // A change seen while settling counts even when it ended back at
+            // the recorded value: it is still the latest choice.
+            guard changedAt[key] != nil || (previous.map({ $0.value != value }) ?? (value != nil)) else { continue }
             let after = previous.map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
-            local[key] = SyncedSetting(value: value, updatedAt: max(now, after))
+            local[key] = SyncedSetting(value: value, updatedAt: max(changedAt[key] ?? now, after))
         }
 
         var merged = local, apply: [String: SyncedValue?] = [:], upload: [String: SyncedSetting] = [:]
@@ -174,13 +182,10 @@ struct SettingsSyncPlan: Equatable {
             merged[key] = theirs
             if let stored = current[key], stored != theirs.value { apply[key] = theirs.value }
         }
-        let baselinesMayGo = cloudSeen || !remote.isEmpty
         for (key, mine) in local where remote[key].map({ mine.updatedAt > $0.updatedAt }) ?? true {
-            // An unset setting from before sync stays off iCloud: absent
-            // already means the default there, and taking the slot would beat
-            // another device's real choice on that device's reinstall.
-            guard mine.updatedAt != .distantPast || (baselinesMayGo && mine.value != nil) else { continue }
-            upload[key] = mine
+            let mayGo = mine.updatedAt == .distantPast ? cloudSeen && mine.value != nil
+                                                       : cloudSeen || mine.updatedAt >= launchedAt
+            if mayGo { upload[key] = mine }
         }
         return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload)
     }
@@ -209,15 +214,29 @@ public final class SettingsSync {
 
     nonisolated static let keyPrefix = "settings.v1."
     nonisolated static let ledgerKey = "settingsSync.ledger"
-    /// Set once iCloud has sent a change, which proves its first download.
-    static let cloudSeenKey = "settingsSync.cloudSeen"
+    /// A local change waits this long for the next before it syncs, so a
+    /// slider drag or typing goes up once, when it settles.
+    static let settleDelay: Duration = .seconds(1)
 
     private(set) var started = false
     private var scheduled = false
-    /// The shared settings as the last reconcile read them. Defaults change
-    /// many times a second while the iPhone records; a reconcile starts only
-    /// when one of these did.
+    private var launchedAt = Date()
+    /// iCloud's first download is known to have finished. Proved again on
+    /// every launch, never stored: a restore from a backup brings the app's
+    /// defaults back, but not what iCloud holds.
+    private var cloudSeen = false
+    /// The shared settings as last read. Defaults change many times a second
+    /// while the iPhone records; only a change to one of these counts.
     private var lastRead: [String: SyncedValue?] = [:]
+    private var settling: Task<Void, Never>?
+    /// When each change waiting to settle was last seen: it is stamped then,
+    /// so a change from another device during the wait still wins if it is
+    /// later. Kept in defaults, so a quit during the wait keeps it too.
+    nonisolated static let changedAtKey = "settingsSync.changedAt"
+    private var changedAt: [String: Date] {
+        get { SettingsStore.defaults.dictionary(forKey: Self.changedAtKey) as? [String: Date] ?? [:] }
+        set { SettingsStore.defaults.set(newValue.isEmpty ? nil : newValue, forKey: Self.changedAtKey) }
+    }
 
     private init() {}
 
@@ -228,25 +247,56 @@ public final class SettingsSync {
     public func start() {
         guard !started, !CloudSync.isDisabledForTests, FileLayout.testDataFolder == nil else { return }
         started = true
+        launchedAt = Date()
         let store = NSUbiquitousKeyValueStore.default
+        // Observe before synchronize(), so no change from iCloud is missed;
+        // the handler runs after start() returns, past the proof below.
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main
         ) { note in
             let keys = note.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
+            let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             Task { @MainActor in
-                SettingsStore.defaults.set(true, forKey: SettingsSync.cloudSeenKey)
-                guard keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
-                SettingsSync.shared.reconcile(because: "iCloud change")
+                let sync = SettingsSync.shared
+                // A failed upload proves nothing about the download.
+                guard reason != NSUbiquitousKeyValueStoreQuotaViolationChange else { return }
+                // Proof only once a value iCloud sent is readable here: Apple
+                // describes the initial-sync reason as a download in progress.
+                let first = !sync.cloudSeen
+                    && keys?.contains(where: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil }) == true
+                if first { sync.cloudSeen = true }
+                // The first one also lets the settings held back for it go up.
+                guard first || keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
+                sync.reconcile(because: "iCloud change")
             }
         }
+        store.synchronize()
+        // Proof that iCloud's first download finished: a value iCloud sent
+        // (above), or a VoiceiQ value already in the store before this
+        // launch's syncs write anything (this one starts first), which a
+        // download or an earlier launch left there. Known gap: values this
+        // install wrote in an earlier launch that ended before its download
+        // count too.
+        let voiceIQKeys = [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey]
+        cloudSeen = store.dictionaryRepresentation.keys.contains { voiceIQKeys.contains($0) || $0.hasPrefix(Self.keyPrefix) }
         // Every defaults write, the App Group's included. Writes made in one
         // pass are looked at once, and only a changed shared setting starts a
         // reconcile, so its own writes end there.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
             Task { @MainActor in SettingsSync.shared.schedule() }
         }
-        store.synchronize()
         reconcile(because: "start")
+    }
+
+    /// Call when the app quits or goes to the background: a change still
+    /// settling goes up now instead of at the next launch.
+    public func flush() {
+        guard started else { return }
+        settling?.cancel()
+        settling = nil
+        reconcile(because: "flush")
+        // Local writes reach disk after a short delay; the app may be gone by then.
+        NSUbiquitousKeyValueStore.default.synchronize()
     }
 
     /// Call when the app comes to the front: iOS delivers no change
@@ -262,7 +312,21 @@ public final class SettingsSync {
         scheduled = true
         Task { @MainActor in
             scheduled = false
-            if Self.read() != lastRead { reconcile(because: "local change") }
+            let now = Self.read()
+            guard now != lastRead else { return }
+            let seen = Date()
+            var pending = changedAt
+            for (key, value) in now where lastRead[key].map({ $0 != value }) ?? true {
+                pending[key] = seen
+            }
+            changedAt = pending
+            lastRead = now
+            settling?.cancel()
+            settling = Task { @MainActor in
+                try? await Task.sleep(for: Self.settleDelay)
+                guard !Task.isCancelled else { return }
+                reconcile(because: "local change")
+            }
         }
     }
 
@@ -283,17 +347,10 @@ public final class SettingsSync {
         }
         let current = Self.read()
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
-        // Any sign that iCloud's first download has finished: a change from
-        // iCloud since this build arrived, or a value an earlier build kept
-        // there. `DictionarySync` writes before its download, so on a
-        // restored device this can open early; iCloud then drops or another
-        // device's record outlives that write. Only an install updating from such a build has old settings
-        // to upload, and those builds ran `DictionarySync` for as long as
-        // they were installed.
-        let cloudSeen = defaults.bool(forKey: Self.cloudSeenKey)
-            || [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey].contains { store.object(forKey: $0) != nil }
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
-                                         existingInstall: existingInstall, cloudSeen: cloudSeen)
+                                         existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt,
+                                         changedAt: changedAt)
+        if !changedAt.isEmpty { changedAt = [:] }
 
         for setting in SharedSetting.here {
             if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }

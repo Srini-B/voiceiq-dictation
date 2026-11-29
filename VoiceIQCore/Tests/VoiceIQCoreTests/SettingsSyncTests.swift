@@ -10,6 +10,8 @@ final class SettingsSyncTests: XCTestCase {
         var ledger: [String: SyncedSetting]?
         /// Finished onboarding before the build with settings sync.
         var existingInstall = false
+        /// When this launch started the sync.
+        var launchedAt: TimeInterval = 0
 
         init(_ settings: [String: SyncedValue?] = [:], existingInstall: Bool = false) {
             self.settings = Dictionary(uniqueKeysWithValues: SettingsSyncTests.keys.map { ($0, nil) })
@@ -20,7 +22,7 @@ final class SettingsSyncTests: XCTestCase {
         func value(_ key: String) -> SyncedValue? { settings[key] ?? nil }
     }
 
-    private static let keys = ["dictationLanguage", "voiceIsolation", "tidyStyle", "audioRetentionDays"]
+    private static let keys = ["dictationLanguage", "voiceIsolation", "tidyStyle", "warmWindowSeconds"]
 
     /// What iCloud holds, shared by every device.
     private var cloud: [String: SyncedSetting] = [:]
@@ -30,7 +32,7 @@ final class SettingsSyncTests: XCTestCase {
     private func sync(_ device: inout Device, at seconds: TimeInterval, seesCloud: Bool = true) {
         let plan = SettingsSyncPlan.make(current: device.settings, ledger: device.ledger, remote: seesCloud ? cloud : [:],
                                          now: Date(timeIntervalSince1970: seconds), existingInstall: device.existingInstall,
-                                         cloudSeen: seesCloud)
+                                         cloudSeen: seesCloud, launchedAt: Date(timeIntervalSince1970: device.launchedAt))
         device.ledger = plan.ledger
         for (key, value) in plan.apply { device.settings[key] = value }
         cloud.merge(plan.upload) { $1 }
@@ -77,6 +79,39 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(mac.value("dictationLanguage"), .string("ta"))
     }
 
+    /// A change waiting to settle is stamped when it was made, so a later
+    /// change from another device during the wait still wins.
+    func testAChangeWaitingToSettleLosesToALaterOneFromAnotherDevice() {
+        var mac = Device(), phone = Device()
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        mac.settings["dictationLanguage"] = .string("hi")
+        phone.settings["dictationLanguage"] = .string("ta")
+        sync(&phone, at: 10.5)
+        let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                         now: Date(timeIntervalSince1970: 11), existingInstall: false, cloudSeen: true,
+                                         launchedAt: .distantPast,
+                                         changedAt: ["dictationLanguage": Date(timeIntervalSince1970: 10)])
+        XCTAssertEqual(plan.apply["dictationLanguage"], .some(.string("ta")))
+        XCTAssertTrue(plan.upload.isEmpty)
+    }
+
+    /// A setting changed and changed back while settling is still the latest
+    /// choice.
+    func testAChangeBackWhileSettlingStillBeatsAnEarlierRemoteChange() {
+        var mac = Device(["dictationLanguage": .string("en")]), phone = Device()
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        phone.settings["dictationLanguage"] = .string("ta")
+        sync(&phone, at: 10.2)
+        let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                         now: Date(timeIntervalSince1970: 11.5), existingInstall: false, cloudSeen: true,
+                                         launchedAt: .distantPast,
+                                         changedAt: ["dictationLanguage": Date(timeIntervalSince1970: 10.5)])
+        XCTAssertTrue(plan.apply.isEmpty)
+        XCTAssertEqual(plan.upload["dictationLanguage"]?.value, .string("en"))
+    }
+
     func testGoingBackToTheDefaultSyncs() {
         var mac = Device(), phone = Device()
         sync(&mac, at: 1)
@@ -100,10 +135,11 @@ final class SettingsSyncTests: XCTestCase {
         sync(&mac, at: 1)
         mac.settings["dictationLanguage"] = .string("hi")
         mac.settings["tidyStyle"] = .string("verbatim")
-        mac.settings["audioRetentionDays"] = .int(30)
+        mac.settings["warmWindowSeconds"] = .int(30)
         sync(&mac, at: 5)
 
         var phone = Device()
+        phone.launchedAt = 100
         sync(&phone, at: 100, seesCloud: false)
         XCTAssertNil(phone.value("dictationLanguage"), "nothing restored yet, and nothing unset was written")
         phone.settings["tidyStyle"] = .string("sentences")
@@ -111,7 +147,7 @@ final class SettingsSyncTests: XCTestCase {
         sync(&phone, at: 102)
 
         XCTAssertEqual(phone.value("dictationLanguage"), .string("hi"))
-        XCTAssertEqual(phone.value("audioRetentionDays"), .int(30))
+        XCTAssertEqual(phone.value("warmWindowSeconds"), .int(30))
         XCTAssertEqual(phone.value("tidyStyle"), .string("sentences"))
         sync(&mac, at: 103)
         XCTAssertEqual(mac.value("tidyStyle"), .string("sentences"))
@@ -119,17 +155,16 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     /// Updating to the first build with settings sync changes nothing on
-    /// either device, set or unset (a retention the other device never set
-    /// would delete its History), and the next edit syncs.
+    /// either device, set or unset, and the next edit syncs.
     func testUpdatingChangesNothingOnEitherDeviceUntilTheNextEdit() {
-        var mac = Device(["dictationLanguage": .string("hi"), "audioRetentionDays": .int(1)], existingInstall: true)
+        var mac = Device(["dictationLanguage": .string("hi"), "warmWindowSeconds": .int(300)], existingInstall: true)
         var phone = Device(["dictationLanguage": .string("en")], existingInstall: true)
         sync(&mac, at: 1)
         sync(&phone, at: 2)
         sync(&mac, at: 3)
         XCTAssertEqual(mac.value("dictationLanguage"), .string("hi"))
         XCTAssertEqual(phone.value("dictationLanguage"), .string("en"))
-        XCTAssertNil(phone.value("audioRetentionDays"))
+        XCTAssertNil(phone.value("warmWindowSeconds"))
         XCTAssertNil(mac.value("tidyStyle"))
 
         phone.settings["dictationLanguage"] = .string("ta")
@@ -166,6 +201,27 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(reinstalled.value("dictationLanguage"), .string("hi"))
     }
 
+    /// A device restored from a backup comes back with an old record. Before
+    /// iCloud's first download it does not upload that record over a newer
+    /// value iCloud has not shown yet, and it takes that value afterwards.
+    func testARestoredRecordWaitsForICloudsFirstDownload() {
+        var mac = Device(), phone = Device()
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        phone.settings["dictationLanguage"] = .string("hi")
+        sync(&phone, at: 50)
+        let backup = phone
+        mac.settings["dictationLanguage"] = .string("ta")
+        sync(&mac, at: 60)
+
+        var restored = backup
+        restored.launchedAt = 100
+        sync(&restored, at: 101, seesCloud: false)
+        XCTAssertEqual(cloud["dictationLanguage"]?.value, .string("ta"))
+        sync(&restored, at: 102)
+        XCTAssertEqual(restored.value("dictationLanguage"), .string("ta"))
+    }
+
     /// A setting this device does not share (agent access, the microphone,
     /// where dictation is sent) is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {
@@ -174,15 +230,15 @@ final class SettingsSyncTests: XCTestCase {
                          "dictationTrigger", "hotkeyKey", "pillAnchor", "calendarForMeetings", "screenContextEnabled",
                          "pauseMediaWhileDictating", "meetingMarkdownFolder", "hasCompletedOnboarding",
                          "mobileOnboardingDone", "transcriptionSource", "cleanupSource", "onDeviceSpeechModel",
-                         "onDeviceSpeechLanguage", "writingModelOverride", CloudSync.disabledKey, "DebugDataFolder",
-                         SettingsSync.ledgerKey]
+                         "onDeviceSpeechLanguage", "writingModelOverride", "audioRetentionDays", "transcriptRetentionDays", CloudSync.disabledKey, "DebugDataFolder",
+                         SettingsSync.ledgerKey, SettingsSync.changedAtKey]
         XCTAssertTrue(shared.isDisjoint(with: perDevice), "\(shared.intersection(perDevice))")
 
         let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9)),
                       "transcriptionSource": SyncedSetting(value: .string("gemini"), updatedAt: Date(timeIntervalSince1970: 9))]
         let current = Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, SyncedValue?.none) })
         let plan = SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date(), existingInstall: false,
-                                         cloudSeen: true)
+                                         cloudSeen: true, launchedAt: .distantPast)
         XCTAssertTrue(plan.apply.isEmpty)
         XCTAssertTrue(plan.ledger.isEmpty)
     }
@@ -190,12 +246,12 @@ final class SettingsSyncTests: XCTestCase {
     /// What one device uploads reads back the same on the other, and a value
     /// of the wrong type is refused.
     func testEveryKindOfSettingReadsBackAsStored() {
-        let samples: [(String, SyncedValue)] = [("voiceIsolation", .bool(true)), ("audioRetentionDays", .int(30)),
+        let samples: [(String, SyncedValue)] = [("voiceIsolation", .bool(true)), ("warmWindowSeconds", .int(30)),
                                                 ("soundVolume", .double(0.4)), ("dictationLanguage", .string("hi")),
                                                 ("pressReturnApps", .strings(["com.apple.MobileSMS"]))]
         defer { for (key, _) in samples { UserDefaults.standard.removeObject(forKey: key) } }
         for (key, value) in samples {
-            let setting = (SharedSetting.both + SharedSetting.mac).first { $0.key == key }!
+            let setting = (SharedSetting.both + SharedSetting.mac + SharedSetting.iPhone).first { $0.key == key }!
             XCTAssertTrue(setting.accepts(value), key)
             setting.apply(value)
             XCTAssertEqual(setting.value, value, key)

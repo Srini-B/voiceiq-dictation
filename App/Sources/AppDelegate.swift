@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             dictationController?.prepareForTermination()
+            SettingsSync.shared.flush()
         }
         return .terminateNow
     }

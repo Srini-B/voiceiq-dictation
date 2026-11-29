@@ -566,6 +566,7 @@ final class AppModel: ObservableObject {
     func appEnteredBackground() {
         showSwipeBack = false
         ModelWarmer.schedule()
+        SettingsSync.shared.flush()
     }
 
     func prepareForTermination() {
@@ -573,6 +574,7 @@ final class AppModel: ObservableObject {
         if case .recording = coordinator.state { coordinator.handle(.finalize) }
         if meetings.isRecording { meetings.stopRecording() }
         session.end()
+        SettingsSync.shared.flush()
     }
 
     // MARK: - Pipeline → keyboard
