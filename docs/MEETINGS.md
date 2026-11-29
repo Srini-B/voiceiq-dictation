@@ -594,7 +594,8 @@ Fixes from 2026-10-29:
 
 A meeting's title comes from its notes (the notes model writes one), else
 the calendar event, else its start time. **Rename…** in the Mac's `…` menu,
-or Rename on a swipe right on a note's row on iPhone and iPad, sets the user's own
+or Rename on a swipe right on a note's row or Rename… in an open note's
+More menu on iPhone and iPad, sets the user's own
 title (`MeetingStore.renameMeeting(id:title:)`, kept in
 `MeetingMeta.userTitle`). It wins over the notes' title everywhere
 (`MeetingMeta.shownTitle(notes:)`): the list, the detail, Export, and

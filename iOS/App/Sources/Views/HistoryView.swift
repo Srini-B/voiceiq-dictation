@@ -96,6 +96,8 @@ struct HistoryDetail: View {
                     dismiss()
                 }
                 .tint(Theme.Colors.inkSecondary)
+                // A retry still running would write the record back.
+                .disabled(retrying)
             }
         }
         .onAppear(perform: loadCalls)
