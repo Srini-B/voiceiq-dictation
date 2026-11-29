@@ -1131,13 +1131,22 @@ sync; the change goes up once nothing has changed for a second
 (`settleDelay`), so a slider drag or typing a name is one iCloud write. The
 iPhone also reconciles when it comes to the front.
 
+A change is stamped with the time it was last seen, kept in
+`settingsSync.changedAt` until the reconcile that uses it, so a change from
+another device during the wait still wins if it is later, and a quit during
+the wait keeps the real time. Quitting or going to the background syncs a
+waiting change at once (`SettingsSync.flush`).
+
 Until iCloud's first download is known to have finished, only edits made
-since this launch go up. That proof is a change notification from iCloud, or
-a VoiceiQ value (Dictionary, writing rules or settings) already in the store
-when the sync starts, before this launch's syncs write anything; it is kept
-as `settingsSync.cloudSeen`. A record restored from a backup, or an update's
-settings, waits for it, so it never replaces a newer value iCloud has not
-shown yet.
+since this launch go up. That proof is a change notification from iCloud
+(not a quota violation), or a VoiceiQ value (Dictionary, writing rules or
+settings) already in the store when the sync starts, before this launch's
+syncs write anything. It is proved again on every launch and never stored,
+because a restore from a backup brings the defaults back but not iCloud's
+store. A record restored from a backup, or an update's settings, waits for
+it, so it never replaces a newer value iCloud has not shown yet. Known gap:
+values this install wrote in an earlier launch that ended before its
+download (offline, or quit within seconds) also count as proof.
 
 - First launch after a reinstall, or on a new device: the sync starts before
   onboarding. Settings nothing has set are not written, so iCloud's values

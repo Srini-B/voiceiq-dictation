@@ -53,6 +53,13 @@ changes:
 - The first-download check no longer counts a Dictionary value the same launch
   may have written itself. It counts a change from iCloud, or a VoiceiQ value
   in the store before this launch's syncs write, and is kept as
-  `settingsSync.cloudSeen`. Until then only this launch's edits go up, so a
-  record restored from a backup waits too.
+  proved again on every launch, never stored (a backup restore brings the
+  defaults back but not iCloud's store). Until then only this launch's edits go
+  up, so a record restored from a backup waits too. Accepted gap: a value this
+  install wrote in an earlier launch that ended before its download also counts
+  as proof; iCloud key-value storage gives no signal for an empty download.
+- Review rounds (Codex, Fable 5.2) added: a waiting change is stamped with the
+  time it was last seen and that time survives a quit; a change back to the
+  recorded value while settling still counts; quitting or backgrounding syncs
+  a waiting change at once.
 The note about keys added to the shared list later stays a code comment.
