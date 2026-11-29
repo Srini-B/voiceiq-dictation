@@ -211,7 +211,7 @@ struct MeetingsView: View {
             // A hidden link, so the list adds no chevron (as Home). The id
             // gives each note its own detail state in the split view.
             .background {
-                NavigationLink("") { MeetingDetail(meta: meta, folders: folders).id(meta.id) }
+                NavigationLink("") { MeetingDetail(meta: meta, folders: folders, reloadList: reload).id(meta.id) }
                     .opacity(0)
             }
             // Every row action is a swipe (as Home and Dictionary): the note's
@@ -484,9 +484,13 @@ private struct MeetingDetail: View {
     @State private var step: MeetingStatus?
     @ObservedObject var folders: MeetingFolderModel
 
-    init(meta: MeetingMeta, folders: MeetingFolderModel) {
+    /// The list beside it (iPad) skips local changes while not searching.
+    let reloadList: () -> Void
+
+    init(meta: MeetingMeta, folders: MeetingFolderModel, reloadList: @escaping () -> Void) {
         _meta = State(initialValue: meta)
         self.folders = folders
+        self.reloadList = reloadList
     }
 
     /// Nothing to play while the note is still recording.
@@ -611,6 +615,7 @@ private struct MeetingDetail: View {
                 guard !model.meetings.isBusy(meta.id), titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != rowTitle(meta) else { return }
                 try? model.meetings.store.renameMeeting(id: meta.id, title: titleDraft)
                 load()
+                reloadList()
             }
         } message: {
             Text("Leave it empty to use the title from the notes.")
@@ -619,6 +624,7 @@ private struct MeetingDetail: View {
             Button("Delete", role: .destructive) {
                 guard !model.meetings.isBusy(meta.id) else { return }
                 try? model.meetings.store.delete(id: meta.id)
+                reloadList()
                 load()
             }
             Button("Cancel", role: .cancel) {}
