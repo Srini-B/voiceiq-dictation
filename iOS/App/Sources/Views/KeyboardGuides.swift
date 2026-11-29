@@ -432,7 +432,7 @@ struct DictationScene: View {
         var hold: Double { [1.0, 0.35, 1.0, 1.0, 1.0, 0.9, 2.6][rawValue] }
     }
 
-    private var keyboardState: VoiceIQKeyboardDrawing.State {
+    private var keyboardState: VoiceIQKeyboardDrawing.Mode {
         switch phase {
         case .idle, .typed: return .idle
         case .press: return .pressing
@@ -475,12 +475,12 @@ struct DictationScene: View {
 /// while it records, Cancel, the timer and Stop in one capsule over the red
 /// glow that rises with the voice.
 struct VoiceIQKeyboardDrawing: View {
-    enum State: Equatable {
+    enum Mode: Equatable {
         case idle, pressing, writing
         case recording(seconds: Int)
     }
 
-    var state: State
+    var state: Mode
     var keyHeight: CGFloat = 38
     /// The globe and mic iOS draws under a keyboard on Face ID iPhones.
     var showsGlobe = false
