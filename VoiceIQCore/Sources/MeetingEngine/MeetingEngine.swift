@@ -214,23 +214,39 @@ import VoiceIQSpeech
     /// that says which step was cut off; one that was writing its notes keeps
     /// its transcript and Retry writes only the notes. A waiting meeting also
     /// keeps waiting (`waitsForService`) and goes again on its own.
+    ///
+    /// Only Stop records a meeting's length, so a cut-off recording takes its
+    /// tracks' length. So does one that builds before 0.8.0 recovered with a
+    /// length of 0, listed as "0 s".
     private func failInterruptedRecordings() {
         for var meta in store.list() {
-            guard meta.status == .recording || meta.status == .transcribing || meta.status == .summarizing else { continue }
-            // Retry resumes the step that was cut off, not one an earlier failure left marked.
-            let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
-            meta.failedStep = step
-            if meta.waitsForService != nil { meta.waitsForService = step }
-            // Only Stop sets the length; a recording cut off keeps its tracks' length.
-            if meta.status == .recording, let folder = store.folder(for: meta.id) {
-                meta.durationSeconds = ["mic.caf", "system.caf"].compactMap { name in
-                    (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
-                }.max() ?? 0
+            let interrupted = meta.status == .recording || meta.status == .transcribing || meta.status == .summarizing
+            var measured = false
+            if meta.durationSeconds == 0, meta.importedFrom == nil, let length = trackLength(meta), length > 0 {
+                meta.durationSeconds = length
+                // The old recovery set the end from a length of 0.
+                if meta.endedAt == meta.startedAt { meta.endedAt = nil }
+                measured = true
             }
-            meta.status = .failed(Self.interruptedReason(meta.status))
+            guard interrupted || measured else { continue }
+            if interrupted {
+                // Retry resumes the step that was cut off, not one an earlier failure left marked.
+                let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
+                meta.failedStep = step
+                if meta.waitsForService != nil { meta.waitsForService = step }
+                meta.status = .failed(Self.interruptedReason(meta.status))
+            }
             meta.endedAt = meta.endedAt ?? meta.startedAt.addingTimeInterval(meta.durationSeconds)
             try? store.save(meta: meta)
         }
+    }
+
+    /// The longer saved track's length, from the files' headers.
+    private func trackLength(_ meta: MeetingMeta) -> Double? {
+        guard let folder = store.folder(for: meta.id) else { return nil }
+        return ["mic.caf", "system.caf"].compactMap { name in
+            (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
+        }.max()
     }
 
     /// A discarded recording whose files stayed. Its banner has no Retry:

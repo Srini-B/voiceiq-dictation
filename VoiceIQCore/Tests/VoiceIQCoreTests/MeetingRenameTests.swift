@@ -46,16 +46,31 @@ final class MeetingRenameTests: XCTestCase {
     }
 
     /// Only Stop records the length, so a recording the app died on listed as
-    /// "0 s" (release smoke test, 2026-11-29). It takes the longer track's.
+    /// "0 s" (release smoke test, 2026-11-29). It takes the longer track's,
+    /// and so does one an earlier build already recovered at 0 s.
     @MainActor func testARecordingInterruptedAtLaunchTakesItsTracksLength() throws {
-        let meeting = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceReferenceDate: 800_000_000), status: .recording)
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let meeting = MeetingMeta(id: MeetingID(), startedAt: start, status: .recording)
         let folder = try store.create(meta: meeting)
         try writeTrack("mic.caf", seconds: 12, in: folder)
         try writeTrack("system.caf", seconds: 20, in: folder)
+        // As 0.7.18 left it: failed, 0 s, ended when it started; then retried to done.
+        var earlier = MeetingMeta(id: MeetingID(), startedAt: start, status: .done)
+        earlier.endedAt = start
+        try writeTrack("system.caf", seconds: 30, in: try store.create(meta: earlier))
+        var imported = MeetingMeta(id: MeetingID(), startedAt: start, status: .done)
+        imported.importedFrom = "Voice Memos"
+        try writeTrack("mic.caf", seconds: 40, in: try store.create(meta: imported))
+
         _ = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() }, hasKey: { false })
         let recovered = try meta(meeting.id)
         XCTAssertEqual(recovered.durationSeconds, 20, accuracy: 0.01)
-        XCTAssertEqual(recovered.endedAt, meeting.startedAt.addingTimeInterval(20))
+        XCTAssertEqual(recovered.endedAt, start.addingTimeInterval(20))
+        let repaired = try meta(earlier.id)
+        XCTAssertEqual(repaired.durationSeconds, 30, accuracy: 0.01)
+        XCTAssertEqual(repaired.endedAt, start.addingTimeInterval(30))
+        XCTAssertEqual(repaired.status, .done)
+        XCTAssertEqual(try meta(imported.id).durationSeconds, 0)
     }
 
     func testARenameOutlivesRedoNotesAndEmptyPutsTheNotesTitleBack() throws {
