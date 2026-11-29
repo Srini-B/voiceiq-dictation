@@ -73,8 +73,11 @@ private struct CentredBars: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let width = VQWave.barWidth
-        // Whole points, so a bar's edges stay crisp wherever the row ends.
-        let right = rect.maxX.rounded(.down)
+        // The slots that fit, centred in the frame on whole points, so the
+        // row has the same margin at both ends and every edge stays crisp.
+        let slots = ((rect.width + VQWave.pitch - width) / VQWave.pitch).rounded(.down)
+        let span = slots * VQWave.pitch - (VQWave.pitch - width)
+        let right = (rect.maxX - (rect.width - span) / 2).rounded(.down)
         // Every slot to the left edge: one with no level yet is silence, so
         // the waveform spans its width from the first frame, as the meeting's line does.
         let newest = heights.reversed() as [Float]
@@ -84,7 +87,9 @@ private struct CentredBars: Shape {
             let share = age < newest.count ? newest[age] : 0
             guard (share < VQWave.silence) == silent else { continue }
             let height = silent ? width : max(width, rect.height * CGFloat(min(share, 1)))
-            path.addRoundedRect(in: CGRect(x: x, y: rect.midY - height / 2, width: width, height: height),
+            // Top on a whole point: a 3 pt nub centred in an even frame sat on
+            // a half point and blurred at 3x.
+            path.addRoundedRect(in: CGRect(x: x, y: (rect.midY - height / 2).rounded(), width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
         return path
