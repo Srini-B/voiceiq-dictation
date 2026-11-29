@@ -38,8 +38,8 @@ struct ModelKeysForm: View {
 }
 
 /// The on-device model the settings pick: download it, follow its progress,
-/// or see that it is ready.
-private struct OnDeviceCard: View {
+/// or see that it is ready. Onboarding shows it too.
+struct OnDeviceCard: View {
     private let settings = SettingsStore()
     @ObservedObject private var store = LocalModelStore.store(for: SettingsStore().localSpeechModel)
     @State private var onDevice = SettingsStore().localTranscriptionEnabled

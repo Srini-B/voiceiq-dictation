@@ -17,7 +17,8 @@ iPhone Settings › Return to Apps page was of no use to users.
 
 - Mac and iPhone Dictionary: no star button. "Prioritize" / "Don't Prioritize"
   is in the row's context menu (right-click on Mac; touch and hold on iPhone; not a
-  swipe, which would take away swipe-to-remove). A prioritized row shows "Prioritized". A hint says how to
+  swipe, which Apple documents takes away swipe-to-remove; iOS 27.0 still
+  offered it beside a custom swipe, see 2026-11-29-meetings-swipe-delete.md). A prioritized row shows "Prioritized". A hint says how to
   prioritize and what it does, only once it can matter: past 100 words, or when
   a word is prioritized already (user-added words already rank above learned
   ones). The stored `starred` field, its sync and its

@@ -306,14 +306,14 @@ rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
 **Mute my mic.** While a meeting records, the Meetings window shows **Mute
-my mic** under Stop recording, and the pill has a mic button beside the
-trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
+my mic** under Stop recording, and the pill, when the pointer is on it, has a
+mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the pill reads "Mic muted". **Unmute my mic** records your voice again.
+the pill reads "Mic muted" on hover, and its waveform draws your side as dots. **Unmute my mic** records your voice again.
 Every recording starts unmuted. Hex has the same switch (`6118eb82`).
 
 **Discard.** A recording you don't want can be thrown away instead of
-stopped. The pill has a trash can beside its red Stop; it asks "Discard this
+stopped. Hovered, the pill shows a trash can beside its red Stop; it asks "Discard this
 recording?" with a red Discard and a grey Keep in the pill itself (Keep
 where the trash can was, so a double click keeps; the question lies over the
 recording row, so the pill doesn't shrink under the pointer), and moving the pointer
@@ -681,6 +681,11 @@ since a redo then would write over the change.
   A Retry after a notes-only failure rewrites only the notes (`MeetingMeta.failedStep`). `mic.caf` and
   `system.caf` stay until the meeting is deleted; the audio retention setting
   applies to dictations only.
+- A meeting still recording, transcribing or writing notes when VoiceiQ quit
+  or crashed fails at the next launch with a reason that names the cut-off
+  step and a **Retry** button in its banner (also in the `…` menu). A cut-off
+  recording takes its length from the longer of `mic.caf` and `system.caf`,
+  since only Stop records it.
 - `MeetingEngine.processing` maps each meeting being processed to its step
   (`.transcribing` or `.summarizing`). The Mac header shows a spinner with
   "Transcribing" or "Making notes" while old notes stay on screen; iOS shows
@@ -722,7 +727,7 @@ design tokens (`VQ.Colors`, [redesign spec](design/redesign-2026-11.md)). Each
 app passes a `WaveformStyle` with only its type scale: `.voiceIQ` on the Mac
 (`MeetingRecordingStatus.swift`) and `.theme` on iPhone (`MeetingsView.swift`).
 Bars above the centre line are you and bars below are the call. Live, your side
-is `accent`, the call `ink2`, and `record` marks only the "now" dot. In
+is `accent` and the call `ink2`; no live waveform draws red. In
 playback, played bars are `ink` (you) and `ink2` (the call), unplayed bars are
 `faint`, and the centre line is `faint` at half strength. The player is a
 capsule: `surface` (raised in dark mode) with a `hairline` ring and the one floating shadow, times at meta size in tabular
@@ -730,15 +735,20 @@ figures.
 
 - **While recording**, `LiveMeetingWaveform` reads `MeetingEngine.liveLevels`
   (each track's last buffer RMS, from `SoundClock`) ten times a second. It keeps
-  the last 400 readings, with the newest at the right edge next to a red dot,
-  and older ones scroll off to the left. RMS maps from −60 dBFS (flat) to
+  the last 400 readings, with the newest at the right edge, and older ones
+  scroll off to the left. It sits in the player's capsule, so the waveform
+  keeps its shape when the recording ends (no red dot, 2026-11-29). RMS maps from −60 dBFS (flat) to
   −15 dBFS (full). On the Mac, Mute my mic draws your side as dots on the line,
   and the legend reads Muted. iPhone records the room on its mic alone, so its
-  waveform has no call side and draws the room both ways from the line.
+  waveform has no call side and draws the room the way dictation draws one
+  track (`LiveDictationWaveform`): centred both ways, no line and no red dot,
+  silence a faint nub across the width from the start. A line divides two
+  tracks only.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,
   2×, kept across recordings and launches). A dictation uses the same bar with
-  its waveform drawn one-sided: its bars stand on a baseline along the bottom,
+  its single track drawn as one: bars centred on the middle, both ways, with no
+  line (cyron: "Waveform needs to be centred vertically with no underline"),
   read from `audio.caf` the way a meeting's mic track is read. A short
   dictation has fewer 100 ms levels than bars, so each bar blends its two
   nearest levels. Click or drag on the waveform to seek. Bars to
@@ -757,7 +767,9 @@ figures.
 
 ## The pill in screen shares
 
-The pill shows the recording clock while a meeting records. When you share
+The pill shows the meeting's live waveform (you above the line, the call below)
+while a meeting records, and the recording clock when
+the pointer is on it. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,
 key `hidePillFromScreenSharing`, default on) keeps it out of other apps'
@@ -778,7 +790,7 @@ mirrored or AirPlay display, still shows the pill.
 
 | File | Shows |
 | --- | --- |
-| `MeetingsView.swift` | Record button (with Mute my mic and Discard under it while recording) and folder menu above the list, the list with a heading row per day (Today, Yesterday, then the date; rows, not Sections, because macOS pins the top Section's header with a rule under it) with each row's start time, length and call app (or the app it was imported from), the empty pane's Record button, each row's folders, the detail header (the folder menu ([Folders](#folders)), or the title while the transcript fills the pane, since the notes open with it; progress while transcribing or making notes, Update notes after a speaker is renamed, Download audio (`RecordingAudioButtons.swift`), Export menu with Copy prompt for an AI agent, `…` menu with Rename / Redo notes / Redo transcript and notes / Retry / Delete, transcript toggle), the playback bar under it ([Meeting waveforms](#meeting-waveforms)), the warning on a call whose other side was not heard, the export message |
+| `MeetingsView.swift` | Record button (with Mute my mic and Discard under it while recording) and folder menu above the list, the list with a heading row per day (Today, Yesterday, then the date; rows, not Sections, because macOS pins the top Section's header with a rule under it) with each row's start time, length and call app (or the app it was imported from), the empty pane's Record button, each row's folders, the detail header (the folder menu ([Folders](#folders)), or the title while the transcript fills the pane, since the notes open with it; progress while transcribing or making notes, Update notes after a speaker is renamed, Download audio (`RecordingAudioButtons.swift`), Export menu with Copy prompt for an AI agent, `…` menu with Rename / Redo notes / Redo transcript and notes / Retry / Delete, transcript toggle), a failed meeting's banner with its reason and Retry, the playback bar under it ([Meeting waveforms](#meeting-waveforms)), the warning on a call whose other side was not heard, the export message |
 | `MeetingNotesColumn.swift` | Title, then the day, start time and length (`MeetingMeta.whenText`; the iPhone shows the same line), and everyone heard (the note owner first, each with a dot in their transcript colour), the live waveform card while it records (`MeetingRecordingStatus.swift`), Summary, the meeting type's sections, Decisions, Action items as open circles ("Owner: task"), Notes, then the meeting's questions and answers (`MeetingChatView.swift`, which also has the question box `MeetingsView.swift` puts under both columns) |
 | `MeetingTranscriptColumn.swift` | The transcript in one `NSTextView`: one heading per turn (`MeetingSpeaker.turns`: lines in a row by the same speaker) with the name in its own colour (`SpeakerPalette`) and the turn's start time beside it, search that filters and highlights, Edit and Delete… on each line's right-click menu and the edit field above the transcript ([Editing the transcript](#editing-the-transcript)) |
 | `AssignSpeakersView.swift` | One card per speaker: name, a sample line, shuffle (next line), play (that line's audio) |

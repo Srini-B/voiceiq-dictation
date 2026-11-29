@@ -12,7 +12,9 @@ import Foundation
 public final class DictationCoordinator: ObservableObject {
     // Observable surface for the HUD / status item.
     @Published public private(set) var state: DictationState = .idle
-    @Published public private(set) var micLevel: Float = 0
+    /// The mic's latest metering-window RMS, linear 0…1, unsaturated: the
+    /// dictation waveforms draw it (`VQWave.height(rms:)`).
+    @Published public private(set) var micRMS: Float = 0
     /// The recording session's microphone has delivered audio. Until then the
     /// session is warming, or recording on an engine whose first buffer has not
     /// arrived; the iPhone says "Starting…" rather than that it is listening.
@@ -79,7 +81,7 @@ public final class DictationCoordinator: ObservableObject {
     private let insertTurns = InsertTurns()
 
     /// Below this metered peak the user simply didn't speak (F9b). Scale matches
-    /// AudioCaptureEngine's onLevel; whisper-quiet speech peaks well above it.
+    /// `AudioLevelCurve` of AudioCaptureEngine's onRMS; whisper-quiet speech peaks well above it.
     nonisolated static let silencePeakThreshold: Float = 0.06
     /// Clips shorter than this can't contain a word — never sent to the API
     /// (dogfood: a 0.19s blip got uploaded, errored, and showed as Failed).
@@ -302,9 +304,9 @@ public final class DictationCoordinator: ObservableObject {
             localTranscriber = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: id.uuidString)) {
                 localFactory(FileLayout.audioCAF(in: folder))
             }
-            capture.onLevel = { [weak self] level in
+            capture.onRMS = { [weak self] rms in
                 Task { @MainActor [weak self] in
-                    self?.ingestLevel(level)
+                    self?.ingest(rms: rms)
                 }
             }
             capture.onFirstAudio = { [weak self] in
@@ -434,9 +436,9 @@ public final class DictationCoordinator: ObservableObject {
         finalizeSession()
     }
 
-    private func ingestLevel(_ level: Float) {
-        micLevel = level
-        noiseFloor.ingest(level: level)
+    private func ingest(rms: Float) {
+        micRMS = rms
+        noiseFloor.ingest(level: AudioLevelCurve.level(fromRMS: rms))
     }
 
     private func finalizeSession() {
@@ -454,7 +456,7 @@ public final class DictationCoordinator: ObservableObject {
         // main actor.
         let engine = capture
         capture = nil
-        micLevel = 0
+        micRMS = 0
         audioFlowing = false
         let stop = Task { @MainActor in
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
@@ -850,7 +852,7 @@ public final class DictationCoordinator: ObservableObject {
         // The stream closes now, not after the engine drains: it bills while open.
         live?.cancel()
         live = nil
-        micLevel = 0
+        micRMS = 0
         audioFlowing = false
         coachingHint = hint // feedback is immediate; the bookkeeping can wait
 

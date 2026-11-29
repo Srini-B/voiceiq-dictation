@@ -232,7 +232,7 @@ struct MeetingsView: View {
             // of the audio, so no full swipe deletes on its own.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !model.meetings.isBusy(meta.id) {
-                    // Red, as the list's accent tint would otherwise turn it blue.
+                    // Red, as the app's accent tint would otherwise turn it blue.
                     Button("Delete", systemImage: "trash") { deleting = meta }.tint(.red)
                 }
             }

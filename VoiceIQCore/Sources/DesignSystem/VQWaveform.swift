@@ -1,50 +1,50 @@
 // Also compiled into the iPhone keyboard extension (project.yml), which links
-// only VoiceIQBridge: import only SwiftUI here and use only this folder's types.
+// only VoiceIQBridge: use only SwiftUI and this folder's types.
 import SwiftUI
 
 /// The meeting waveform's bar geometry, shared by every VoiceiQ waveform.
 public enum VQWave {
     public static let barWidth: CGFloat = 3
     public static let pitch: CGFloat = 5
-    /// The red dot for now at the live end.
-    public static let nowDot: CGFloat = 8
-    /// Room between the newest bar and the edge, where the dot sits.
-    public static let nowInset: CGFloat = 14
+
+    /// Dictation bars under this height, 0 to 1 (about −51 dBFS on the scale
+    /// below), are silence: a faint nub, not an accent bar, at every size.
+    public static let silence: Float = 0.2
+
+    /// A live bar's height, 0 to 1, for a buffer's RMS: the live meeting
+    /// waveform's scale. −60 dBFS and quieter is a nub and −15 fills, so
+    /// steady speech stands at about two thirds and the pauses between words dip.
+    public static func height(rms: Float) -> Float {
+        let dB = 20 * log10(Double(max(rms, 0.000_001)))
+        return Float(min(max((dB + 60) / 45, 0), 1))
+    }
 }
 
 /// Dictation's live waveform, on the Mac pill and the iPhone keyboard: the
-/// meeting waveform drawn one-sided. Your bars, in the accent, rise from a
-/// faint baseline as loud as the voice was; silence is a nub. The newest
-/// level is at the right beside the red dot for now, and older ones scroll
-/// off to the left. The caller samples the levels (0 to 1, newest last) and
-/// passes new ones to redraw. Reduce Motion stops the scroll: every bar
-/// stands at the latest level.
+/// meeting waveform's own side, with no line. Each bar, in the accent, grows
+/// both ways from the middle as loud as the voice was, on the meeting's
+/// scale (cyron, 2026-11-29: "no underline, make it center vertically so
+/// that it goes both ways"). Silence is a faint nub in the middle, so the
+/// waveform still shows it is listening. The newest bar is at the right
+/// edge, with no now-dot, and older ones scroll off to the left. The caller
+/// samples the mic about every 100 ms, as the meeting waveform does, and
+/// passes the bars' heights (`VQWave.height(rms:)` of each window's RMS,
+/// newest last) to redraw. Reduce Motion stops the scroll: every bar stands
+/// at the latest height.
 ///
 /// Plain shapes, no `Canvas`: in the iPhone keyboard a `Canvas` inside a
 /// `TimelineView` drew nothing on a device (0.6.22).
-public struct OneSidedLiveWaveform: View {
-    public var levels: [Float]
+public struct LiveDictationWaveform: View {
+    public var heights: [Float]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(levels: [Float]) { self.levels = levels }
+    public init(heights: [Float]) { self.heights = heights }
 
     public var body: some View {
-        let dot = VQWave.nowDot
-        let shown = reduceMotion ? levels.last.map { Array(repeating: $0, count: 512) } ?? [] : levels
-        ZStack(alignment: .bottomTrailing) {
-            // The line ends where the bars do, as the meeting waveform's.
-            Rectangle()
-                .fill(VQ.Colors.faint.opacity(0.5))
-                .frame(height: 0.5)
-                .padding(.trailing, VQWave.nowInset)
-                .padding(.bottom, dot / 2 - 0.25)
-            OneSidedBars(levels: shown)
-                .fill(VQ.Colors.accent)
-                .padding(.trailing, VQWave.nowInset)
-                .padding(.bottom, dot / 2 + 1)
-            Circle()
-                .fill(VQ.Colors.record)
-                .frame(width: dot, height: dot)
+        let shown = reduceMotion ? heights.last.map { Array(repeating: $0, count: 512) } ?? [] : heights
+        ZStack {
+            CentredBars(heights: shown, silent: true).fill(VQ.Colors.faint)
+            CentredBars(heights: shown, silent: false).fill(VQ.Colors.accent)
         }
         // Time runs left to right in every language, as the bars are drawn.
         .environment(\.layoutDirection, .leftToRight)
@@ -52,18 +52,27 @@ public struct OneSidedLiveWaveform: View {
     }
 }
 
-/// Bars standing on the rect's bottom edge, the last level at the right edge.
-private struct OneSidedBars: Shape {
-    var levels: [Float]
+/// Bars centred on the rect's middle, the last level at the right edge:
+/// the silent ones as nubs, or the others at their height.
+private struct CentredBars: Shape {
+    var heights: [Float]
+    var silent: Bool
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let width = VQWave.barWidth
-        for (age, level) in levels.reversed().enumerated() {
-            let x = rect.maxX - width - CGFloat(age) * VQWave.pitch
+        // Whole points, so a bar's edges stay crisp wherever the row ends.
+        let right = rect.maxX.rounded(.down)
+        // Every slot to the left edge: one with no level yet is silence, so
+        // the waveform spans its width from the first frame, as the meeting's line does.
+        let newest = heights.reversed() as [Float]
+        for age in 0... {
+            let x = right - width - CGFloat(age) * VQWave.pitch
             guard x >= rect.minX else { break }
-            let height = max(width, rect.height * CGFloat(min(max(level, 0), 1)))
-            path.addRoundedRect(in: CGRect(x: x, y: rect.maxY - height, width: width, height: height),
+            let share = age < newest.count ? newest[age] : 0
+            guard (share < VQWave.silence) == silent else { continue }
+            let height = silent ? width : max(width, rect.height * CGFloat(min(share, 1)))
+            path.addRoundedRect(in: CGRect(x: x, y: rect.midY - height / 2, width: width, height: height),
                                 cornerSize: CGSize(width: width / 2, height: width / 2))
         }
         return path

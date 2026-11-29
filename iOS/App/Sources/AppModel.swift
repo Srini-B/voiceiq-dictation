@@ -139,8 +139,8 @@ final class AppModel: ObservableObject {
         coordinator.$state
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &cancellables)
-        coordinator.$micLevel
-            .sink { [weak self] level in self?.levelChanged(level) }
+        coordinator.$micRMS
+            .sink { [weak self] rms in self?.micRMSChanged(rms) }
             .store(in: &cancellables)
         coordinator.$audioFlowing
             .sink { [weak self] flowing in
@@ -374,7 +374,7 @@ final class AppModel: ObservableObject {
         case .granted:
             banner = Self.speechModelMissing(in: "Settings › Speech model")
         case .undetermined:
-            banner = "Allow the microphone to dictate"
+            banner = "VoiceiQ needs the microphone to dictate"
             setup.requestMicrophone()
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         default:
@@ -398,7 +398,7 @@ final class AppModel: ObservableObject {
             banner = nil
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         case .settings:
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            openAppSettings()
         case nil:
             break
         }
@@ -617,11 +617,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func levelChanged(_ level: Float) {
+    private func micRMSChanged(_ rms: Float) {
         let now = Date()
         guard now.timeIntervalSince(lastLevelWrite) > 0.06 else { return }
         lastLevelWrite = now
-        session.setLevel(level)
+        session.addBar(VQWave.height(rms: rms))
     }
 
     /// A result with a destination waits for the keyboard in that field

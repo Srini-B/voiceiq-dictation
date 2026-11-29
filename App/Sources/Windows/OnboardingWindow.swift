@@ -235,8 +235,12 @@ private struct WelcomeScreen: View {
     var body: some View {
         ScreenScaffold("Speak. It types.", "Press a key, say the thing, and polished text lands wherever your cursor is.") {
             VStack(spacing: VoiceIQUI.Spacing.m) {
-                WaveformView(level: demoLevel, processing: false)
-                    .frame(width: 200, height: 48)
+                // The pill as it dictates.
+                DictationWave(level: demoLevel)
+                    // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
+                    .frame(width: 103, height: 32)
+                    .padding(.horizontal, VoiceIQUI.Spacing.m)
+                    .frame(height: 48)
                     .background(Capsule().fill(VoiceIQUI.Colors.surface).vqFloatingShadow())
                 demoText
                     .frame(width: 420, height: 48)
@@ -287,10 +291,10 @@ private struct WelcomeScreen: View {
                 for char in Self.heardLine {
                     guard !Task.isCancelled else { return }
                     heardShown.append(char)
-                    demoLevel.value = Float.random(in: 0.35...0.8)
+                    demoLevel.rms = AudioLevelCurve.rms(fromLevel: Float.random(in: 0.35...0.8))
                     try? await Task.sleep(nanoseconds: 38_000_000)
                 }
-                demoLevel.value = 0.08
+                demoLevel.rms = AudioLevelCurve.rms(fromLevel: 0.08)
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 // "Writing": the clean line lands, correction already applied.
                 for char in Self.cleanLine {
@@ -323,7 +327,7 @@ private struct APIKeyScreen: View {
     private var showingField: Bool { !storedKeyExists || replacing }
 
     var body: some View {
-        ScreenScaffold("Bring your own key.", "VoiceiQ uses your AssemblyAI API key. It's stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI.") {
+        ScreenScaffold(localModel == nil ? "Use your own AssemblyAI account." : "Use your own AssemblyAI account (optional).", subtitle) {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
@@ -367,7 +371,7 @@ private struct APIKeyScreen: View {
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.error)
                     }
-                    Link("Sign up at AssemblyAI ($50 free credit)", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
+                    Link("Sign up at AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
                     Link("Copy your key from the AssemblyAI dashboard", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
@@ -380,9 +384,10 @@ private struct APIKeyScreen: View {
                         showingField ? validate() : onNext()
                     }
                     if showingField {
-                        // Don't wall off mic/accessibility setup behind the key —
-                        // the menu bar nudges toward Settings → Advanced until one exists.
-                        Button("I'll add it later", action: onNext)
+                        // Don't wall off mic/accessibility setup behind the key.
+                        // Skipping starts the free model, so the Try it screen
+                        // can dictate without a key.
+                        Button(skipTitle, action: skip)
                             .buttonStyle(.plain)
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
@@ -397,6 +402,38 @@ private struct APIKeyScreen: View {
         .onChange(of: key) { _, value in
             if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
         }
+    }
+
+    /// The free on-device model this Mac would use without a key, if it can run one.
+    private var localModel: LocalModelStore? {
+        LocalModelSupport.isAvailable ? .store(for: SettingsStore().localSpeechModel) : nil
+    }
+
+    private var subtitle: String {
+        let key = "With your own AssemblyAI key, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes meetings. The key is stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI."
+        guard localModel != nil else { return "VoiceiQ dictates with AssemblyAI on this Mac. \(key)" }
+        return "Without a key, VoiceiQ dictates on this Mac with a free on-device model, and your voice never leaves it. \(key)"
+    }
+
+    private var skipTitle: String {
+        // Replacing a stored key: skipping keeps it, and nothing downloads.
+        if storedKeyExists { return "Keep the current key" }
+        guard let localModel else { return "I'll add it later" }
+        if localModel.state == .ready { return "Skip, dictate on device" }
+        return "Skip, dictate on device (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)) download)"
+    }
+
+    /// Without a key, dictation runs on device: fetch the model now, so it is
+    /// ready by the Try it screen. Settings → Dictation shows its progress.
+    private func skip() {
+        if let localModel, !KeychainStore.hasModelKey {
+            let settings = SettingsStore()
+            // Over an earlier AssemblyAI choice, as the iPhone's card does.
+            if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
+            if case .notDownloaded = localModel.state { localModel.download() }
+            if case .failed = localModel.state { localModel.download() }
+        }
+        onNext()
     }
 
     private func validate() {
@@ -480,8 +517,9 @@ private struct PermissionsScreen: View {
             VStack(spacing: VoiceIQUI.Spacing.m) {
                 VStack(spacing: 0) {
                     PermissionRow(icon: "mic", title: "Microphone",
-                                  benefit: "Hears you while you dictate",
-                                  state: state(of: .microphone)) { allow(.microphone) }
+                                  benefit: micDenied ? "Off. Turn it on in System Settings to dictate" : "Hears you while you dictate",
+                                  state: state(of: .microphone),
+                                  actionTitle: micDenied ? "Open Settings" : "Continue") { allow(.microphone) }
                     if microphone {
                         // The old microphone screen's check: is sound actually
                         // arriving from the selected input?
@@ -549,6 +587,11 @@ private struct PermissionsScreen: View {
 
     private var hairline: some View {
         Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
+    }
+
+    /// Denied once: macOS won't ask again, so the row says where to fix it.
+    private var micDenied: Bool {
+        !microphone && [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
     }
 
     private func isGranted(_ permission: SetupPermission) -> Bool {
@@ -645,7 +688,8 @@ private struct PermissionsScreen: View {
 }
 
 /// One checklist row: an icon tile, the permission's name and what it buys,
-/// and Allow → Waiting… → ✓ Allowed on the right.
+/// and Continue → Waiting… → ✓ Allowed on the right. The button before a
+/// system prompt says Continue, never Allow (App Review 5.1.1(iv)).
 private struct PermissionRow: View {
     enum Status { case needed, waiting, allowed }
 
@@ -657,6 +701,7 @@ private struct PermissionRow: View {
     let benefit: String
     let state: Status
     var optional = false
+    var actionTitle = "Continue"
     let action: () -> Void
 
     var body: some View {
@@ -691,7 +736,7 @@ private struct PermissionRow: View {
         switch state {
         case .needed:
             Button(action: action) {
-                Text("Allow")
+                Text(actionTitle)
                     .font(label)
                     .foregroundStyle(optional ? VQ.Colors.ink : VQ.Colors.onAccent)
                     .padding(.horizontal, 14)
@@ -838,7 +883,8 @@ private struct MicCheck: View {
             }
         }
         let engine = AudioCaptureEngine()
-        engine.onLevel = { value in
+        engine.onRMS = { rms in
+            let value = AudioLevelCurve.level(fromRMS: rms)
             Task { @MainActor in
                 level = value
                 meterTicks += 1
