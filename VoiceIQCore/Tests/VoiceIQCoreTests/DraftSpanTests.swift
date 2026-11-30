@@ -148,6 +148,20 @@ final class DraftLedgerTests: XCTestCase {
                      "only the space may read back differently")
     }
 
+    /// An empty Gmail body reads as "\n", and the draft's paste replaces it.
+    func testADraftThatReplacesAnEmptyBodysLineBreakStillCountsAsTheDraft() {
+        let draft = "Let's meet at 1 PM. Actually, no, make it 2 PM."
+        var ledger = DraftLedger(value: "\n")
+        XCTAssertEqual(ledger.add(a, text: draft, at: 0, over: 0, landedIn: draft), DraftSpan(location: 0, text: draft))
+        let span = ledger.draft(a)
+        XCTAssertEqual(span?.replacing(in: ledger.value, with: "Let's meet at 2 PM."), "Let's meet at 2 PM.")
+
+        var kept = DraftLedger(value: "\n")
+        XCTAssertNotNil(kept.add(b, text: draft, at: 0, over: 0, landedIn: draft + "\n"), "a body that keeps it")
+        var other = DraftLedger(value: "\n")
+        XCTAssertNil(other.add(b, text: draft, at: 0, over: 0, landedIn: "Let's meet at 1 PM. Actually, no, make it 3 PM."))
+    }
+
     /// A change that is not exactly this dictation's insert records nothing.
     func testAddRejectsAChangeThatIsNotItsInsert() {
         var ledger = DraftLedger(value: "Hi")

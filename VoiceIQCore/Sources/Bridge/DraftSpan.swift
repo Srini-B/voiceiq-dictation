@@ -138,8 +138,12 @@ public struct DraftLedger: Equatable, Sendable {
     /// and the field now reads `new`. The draft is recorded only when that
     /// is exactly the change, as the field holds it (`DraftSpan.held`);
     /// otherwise the change is read as someone else's and nil is returned.
+    /// An empty Gmail body reads as a lone line break that the first insert
+    /// replaces: there the draft counts when it is all the field holds.
     public mutating func add(_ id: UUID, text: String, at location: Int, over selected: Int,
                              landedIn new: String) -> DraftSpan? {
+        let selected = value == "\n" && location == 0 && selected == 0 && new.utf16.count == text.utf16.count
+            ? 1 : selected
         guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + selected,
               let landed = DraftSpan(location: location, text: text).held(in: new),
               DraftSpan(location: location, text: Self.slice(value, location, selected)).replacing(in: value, with: landed) == new
