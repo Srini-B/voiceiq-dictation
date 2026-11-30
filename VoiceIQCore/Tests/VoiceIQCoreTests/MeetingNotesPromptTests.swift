@@ -60,6 +60,9 @@ final class MeetingNotesPromptTests: XCTestCase {
         XCTAssertTrue(first.contains("  - [01:15] We'll each send our part by Friday."))
         XCTAssertFalse(first.contains("  - [01:05] Then I will upload"))
         XCTAssertFalse(MeetingNotesPrompt.build(transcript: Array(call.prefix(3)), context: context).contains("Lines quoted from the transcript with"))
+        // An import's untimed paragraphs get no block.
+        XCTAssertFalse(MeetingNotesPrompt.build(transcript: [TranscriptSegment(speaker: "s1", text: "So we'll each draft our section.", chunkIndex: 0)], context: context)
+            .contains("Lines quoted from the transcript with"))
         // A long turn is quoted whole, so a phrase past its first sentences is still shown.
         let long = String(repeating: "We went through the agenda and the budget again. ", count: 4) + "So we'll each draft our section before Thursday."
         XCTAssertTrue(MeetingNotesPrompt.build(transcript: [TranscriptSegment(speaker: "s1", text: long, chunkIndex: 0, start: 90, end: 110)], context: context)
