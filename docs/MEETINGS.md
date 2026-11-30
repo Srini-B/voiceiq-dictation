@@ -565,6 +565,18 @@ Rules added 2026-11-29 after the AMI baseline
 - A question or concern is credited only to the person whose own line
   raises it, never to someone who only answered it.
 
+Rules added 2026-11-30 after the 0.9.0 cut's AMI runs
+([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)):
+
+- When the no-action retry quotes a group line, it also says that the group
+  step's text names the work when the meeting said it (else keeps the
+  speaker's words, never invented), and that agreeing to meet again adds no
+  action, while arranging that meeting or a task due at it still does. A
+  retry that quotes only "I'll" lines is unchanged.
+- A detail confirmed only by a guessed answer ("I'd guess so") stays a guess
+  unless someone confirms it plainly; the rest of the statement stays as
+  said, and a hedged yes to a request is still an action.
+
 Fixes from 2026-10-29:
 
 - **Output language.** The request always names one

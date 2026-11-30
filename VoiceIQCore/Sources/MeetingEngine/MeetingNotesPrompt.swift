@@ -265,10 +265,11 @@ public enum MeetingNotesPrompt {
     /// individual things", the "I'll" lines were icebreaker chatter, and the
     /// retry came back empty in 2 of 3 runs.
     static func commitments(in transcript: [TranscriptSegment]) -> [TranscriptSegment] {
-        transcript.filter { $0.text.contains(commitment) }
+        transcript.filter { $0.text.contains(personalCommitment) || $0.text.contains(groupCommitment) }
     }
 
-    nonisolated(unsafe) private static let commitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b|\bwe(?:'ll|’ll| will|'re|’re| are) (?:all|each)\b|\beach of us\b|\beveryone(?:'ll|’ll| will| is going to)\b/#
+    nonisolated(unsafe) private static let personalCommitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b/#
+    nonisolated(unsafe) private static let groupCommitment = #/(?i)\bwe(?:'ll|’ll| will|'re|’re| are) (?:all|each)\b|\beach of us\b|\beveryone(?:'ll|’ll| will| is going to)\b/#
 
     /// What to add to the request when the reply has no action items but the
     /// transcript holds commitments; nil when nothing is missing.
@@ -279,12 +280,19 @@ public enum MeetingNotesPrompt {
         let lines = commitments(in: transcript)
         guard notes.actions.isEmpty, !lines.isEmpty else { return nil }
         let quoted = lines.map { "- [\(clock($0.start ?? 0))] \($0.text)" }.joined(separator: "\n")
+        // MEASURED 2026-11-30: on AMI ES2004a at 2e717871 the retry wrote the
+        // group step in 6 of 6 runs, but in 4 of 6 as "Do individual work" or
+        // with a "reconvene" action beside it. Only a retry that quotes a group
+        // line gets this, so an "I'll"-only retry is asked as before.
+        let group = lines.contains { $0.text.contains(groupCommitment) } ? """
+         A group step's "text" says what the work is when the meeting said that anywhere, not just the loose line again; when it never did, keep the speaker's own words, and never invent the work. Agreeing to meet again ("see you Thursday") adds no action. Arranging that meeting, getting back to someone with an answer, and a task due at that meeting are still actions; the next meeting is a deadline only for a task its speaker tied to it.
+        """ : ""
         return """
 
         CHECK BEFORE ANSWERING
         A first draft of these notes had no action items, but these lines commit someone to a task:
         \(quoted)
-        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline. A step the whole group took on names its work: when its own line only says "our part" or "our own bits", its "text" says the work the meeting gave each person earlier, never "do individual work" or "work on tasks". Meeting again is not a task: coming back or reconvening is no action of its own; at most it is another action's deadline. Return the complete JSON again.
+        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline.\(group) Return the complete JSON again.
         """
     }
 
@@ -339,8 +347,7 @@ public enum MeetingNotesPrompt {
     - A risk is only something that might go wrong. A price, cost, budget, or target that was only stated is a fact: put it with the goal or scope it belongs to, or in "notes", not in a risks section. A doubt or problem someone stated about it ("the quote may not fit the budget", "we are over budget") stays a risk.
     - Credit a question, idea, or concern to a person only when their own line says it. A person who only answered ("Yeah") did not raise it; credit the one who did, or write "another participant" when that speaker has no name.
     - Keep the speaker's scope and terms. Never narrow or widen a claim ("sales fell after the move" is not "the move's sales fell"), shorten a term into another word ("the billing system" is not "the bill system"), or turn "not a priority" into "no limits".
-    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears.
-    - An answer that only guesses is a hedge, not a fact. When someone asks about a detail ("Is that per site?") and the answer is "I presume so", "I think so", or "probably", that detail stays a guess wherever it appears ("presumably per site"), or is left out; never state it as fact.
+    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears. A guess given as the answer to a question about a detail ("Is that per site?" "I'd guess so", "as far as I know") keeps that detail a guess ("presumably per site") unless someone confirms it plainly, then or later; the rest of the statement stays as said. A hedged yes to a request ("Can you send it Friday?" "I think so") is still that person's action.
     - Never write a label such as "Speaker 3" outside "speakers". For a speaker with no name, write "another participant" or the role they stated.
     - Keep exact names, numbers, amounts, percentages, dates, product and project names, and acronyms. Do not round figures or expand acronyms the speakers did not expand. Never replace a named thing with "the client" or "the project". If a name is unclear, write [name unclear].
     - Leave out passwords, one-time codes, and other secrets that were read aloud; say only that one was shared.
