@@ -1020,8 +1020,7 @@ Auto-learned words are spelling hints only, never replacement rules: later
 dictations get them in the writing model's vocabulary
 (`AssemblyAITranscriptionService.dictationPrompt`, through
 `DictionaryStore.sanitizedVocabulary`, up to 400 by `ranked()`, with
-words the user added before auto-learned ones, and each one's heard-as
-wording as a hint, `DictionaryStore.heardAs`), in the sound-alike spelling
+words the user added before auto-learned ones), in the sound-alike spelling
 pass when the transcript is tidied on the device
 (`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in
 the on-device model's vocabulary (`LocalTranscriber.sessionOptions`, first

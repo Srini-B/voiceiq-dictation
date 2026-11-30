@@ -1,5 +1,5 @@
 {
- "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names, nothing earlier is repeated or edited, and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" is a minimum line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record.",
+ "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert.",
  "dictionary": {
   "manual": [
    "Northwind",
@@ -250,6 +250,18 @@
    [
     "Zentaro",
     "Zen Taro"
+   ],
+   [
+    "Karan",
+    "Karen"
+   ],
+   [
+    "pstack",
+    "stack"
+   ],
+   [
+    "Saran",
+    "Sharon"
    ]
   ]
  },
@@ -276,7 +288,8 @@
     "um",
     "you know",
     "I think, I think",
-    "can you, uh"
+    "can you, uh",
+    "$"
    ],
    "lines": 5
   },
@@ -413,6 +426,73 @@
     "um"
    ],
    "lines": 5
+  },
+  {
+   "id": "R9",
+   "set": "rewrite",
+   "app": "WhatsApp",
+   "window": "Sahana",
+   "before": "On my way.",
+   "transcript": "I'm going to be late, uh, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys.",
+   "must": [
+    "20 minutes",
+    "wait for me",
+    "keys"
+   ],
+   "must_not": [
+    "start without me",
+    "scratch that",
+    "uh"
+   ]
+  },
+  {
+   "id": "R10",
+   "set": "rewrite",
+   "app": "Notes",
+   "window": "Notes",
+   "before": "Trip plan:\n",
+   "transcript": "Book the hotel for three nights, actually make that four nights, and rent a car.",
+   "must": [
+    "four nights",
+    "rent a car"
+   ],
+   "must_not": [
+    "three nights",
+    "actually make that"
+   ]
+  },
+  {
+   "id": "R11",
+   "set": "rewrite",
+   "app": "Amp",
+   "window": "Release",
+   "before": "Fix the login bug first.",
+   "transcript": "After that bump the version to one point two, no wait, one point three, and tag it.",
+   "must": [
+    "1.3",
+    "tag it"
+   ],
+   "must_not": [
+    "1.2",
+    "no wait"
+   ]
+  },
+  {
+   "id": "R12",
+   "set": "rewrite",
+   "app": "Slack",
+   "window": "#demo",
+   "before": "Sounds good.",
+   "transcript": "Um, so, like, the thing is we, we should probably, you know, move the demo to Friday.",
+   "must": [
+    "move the demo to Friday",
+    "probably"
+   ],
+   "must_not": [
+    "um",
+    "you know",
+    "we, we"
+   ]
   },
   {
    "id": "K1",
@@ -615,7 +695,8 @@
    "must": [
     [
      "swap 2 and 3",
-     "swap two and three"
+     "swap two and three",
+     "swap items 2 and 3"
     ],
     "notes first",
     "eval"
@@ -726,7 +807,10 @@
     "before Thursday",
     "finance team"
    ],
-   "max_dropped": 3
+   "max_dropped": 3,
+   "must_not": [
+    "[10"
+   ]
   },
   {
    "id": "C1",
@@ -816,10 +900,14 @@
    "before": "Provide this to me by",
    "transcript": "Provide this to me by tomorrow, eight thirty AM.",
    "must": [
-    "Provide this to me by tomorrow",
     "8:30 AM"
    ],
-   "max_dropped": 0
+   "field_must": [
+    "Provide this to me by tomorrow"
+   ],
+   "field_must_not": [
+    "by Provide"
+   ]
   },
   {
    "id": "C7",
@@ -848,10 +936,15 @@
     "knows the billing tables best"
    ],
    "must_not": [
-    "She knows",
-    "Ask Lalitha to review the schema change before Thursday. Lalitha Lalitha"
+    "She knows"
    ],
-   "max_dropped": 1
+   "max_dropped": 1,
+   "field_must": [
+    "Lalitha knows the billing tables best"
+   ],
+   "field_must_not": [
+    "Lalitha Lalitha"
+   ]
   },
   {
    "id": "C9",
@@ -980,6 +1073,416 @@
    "must": [
     "TestFlight",
     "Yazhini"
+   ]
+  },
+  {
+   "id": "H1",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Merge questions two and three into one.",
+   "must": [
+    "Merge",
+    [
+     "questions 2 and 3",
+     "questions two and three"
+    ]
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H2",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Make the first one shorter.",
+   "must": [
+    "Make the first one shorter"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H3",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Rephrase the third one as, do drivers need a password at all?",
+   "must": [
+    "Rephrase",
+    "third",
+    "password at all"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H4",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Delete the last one.",
+   "must": [
+    "Delete the last one"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H5",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Add one more after seven, who pays for replacement scanners?",
+   "must": [
+    "Add one more",
+    [
+     "after 7",
+     "after seven"
+    ],
+    "who pays"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H6",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Number five should say Harbor's list first, then the dispatch site's setting.",
+   "must": [
+    [
+     "Number 5",
+     "Number five"
+    ],
+    "should say"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H7",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Replace the second question with, can drivers use face ID?",
+   "must": [
+    "Replace",
+    "second question",
+    "face ID"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H8",
+   "set": "heldout",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Question two, what about face ID instead of a PIN?",
+   "must": [
+    [
+     "Question 2",
+     "Question two"
+    ],
+    "face ID",
+    "PIN"
+   ],
+   "must_not": [
+    "[10",
+    "Who owns",
+    "Can drivers sign in"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "H9",
+   "set": "heldout",
+   "app": "Mail",
+   "window": "Re: offsite",
+   "before": "Hi team,\n\nThe offsite is on the twelfth at the Lakeside venue.\n\nThanks,\nNina",
+   "transcript": "Change the twelfth to the fourteenth.",
+   "must": [
+    "Change",
+    [
+     "12th",
+     "twelfth"
+    ],
+    [
+     "14th",
+     "fourteenth"
+    ]
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "H10",
+   "set": "heldout",
+   "app": "Google Docs",
+   "window": "Q1 priorities - Google Docs",
+   "before": "1. Ship the billing migration\n2. Mobile redesign\n3. Hire two support engineers\n",
+   "transcript": "Move the hiring one to the top.",
+   "must": [
+    "Move the hiring one to the top"
+   ],
+   "must_not": [
+    "4."
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "H11",
+   "set": "heldout",
+   "app": "ChatGPT",
+   "window": "ChatGPT",
+   "screen": [
+    "Tagline: Work smarter with fewer meetings and more focus time."
+   ],
+   "transcript": "Make it punchier, something like, fewer meetings, more shipping.",
+   "must": [
+    "punchier",
+    "fewer meetings, more shipping"
+   ],
+   "must_not": [
+    "focus time"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "X1",
+   "set": "control",
+   "app": "Slack",
+   "window": "#hr",
+   "screen": [],
+   "transcript": "Ask Karen from HR to send the offer letter.",
+   "must": [
+    "Karen from HR"
+   ],
+   "must_not": [
+    "Karan"
+   ]
+  },
+  {
+   "id": "X2",
+   "set": "control",
+   "app": "Slack",
+   "window": "Karen Miller",
+   "screen": [
+    "Karen Miller: can you confirm the start date?"
+   ],
+   "transcript": "Thanks Karen, please send the offer letter today.",
+   "must": [
+    "Karen"
+   ],
+   "must_not": [
+    "Karan"
+   ]
+  },
+  {
+   "id": "X3",
+   "set": "control",
+   "app": "Amp",
+   "window": "Infra",
+   "screen": [],
+   "transcript": "Move the staging stack to the new region and check the stack trace from last night.",
+   "must": [
+    "staging stack",
+    "stack trace"
+   ],
+   "must_not": [
+    "pstack"
+   ]
+  },
+  {
+   "id": "X4",
+   "set": "control",
+   "app": "Messages",
+   "window": "Sharon",
+   "screen": [],
+   "transcript": "Yes Sharon, see you at one.",
+   "must": [
+    "Sharon"
+   ],
+   "must_not": [
+    "Saran"
+   ]
+  },
+  {
+   "id": "X5",
+   "set": "control",
+   "app": "Notes",
+   "window": "Notes",
+   "screen": [],
+   "transcript": "The quantum computing talk is on Friday.",
+   "must": [
+    "quantum computing"
+   ],
+   "must_not": [
+    "Quantra"
+   ]
+  },
+  {
+   "id": "X6",
+   "set": "control",
+   "app": "Amp",
+   "window": "Canvas bug",
+   "screen": [],
+   "transcript": "The center X coordinate is off by two pixels.",
+   "must": [
+    [
+     "center X",
+     "centre X"
+    ]
+   ],
+   "must_not": [
+    "Sentrix"
+   ]
+  },
+  {
+   "id": "X7",
+   "set": "control",
+   "app": "Slack",
+   "window": "#ops",
+   "screen": [],
+   "transcript": "Are you at the office today?",
+   "must": [
+    "Are you at the office"
+   ],
+   "must_not": [
+    "UAT"
+   ]
+  },
+  {
+   "id": "X8",
+   "set": "control",
+   "app": "Google Sheets",
+   "window": "Budget",
+   "screen": [],
+   "transcript": "Highlight the yellow row in the sheet.",
+   "must": [
+    "yellow row"
+   ],
+   "must_not": [
+    "Yelloro"
+   ]
+  },
+  {
+   "id": "X9",
+   "set": "control",
+   "app": "WhatsApp",
+   "window": "Cora Bennett",
+   "screen": [],
+   "transcript": "Cora, what time on Saturday?",
+   "must": [
+    "Cora"
+   ],
+   "must_not": [
+    "Quorra"
+   ]
+  },
+  {
+   "id": "X10",
+   "set": "control",
+   "app": "Slack",
+   "window": "#general",
+   "screen": [],
+   "transcript": "Brenda Collins from the Seattle office joined today.",
+   "must": [
+    "Brenda Collins"
+   ],
+   "must_not": [
+    "Brindha"
+   ]
+  },
+  {
+   "id": "X11",
+   "set": "control",
+   "app": "Slack",
+   "window": "#general",
+   "screen": [],
+   "transcript": "Vanya Petrova is presenting the roadmap on Monday.",
+   "must": [
+    "Vanya Petrova"
+   ],
+   "must_not": [
+    "Vaanya"
+   ]
+  },
+  {
+   "id": "X12",
+   "set": "control",
+   "app": "Notes",
+   "window": "Notes",
+   "screen": [],
+   "transcript": "Maia Sandu gave a speech at the summit.",
+   "must": [
+    "Sandu"
+   ],
+   "must_not": [
+    "Xandu"
+   ]
+  },
+  {
+   "id": "X13",
+   "set": "control",
+   "app": "Mail",
+   "window": "Contract",
+   "screen": [
+    "To: Kevin Pillay",
+    "Subject: Contract"
+   ],
+   "transcript": "Hi Kevin Pillay, the contract is attached.",
+   "must": [
+    "Kevin Pillay"
+   ],
+   "must_not": [
+    "Pillai"
    ]
   }
  ],

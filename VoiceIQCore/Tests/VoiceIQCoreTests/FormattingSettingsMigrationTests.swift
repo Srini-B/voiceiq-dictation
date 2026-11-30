@@ -34,17 +34,13 @@ final class SanitizedVocabularyTests: XCTestCase {
 
     /// A Dictionary of 133 words (2026-11-30: 88 added, 45 learned) reaches
     /// the writer whole; with a 100 cap the 33 oldest learned words never did.
-    /// Each learned word brings the wording it was heard as.
-    func testWholeDictionaryReachesTheWriterWithHeardAsHints() {
+    func testWholeDictionaryReachesTheWriter() {
         _ = store.add(term: "Prixcar", learnedFrom: "Plex card", source: .auto)
         for index in 0..<44 { _ = store.add(term: "Learned\(index)", learnedFrom: "heard \(index)", source: .auto) }
         for index in 0..<88 { _ = store.add(term: "Added\(index)", misspelling: nil) }
         let vocabulary = store.sanitizedVocabulary()
         XCTAssertEqual(vocabulary.count, 133)
         XCTAssertTrue(vocabulary.contains("Prixcar"), "the oldest learned word is sent")
-        let hints = store.heardAs()
-        XCTAssertEqual(hints.count, 45)
-        XCTAssertTrue(hints.contains { $0.heard == "Plex card" && $0.term == "Prixcar" })
     }
 
     /// Never send misspellings. Biasing a recogniser toward "cooper netties" is

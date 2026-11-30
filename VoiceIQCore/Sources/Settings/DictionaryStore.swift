@@ -16,7 +16,7 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     /// Optional misspelling the model tends to produce ("cooper netties").
     public var misspelling: String?
     /// For auto-learned words: the transcript wording the user replaced with
-    /// `term`. A hint for the writer (`heardAs()`), never a replacement rule.
+    /// `term`. Informational only; never a replacement rule.
     public var learnedFrom: String?
     public var starred: Bool
     public var createdAt: Date
@@ -255,17 +255,6 @@ public struct DictionaryStore: Sendable {
             }
             .prefix(10)
             .map { $0 }
-    }
-
-    /// The wording each auto-learned word was heard as, for the writer to
-    /// recognise it by (`PromptV1.heardAsIntro`), in `vocabulary()` order.
-    /// Hints only: nothing replaces these words without the writer.
-    public func heardAs() -> [(heard: String, term: String)] {
-        ranked().prefix(Self.vocabularyCap).compactMap { entry in
-            guard entry.source == .auto, let heard = entry.learnedFrom?.trimmingCharacters(in: .whitespaces),
-                  !heard.isEmpty, heard.caseInsensitiveCompare(entry.term) != .orderedSame else { return nil }
-            return (heard: heard, term: entry.term)
-        }
     }
 
     /// Deterministic rules for the ReplacementEngine (ALL entries with misspellings).

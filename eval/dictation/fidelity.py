@@ -10,12 +10,13 @@ lowers "rewrite": "rewrite", "keep", "continuation" and "dictionary"
 (see the cases file's "about").
 
 The Dictionary goes in as the app sends it: every term, the user's own
-words first, then auto-learned ones, newest first, and each auto-learned
-word's "heard as" wording. --cap 100 --no-heard-as sends what 0.8.0 and
-main before the fix sent (the first 100 ranked terms, no "heard as" pairs).
+words first, then auto-learned ones, newest first. --cap 100 sends what
+0.8.0 and main before the fix sent (the first 100 ranked terms). The
+auto-learned words carry the wording they were heard as; the "control"
+set says those wordings in real names and ordinary words, which must stay.
 
 Usage:
-  fidelity.py LABEL [--rounds 3] [--model gpt-6-luna] [--sets keep rewrite] [--cap N] [--no-heard-as]
+  fidelity.py LABEL [--rounds 3] [--model gpt-6-luna] [--sets keep rewrite] [--cap N]
               [--promptdump PATH]
   fidelity.py LABEL --report
   fidelity.py LABEL --packet > packet.jsonl      # for the judge: one line per case and round
@@ -66,14 +67,18 @@ def present(phrase, text: str) -> bool:
     True
     >>> present("Hi Dana,", "Hi Dana,\\n\\nThanks")
     True
+    >>> present("um", "the number")
+    False
     """
     if isinstance(phrase, list):
         return any(present(p, text) for p in phrase)
     norm = lambda s: re.sub(r"\s+", " ", s.replace("\u2019", "'").lower())
-    return norm(phrase) in norm(text)
+    edge = lambda c: r"\b" if c.isalnum() else ""
+    p = norm(phrase)
+    return re.search(edge(p[:1]) + re.escape(p), norm(text)) is not None
 
 
-def misses(case: dict, inserted: str) -> list[str]:
+def misses(case: dict, inserted: str, field: str = "") -> list[str]:
     """What the inserted text gets wrong; empty when the case passes.
 
     >>> misses({"must": ["question 5"], "must_not": ["Harbor"], "transcript": "x"}, "Which list: Harbor's?")
@@ -84,6 +89,8 @@ def misses(case: dict, inserted: str) -> list[str]:
     out = [f"missing {p if isinstance(p, str) else ' / '.join(p)}" for p in case.get("must", [])
            if not present(p, inserted)]
     out += [f"has {p}" for p in case.get("must_not", []) if present(p, inserted)]
+    out += [f"field missing {p}" for p in case.get("field_must", []) if not present(p, field)]
+    out += [f"field has {p}" for p in case.get("field_must_not", []) if present(p, field)]
     if "max_dropped" in case:
         lost = dropped(case["transcript"], inserted)
         if len(lost) > case["max_dropped"]:
@@ -91,31 +98,25 @@ def misses(case: dict, inserted: str) -> list[str]:
     first = next((c for c in inserted if c.isalpha()), "")
     if case.get("start") == "lower" and first.isupper() or case.get("start") == "upper" and first.islower():
         out.append(f"starts {first}")
-    if inserted.strip().count("\n") + 1 < case.get("lines", 0):
+    lines = inserted.strip().count("\n") + 1
+    if lines < case.get("lines", 0) or lines > case.get("lines_max", lines):
         out.append("layout")
     return out
 
 
-def dictionary(spec: dict, cap: int | None, heard_as: bool) -> tuple[list[str], list[list[str]]]:
-    """The terms and "heard as" pairs the app sends, in DictionaryStore.ranked() order:
-    the user's words, then auto-learned ones, each newest first (listed oldest first in the file)."""
-    manual = list(reversed(spec["manual"]))
-    auto = list(reversed(spec["auto"]))
-    terms = manual + [term for term, _ in auto]
-    if cap:
-        terms = terms[:cap]
-    pairs = [[heard, term] for term, heard in auto if term in terms] if heard_as else []
-    return terms, pairs
+def dictionary(spec: dict, cap: int | None) -> list[str]:
+    """The terms the app sends, in DictionaryStore.ranked() order: the user's
+    words, then auto-learned ones, each newest first (listed oldest first in the file)."""
+    terms = list(reversed(spec["manual"])) + [term for term, _ in reversed(spec["auto"])]
+    return terms[:cap] if cap else terms
 
 
-def request(case: dict, spec: dict, terms: list[str], pairs: list[list[str]]) -> dict:
+def request(case: dict, spec: dict, terms: list[str]) -> dict:
     screen = spec["screens"][case["screen_ref"]] if "screen_ref" in case else case.get("screen", [])
     before = "\n".join(spec["screens"][case["before_ref"]][2:-1]) + "\n" if "before_ref" in case \
         else case.get("before", "")
     req = {"app": case["app"], "window": case["window"], "transcript": case["transcript"], "vocabulary": terms,
            "screenText": ["\n".join([case["window"]] + screen)]}
-    if pairs:
-        req["heardAs"] = pairs
     if before:
         req["before"] = before
     return req
@@ -136,7 +137,7 @@ def run(case: dict, round_: int, req: dict, args) -> dict:
     out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
                                     check=True).stdout.decode())
     return {"id": case["id"], "set": case["set"], "round": round_, "inserted": out["inserted"],
-            "misses": misses(case, out["inserted"]), "seconds": round(seconds, 3), "usd": usage["writer_usd"],
+            "field": out["field"], "misses": misses(case, out["inserted"], out["field"]), "seconds": round(seconds, 3), "usd": usage["writer_usd"],
             "prompt_chars": len(prompt)}
 
 
@@ -144,7 +145,7 @@ def report(results: list, judged: dict | None = None) -> None:
     for r in sorted(results, key=lambda r: (r["id"], r["round"])):
         if r["misses"]:
             print(f"  {r['id']:<4} r{r['round']}  {'; '.join(r['misses'])}  | {r['inserted'][:110]!r}")
-    for name in ["rewrite", "keep", "continuation", "dictionary"]:
+    for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "control"]:
         rows = [r for r in results if r["set"] == name]
         if rows:
             line = f"{name:<13} checks {100 * sum(not r['misses'] for r in rows) / len(rows):5.1f}  ({len(rows)} calls)"
@@ -164,7 +165,6 @@ def main() -> None:
     ap.add_argument("--model", default="gpt-6-luna")
     ap.add_argument("--sets", nargs="*")
     ap.add_argument("--cap", type=int)
-    ap.add_argument("--no-heard-as", action="store_true")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--promptdump", default=str(HERE.parent / "promptdump" / "promptdump"))
     ap.add_argument("--report", action="store_true")
@@ -179,23 +179,23 @@ def main() -> None:
             c = cases[r["id"]]
             print(json.dumps({"key": f"{r['id']}#{r['round']}", "set": c["set"], "app": c["app"],
                               "window": c["window"], "screen": c.get("screen") or spec["screens"].get(c.get("screen_ref"), []),
-                              "before": c.get("before", ""), "transcript": c["transcript"],
+                              "before": request(c, spec, [])["before"] if ("before" in c or "before_ref" in c) else "",
+                              "transcript": c["transcript"],
                               "written": r["inserted"]}, ensure_ascii=False))
         return
     if args.report or args.judge:
         results = json.loads(out.read_text())["results"]
         for r in results:  # the checks as the cases file has them now
-            r["misses"] = misses(cases[r["id"]], r["inserted"])
+            r["misses"] = misses(cases[r["id"]], r["inserted"], r.get("field", ""))
         report(results, json.loads(Path(args.judge).read_text()) if args.judge else None)
         return
-    terms, pairs = dictionary(spec["dictionary"], args.cap, not args.no_heard_as)
-    jobs = [(c, r, request(c, spec, terms, pairs)) for r in range(args.rounds) for c in cases.values()]
-    print(f"{len(jobs)} calls on {args.model}, {len(terms)} terms, {len(pairs)} heard-as pairs")
+    terms = dictionary(spec["dictionary"], args.cap)
+    jobs = [(c, r, request(c, spec, terms)) for r in range(args.rounds) for c in cases.values()]
+    print(f"{len(jobs)} calls on {args.model}, {len(terms)} terms")
     with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
         results = list(pool.map(lambda job: run(*job, args), jobs))
     out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({"label": args.label, "model": args.model, "cap": args.cap,
-                               "heard_as": not args.no_heard_as, "results": results}, indent=1, ensure_ascii=False))
+    out.write_text(json.dumps({"label": args.label, "model": args.model, "cap": args.cap, "results": results}, indent=1, ensure_ascii=False))
     report(results)
 
 
