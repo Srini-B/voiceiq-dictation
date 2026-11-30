@@ -32,7 +32,9 @@ final class DraftSwapPrototype {
     /// forth again in the next turn (forward and back when the keyboard's copy
     /// shows text only after the cursor);
     /// the host pushes after each move, and the second push is used.
-    enum SyncMethod: String { case adjust, flag, nudge }
+    /// `wait`: the cursor one character back, then, only if that push shows
+    /// it moved back one character, forward again; the last push is used.
+    enum SyncMethod: String { case adjust, flag, nudge, wait }
 
     private struct Draft {
         let mechanism: Mechanism
@@ -83,6 +85,27 @@ final class DraftSwapPrototype {
             proxy.adjustTextPosition(byCharacterOffset: step)
             await turn(1)
             proxy.adjustTextPosition(byCharacterOffset: -step)
+            awaited = 2
+        case .wait:
+            let copyBefore = proxy.documentContextBeforeInput ?? ""
+            proxy.adjustTextPosition(byCharacterOffset: -1)
+            while probe.pushCount == seen, Date().timeIntervalSince(asked) < timeout { await turn(5) }
+            guard probe.pushCount > seen, let first = probe.lastPush else {
+                log(["proto": "sync", "why": why, "answered": false, "latencyMs": ms(since: asked), "pushes": 0,
+                     "note": "no push after -1", "copyBefore": copyBefore])
+                return nil
+            }
+            let expected = String(copyBefore.dropLast())
+            let moved = !copyBefore.isEmpty && String(expected.suffix(32)) == String(first.before.suffix(32))
+            log(["proto": "firstPush", "why": why, "before": first.before, "after": first.after, "moved": moved,
+                 "copyBefore": copyBefore, "latencyMs": Int(first.arrived.timeIntervalSince(asked) * 1000)])
+            guard moved else {
+                await turn(5)
+                log(["proto": "sync", "why": why, "answered": true, "latencyMs": Int(first.arrived.timeIntervalSince(asked) * 1000),
+                     "before": first.before, "after": first.after, "note": "first push not one back: no +1"])
+                return first
+            }
+            proxy.adjustTextPosition(byCharacterOffset: 1)
             awaited = 2
         case .flag:
             let target = proxy as AnyObject

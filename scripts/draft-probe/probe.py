@@ -640,8 +640,10 @@ GROUPS = {"A": group_a, "D": group_d, "E": group_e, "F": group_f, "G": group_g}
 
 
 def suite(spec, groups):
+    import round3
     import swap
     GROUPS.update(swap.GROUPS)
+    GROUPS.update(round3.GROUPS)
     host = Host(spec)
     for name in groups:
         print(f"## {name} in {spec}")

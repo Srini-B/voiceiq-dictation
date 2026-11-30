@@ -50,7 +50,7 @@ final class DraftProbe {
     private var running: String?
     private var startedAt = Date()
     private var pathsToRead: [String] = []
-    /// Dictation ids the command names, as UUIDs.
+    /// Dictation ids the run names, as UUIDs, until the next `pReset`.
     private var ids: [String: UUID] = [:]
     private var destination: FieldIdentity?
     /// Document states the host pushed, counted, and the last one.
@@ -167,8 +167,6 @@ final class DraftProbe {
         lastRun = command.id
         startedAt = Date()
         pathsToRead = command.paths ?? []
-        // Each command names its own dictations.
-        ids = [:]
         prototype.method = command.sync.flatMap(DraftSwapPrototype.SyncMethod.init) ?? .nudge
         prototype.timeout = Double(command.timeoutMs ?? 150) / 1000
         log(["event": "start"])
@@ -217,7 +215,10 @@ final class DraftProbe {
             await prototype.begin(op.id ?? "d", raw: op.text ?? "",
                                   mechanism: op.mech.flatMap(DraftSwapPrototype.Mechanism.init) ?? .plain)
         case "pSwap": await prototype.swap(op.id ?? "d", written: op.text ?? "")
-        case "pReset": prototype.reset()
+        case "pReset":
+            // Dictation names live until the next run, across commands.
+            prototype.reset()
+            ids = [:]
         case "sample":
             entry = readings()
             entry["event"] = "sample"

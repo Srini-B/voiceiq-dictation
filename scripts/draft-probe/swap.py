@@ -302,6 +302,8 @@ def one(host, mech, start, name, r, swapped, kept):
             yield (mech, start[0], name, "not measured", "the field did not reset", "")
             return
     log = run([step(op("idle"), op("pReset"), then=200)])
+    from round3 import keyboard_log
+    seen = set(keyboard_log())
     swap_sent = None
     for segment in r.segments:
         if isinstance(segment, tuple):
@@ -343,8 +345,9 @@ def one(host, mech, start, name, r, swapped, kept):
         settled = [e["_at"] for e in host.history(swap_sent) if e["text"] == got]
         if settled:
             timing = f"final text {int((settled[0] - swap_sent) * 1000)} ms after the swap began"
+    notes = [line.split("] ", 1)[-1] for line in keyboard_log() if line not in seen]
     yield (mech, start[0], name, verdict, kind, repr(got)[:400], "; ".join(rules + done), timing,
-           syncs if mech != "S" else "")
+           syncs if mech != "S" else " / ".join(notes)[:600])
 
 
 GROUPS = {"SYNC": group_sync, "S": group_swap("S"), "P": group_swap("P"), "H": group_swap("H")}
