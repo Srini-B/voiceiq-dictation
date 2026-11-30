@@ -5,6 +5,10 @@
 // -url <page URL, for the web kind>. Every 20 ms the field's full text,
 // marked range and selected range are compared with the last ones, and a
 // change is appended to Documents/zoo.jsonl as one JSON object a line.
+//
+// The host's own edits, for the probe: a script writes Documents/act.json,
+// {"do": "reset" | "caretStart" | "clear" | "append", "text": ..., "cursor": ...};
+// the zoo applies it to the focused field, logs it and deletes the file.
 import SwiftUI
 import UIKit
 import WebKit
@@ -13,7 +17,9 @@ let arguments = UserDefaults.standard
 let fieldKind = arguments.string(forKey: "field") ?? "textField"
 let initialText = arguments.string(forKey: "text") ?? "Hi "
 let initialCursor = arguments.string(forKey: "cursor").flatMap { Int($0) } ?? (initialText as NSString).length
-let logURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("zoo.jsonl")
+let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+let logURL = documents.appendingPathComponent("zoo.jsonl")
+let actURL = documents.appendingPathComponent("act.json")
 
 func appendLog(_ entry: [String: Any]) {
     var line = entry
@@ -97,7 +103,10 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
             field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
             field.heightAnchor.constraint(equalToConstant: isLarge ? (field is WKWebView ? 360 : 120) : 44),
         ])
-        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in self?.record() }
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+            self?.act()
+            self?.record()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -168,6 +177,41 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
                 input.selectedTextRange = input.textRange(from: start, to: start)
             }
         }
+    }
+
+    /// Applies the script's edit in Documents/act.json, as the app would.
+    private func act() {
+        guard let data = try? Data(contentsOf: actURL) else { return }
+        try? FileManager.default.removeItem(at: actURL)
+        guard let action = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let what = action["do"] as? String, let input = focusedInput() ?? firstInput(view) else { return }
+        let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
+        let current = all.flatMap { input.text(in: $0) } ?? ""
+        func setText(_ text: String) {
+            switch input {
+            case let field as UITextField: field.text = text
+            case let view as UITextView: view.text = text
+            default: if let all { input.replace(all, withText: text) }
+            }
+        }
+        func caret(_ offset: Int) {
+            if let at = input.position(from: input.beginningOfDocument, offset: offset) {
+                input.selectedTextRange = input.textRange(from: at, to: at)
+            }
+        }
+        switch what {
+        case "reset":
+            let text = action["text"] as? String ?? ""
+            input.unmarkText()
+            setText(text)
+            if !input.isFirstResponder { input.becomeFirstResponder() }
+            caret(action["cursor"] as? Int ?? (text as NSString).length)
+        case "caretStart": caret(0)
+        case "clear": setText("")
+        case "append": setText(current + (action["text"] as? String ?? ""))
+        default: break
+        }
+        appendLog(["event": "act", "do": what])
     }
 
     private func record() {

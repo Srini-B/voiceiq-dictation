@@ -5,8 +5,10 @@
 
 GET  /fields.html?field=...   the page (and vendor/ for the rich editor)
 POST /log                     appends the JSON body as one line to LOGFILE
-POST /rewrite?page=ID         asks that page's script to set its own value once
-GET  /rewrite?page=ID         the page polls this; "1" once after a request
+POST /act?page=ID             queues the JSON body, an edit for that page's
+                              script to make: {"do": "rewrite" | "reset" |
+                              "caretStart" | "clear" | "append", ...}
+GET  /act?page=ID             the page polls this; the oldest queued edit, or ""
 """
 import http.server
 import os
@@ -16,7 +18,7 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(sys.argv[1])
 LOG = sys.argv[2]
-rewrites = set()
+actions = {}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -38,11 +40,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path.startswith("/rewrite"):
-            page = self._page()
-            hit = page in rewrites
-            rewrites.discard(page)
-            return self._reply(b"1" if hit else b"")
+        if self.path.startswith("/act"):
+            queue = actions.get(self._page()) or []
+            return self._reply(queue.pop(0) if queue else b"")
         return super().do_GET()
 
     def do_POST(self):
@@ -50,8 +50,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/log"):
             with open(LOG, "ab") as handle:
                 handle.write(body.replace(b"\n", b" ") + b"\n")
-        elif self.path.startswith("/rewrite"):
-            rewrites.add(self._page())
+        elif self.path.startswith("/act"):
+            actions.setdefault(self._page(), []).append(body)
         self._reply()
 
 

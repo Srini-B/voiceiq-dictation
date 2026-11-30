@@ -71,6 +71,10 @@ Environment:
 - `DRAFT_PROBE_PERFORM=sel1,sel2`: selectors group E sends to the proxy.
 - `DRAFT_PROBE_F=abc,family` and `DRAFT_PROBE_G=<scenario names>`: limit
   groups F and G.
+- `DRAFT_PROBE_TRIALS=<labels>` limits group SYNC; `DRAFT_PROBE_SCENARIOS=a|b`
+  (separated by `|`) limits groups S, P and H.
+- `DRAFT_PROBE_RESET_SYNC=nudge|adjust|flag|none`: the sync sent after each
+  field reset (default `nudge`), so the keyboard's copy starts fresh.
 - `probe.py dump <host>` prints the proxy's class, methods and ivars, plain
   and with `abc` marked. `probe.py raw <host> cmd.json` runs one command.
 
@@ -91,3 +95,39 @@ Environment:
 Each row is the field's ground truth (`text marked=[location, length]
 sel=[location, length]`; page fields show `marked=composing` between
 `compositionstart` and `compositionend`) next to the proxy's readings.
+
+## Round 2: swap prototypes (`swap.py`)
+
+`iOS/Keyboard/Sources/DraftSwapPrototype.swift` holds two candidate swaps the
+probe drives in-process (ops `pBegin`, `pSwap`, `pReset`): P types the
+transcript with `insertText`, H as marked text and sends `unmarkText` alone in
+a turn before swapping. Both trust only the document state the host pushes
+after a sync, and stop (logged as `proto stop` with the rule) on any mismatch.
+The sync is `nudge` by default: the cursor one character back in one turn and
+forward in the next, which makes the host push twice; `adjustTextPosition(0)`
+and the `requiresInputManagerSync` flag push nothing when the host's text has
+not changed.
+
+The zoo and the page take scripted edits from the host's side (`Host.act`):
+`reset` (text and cursor), `caretStart`, `clear`, `append`, and `rewrite` for
+page fields. The zoo reads them from `Documents/act.json`; the page polls the
+server's `/act` queue.
+
+- SYNC: with nothing marked, `insertText("abc")`, or `setMarkedText` then
+  `unmarkText`, and a sync by each method; then the host's own edits and a
+  real tap, with the pushes that arrived unprompted and each sync after them.
+  Each sync row says whether the pushed text equals the field, and whether
+  the field changed.
+- S, P, H: whole dictations, by today's swap (S, the keyboard's own draft
+  code) or a prototype, from `Hi |`, `Hi |there` and an empty field. Each row
+  is `swapped`, `kept`, `spacing only` or `FAIL` (with its kind), judged on
+  the exact final text, with the rules that stopped a prototype, the time
+  from the swap to the final text, and the syncs' latency.
+
+```sh
+scripts/draft-probe/probe.py suite zoo:textView SYNC P H S
+```
+
+If taps stop reaching the device (no tap moves the cursor), reboot it with
+`xcrun simctl shutdown` and `boot`; it happened after reinstalling the app
+over a running keyboard.

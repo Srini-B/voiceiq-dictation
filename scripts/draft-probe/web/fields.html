@@ -122,19 +122,41 @@ if (which === 'uppercase') {
   editable.addEventListener('input', () => { const at = editable.selectionStart; editable.value = editable.value.toUpperCase(); editable.setSelectionRange(at, at); });
 }
 
-// The script's own rewrite, on request (measurement D): POST /rewrite on the
-// server sets a flag this poll reads.
-async function pollRewrite() {
+// The page's own edits, on request: POST /act on the server queues one,
+// this poll applies it. "rewrite" sets the value to itself (measurement D).
+function setText(text) {
+  if (editable.tagName === 'DIV') editable.textContent = text; else editable.value = text;
+}
+function caret(offset) {
+  if (editable.tagName === 'DIV') {
+    const node = editable.firstChild || editable;
+    const range = document.createRange();
+    range.setStart(node, Math.min(offset, node.length || 0));
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } else {
+    editable.setSelectionRange(offset, offset);
+  }
+}
+function currentText() { return editable.tagName === 'DIV' ? editable.textContent : editable.value; }
+async function pollActions() {
   try {
-    const response = await fetch('/rewrite?page=' + which);
-    const text = await response.text();
-    if (text) {
-      if (editable.tagName === 'DIV') editable.textContent = editable.textContent; else editable.value = editable.value;
-      send({ event: 'scriptRewrite' });
+    const response = await fetch('/act?page=' + which);
+    const body = await response.text();
+    if (body) {
+      const action = JSON.parse(body);
+      if (action.do === 'rewrite') setText(currentText());
+      if (action.do === 'reset') { setText(action.text); editable.focus(); caret(action.cursor ?? action.text.length); }
+      if (action.do === 'caretStart') caret(0);
+      if (action.do === 'clear') setText('');
+      if (action.do === 'append') setText(currentText() + action.text);
+      send({ event: 'act', do: action.do });
     }
   } catch (e) {}
 }
-setInterval(pollRewrite, 250);
+setInterval(pollActions, 100);
 setInterval(() => record(null), 50);
 send({ event: 'loaded', text: initial, cursor, hasQuill: !!window.Quill });
 </script>

@@ -2,7 +2,8 @@
 """Draft probe suite: what a VoiceiQ keyboard can know about a host field.
 
     probe.py setup                 new Simulator, apps installed, keyboard on
-    probe.py suite HOST [GROUPS]   runs scenario groups (default A E F G)
+    probe.py suite HOST [GROUPS]   runs scenario groups (default A E F G;
+                                   SYNC S P H from swap.py)
     probe.py raw HOST FILE.json    runs one probe command, prints its log
     probe.py dump HOST             the proxy's class, methods and ivars
     probe.py teardown              shuts the Simulator down and deletes it
@@ -206,6 +207,50 @@ class Host:
                     continue
         return wait_attached(self.opened)
 
+    def history(self, since):
+        """Every ground-truth entry from `since` on (zoo, zooweb and safari)."""
+        return [e for e in (self.truth(None) or []) if e["_at"] >= since]
+
+    def act(self, what, **fields):
+        """The host's own edit to its field: rewrite (page fields), reset
+        (text, cursor), caretStart, clear, append (text)."""
+        body = json.dumps(dict(fields, do=what)).encode()
+        if self.kind == "zoo":
+            path = os.path.join(os.path.dirname(zoo_log()), "act.json")
+            with open(path + ".tmp", "wb") as handle:
+                handle.write(body)
+            os.replace(path + ".tmp", path)
+        elif self.kind in ("zooweb", "safari"):
+            urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{PORT}/act?page={self.field}", data=body, method="POST"), timeout=2).read()
+        else:
+            raise RuntimeError(f"{self.kind} hosts take no scripted edits")
+
+    def reset(self, text, cursor):
+        """Puts `text` in the open field with the cursor at `cursor`, waits
+        until the field shows it, then syncs the keyboard's copy. A system app
+        is relaunched instead and the text typed again."""
+        if self.kind == "app":
+            self.open(text, cursor)
+            return True
+        sent = time.time()
+        self.act("reset", text=text, cursor=cursor)
+        deadline = sent + 8
+        while time.time() < deadline:
+            now = self.truth(time.time())
+            # A contenteditable's innerText drops a trailing space.
+            if (time.time() - sent > 0.3 and now and now["text"].rstrip() == text.rstrip()
+                    and (now.get("selected") or [None])[0] == cursor):
+                break
+            time.sleep(0.1)
+        else:
+            return False
+        time.sleep(0.3)
+        method = os.environ.get("DRAFT_PROBE_RESET_SYNC", "nudge")
+        if method != "none":
+            run([step(op("sync", text=method, label="reset"), then=200)])
+        return True
+
     def start_point(self):
         """A point just before the field's first character."""
         frame = field_frame()
@@ -225,6 +270,8 @@ class Host:
         page = "rn" if self.kind == "rn" else self.field
         entries = [e for e in read_jsonl(path, self.opened) if "text" in e and "event" not in e
                    and (self.kind == "zoo" or e.get("page") == page)]
+        if at is None:
+            return entries
         before = [e for e in entries if e["_at"] <= at]
         if not before:
             return None
@@ -333,13 +380,13 @@ def wait_attached(since, timeout=30):
 counter = [0]
 
 
-def run(steps, timeout=60):
+def run(steps, timeout=60, **extra):
     """Sends one command; returns its log entries and the callbacks during it."""
     counter[0] += 1
     folder = probe_dir()
     command_id = f"c{int(time.time() * 1000)}-{counter[0]}"
     sent = time.time()
-    body = {"id": command_id, "steps": steps}
+    body = dict(extra, id=command_id, steps=steps)
     if PRIVATE_PATHS:
         body["paths"] = PRIVATE_PATHS
     tmp = os.path.join(folder, "cmd.tmp")
@@ -470,8 +517,7 @@ def group_d(host):
     actions = [("tap at start", lambda: tap(*host.start_point())),
                ("hardware key Q", lambda: sh("axe", "type", "Q", "--udid", udid(), check=False))]
     if host.kind != "zoo":
-        actions.append(("script rewrite", lambda: urllib.request.urlopen(urllib.request.Request(
-            f"http://127.0.0.1:{PORT}/rewrite?page={host.field}", data=b"", method="POST"), timeout=2).read()))
+        actions.append(("script rewrite", lambda: host.act("rewrite")))
     for label, action in actions:
         host.open("Hi ", 3)
         acted = []
@@ -594,6 +640,8 @@ GROUPS = {"A": group_a, "D": group_d, "E": group_e, "F": group_f, "G": group_g}
 
 
 def suite(spec, groups):
+    import swap
+    GROUPS.update(swap.GROUPS)
     host = Host(spec)
     for name in groups:
         print(f"## {name} in {spec}")

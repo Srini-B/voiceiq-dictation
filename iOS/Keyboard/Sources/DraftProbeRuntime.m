@@ -24,14 +24,31 @@ static NSString *VIQScalar(const char *type, const void *bytes) {
     return [NSString stringWithFormat:@"<%s>", type];
 }
 
-BOOL VIQProbeHook(Class cls, NSString *selectorName, void (^handler)(NSString *argument)) {
+/// The document state an `_UIInputViewControllerState` carries, as strings.
+static NSDictionary *VIQStateFields(id state) {
+    NSMutableDictionary *fields = [NSMutableDictionary dictionary];
+    @try {
+        id document = [state valueForKey:@"documentState"];
+        for (NSString *key in @[@"contextBeforeInput", @"contextAfterInput", @"markedText", @"selectedText"]) {
+            id value = [document valueForKey:key];
+            if ([value isKindOfClass:[NSString class]]) fields[key] = value;
+        }
+        id identifier = [state valueForKey:@"documentIdentifier"];
+        if ([identifier isKindOfClass:[NSUUID class]]) fields[@"documentIdentifier"] = [identifier UUIDString];
+    } @catch (NSException *exception) {
+        fields[@"exception"] = exception.reason ?: exception.name;
+    }
+    return fields;
+}
+
+BOOL VIQProbeHook(Class cls, NSString *selectorName, void (^handler)(NSString *argument, NSDictionary *fields)) {
     SEL selector = NSSelectorFromString(selectorName);
     Method method = class_getInstanceMethod(cls, selector);
     if (!method) return NO;
     typedef void (*Original)(id, SEL, id);
     Original original = (Original)method_getImplementation(method);
     IMP replacement = imp_implementationWithBlock(^(id receiver, id argument) {
-        handler([argument description] ?: @"nil");
+        handler([argument description] ?: @"nil", VIQStateFields(argument));
         original(receiver, selector, argument);
     });
     method_setImplementation(method, replacement);

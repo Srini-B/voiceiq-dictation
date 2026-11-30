@@ -28,9 +28,11 @@ NSString *_Nullable VIQProbeSetValue(id object, NSString *keyPath, id _Nullable 
 id _Nullable VIQProbePerform(id object, NSString *selector);
 
 /// Replaces `selector` (one object argument, no result) on `cls` with one
-/// that calls `handler` with the argument's description and then the
+/// that calls `handler` with the argument's description and the document
+/// state it carries (`contextBeforeInput`, `contextAfterInput`, `markedText`,
+/// `selectedText`, `documentIdentifier`; absent keys were nil), then the
 /// original. False when `cls` has no such method.
-BOOL VIQProbeHook(Class cls, NSString *selector, void (^handler)(NSString *argument));
+BOOL VIQProbeHook(Class cls, NSString *selector, void (^handler)(NSString *argument, NSDictionary<NSString *, NSString *> *fields));
 
 /// Logs every call of the proxy's writes (`insertText:`, `deleteBackward`,
 /// `setMarkedText:selectedRange:`, `unmarkText`, `adjustTextPositionByCharacterOffset:`)
