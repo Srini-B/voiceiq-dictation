@@ -21,6 +21,7 @@ import concurrent.futures
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from writer import call
@@ -53,7 +54,14 @@ def run(case: dict, model: str, promptdump: str) -> dict:
                "screenText": ["\n".join([case["window"]] + case["lines"])] + ["\n".join(o) for o in case.get("others", [])],
                "transcript": case["transcript"]}
     prompt = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True).stdout.decode()
-    raw, seconds, usage = call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
+    for attempt in range(6):
+        try:
+            raw, seconds, usage = call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
+            break
+        except RuntimeError as error:  # the gateway's per-minute limit, after writer.call's own retries
+            if attempt == 5 or "429" not in str(error):
+                raise
+            time.sleep(20)
     post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
     written = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
     return {"id": case["id"], "raw": raw, "written": written, "echo_raw": echoed(case, raw),
