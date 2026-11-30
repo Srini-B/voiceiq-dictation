@@ -180,8 +180,12 @@ struct HistoryDetail: View {
     private var detailRows: [DetailRow] {
         var rows: [DetailRow] = []
         if let origin = record.origin { rows.append(DetailRow(label: "Dictated on", value: origin)) }
-        // The field has the transcript as heard; Copy above has the written text.
-        if let kept = record.keptDraft { rows.append(DetailRow(label: "Kept as heard", value: kept.reason, wraps: true)) }
+        // The field has the transcript as heard, or may hold neither text
+        // (no transcript recorded); Copy above has the written text.
+        if let kept = record.keptDraft {
+            rows.append(DetailRow(label: kept.heard == nil ? "Couldn't see the text land" : "Kept as heard",
+                                  value: kept.reason, wraps: true))
+        }
         if let pipeline = record.pipelineSeconds {
             rows.append(DetailRow(label: "Pipeline", value: String(format: "%.2fs", pipeline)))
         }

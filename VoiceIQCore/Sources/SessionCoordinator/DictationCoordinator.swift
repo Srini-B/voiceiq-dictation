@@ -665,12 +665,12 @@ public final class DictationCoordinator: ObservableObject {
         case .shown, .pending:
             if await draft?.draft.replace(with: outcome.inserted) != true {
                 draftNotice = Self.keptDraftNotice
-                kept = KeptDraft(reason: draft?.draft.keptReason ?? "the swap didn't happen", heard: draft?.heard)
+                kept = draft?.kept(otherwise: "the swap didn't happen")
             }
             insertionOutcome = .inserted
         case .lost:
             draftNotice = Self.keptDraftNotice
-            kept = KeptDraft(reason: draft?.draft.keptReason ?? "the draft couldn't be found again", heard: draft?.heard)
+            kept = draft?.kept(otherwise: "the draft couldn't be found again")
             insertionOutcome = .inserted
         case .unseen:
             draftNotice = Self.unseenDraftNotice

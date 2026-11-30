@@ -260,9 +260,12 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
 
    Whenever a draft stays as heard (the field changed, the keyboard moved
    or was dismissed, a key was typed, Start was tapped, or no written text
-   came within 60 s), the strip says so for 4 s: "Kept as heard. Paste
-   last has it written" once the written text has come, "Kept as heard.
-   It's in History" before. The keyboard lists the draft with the reason
+   came within 60 s), the keyboard's notice line says so: "Kept as heard.
+   Paste last has it written" once the written text has come, "Kept as
+   heard. It's in History" before. The note lasts 4 s, and the recording
+   strip covers the notice line while a dictation records or is written,
+   so a draft kept by Start shows only what is left of the 4 s after
+   that dictation (often nothing); History still records it. The keyboard lists the draft with the reason
    in `SharedStore.keptDrafts` (writer: keyboard, pinged with
    `DarwinNotifier.Name.keptDraft`); the app, which remembers which
    dictation offered each draft in this process, marks that dictation's

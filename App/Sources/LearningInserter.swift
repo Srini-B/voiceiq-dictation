@@ -59,6 +59,7 @@ private final class LearningDraft: TextDraft {
     }
 
     var keptReason: String? { draft.keptReason }
+    var keptDraftInField: Bool { draft.keptDraftInField }
 
     func stopShowing() { draft.stopShowing() }
 

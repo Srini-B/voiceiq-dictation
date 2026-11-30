@@ -34,15 +34,19 @@ the transcript stayed in the field, but nothing recorded it afterwards:
   changes neither, so it is not uploaded again, and older builds ignore
   the column.
 
-## Verified
+## Tests added (not yet run)
 
 VoiceIQCore tests in `DraftInsertTests` and `HistoryStoreTests`: a refused
 swap saves a row marked kept with the reason; an unseen paste saves
 "kept" with no transcript claimed in the field; a later iPhone report marks
 a saved row and its meta.json while keeping its iCloud state; a meta.json
-from an older build still reads. No Swift toolchain on the Linux orb, so
-CI compiles and runs these. The keyboard note and the iPhone report were
-not run on a device or in the Simulator.
+from an older build still reads. After the first review: a `.lost` draft
+is saved as kept with its reason; a swap after which the field changed
+otherwise records no transcript as left in the field ("Couldn't see the
+text land" in History); and a mark an iPhone keyboard reports while the
+job runs survives the job's last save. The orb has no Swift toolchain, so
+CI is the first to compile and run these. The keyboard note and the
+iPhone report were not run on a device or in the Simulator.
 
 ## Not covered
 

@@ -78,6 +78,13 @@ final class DraftStage {
         }.value
     }
 
+    /// What History records when the swap didn't happen: the draft's own
+    /// reason, or `reason`, and the transcript only while it is known to be
+    /// in the field.
+    func kept(otherwise reason: String) -> KeptDraft {
+        KeptDraft(reason: draft.keptReason ?? reason, heard: draft.keptDraftInField ? heard : nil)
+    }
+
     func end() {
         ended = true
         draft.end()

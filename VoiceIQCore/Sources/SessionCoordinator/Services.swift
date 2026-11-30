@@ -174,6 +174,10 @@ public protocol TextDraft: AnyObject {
     /// that returned false or a `show` that returned `.lost`. Nil when the
     /// draft doesn't say.
     var keptReason: String? { get }
+    /// False when the field no longer holds the transcript as heard after
+    /// all (a swap that changed it otherwise, a draft never seen): History
+    /// then doesn't say the transcript is there.
+    var keptDraftInField: Bool { get }
     /// Ends the draft: the spinner and the marks go, the text stays.
     /// `replace(with: "")` first takes it out instead.
     func end()
@@ -184,6 +188,7 @@ public protocol TextDraft: AnyObject {
 
 public extension TextDraft {
     var keptReason: String? { nil }
+    var keptDraftInField: Bool { true }
 }
 
 public enum DraftShown: Equatable, Sendable {

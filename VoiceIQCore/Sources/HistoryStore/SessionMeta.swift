@@ -96,7 +96,9 @@ public struct KeptDraft: Codable, Equatable, Sendable {
     /// Why, in a few words: "you were typing", "the field lost focus".
     public var reason: String
     /// The text left in the field: the transcript as heard. Nil when the
-    /// field may hold nothing (a paste it never showed).
+    /// field may not hold it (a paste it never showed, a draft never seen,
+    /// a swap that changed the field otherwise); History then says
+    /// "Couldn't see the text land" instead of "Kept as heard".
     public var heard: String?
 
     public init(reason: String, heard: String?) {

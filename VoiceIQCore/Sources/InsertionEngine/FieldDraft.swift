@@ -55,6 +55,9 @@ public final class FieldDraft: TextDraft {
     private var field: DraftField?
     /// Why the draft stayed (`TextDraft.keptReason`).
     public private(set) var keptReason: String?
+    /// False once the field may hold something other than the transcript
+    /// (`TextDraft.keptDraftInField`).
+    public private(set) var keptDraftInField = true
     /// The text this dictation left in the field, once shown.
     private var landed: String?
     /// The selected text the draft went in over, put back if the draft is
@@ -189,7 +192,7 @@ public final class FieldDraft: TextDraft {
                     Self.noDraftApps.insert(app)
                 }
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
-                keptReason = "the field misread the draft"
+                keptReason = "the draft couldn't be followed in the field"
                 return .lost
             }
             // Nothing showed. Let the paste's own read-back finish (quiet for
@@ -213,6 +216,7 @@ public final class FieldDraft: TextDraft {
             }
             Log.insertion.info("draft: not seen in the field in time — the written text is in Paste last")
             keptReason = "the draft didn't show in time"
+            keptDraftInField = false
             return .lost
         }
         guard !ended else {
@@ -313,7 +317,8 @@ public final class FieldDraft: TextDraft {
             field.ledger.observe(now.value)
             landed = nil
             Log.insertion.info("draft: the field changed otherwise after the write — left as it is")
-            keptReason = "the field changed during the swap"
+            keptReason = "the field changed as the written text went in"
+            keptDraftInField = false
             return false
         }
         // The draft is selected and written only while its field is the
@@ -342,9 +347,13 @@ public final class FieldDraft: TextDraft {
             await restoreIfStillSelected()
             // Focused and unchanged, the field itself refused the selection.
             if Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
-               PasteCheck.reading(of: element)?.value == reading.value { refusedByApp() }
+               PasteCheck.reading(of: element)?.value == reading.value {
+                refusedByApp()
+                keptReason = "the field refused the selection"
+            } else {
+                keptReason = "the field changed before the swap"
+            }
             Log.insertion.info("draft: the field didn't take the selection — kept as it was")
-            keptReason = "the field refused the selection"
             return false
         }
         if !usesPasteOnly,
@@ -374,7 +383,7 @@ public final class FieldDraft: TextDraft {
               Self.selectedText(of: element).map({ $0 == span.text }) ?? true else {
             await restoreIfStillSelected()
             Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
-            keptReason = "the field lost focus or the selection moved"
+            keptReason = SecureInput.isActive ? "secure input was on" : "the field lost focus or changed before the swap"
             return false
         }
         guard await inserter.paste(written) else {
