@@ -328,8 +328,7 @@ The second review found four faults in those fixes:
   or more was asked for at every tick and never read, because the title
   had changed again by the screenshot. That included the window dictated
   into. A title that differs from a known one only in a few digits or
-  symbols (a spinner's frame, an unread count) is now that title, and
-  one read after such a change checks that the page is the same. This
+  symbols (a spinner's frame, an unread count) is now that title. This
   replaces the rule that left such a window alone after one read.
 - **A tab passed through.** Half a second counted from when the window
   came to the front, so the next tab was read at once. It counts from
@@ -372,11 +371,20 @@ The second review found four faults in those fixes:
   that window does not show. The window itself under a title that changed
   in words, with text that changed too, is taken for such a tab.
 - Two pages of one window whose titles differ only in a few digits
-  ("Notes 2026-11-29", "Notes 2026-11-22") are told apart by one read,
-  half a second after the title changes. Once such a read has shown the
-  same page (an unread count went up), a later change of that kind is not
-  followed until another window has been in front, and a second page
-  turned to in the last second before key-up is not waited for.
+  ("Invoice 77231", "Invoice 77232") share a page and its place in the
+  prompt. When the window dictated into is one of them ("Notes
+  2026-11-29" dictated into, "Notes 2026-11-22" looked at), the other is
+  not read: a lookup is read again half a second after such a title
+  change, the window dictated into is not. A rule that read the window
+  dictated into too was tried and taken out. A window dictated into whose
+  title ticks ("agent — 12s") and whose text streams then became a
+  looked-at window of itself once the speaker had been to another window
+  and come back: on a clock model it was read 22 times in 60 s and a
+  121-line second page of it was kept, against 4 reads and no second
+  page without the rule.
+- A title bar read as a line ("Untitled — Edited") leaves a one-line page
+  for that window and puts it on a lookup's re-read schedule: 7 reads in
+  40 s on the clock model.
 - A page of one window turned to for under half a second can be read
   when its title differs from the last one only in digits and a repeat
   read of that window is due.
