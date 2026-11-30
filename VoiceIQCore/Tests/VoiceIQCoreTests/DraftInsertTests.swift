@@ -153,15 +153,18 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(meta.keptDraft, KeptDraft(reason: "you were typing", heard: "raw words"))
     }
 
-    /// A swap that changed the field otherwise left neither text for sure:
-    /// History doesn't say the transcript is there.
+    /// A swap that changed the field otherwise, or a draft edited or
+    /// deleted before it, left neither text for sure: History doesn't say
+    /// the transcript is there, and neither does the pill, ahead of the
+    /// writer's own note.
     func testASwapThatChangedTheFieldDoesNotClaimTheTranscript() async throws {
         let draft = FakeDraft(shows: .shown, replaces: false)
-        draft.keptReason = "the field changed as the written text went in"
+        draft.keptReason = "the draft was edited or deleted before the swap"
         draft.keptDraftInField = false
-        _ = await dictate(into: DraftingInserter(draft: draft))
+        let c = await dictate(into: DraftingInserter(draft: draft), notice: "Inserted as heard: offline")
         XCTAssertEqual(try XCTUnwrap(savedMeta()).keptDraft,
-                       KeptDraft(reason: "the field changed as the written text went in", heard: nil))
+                       KeptDraft(reason: "the draft was edited or deleted before the swap", heard: nil))
+        XCTAssertEqual(c.insertedNotice, DictationCoordinator.unseenDraftNotice)
     }
 
     /// An iPhone keyboard can report its draft kept while the job still

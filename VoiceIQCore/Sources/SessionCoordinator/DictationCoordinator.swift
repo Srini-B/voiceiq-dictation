@@ -664,22 +664,24 @@ public final class DictationCoordinator: ObservableObject {
         switch shown {
         case .shown, .pending:
             if await draft?.draft.replace(with: outcome.inserted) != true {
-                draftNotice = Self.keptDraftNotice
                 kept = draft?.kept(otherwise: "the swap didn't happen")
             }
             insertionOutcome = .inserted
         case .lost:
-            draftNotice = Self.keptDraftNotice
             kept = draft?.kept(otherwise: "the draft couldn't be found again")
             insertionOutcome = .inserted
         case .unseen:
-            draftNotice = Self.unseenDraftNotice
-            draftNoticeFirst = true
             kept = KeptDraft(reason: "the field never showed the paste", heard: nil)
             insertionOutcome = .inserted
         case .notInserted:
             draft?.end()
             insertionOutcome = await insertion.insert(outcome.inserted, context: job.context)
+        }
+        if let kept {
+            // As History words it: the transcript is in the field only while
+            // `heard` says so; otherwise neither text may be there.
+            draftNotice = kept.heard == nil ? Self.unseenDraftNotice : Self.keptDraftNotice
+            draftNoticeFirst = kept.heard == nil
         }
         if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
         let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice

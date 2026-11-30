@@ -259,7 +259,8 @@ public final class FieldDraft: TextDraft {
         }
         guard let reading = field.sync(), let span = field.ledger.draft(id) else {
             Log.insertion.info("draft: edited or gone — kept as it was")
-            keptReason = "the draft was edited or gone"
+            keptReason = "the draft was edited or deleted before the swap"
+            keptDraftInField = false
             return false
         }
         // An empty text takes the draft out (`DraftStage.withdraw`): the

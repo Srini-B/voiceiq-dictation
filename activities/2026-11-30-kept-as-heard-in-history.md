@@ -34,7 +34,7 @@ the transcript stayed in the field, but nothing recorded it afterwards:
   changes neither, so it is not uploaded again, and older builds ignore
   the column.
 
-## Tests added (not yet run)
+## Verified
 
 VoiceIQCore tests in `DraftInsertTests` and `HistoryStoreTests`: a refused
 swap saves a row marked kept with the reason; an unseen paste saves
@@ -44,9 +44,19 @@ from an older build still reads. After the first review: a `.lost` draft
 is saved as kept with its reason; a swap after which the field changed
 otherwise records no transcript as left in the field ("Couldn't see the
 text land" in History); and a mark an iPhone keyboard reports while the
-job runs survives the job's last save. The orb has no Swift toolchain, so
-CI is the first to compile and run these. The keyboard note and the
-iPhone report were not run on a device or in the Simulator.
+job runs survives the job's last save.
+
+At fcbb71e on the Mac mini: `swift test --package-path VoiceIQCore` ran
+417 tests with 0 failures, and the unsigned Mac and iOS builds passed. A
+Simulator pass in Messages passed both cases: a key typed over the draft
+while the writer ran (the strip said so and the History row was marked
+kept), and a swap that landed (the row stayed unmarked). Not yet run on a
+real iPhone.
+
+The next commit (second review) makes a draft edited or deleted before the
+swap record no transcript, and makes the pill say "Couldn't see the text
+land" whenever History does; its test extends the changed-field case. It
+was not part of the Mac mini run above.
 
 ## Not covered
 
