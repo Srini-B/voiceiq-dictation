@@ -8,4 +8,6 @@
 
 **Fix:** `DraftSpan.held(in:)` reads a span as the field holds it, matching a space and U+00A0. The ledger records the draft as held, so the swap still replaces exactly its span; the swap's own read-back, its "nothing to write" check and the ⌘V selected-text check use the same match, since the written text's pasted space reads back as U+00A0 too (Fable 5.2 review). A debug line logs the inserted length and how much the field grew when a draft is misread.
 
-**Verification:** swift test and a signed, notarized build in test mode on the Mac mini; Gmail in Chrome dictations 1 and 2 after launch, and TextEdit. Results: see PR #223.
+**Verification (Mac mini, 91ae7a9, signed and notarized, test mode):** swift test passed (414 tests, 0 failures). In Gmail in Chrome, dictations 1 and 2 after a fresh launch swapped to the written text with "Hi Priya,", with an empty body, and above a signature; TextEdit still swaps by Accessibility.
+
+**Left open:** "Hi Priya," then Return, then dictate. Gmail reports the caret before the line break (9) while it sits after it (10), so the draft stays as heard, as on main. That is a caret-offset problem, separate from this read-back fix.
