@@ -186,11 +186,19 @@ public enum ValidationGate {
     /// ("Kalivani", "five" for "5"). The writer also adds the small words
     /// speech leaves out ("Invoice due Friday" is "The invoice is due
     /// Friday."), so a line whose longer words are all there was said too.
+    /// A number the line has in digits may be heard as many words ("$125.50"
+    /// as "one hundred twenty five dollars and fifty cents"), so it is not
+    /// looked for, and the transcript's number words do not count against
+    /// the reach of the line's other words.
     private static func said(_ line: [String], in transcript: String) -> Bool {
         if spoken(line, in: transcript) { return true }
+        let reach = line.count + 2
+        let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
+        let numbered = !unnumbered.isEmpty && unnumbered.count < line.count
+        let line = numbered ? unnumbered : line
         let long = line.filter { $0.count >= 4 }
         return sentences(in: transcript).contains { sentence in
-            let heard = words(String(sentence)).prefix(line.count + 2)
+            let heard = words(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
             return found(line, in: heard) >= line.count - (line.count < 4 ? 0 : 1)
                 || long.count >= 2 && found(long, in: heard) == long.count
         }
@@ -247,6 +255,9 @@ public enum ValidationGate {
         }
         return total
     }
+
+    private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "point"])
+        .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
 
     private static let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
 

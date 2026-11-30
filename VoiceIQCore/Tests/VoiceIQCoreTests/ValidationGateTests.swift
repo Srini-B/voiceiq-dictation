@@ -80,6 +80,12 @@ final class ValidationGateTests: XCTestCase {
         ] {
             XCTAssertEqual(ValidationGate.droppingEcho(text, before: notes, transcript: transcript), text)
         }
+        XCTAssertEqual(ValidationGate.droppingEcho("The total is $125.50 today. Please call me.", before: "The total is $125.50 today.\nNext: ",
+                                                   transcript: "The total is one hundred twenty five dollars and fifty cents today. Please call me."),
+                       "The total is $125.50 today. Please call me.", "an amount the writer put in digits was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("The total is $125.50 today. Please call me.", before: "The total is $125.50 today.\nNext: ",
+                                                   transcript: "Please call me."),
+                       "Please call me.", "a line with an amount that nobody said is still the field's")
         XCTAssertEqual(ValidationGate.droppingEcho("Ask Kalaivani for the invoice. Quick update.", before: notes, transcript: "quick update"),
                        "Quick update.", "a line nobody said is still the field's")
 
