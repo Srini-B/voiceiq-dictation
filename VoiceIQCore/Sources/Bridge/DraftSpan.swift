@@ -19,6 +19,25 @@ public struct DraftSpan: Equatable, Sendable {
         replacing(in: value, with: "") != nil
     }
 
+    /// The draft's text as `value` holds it at its location. A field may
+    /// read a pasted space back as a no-break space (Gmail in Chrome does),
+    /// so a space and U+00A0 match each other; every other unit must be the
+    /// same. Nil when the draft is not there.
+    public func held(in value: String) -> String? {
+        let units = Array(value.utf16)
+        guard location >= 0, end <= units.count else { return nil }
+        let found = units[location..<end]
+        guard Self.matches(found, text.utf16) else { return nil }
+        return String(decoding: found, as: UTF16.self)
+    }
+
+    /// Whether two texts are the same but for a space read back as U+00A0.
+    public static func matches<A: Collection, B: Collection>(_ a: A, _ b: B) -> Bool
+        where A.Element == UTF16.CodeUnit, B.Element == UTF16.CodeUnit {
+        func isSpace(_ unit: UTF16.CodeUnit) -> Bool { unit == 0x20 || unit == 0xA0 }
+        return a.count == b.count && zip(a, b).allSatisfy { $0 == $1 || (isSpace($0) && isSpace($1)) }
+    }
+
     /// `value` with the draft replaced by `replacement`. Nil when the draft
     /// does not fit `value` at its location.
     public func replacing(in value: String, with replacement: String) -> String? {
@@ -117,17 +136,12 @@ public struct DraftLedger: Equatable, Sendable {
 
     /// This dictation put `text` in at `location`, over `selected` units,
     /// and the field now reads `new`. The draft is recorded only when that
-    /// is exactly the change; otherwise the change is read as someone else's
-    /// and nil is returned. A field may read a pasted space back as a
-    /// no-break space (Gmail in Chrome does): the draft is then the text as
-    /// the field holds it, so the swap writes over exactly that.
+    /// is exactly the change, as the field holds it (`DraftSpan.held`);
+    /// otherwise the change is read as someone else's and nil is returned.
     public mutating func add(_ id: UUID, text: String, at location: Int, over selected: Int,
                              landedIn new: String) -> DraftSpan? {
-        let end = location + text.utf16.count
         guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + selected,
-              new.utf16.count >= end,
-              case let landed = Self.slice(new, location, text.utf16.count),
-              landed.utf16.elementsEqual(text.utf16, by: { $0 == $1 || (Self.isSpace($0) && Self.isSpace($1)) }),
+              let landed = DraftSpan(location: location, text: text).held(in: new),
               DraftSpan(location: location, text: Self.slice(value, location, selected)).replacing(in: value, with: landed) == new
         else {
             observe(new)
@@ -137,11 +151,6 @@ public struct DraftLedger: Equatable, Sendable {
         let added = DraftSpan(location: location, text: landed)
         drafts[id] = added
         return added
-    }
-
-    /// A space or a no-break space (U+00A0).
-    private static func isSpace(_ unit: UTF16.CodeUnit) -> Bool {
-        unit == 0x20 || unit == 0xA0
     }
 
     /// This dictation's draft became `written` and the field now reads

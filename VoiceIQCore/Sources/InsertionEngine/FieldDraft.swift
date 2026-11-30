@@ -258,7 +258,9 @@ public final class FieldDraft: TextDraft {
         var around = span.surrounding(in: reading.value)
         around?.kind = AXInserter.fieldKind(of: element, context: context)
         let written = withdrawing ? replaced : around?.fitted(text) ?? LineStart.dropped(from: text)
-        guard written != span.text else { return true }
+        // The same text but for a space the field reads back as U+00A0: a
+        // paste of it would change nothing.
+        guard !DraftSpan.matches(written.utf16, span.text.utf16) else { return true }
         // A field written only by ⌘V can't take the draft out: a Delete
         // posted over it would also delete a key the user typed meanwhile.
         if written.isEmpty, usesPasteOnly {
@@ -280,20 +282,22 @@ public final class FieldDraft: TextDraft {
             // The written text, followed by what followed the draft: a key
             // typed over a draft the written text begins, or a host that
             // inserted beside it, reads otherwise.
+            // Read as the field holds them: its space may come back as U+00A0.
             let end = written.utf16.count + span.location
+            let held = written.isEmpty ? "" : DraftSpan(location: span.location, text: written).held(in: now.value)
             let placed = written.isEmpty ? now.value == expected
-                : DraftSpan(location: span.location, text: written).isIntact(in: now.value)
+                : held != nil
                     && (following.isEmpty ? now.value.utf16.count == end
-                                          : DraftSpan(location: end, text: following).isIntact(in: now.value))
-            if placed {
-                field.ledger.replace(id, with: written, landedIn: now.value)
-                landed = written
+                                          : DraftSpan(location: end, text: following).held(in: now.value) != nil)
+            if placed, let held {
+                field.ledger.replace(id, with: held, landedIn: now.value)
+                landed = held
                 // Only over what the write left (a caret after the written
                 // text, or the written text selected): a caret the user moved
                 // since then stays where they put it.
                 let leftByWrite = (now.caret == end && now.selectionLength == 0)
                     || (now.caret == span.location && now.selectionLength == written.utf16.count)
-                if now.value == expected, leftByWrite {
+                if now.value == span.replacing(in: reading.value, with: held), leftByWrite {
                     _ = await select(selection.location, selection.length)
                 }
                 await ScrollToCaret.ensureVisible(element, context: context)
@@ -357,7 +361,7 @@ public final class FieldDraft: TextDraft {
         guard !SecureInput.isActive, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let selected = PasteCheck.reading(of: element), selected.value == reading.value,
               selected.caret == span.location, selected.selectionLength == span.length,
-              Self.selectedText(of: element).map({ $0 == span.text }) ?? true else {
+              Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
             await restoreIfStillSelected()
             Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
             return false
