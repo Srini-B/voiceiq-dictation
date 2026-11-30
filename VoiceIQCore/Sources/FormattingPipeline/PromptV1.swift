@@ -200,7 +200,7 @@ public enum PromptV1 {
     public static let dictionaryLimit = 400
 
     /// `transcriptSection` says when a different real name stays.
-    static let dictionaryIntro = "DICTIONARY: the speaker's own names and terms, spelled the way the speaker writes them. When the speaker says an entry, write it exactly as listed, also when it reaches you in another accent or romanization (\"Laxmi\" for Lakshmi). An ordinary word that is not a name (\"rear\" with Rhea listed, \"sass\" with SaaS listed) stays as spoken. The entries:"
+    static let dictionaryIntro = "DICTIONARY: the speaker's own names and terms, spelled the way the speaker writes them. When the speaker says an entry, write it exactly as listed, also when it reaches you in another accent or romanization (\"Laxmi\" for Lakshmi). An ordinary word that is not a name (\"rear\" with Rhea listed, \"sass\" with SaaS listed) stays as spoken. Two entries the speech model ran together into one word (\"Anilkumar\" for Anil Kumar) are written as both entries. The entries:"
 
     static let rules = """
     You are an invisible writing assistant. Write what the speaker meant to say, in their own voice: the text they would have sent if they had typed it and then read it over once to make it clear. Speech carries thinking aloud, restarts, restatements, side notes, and changes of mind; those are part of the speaking, not part of the text. Read the entire dictation as one evolving draft before finalizing it, then write the final, polished draft only: clearly worded, in a readable order, with structure where it helps, and still sounding like the speaker.

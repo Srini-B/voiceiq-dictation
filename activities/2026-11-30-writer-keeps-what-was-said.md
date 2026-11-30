@@ -9,6 +9,7 @@
 - Instructions about text the speaker can see ("delete item 3", "item 4 should say …") are written as spoken, never carried out.
 - Screen text and the field's text are never the text being written. Nothing is copied from them, and no screen surname is added.
 - The field decides only how the new text joins it, never which words it has. A spoken name is never turned into "he". A restart of the words the field ends with is written once.
+- When the speech model runs two Dictionary names together into one word, the writer writes both names. The light-edit rule had made it keep only one: a joined first name and surname lost the first name in 5 of 6 runs.
 - `DictionaryStore`: every term up to 400 (`PromptV1.dictionaryLimit`) goes to the writer.
 - `eval/dictation/fidelity.py` and `fidelity_cases.json`: synthetic look-alikes, scored per set: rewrite, keep, heldout, continuation, dictionary and control.
 

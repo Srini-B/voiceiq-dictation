@@ -12,8 +12,8 @@ lowers "rewrite": "rewrite", "keep", "continuation" and "dictionary"
 The Dictionary goes in as the app sends it: every term, the user's own
 words first, then auto-learned ones, newest first. --cap 100 sends what
 0.8.0 and main before the fix sent (the first 100 ranked terms). The
-auto-learned words carry the wording they were heard as; the "control"
-set says those wordings in real names and ordinary words, which must stay.
+"control" set says real names and ordinary words that sound like Dictionary
+terms, which must stay.
 
 Usage:
   fidelity.py LABEL [--rounds 3] [--model gpt-6-luna] [--sets keep rewrite] [--cap N]
