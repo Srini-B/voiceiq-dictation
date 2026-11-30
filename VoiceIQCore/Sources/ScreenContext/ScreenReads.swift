@@ -37,9 +37,10 @@ public struct FrontWindow: Hashable, Sendable {
 /// two windows keeps both. The target stays the target whatever is read
 /// first, and no other title is added to its page: a tab beside it can
 /// share most of its lines and still be where the speaker went to read.
-/// Such a tab holds only the lines the target's page does not show; its
-/// own window under another title ("Untitled — Edited") shows none, and is
-/// the target still.
+/// Such a tab holds only the lines the prompt does not send of the target's
+/// page (`PromptV1.screenTextLimit` from its top); its own window under
+/// another title ("Untitled — Edited") shows nothing the target has not
+/// shown, and is the target still.
 public struct ScreenReads: Sendable {
     /// A window is read once it has been in front this long.
     public static let settle: TimeInterval = 0.5
@@ -203,16 +204,20 @@ public struct ScreenReads: Sendable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !lines.isEmpty else { return .nothing }
 
-        // Another title of the target's window holds what the target's page
-        // does not show: the rest is the target's, and is sent with it. When
-        // that is nothing, it is the target under a new title.
+        // Another title of the target's window that shows nothing the
+        // target's page has not shown is the target under a new title.
         let besideTarget = holdsTarget && window.id == pages[0].window.id && window != pages[0].window
-        let own = besideTarget ? lines.filter { !pages[0].seen.contains($0) } : lines
-        guard !own.isEmpty else {
+        if besideTarget, lines.allSatisfy(pages[0].seen.contains) {
             pages[0].window = window
             target = window
             return .same
         }
+        // Otherwise it holds what the target does not send: the lines the
+        // prompt keeps of the target alone are the target's, the rest may be
+        // what the speaker went there to read.
+        var used = 0
+        let sent = besideTarget ? Set(pages[0].lines.prefix { used += $0.count + 1; return used <= PromptV1.screenTextLimit }) : []
+        let own = lines.filter { !sent.contains($0) }
 
         var index = pages.firstIndex { $0.window == window }
         // The target's own page is never another's, read first or late.

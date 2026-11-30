@@ -197,6 +197,17 @@ final class ScreenReadsTests: XCTestCase {
         let watched = watch([(0, chatA, sidebar + "\nIoana 10:42"), (2, chatB, sidebar + "\nKalaivani Sundaresan 10:44")], until: 4)
 
         XCTAssertEqual(watched.reads.texts, [sidebar + "\nIoana 10:42", "Kalaivani Sundaresan 10:44"])
+
+        // A line the prompt does not send of a long target is the tab's too.
+        let doc = FrontWindow(id: 1, title: "Q4 vendors - Sheets"), directory = FrontWindow(id: 1, title: "Team directory - Sheets")
+        for rows in [100, 250] {
+            let sheet = (1...rows).map { "row \($0) of the vendor sheet, with its amount, owner, due date and status" }
+            let reads = watch([(0, doc, (sheet + ["Kalaivani Sundaresan"]).joined(separator: "\n")),
+                               (3, directory, "Team directory\nKalaivani Sundaresan\nFinance"), (7, doc, "")], until: 12).reads
+            XCTAssertEqual(reads.texts.last, "Team directory\nKalaivani Sundaresan\nFinance", "\(rows) rows")
+            XCTAssertTrue(PromptV1.screenContext(reads.texts, spoken: "Ask Kalivani to send the invoice.")?.contains("Kalaivani Sundaresan") == true,
+                          "\(rows) rows")
+        }
     }
 
     func testTheWindowDictatedIntoUnderAnotherTitleIsNotALookup() {
