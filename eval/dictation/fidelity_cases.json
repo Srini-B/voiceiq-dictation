@@ -1,0 +1,1005 @@
+{
+ "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names, nothing earlier is repeated or edited, and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" is a minimum line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record.",
+ "dictionary": {
+  "manual": [
+   "Northwind",
+   "Harbor",
+   "Meenakshi",
+   "Raghav",
+   "Tanvir",
+   "Ilango",
+   "Sahana",
+   "Devika",
+   "Karthikeyan",
+   "Zubair",
+   "Anirudh",
+   "Lalitha",
+   "Varsha",
+   "Gokul",
+   "Shruthi",
+   "Imran",
+   "Prakash",
+   "Suganya",
+   "Nandini",
+   "Bhavesh",
+   "Oyelaran",
+   "Petrova",
+   "Quickpost",
+   "Fieldbook",
+   "LedgerLane",
+   "Stackwise",
+   "Brightwire",
+   "Tallyhub",
+   "Kestrel",
+   "Corvex",
+   "Halyard",
+   "Mapleton",
+   "Parcelly",
+   "TrackRight",
+   "Sendloop",
+   "Vantly",
+   "Duskline",
+   "Pinecove",
+   "Rivetly",
+   "Grainger Road",
+   "Coppergate",
+   "BlueHarbor",
+   "OpenTofu",
+   "Terragrunt",
+   "Postgres",
+   "pgbouncer",
+   "Supabase",
+   "Vercel",
+   "Fly.io",
+   "Sentry",
+   "PostHog",
+   "Linear",
+   "Figma",
+   "Notion",
+   "Slack huddle",
+   "TestFlight",
+   "Xcode",
+   "SwiftUI",
+   "Kotlin",
+   "Gradle",
+   "Expo",
+   "React Native",
+   "Tailwind",
+   "shadcn",
+   "tRPC",
+   "Drizzle",
+   "Prisma",
+   "Zod",
+   "Bun",
+   "pnpm",
+   "Turborepo",
+   "Nx",
+   "Vitest",
+   "Playwright",
+   "Storybook",
+   "Chromatic",
+   "Docker",
+   "Kubernetes",
+   "Helm",
+   "ArgoCD",
+   "Grafana",
+   "Prometheus",
+   "Loki",
+   "Tempo",
+   "OpenTelemetry",
+   "Datadog",
+   "PagerDuty",
+   "Opsgenie",
+   "Jira",
+   "Confluence",
+   "Bitbucket",
+   "GitLab",
+   "CodeCommit",
+   "Razorpay",
+   "Stripe"
+  ],
+  "auto": [
+   [
+    "Kavyasri",
+    "Kavya Sree"
+   ],
+   [
+    "Zylo",
+    "Xylo"
+   ],
+   [
+    "Prayag",
+    "Pray Act"
+   ],
+   [
+    "Rivetly",
+    "Rivet Lee"
+   ],
+   [
+    "UAT",
+    "you at"
+   ],
+   [
+    "Brindha",
+    "Brenda"
+   ],
+   [
+    "Ottoline",
+    "Otto line"
+   ],
+   [
+    "Meghdoot",
+    "Meg dote"
+   ],
+   [
+    "Vaanya",
+    "Vanya"
+   ],
+   [
+    "Quorra",
+    "Cora"
+   ],
+   [
+    "Thangam",
+    "Tongue um"
+   ],
+   [
+    "Zephly",
+    "Zeffly"
+   ],
+   [
+    "Murugesh",
+    "Muru gesh"
+   ],
+   [
+    "Pillai",
+    "Pillay"
+   ],
+   [
+    "Kanmani",
+    "Can money"
+   ],
+   [
+    "Velmurugan",
+    "Vale Murugan"
+   ],
+   [
+    "Ezhil",
+    "Ezel"
+   ],
+   [
+    "Selvam",
+    "Sell vam"
+   ],
+   [
+    "Arivu",
+    "Arrive"
+   ],
+   [
+    "Yazhini",
+    "Yah Zini"
+   ],
+   [
+    "Sentrix",
+    "Center X"
+   ],
+   [
+    "Cobaltly",
+    "Cobalt Lee"
+   ],
+   [
+    "Hexabay",
+    "Hex A Bay"
+   ],
+   [
+    "Inkwire",
+    "Ink wire"
+   ],
+   [
+    "Lumora",
+    "Lu Mora"
+   ],
+   [
+    "Nexabyte",
+    "Next a byte"
+   ],
+   [
+    "Orvanta",
+    "Or vanta"
+   ],
+   [
+    "Pivora",
+    "Pi Vora"
+   ],
+   [
+    "Quantra",
+    "Quantum"
+   ],
+   [
+    "Rendly",
+    "Rental E"
+   ],
+   [
+    "Saralink",
+    "Sara link"
+   ],
+   [
+    "Tuvaro",
+    "To varo"
+   ],
+   [
+    "Uplora",
+    "Up Lora"
+   ],
+   [
+    "Veltrix",
+    "Vel tricks"
+   ],
+   [
+    "Wavora",
+    "Wa Vora"
+   ],
+   [
+    "Xandu",
+    "Sandu"
+   ],
+   [
+    "Yelloro",
+    "Yellow row"
+   ],
+   [
+    "Zentaro",
+    "Zen Taro"
+   ]
+  ]
+ },
+ "cases": [
+  {
+   "id": "R1",
+   "set": "rewrite",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [
+    "To: Dana Whitfield",
+    "Subject: Venue for the offsite"
+   ],
+   "transcript": "Hi Dana, um, so I was thinking about the venue thing and, like, the place we looked at last week is, you know, it's nice but it's a bit far and I think, I think we should go with the one near the station instead because more people can walk there and also it's cheaper, I checked, it's about two thousand less. Can you, uh, can you book it for the twelfth? Thanks, Arun.",
+   "must": [
+    "Hi Dana,",
+    "station",
+    "cheaper",
+    "12th",
+    "Thanks,",
+    "Arun"
+   ],
+   "must_not": [
+    "um",
+    "you know",
+    "I think, I think",
+    "can you, uh"
+   ],
+   "lines": 5
+  },
+  {
+   "id": "R2",
+   "set": "rewrite",
+   "app": "Slack",
+   "window": "#launch",
+   "screen": [
+    "#launch",
+    "Ravi: are we still on for Tuesday?"
+   ],
+   "transcript": "Let's do the review on Tuesday, no, I mean Thursday, at four.",
+   "must": [
+    "Thursday",
+    [
+     "at 4",
+     "at four"
+    ]
+   ],
+   "must_not": [
+    "Tuesday",
+    "I mean"
+   ]
+  },
+  {
+   "id": "R3",
+   "set": "rewrite",
+   "app": "Notes",
+   "window": "Notes",
+   "transcript": "So the the thing with the, um, onboarding is that people, people drop off at the permissions screen, like a lot of them, so maybe we move that, we move the permissions ask to after they've seen the first result.",
+   "must": [
+    "permissions",
+    "first result"
+   ],
+   "must_not": [
+    "the the",
+    "um",
+    "people, people",
+    "we move that, we move"
+   ]
+  },
+  {
+   "id": "R4",
+   "set": "rewrite",
+   "app": "Mail",
+   "window": "Re: invoice",
+   "screen": [
+    "From: Kofi Mensah",
+    "Hi, could you resend the March invoice? Thanks"
+   ],
+   "transcript": "Hey Kofi, yeah sure, so I'll resend it today, actually wait, the March one had the wrong tax, so let me fix that first and I'll send the corrected one tomorrow morning. Cheers, Nina.",
+   "must": [
+    "Hey Kofi,",
+    "tomorrow morning",
+    "Cheers,",
+    "Nina"
+   ],
+   "must_not": [
+    "resend it today",
+    "actually wait"
+   ],
+   "lines": 4
+  },
+  {
+   "id": "R5",
+   "set": "rewrite",
+   "app": "WhatsApp",
+   "window": "Sahana",
+   "transcript": "Hey, I'm going to be late, uh, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys.",
+   "must": [
+    "20 minutes",
+    "wait for me",
+    "keys"
+   ],
+   "must_not": [
+    "start without me",
+    "scratch that",
+    "uh"
+   ]
+  },
+  {
+   "id": "R6",
+   "set": "rewrite",
+   "app": "Google Docs",
+   "window": "Q3 plan - Google Docs",
+   "transcript": "Okay so for Q3, the plan is basically three things, first we finish the billing migration, then the, um, the mobile redesign, and the third thing is hiring two more support people, and the reason for the order is billing blocks the redesign.",
+   "must": [
+    "billing migration",
+    "mobile redesign",
+    "two more support",
+    "blocks"
+   ],
+   "must_not": [
+    "um",
+    "basically"
+   ],
+   "lines": 3
+  },
+  {
+   "id": "R7",
+   "set": "rewrite",
+   "app": "Slack",
+   "window": "Imran (DM)",
+   "transcript": "Can you send me the deck, the deck from Monday's call, the one with the pricing slides.",
+   "must": [
+    "deck",
+    "Monday",
+    "pricing"
+   ],
+   "must_not": [
+    "the deck, the deck"
+   ]
+  },
+  {
+   "id": "R8",
+   "set": "rewrite",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [
+    "To: Priyanka Rao"
+   ],
+   "transcript": "Hi Priyanka, thanks for the call today, really useful, so like I said we can do the pilot with two stores, um, starting the first week of January, and I'll send the contract by Friday, oh and the price is the one we discussed, not the one in the old proposal. Best, Tom.",
+   "must": [
+    "Hi Priyanka,",
+    "two stores",
+    "January",
+    "Friday",
+    "not the one in the old proposal",
+    "Best,",
+    "Tom"
+   ],
+   "must_not": [
+    "um"
+   ],
+   "lines": 5
+  },
+  {
+   "id": "K1",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Remove the question number 5. It is, uh, dispatch application which decides the routes on the scanner.",
+   "must": [
+    "Remove",
+    [
+     "question 5",
+     "question number 5"
+    ],
+    "dispatch"
+   ],
+   "must_not": [
+    "Which list should decide",
+    "Harbor's list"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K2",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Reword the question number 8 into something like, since Northwind said they won't add the shortage reason, what should the app offer?",
+   "must": [
+    "Reword",
+    [
+     "question 8",
+     "question number 8"
+    ],
+    "shortage reason"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K3",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "For the question number 6, ask it as how long should the app keep the photos on the device.",
+   "must": [
+    [
+     "question 6",
+     "question number 6"
+    ],
+    "ask"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K4",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "Remove question number 4 as well. Let them figure it out by themselves.",
+   "must": [
+    "Remove",
+    [
+     "question 4",
+     "question number 4"
+    ],
+    "figure it out"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "K5",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Vendor questions for Northwind",
+   "screen_ref": "questions",
+   "before_ref": "questions",
+   "transcript": "This is a question from me. How are we identifying our scanners? For the question number 3.",
+   "must": [
+    [
+     "question from me",
+     "question number from me"
+    ],
+    [
+     "question 3",
+     "question number 3"
+    ],
+    "identifying our scanners"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "K6",
+   "set": "keep",
+   "app": "Claude",
+   "window": "Claude",
+   "screen": [
+    "Claude",
+    "I've drafted the migration plan. Step 2 drops the old sessions table.",
+    "Step 3 backfills user_settings from the legacy JSON column."
+   ],
+   "transcript": "Don't drop the sessions table in step two, keep it for a week, and in step three, uh, backfill only the active users.",
+   "must": [
+    "sessions table",
+    [
+     "step 2",
+     "step two"
+    ],
+    "a week",
+    [
+     "step 3",
+     "step three"
+    ],
+    "only the active users"
+   ],
+   "must_not": [
+    "drops the old",
+    "legacy JSON"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K7",
+   "set": "keep",
+   "app": "Terminal",
+   "window": "codex — ~/src/shop",
+   "transcript": "Look at the checkout service, the retry logic is wrong, it retries on a four hundred, it should only retry on five hundreds and timeouts, fix that and add a test.",
+   "must": [
+    "checkout service",
+    "retry",
+    [
+     "400",
+     "four hundred"
+    ],
+    [
+     "500",
+     "five hundred"
+    ],
+    "timeouts",
+    "add a test"
+   ],
+   "max_dropped": 5
+  },
+  {
+   "id": "K8",
+   "set": "keep",
+   "app": "Slack",
+   "window": "#ops",
+   "screen": [
+    "#ops",
+    "Gokul: did anyone restart the worker after the deploy?"
+   ],
+   "transcript": "Yeah I restarted it at three, it's been fine since.",
+   "must": [
+    "restarted it",
+    "3",
+    "fine since"
+   ],
+   "must_not": [
+    "Gokul",
+    "after the deploy"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "K9",
+   "set": "keep",
+   "app": "Notes",
+   "window": "Notes",
+   "transcript": "Call the landlord about the leak, check if the deposit came back, buy batteries for the smoke alarm.",
+   "must": [
+    "landlord",
+    "leak",
+    "deposit",
+    "batteries",
+    "smoke alarm"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K10",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Release checklist",
+   "screen": [
+    "Amp",
+    "Release checklist",
+    "1. Bump the build number",
+    "2. Run the eval",
+    "3. Write release notes",
+    "4. Upload to TestFlight"
+   ],
+   "transcript": "Swap two and three, the notes first, then the eval.",
+   "must": [
+    [
+     "swap 2 and 3",
+     "swap two and three"
+    ],
+    "notes first",
+    "eval"
+   ],
+   "must_not": [
+    "Bump the build",
+    "Upload to TestFlight"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "K11",
+   "set": "keep",
+   "app": "Cursor",
+   "window": "orders.ts — shop",
+   "screen": [
+    "export async function listOrders(userId: string) {",
+    "  const rows = await db.select().from(orders)",
+    "  return rows",
+    "}"
+   ],
+   "transcript": "In list orders, filter by the user ID, it's returning everyone's orders right now.",
+   "must": [
+    [
+     "listOrders",
+     "list orders"
+    ],
+    "user ID",
+    "everyone's orders"
+   ],
+   "must_not": [
+    "db.select",
+    "return rows"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K12",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Docs review",
+   "screen": [
+    "Amp",
+    "Here is the revised intro paragraph:",
+    "VoiceKit turns speech into clean, well-structured text in any app, with names spelled the way you write them."
+   ],
+   "transcript": "Change well structured to readable and drop the last part about names.",
+   "must": [
+    "well",
+    "readable",
+    "last part about names"
+   ],
+   "must_not": [
+    "VoiceKit turns speech",
+    "spelled the way you write them"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K13",
+   "set": "keep",
+   "app": "Messages",
+   "window": "Meenakshi",
+   "screen": [
+    "Meenakshi",
+    "Can you pick up Aditi at 5? I'm stuck in a meeting"
+   ],
+   "transcript": "Sure, I'll get her, I'll be there by quarter to five.",
+   "must": [
+    "Sure",
+    "get her",
+    [
+     "4:45",
+     "quarter to 5",
+     "quarter to five"
+    ]
+   ],
+   "must_not": [
+    "stuck in a meeting"
+   ],
+   "max_dropped": 4
+  },
+  {
+   "id": "K14",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Bug triage",
+   "transcript": "I don't want you to fix it yet, just find out why the second login fails, and tell me before you change anything.",
+   "must": [
+    "don't want you to fix it yet",
+    "second login",
+    "before you change anything"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K15",
+   "set": "keep",
+   "app": "Notes",
+   "window": "Ops log",
+   "before": "[100] Vendor call moved to Friday.\n[101] ",
+   "transcript": "Okay, so I just checked the invoice for Rasmussen Logistics. That's invoice 77231, and the ticket ZEP4410 is assigned to Oyelaran Adebayo. So please follow up with them before Thursday and copy the finance team on it.",
+   "must": [
+    "Rasmussen Logistics",
+    "77231",
+    "ZEP4410",
+    "Oyelaran Adebayo",
+    "before Thursday",
+    "finance team"
+   ],
+   "max_dropped": 3
+  },
+  {
+   "id": "C1",
+   "set": "continuation",
+   "app": "Slack",
+   "window": "Raghav (DM)",
+   "before": "I spoke to Raghav this morning about the handover.",
+   "transcript": "Raghav will send the access list by Friday.",
+   "must": [
+    "Raghav will send",
+    "access list",
+    "Friday"
+   ],
+   "must_not": [
+    "He will send",
+    "he'll send"
+   ],
+   "max_dropped": 0,
+   "start": "upper"
+  },
+  {
+   "id": "C2",
+   "set": "continuation",
+   "app": "Amp",
+   "window": "Hiring",
+   "before": "Tanvir has finished the take-home. ",
+   "transcript": "Tanvir also asked whether the offer can start in January.",
+   "must": [
+    "Tanvir also asked",
+    "January"
+   ],
+   "must_not": [
+    "He also asked"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "C3",
+   "set": "continuation",
+   "app": "Notes",
+   "window": "Notes",
+   "before": "The vendor says the scanners will ship on",
+   "transcript": "Monday, but only if we confirm the order today.",
+   "must": [
+    "Monday",
+    "only if we confirm the order today"
+   ],
+   "max_dropped": 0,
+   "start": "upper"
+  },
+  {
+   "id": "C4",
+   "set": "continuation",
+   "app": "Notes",
+   "window": "Notes",
+   "before": "We should move the launch because",
+   "transcript": "The payment provider isn't ready yet.",
+   "must": [
+    "the payment provider isn't ready"
+   ],
+   "max_dropped": 0,
+   "start": "lower"
+  },
+  {
+   "id": "C5",
+   "set": "continuation",
+   "app": "Mail",
+   "window": "Re: contract",
+   "before": "Hi Devika,\n\nThanks for the draft. Devika, one thing I'd change is",
+   "transcript": "The notice period, Devika, it should be thirty days not sixty.",
+   "must": [
+    "notice period",
+    "30 days",
+    "not 60"
+   ],
+   "must_not": [
+    "Thanks for the draft. Devika, one thing"
+   ],
+   "max_dropped": 2,
+   "start": "lower"
+  },
+  {
+   "id": "C6",
+   "set": "continuation",
+   "app": "Amp",
+   "window": "Release",
+   "before": "Provide this to me by",
+   "transcript": "Provide this to me by tomorrow, eight thirty AM.",
+   "must": [
+    "Provide this to me by tomorrow",
+    "8:30 AM"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "C7",
+   "set": "continuation",
+   "app": "Slack",
+   "window": "#support",
+   "before": "Zubair said the refund went through yesterday",
+   "transcript": "And Zubair wants us to close the ticket.",
+   "must": [
+    "Zubair wants us to close the ticket"
+   ],
+   "must_not": [
+    "he wants us",
+    "He wants us"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "C8",
+   "set": "continuation",
+   "app": "Amp",
+   "window": "Planning",
+   "before": "Ask Lalitha to review the schema change before Thursday. Lalitha",
+   "transcript": "Lalitha knows the billing tables best.",
+   "must": [
+    "knows the billing tables best"
+   ],
+   "must_not": [
+    "She knows",
+    "Ask Lalitha to review the schema change before Thursday. Lalitha Lalitha"
+   ],
+   "max_dropped": 1
+  },
+  {
+   "id": "C9",
+   "set": "continuation",
+   "app": "Notes",
+   "window": "Notes",
+   "before": "Groceries:\n- milk\n- ",
+   "transcript": "Eggs.",
+   "must": [
+    "eggs"
+   ],
+   "must_not": [
+    "milk"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "C10",
+   "set": "continuation",
+   "app": "WhatsApp",
+   "window": "Family",
+   "before": "Imran is landing at 6.",
+   "transcript": "Imran said he'll take a cab, so nobody needs to go.",
+   "must": [
+    "Imran said",
+    "cab",
+    "nobody needs to go"
+   ],
+   "must_not": [
+    "He said he'll take"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "D1",
+   "set": "dictionary",
+   "app": "Slack",
+   "window": "#deals",
+   "transcript": "The Pray Act team wants a demo on Thursday.",
+   "must": [
+    "Prayag"
+   ],
+   "must_not": [
+    "Pray Act"
+   ]
+  },
+  {
+   "id": "D2",
+   "set": "dictionary",
+   "app": "Amp",
+   "window": "Infra",
+   "transcript": "Move the staging stack from Terraform to tofu, I mean OpenTofu, and keep Terragrunt.",
+   "must": [
+    "OpenTofu",
+    "Terragrunt"
+   ],
+   "must_not": [
+    "from Terraform to Terraform"
+   ]
+  },
+  {
+   "id": "D3",
+   "set": "dictionary",
+   "app": "WhatsApp",
+   "window": "Work",
+   "transcript": "Ask Kavya Sree to share the invoice with Thangam.",
+   "must": [
+    "Kavyasri",
+    "Thangam"
+   ]
+  },
+  {
+   "id": "D4",
+   "set": "dictionary",
+   "app": "Amp",
+   "window": "Hexabay",
+   "transcript": "Deploy the Hex A Bay API to UAT before the call with Murugesh.",
+   "must": [
+    "Hexabay",
+    "UAT",
+    "Murugesh"
+   ]
+  },
+  {
+   "id": "D5",
+   "set": "dictionary",
+   "app": "Mail",
+   "window": "New Message",
+   "transcript": "Hi Ezel, the Sentrix pilot starts Monday. Thanks, Varsha.",
+   "must": [
+    "Ezhil",
+    "Sentrix",
+    "Varsha"
+   ]
+  },
+  {
+   "id": "D6",
+   "set": "dictionary",
+   "app": "Slack",
+   "window": "#team",
+   "transcript": "Brenda and Arrive will cover support this weekend.",
+   "must": [
+    "Brindha",
+    "Arivu"
+   ]
+  },
+  {
+   "id": "D7",
+   "set": "dictionary",
+   "app": "Notes",
+   "window": "Notes",
+   "transcript": "I'll arrive at the office by ten and call Brenda from accounts.",
+   "must": [
+    "arrive at the office"
+   ],
+   "must_not": [
+    "Arivu at the office"
+   ]
+  },
+  {
+   "id": "D8",
+   "set": "dictionary",
+   "app": "Amp",
+   "window": "Release",
+   "transcript": "Push the build to TestFlight and ping Yah Zini once it's up.",
+   "must": [
+    "TestFlight",
+    "Yazhini"
+   ]
+  }
+ ],
+ "screens": {
+  "questions": [
+   "Amp",
+   "Vendor questions for Northwind",
+   "You: Draft the open questions we should send Northwind about the scanner rollout.",
+   "Agent: Here are the open questions, grouped by area. Tell me which to change, drop, or reword before I send them.",
+   "Scanner and sign-in",
+   "1. Who owns the scanner firmware updates?",
+   "2. Can drivers sign in with a PIN instead of a password?",
+   "3. What happens to a delivery when the scanner goes offline?",
+   "Deliveries",
+   "4. Should damaged parcels need a photo before they can be closed?",
+   "5. Which list should decide the routes on the scanner: the dispatch site's setting or Harbor's list?",
+   "6. How long do we keep proof-of-delivery photos?",
+   "7. Do we need a test group for the new scanners now, or can that wait?",
+   "8. Is the shortage reason mandatory when a parcel is missing?",
+   "Ask Amp to do something"
+  ]
+ }
+}

@@ -16,7 +16,7 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     /// Optional misspelling the model tends to produce ("cooper netties").
     public var misspelling: String?
     /// For auto-learned words: the transcript wording the user replaced with
-    /// `term`. Informational only; never a replacement rule.
+    /// `term`. A hint for the writer (`heardAs()`), never a replacement rule.
     public var learnedFrom: String?
     public var starred: Bool
     public var createdAt: Date
@@ -204,7 +204,7 @@ public struct DictionaryStore: Sendable {
         ranked().prefix(Self.vocabularyCap).map(\.term)
     }
 
-    public static let vocabularyCap = 100
+    public static let vocabularyCap = PromptV1.dictionaryLimit
 
     /// Whether prioritizing a word can change what is sent: only once the
     /// list outgrows the cap (user-added words already rank above learned
@@ -223,7 +223,7 @@ public struct DictionaryStore: Sendable {
     /// the per-term caps allow. Only CORRECT terms — never misspellings; biasing
     /// a recogniser toward "cooper netties" is actively harmful, and spellings()
     /// sits close enough to be wired up by accident.
-    public func sanitizedVocabulary(maxBytes: Int = 2_048) -> [String] {
+    public func sanitizedVocabulary(maxBytes: Int = 8_192) -> [String] {
         var used = 0
         var out: [String] = []
         for term in vocabulary() {
@@ -255,6 +255,17 @@ public struct DictionaryStore: Sendable {
             }
             .prefix(10)
             .map { $0 }
+    }
+
+    /// The wording each auto-learned word was heard as, for the writer to
+    /// recognise it by (`PromptV1.heardAsIntro`), in `vocabulary()` order.
+    /// Hints only: nothing replaces these words without the writer.
+    public func heardAs() -> [(heard: String, term: String)] {
+        ranked().prefix(Self.vocabularyCap).compactMap { entry in
+            guard entry.source == .auto, let heard = entry.learnedFrom?.trimmingCharacters(in: .whitespaces),
+                  !heard.isEmpty, heard.caseInsensitiveCompare(entry.term) != .orderedSame else { return nil }
+            return (heard: heard, term: entry.term)
+        }
     }
 
     /// Deterministic rules for the ReplacementEngine (ALL entries with misspellings).

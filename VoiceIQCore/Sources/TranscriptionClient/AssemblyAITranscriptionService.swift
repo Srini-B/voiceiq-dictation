@@ -187,7 +187,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                                    windowTitle: context.focusedField?.windowTitle,
                                    pageURL: context.focusedField?.pageURL)
         return PromptV1.dictationPrompt(
-            vocabulary: dictionary.sanitizedVocabulary(), spellings: dictionary.spellings(),
+            vocabulary: dictionary.sanitizedVocabulary(), spellings: dictionary.spellings(), heardAs: dictionary.heardAs(),
             customRules: settings.customWritingRules, spelling: SpellingVariant.system.promptLine,
             screenText: settings.screenContextEnabled ? context.screenText : [],
             surroundingText: context.focusedField?.surroundingText,

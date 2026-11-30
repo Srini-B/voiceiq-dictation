@@ -3,7 +3,7 @@ import VoiceIQBridge
 
 // Prints the dictation prompt the app builds, from the real PromptV1.swift,
 // for one eval case read as JSON on stdin:
-// {"vocabulary": [...], "spellings": [["wrong","right"]], "customRules": "...", "spelling": "...",
+// {"vocabulary": [...], "spellings": [["wrong","right"]], "heardAs": [["heard","term"]], "customRules": "...", "spelling": "...",
 //  "screenText": ["..."], "app": "...", "window": "...", "page": "...",
 //  "before": "...", "after": "...", "transcript": "..."}
 // With {"output": "..."} instead, it prints the writer's answer after the
@@ -18,6 +18,7 @@ import VoiceIQBridge
 struct Spec: Decodable {
     var vocabulary: [String]?
     var spellings: [[String]]?
+    var heardAs: [[String]]?
     var customRules: String?
     var spelling: String?
     var screenText: [String]?
@@ -64,6 +65,7 @@ let place = DictationPlace(appName: spec.app, windowTitle: spec.window, pageURL:
 let prompt = PromptV1.dictationPrompt(
     vocabulary: spec.vocabulary ?? [],
     spellings: (spec.spellings ?? []).compactMap { $0.count == 2 ? (wrong: $0[0], right: $0[1]) : nil },
+    heardAs: (spec.heardAs ?? []).compactMap { $0.count == 2 ? (heard: $0[0], term: $0[1]) : nil },
     customRules: spec.customRules,
     spelling: spec.spelling,
     screenText: spec.screenText ?? [],
