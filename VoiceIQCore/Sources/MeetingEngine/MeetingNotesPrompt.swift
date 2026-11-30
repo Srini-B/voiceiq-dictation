@@ -284,7 +284,7 @@ public enum MeetingNotesPrompt {
         CHECK BEFORE ANSWERING
         A first draft of these notes had no action items, but these lines commit someone to a task:
         \(quoted)
-        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline. Return the complete JSON again.
+        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline. A step the whole group took on names its work: when its own line only says "our part" or "our own bits", its "text" says the work the meeting gave each person earlier, never "do individual work" or "work on tasks". Meeting again is not a task: coming back or reconvening is no action of its own; at most it is another action's deadline. Return the complete JSON again.
         """
     }
 
@@ -340,6 +340,7 @@ public enum MeetingNotesPrompt {
     - Credit a question, idea, or concern to a person only when their own line says it. A person who only answered ("Yeah") did not raise it; credit the one who did, or write "another participant" when that speaker has no name.
     - Keep the speaker's scope and terms. Never narrow or widen a claim ("sales fell after the move" is not "the move's sales fell"), shorten a term into another word ("the billing system" is not "the bill system"), or turn "not a priority" into "no limits".
     - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears.
+    - An answer that only guesses is a hedge, not a fact. When someone asks about a detail ("Is that per site?") and the answer is "I presume so", "I think so", or "probably", that detail stays a guess wherever it appears ("presumably per site"), or is left out; never state it as fact.
     - Never write a label such as "Speaker 3" outside "speakers". For a speaker with no name, write "another participant" or the role they stated.
     - Keep exact names, numbers, amounts, percentages, dates, product and project names, and acronyms. Do not round figures or expand acronyms the speakers did not expand. Never replace a named thing with "the client" or "the project". If a name is unclear, write [name unclear].
     - Leave out passwords, one-time codes, and other secrets that were read aloud; say only that one was shared.

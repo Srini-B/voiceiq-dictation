@@ -33,6 +33,7 @@ The research on 2026-09-27 found four pipeline defects that no prompt could fix.
 | --- | --- |
 | Use only what the transcript supports. Never invent facts, decisions, owners, deadlines, or names. | OpenWhispr, Open Granola, Meetily, Recall summarizer, Anarlog |
 | When unsure, omit. | Meetily |
+| An answer that only guesses ("I presume so", "I think so") to a question about a detail is a hedge: the detail stays a guess or is left out. MEASURED 2026-11-30: 4 of 6 AMI runs at 2e717871 stated a profit aim "in the first year" as fact, where the answer to "In our first year?" was "I presume so". | ours |
 | Keep exact names, numbers, amounts, percentages, dates, product and project names, and acronyms. Do not round figures, and do not expand an acronym the speakers did not expand. | OpenWhispr, Recall summarizer, Open Granola |
 | Never replace a named entity with "the client" or "the project". | OpenWhispr |
 | If a name is unclear, write `[name unclear]` instead of guessing. | OpenWhispr |
@@ -60,6 +61,7 @@ These rules decide which bucket each item lands in, which is the weak spot today
 | A closing recap that restates tasks creates no new action for them. Match each recapped task to its earlier commitment and give it the deadline the recap states. A task the recap gives a named person for the first time is a new action. A recapped phrase that names no one and matches nothing earlier is not an action. | ours |
 | Open questions, risks, blockers, and dependencies go in notes, not actions. | OpenWhispr (Follow-ups), Meetily project sync (Risks), ours |
 | A risk is only something that might go wrong. A price, cost, budget, or target that was only stated is a fact and sits with its goal or scope, or in notes, not under a risks section; a doubt or problem someone stated about it ("we are over budget") stays a risk. MEASURED 2026-11-29: 3 of 3 AMI runs filed price, cost, and profit target under "Risks". | ours |
+| When the no-action retry fires, a group step's text names the work the meeting gave each person earlier, never "do individual work"; meeting again or reconvening is no action of its own, at most another action's deadline. MEASURED 2026-11-30: in 6 of 6 AMI runs at 2e717871 the retry wrote the group step, and 4 of 6 wrote it vaguely or added a "reconvene" or "liaise" action. | ours |
 | Credit a question or concern only to the person whose own line raises it; someone who only answered ("Yeah") did not raise it. MEASURED 2026-11-29: one AMI run credited the Project Manager with another speaker's question. | ours |
 | State each fact once. If it is a decision or an action, do not repeat it in the summary bullets or notes. | Fabric, Recall summarizer, ours |
 | Keep dissent and each person's reasons separate. Do not merge two people's objections unless the transcript says they share one. | Recall summarizer |
