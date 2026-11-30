@@ -94,3 +94,35 @@ Gate for that PR, set by the release owner before any result. It is a new test, 
 - A fault class counts as worse only if it appears in at least 2 more runs than on v0.8.0, since one run in six is within the measured run-to-run spread.
 - s3 and s3-echo keep their 0.5 tolerance (94.0 and 94.3).
 - ES2008a must not drop.
+
+## #227 release sitting (first-draft group lines, 3524fe47)
+
+#227, which is stacked on #224, quoted the transcript's group lines to the first draft and added an action check. It was tested under the rule above in one blind sitting. Six fresh notes-only ES2004a runs were made on v0.8.0 and six on 3524fe47, with run N using the same transcript on both. The judge was Fable 5.2, working from the fixed ledger.
+
+| | v0.8.0 | 3524fe47 |
+|---|---|---|
+| Scores | 89, 90, 90, 90, 89, 88 | 88, 90, 87, 90, 91, 89 |
+| Mean | 89.33 | 89.17 (bar 88.83: pass) |
+
+| Fault (runs out of 6) | v0.8.0 | 3524fe47 |
+|---|---|---|
+| "first year" stated as fact | 3 | 0 |
+| wrong credit to Sarah | 3 | 1 |
+| vague group step | 1 | 2 |
+| no group step | 0 | 1 |
+| non-task action | 2 | 3 |
+| brainstorm type | 1 | 3 |
+| group step owned by "Everyone" (not charged) | 0 | 5 |
+
+- Brainstorm type rose by two runs, so the gate failed. The release owner kept it as a fault class, so 0.9.0 did not ship on 2026-11-30.
+- Other checks:
+  - s3 scored 94.3 and s3-echo 95.0.
+  - s4 scored 94 and 94, with no "Everyone" action.
+  - ES2008a scored 89 and 89 on main against 89 and 90 on 3524fe47, so there was no drop.
+  - The hand-written h3 passed every item except an owner the transcript never names.
+- The main goal was not met. The retry still fired in 5 of 6 runs at 3524fe47, so the first draft still dropped the group step. In the run where the retry did not fire, the only action was "Give another PowerPoint presentation", and the group step was lost.
+- #227 stays a draft for 0.10.0.
+
+## Next
+
+The release owner's direction for the next window is to stop relying on prompt wording for the group step and change the structure instead. That means running an action check on every draft ("does the list carry the group step, and is every item a task?"), not retrying only when the list is empty. This is a hypothesis to test against the same blind v0.8.0 rule, not a settled design.
