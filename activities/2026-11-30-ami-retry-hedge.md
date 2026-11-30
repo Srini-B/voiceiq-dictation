@@ -53,3 +53,44 @@ Reading: no worse, and the faults moved. The faults the change targets fell: gue
 ## Outcome
 
 The six-run AMI mean is under the 90.0 bar at every head the judge scored, so the gate is not met. Under review advice (M2 on #224), 52e87bb7 is the last wording for this PR. Whether a "no worse, faults moved" result merges for 0.9.0 is the release owner's call. The next prompt change should make the first draft keep the group step, rather than relying on the retry.
+
+## Release gate against 0.8.0 (same evening)
+
+The release owner set the rule before any result came in. In one blind sitting, six fresh notes-only AMI ES2004a runs on v0.8.0 (91c563e2) are scored alongside six on 52e87bb7, with run N on the same baseline transcript for both. The gate passes if the 52e87bb7 mean is at least the v0.8.0 mean minus 0.5 and no fault class is worse than on v0.8.0.
+
+| Build | Scores (runs 1 to 6) | Mean | Unrounded |
+|---|---|---|---|
+| v0.8.0 | 90, 89, 88, 89, 91, 90 | 89.5 | 89.75 |
+| 52e87bb7 | 90, 92, 91, 90, 87, 89 | 89.8 | 89.92 |
+
+| Fault (runs out of 6) | v0.8.0 | 52e87bb7 |
+|---|---|---|
+| "first year" stated as fact | 1 | 0 |
+| vague group step | 3 | 2 |
+| no group step | 0 | 1 |
+| non-task action | 0 | 1 (two in that run) |
+| reconvene or liaise action | 2 | 0 |
+| wrong credit to Sarah | 1 | 1 |
+| brainstorm type | 1 | 1 |
+| duplicated facts | 1 | 1 |
+| group step without an "Everyone" owner (not on the ledger) | 6 | 0 |
+
+- The mean test passes: 89.8 against a threshold of 89.0.
+- Two fault classes are worse, and both come from one run, 52e87bb7 run 5. That run made one notes call: its first draft listed "Buy a remote control currently on the market for comparison" and "Give another PowerPoint presentation" as actions. Because the draft already had actions, the retry never fired, and the group step was lost. This is the gap 0.10.0 must close.
+- The retry fired in 5 of the 6 52e87bb7 runs and in none of the v0.8.0 runs.
+
+## Release decision
+
+The release owner applied the rule as written: "no fault class worse" fails on non-task action (0 to 1), so 0.9.0 did not ship on 2026-11-30. All macOS CI jobs were queued from about 16:49 UTC because of a runner shortage, which would have stopped the release anyway. #224 still merges once CI is green, because it beats main as main stands.
+
+## Next (now the 0.9.0 prerequisite)
+
+A new PR on top of #224 has to make the first draft keep a specific group step and never write a non-task action. The target failure is 52e87bb7 run 5: its first draft's only actions were "Buy a remote control currently on the market for comparison" and "Give another PowerPoint presentation", so the retry never fired. The retry can't recover a first draft that has some action but not the group step.
+
+Gate for that PR, set by the release owner before any result. It is a new test, not a re-score of the numbers above:
+
+- One blind sitting with 6 notes-only AMI ES2004a runs on v0.8.0 and 6 on the new head, interleaved and unlabelled, with run N on the same baseline transcript for both builds.
+- The new head's mean must be at least v0.8.0's mean minus 0.5.
+- A fault class counts as worse only if it appears in at least 2 more runs than on v0.8.0, since one run in six is within the measured run-to-run spread.
+- s3 and s3-echo keep their 0.5 tolerance (94.0 and 94.3).
+- ES2008a must not drop.
