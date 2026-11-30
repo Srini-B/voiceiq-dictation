@@ -49,6 +49,9 @@ final class MeetingNotesPromptTests: XCTestCase {
         XCTAssertTrue(ask?.contains("[01:10] So we're all gonna go off") == true)
         XCTAssertTrue(ask?.contains("[01:15] We'll each send our part") == true)
         XCTAssertTrue(ask?.contains("[01:20] Everyone will send their slides") == true)
+        // A group line brings the group-step check; an "I'll"-only retry is asked as before.
+        XCTAssertTrue(ask?.contains("Agreeing to meet again") == true)
+        XCTAssertFalse(MeetingNotesPrompt.missingActions(empty, transcript: Array(call.prefix(3)))?.contains("Agreeing to meet again") ?? true)
 
         var listed = empty
         listed.actions = [ActionItem(text: "Upload the screenshots", owner: nil, deadline: "in the evening")]
