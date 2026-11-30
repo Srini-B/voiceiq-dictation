@@ -180,17 +180,22 @@ public enum ValidationGate {
         return repeated.contains { Int($0) == said }
     }
 
-    /// Whether the speaker said `line`: its words open the transcript
-    /// (`spoken`) or one of its sentences, in order. A line of four words
-    /// or more may have one that the speech model heard differently
-    /// ("Kalivani", "five" for "5"). The writer also adds the small words
-    /// speech leaves out ("Invoice due Friday" is "The invoice is due
-    /// Friday.") and may put a sentence in written order, so a line whose
-    /// longer words one sentence has, in any order, was said too.
-    /// A number the line has in digits may be heard as many words ("$125.50"
-    /// as "one hundred twenty five dollars and fifty cents"), so it is not
-    /// looked for, and the transcript's number words do not count against
-    /// the reach of the line's other words.
+    /// Whether the speaker said `line`. A line that is dropped loses what
+    /// the speaker said, and one kept only repeats a line of the field, so
+    /// a line counts as said unless the transcript plainly does not have
+    /// it. It was said when its words open the transcript (`spoken`) or one
+    /// of its sentences, in order, where a line of four words or more may
+    /// have one the speech model heard differently ("Kalivani", "five" for
+    /// "5"). It was said, too, when the transcript has the line's longer
+    /// words, in any order and in any of its sentences: all of them when
+    /// the line has two or three, all but one when it has four or more. The
+    /// writer adds the small words speech leaves out ("Invoice due Friday"
+    /// is "The invoice is due Friday."), puts a sentence in written order,
+    /// and joins two sentences into one or one line. A number the line has
+    /// in digits may be heard as many words ("$125.50" as "one hundred
+    /// twenty five dollars and fifty cents"), so it is not looked for, and
+    /// the transcript's number words do not count against the reach of the
+    /// line's other words.
     private static func said(_ line: [String], in transcript: String) -> Bool {
         if spoken(line, in: transcript) { return true }
         let reach = line.count + 2
@@ -198,10 +203,13 @@ public enum ValidationGate {
         let numbered = !unnumbered.isEmpty && unnumbered.count < line.count
         let line = numbered ? unnumbered : line
         let long = line.filter { $0.count >= 4 }
+        if long.count >= 2 {
+            let heard = Set(words(transcript))
+            if long.filter({ !heard.contains($0) }).count <= (long.count >= 4 ? 1 : 0) { return true }
+        }
         return sentences(in: transcript).contains { sentence in
             let heard = words(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
             return found(line, in: heard) >= line.count - (line.count < 4 ? 0 : 1)
-                || long.count >= 2 && long.allSatisfy(heard.contains)
         }
     }
 

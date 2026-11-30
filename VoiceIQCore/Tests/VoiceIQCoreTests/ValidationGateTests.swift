@@ -48,6 +48,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
                                                    before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
                        "Please call me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("The invoice is due Friday. Please call me. Then send it to me.",
+                                                   before: "The invoice is due Friday. Please call me.\nNext: ", transcript: "Then send it to me."),
+                       "Then send it to me.")
         XCTAssertEqual(ValidationGate.droppingEcho("3.5 million signed up.", before: "Totals\n[4] ", transcript: "about three point five million signed up"),
                        "3.5 million signed up.")
         XCTAssertEqual(ValidationGate.droppingEcho("[14] Note to self, renew the domain. Okay, so I checked the invoice.",
@@ -95,6 +98,14 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "I'll sign in to the dashboard with my work email.\nNext: ",
                                                    transcript: "I'll sign in with my work email to the dashboard. Please call me."),
                        "I'll sign in to the dashboard with my work email. Please call me.", "a line said in another order was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("The invoice is due Friday. Please call me. Then send it to me.",
+                                                   before: "The invoice is due Friday. Please call me.\nNext: ",
+                                                   transcript: "Invoice due Friday. Please call me. Then send it to me."),
+                       "The invoice is due Friday. Please call me. Then send it to me.", "a line of two sentences was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("Open the dashboard and sign in with your work email. Then call me.",
+                                                   before: "Open the dashboard and sign in with your work email.\nNext: ",
+                                                   transcript: "Open the dashboard. Sign in with your work email. Then call me."),
+                       "Open the dashboard and sign in with your work email. Then call me.", "two sentences said as one line")
 
         for (text, transcript) in [
             ("1. Call the bank.\n2. Renew the domain.\n3. Email Priya.", "call the bank renew the domain and email Priya"),
