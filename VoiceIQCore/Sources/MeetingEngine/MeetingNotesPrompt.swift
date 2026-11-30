@@ -285,7 +285,7 @@ public enum MeetingNotesPrompt {
         // with a "reconvene" action beside it. Only a retry that quotes a group
         // line gets this, so an "I'll"-only retry is asked as before.
         let group = lines.contains { $0.text.contains(groupCommitment) } ? """
-         A group step's "text" says what the work is when the meeting said that anywhere, not just the loose line again; when it never did, keep the speaker's own words, and never invent the work. Agreeing to meet again ("see you Thursday") adds no action. Arranging that meeting, getting back to someone with an answer, and a task due at that meeting are still actions; the next meeting is a deadline only for a task its speaker tied to it.
+         A group step's "text" says what the work is when the meeting said that anywhere, not just the loose line again; when it never did, keep the speaker's own words, and never invent the work. Agreeing to meet again ("see you Thursday") adds no action. Arranging that meeting, getting back to someone with an answer, and work to finish before it are still actions; what someone will only do at the meeting itself, such as giving a demo or an update, is not. The next meeting is a deadline only for a task its speaker tied to it. A remark that commits nobody ("someone should look at that") adds no action.
         """ : ""
         return """
 
