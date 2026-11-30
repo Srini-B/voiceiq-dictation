@@ -164,9 +164,11 @@ public final class FieldDraft: TextDraft {
         // after that. Only exactly this insert counts as the draft.
         let deadline = Date().addingTimeInterval(Self.landingWait)
         var changed = false
+        var readBack = 0
         while true {
             if let now = PasteCheck.reading(of: element), now.value != field.ledger.value {
                 changed = true
+                readBack = now.value.utf16.count - before.value.utf16.count
                 if let span = field.ledger.add(id, text: fitted, at: before.caret, over: before.selectionLength,
                                                landedIn: now.value) {
                     landed = span.text
@@ -186,6 +188,7 @@ public final class FieldDraft: TextDraft {
                 if let app = Self.appKey(context), !Self.misreadApps.insert(app).inserted {
                     Self.noDraftApps.insert(app)
                 }
+                Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 return .lost
             }

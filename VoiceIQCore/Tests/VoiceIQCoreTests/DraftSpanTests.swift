@@ -122,6 +122,22 @@ final class DraftLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.draft(a), DraftSpan(location: 0, text: "Hello "))
     }
 
+    /// Gmail in Chrome reads the pasted leading space back as U+00A0. The
+    /// draft is still this dictation's insert, and the swap writes over
+    /// exactly what the field holds.
+    func testADraftWhoseSpaceReadsBackAsNoBreakSpaceStillSwaps() {
+        var ledger = DraftLedger(value: "Hi Priya,")
+        let draft = " I wanted to follow up on the budget review from last week."
+        let field = "Hi Priya,\u{00A0}I wanted to follow up on the budget review from last week."
+        XCTAssertNotNil(ledger.add(a, text: draft, at: 9, over: 0, landedIn: field))
+        swap(a, with: " I wanted to follow up on last week's budget review.", in: &ledger)
+        XCTAssertEqual(ledger.value, "Hi Priya, I wanted to follow up on last week's budget review.")
+
+        var other = DraftLedger(value: "Hi")
+        XCTAssertNil(other.add(b, text: " there", at: 2, over: 0, landedIn: "Hi\u{00A0}where"),
+                     "only the space may read back differently")
+    }
+
     /// A change that is not exactly this dictation's insert records nothing.
     func testAddRejectsAChangeThatIsNotItsInsert() {
         var ledger = DraftLedger(value: "Hi")
