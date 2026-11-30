@@ -138,9 +138,9 @@ public struct DraftLedger: Equatable, Sendable {
     /// and the field now reads `new`. The draft is recorded only when that
     /// is exactly the change, as the field holds it (`DraftSpan.held`);
     /// otherwise the change is read as someone else's and nil is returned.
-    /// Gmail's body reads an empty line as a line break that an insert on
-    /// that line replaces: there the draft counts when it took that line
-    /// break's place.
+    /// An empty Gmail body reads as a lone line break that the first insert
+    /// replaces (seen on the Mac; Chromium on Linux does it on any empty
+    /// line): a draft that took an empty line's line break counts.
     public mutating func add(_ id: UUID, text: String, at location: Int, over selected: Int,
                              landedIn new: String) -> DraftSpan? {
         let units = Array(value.utf16)

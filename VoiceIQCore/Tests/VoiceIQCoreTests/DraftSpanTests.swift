@@ -148,9 +148,8 @@ final class DraftLedgerTests: XCTestCase {
                      "only the space may read back differently")
     }
 
-    /// Gmail's body reads an empty line as "\n", and the draft's paste
-    /// replaces it: an empty body, a new line after a greeting, and a line
-    /// above a signature.
+    /// An empty Gmail body reads as "\n", and the draft's paste replaces it
+    /// (seen on the Mac). The other empty-line shapes are Chromium on Linux.
     func testADraftThatReplacesAnEmptyLinesLineBreakStillCountsAsTheDraft() {
         let draft = "Let's meet at 1 PM. Actually, no, make it 2 PM."
         let cases: [(before: String, at: Int, after: String)] = [
