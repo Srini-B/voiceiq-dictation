@@ -84,6 +84,17 @@ public enum MeetingNotesPrompt {
 
             - Speaker labels: the call showed \(context.screenNames?.remote ?? 0) other people, more than the transcript's other speakers, so one label may hold several people. Where the content makes clear who is talking (a name said in reply, a change of topic owner), say so; never credit one person with all of that label's lines.
             """ : ""
+        // MEASURED 2026-11-30: on AMI ES2004a the first draft dropped the group
+        // step in 24 of 24 runs from 2e717871 to 52e87bb7 (v0.8.0: 0 of 6), and
+        // in one it listed two remarks as actions instead, so the no-action
+        // retry never fired. The retry, which quotes these lines, recovered the
+        // step every time it ran; quoting them here shows them to the first draft.
+        let groupLines = transcript.filter { $0.text.contains(groupCommitment) }
+        let group = groupLines.isEmpty ? "" : """
+
+            - Lines that may commit the whole group (a step the whole group took on is one action, owned by the output language's word for "Everyone"; a line that commits nobody to a task adds none):
+            \(groupLines.map { "  - [\(clock($0.start ?? 0))] \(oneLine($0.text))" }.joined(separator: "\n"))
+            """
         let output = outputLanguage(transcript, preferred: context.languageCode)
         let language = "OUTPUT LANGUAGE: \(output). Write every field in \(output)."
         return """
@@ -101,7 +112,7 @@ public enum MeetingNotesPrompt {
         - Confirmed names: \(confirmed.isEmpty ? "none" : confirmed.joined(separator: ", "))
         - Names read from the meeting screen: \(fromScreen.isEmpty ? "none" : fromScreen.joined(separator: ", "))
         - Other text seen on screen that may be participant names: \(seen.isEmpty ? "none" : seen.joined(separator: ", "))
-        - Anonymous speakers: \(anonymous.isEmpty ? "none" : anonymous.joined(separator: ", "))\(merged)\(calendar)
+        - Anonymous speakers: \(anonymous.isEmpty ? "none" : anonymous.joined(separator: ", "))\(merged)\(calendar)\(group)
 
         \(language)
 
@@ -382,7 +393,8 @@ public enum MeetingNotesPrompt {
     If there is no substantive discussion (only greetings, sound checks, or fragments), use type "general", a short title or an empty title, a one-sentence summary saying no substantive content was captured, and empty arrays. Never invent topics to fill fields.
 
     BEFORE ANSWERING, CHECK
-    - No proposal is listed as a decision, and no topic is listed as an action.
+    - No proposal is listed as a decision, and no topic is listed as an action. Every action comes from a line where someone took on a task or was asked to do one after the meeting; a remark or a joke about something that could be done ("we'd need a bigger room for that") is not one.
+    - A step the whole group took on is in "actions", and its "text" names the work when the meeting said what it is.
     - Every owner is explicit in the transcript, and every deadline was spoken. The output language's word for "Everyone" is on an action only when the whole group took the step on; a task one person took has that person.
     - No price, cost, budget, or target that nobody doubted or called a problem sits under a risks section.
     - Every important name, number, and date is preserved, and no secret is repeated.

@@ -53,6 +53,14 @@ final class MeetingNotesPromptTests: XCTestCase {
         XCTAssertTrue(ask?.contains("Agreeing to meet again") == true)
         XCTAssertFalse(MeetingNotesPrompt.missingActions(empty, transcript: Array(call.prefix(3)))?.contains("Agreeing to meet again") ?? true)
 
+        // The first request quotes the group lines too, and only those.
+        let context = MeetingNotesPrompt.Context(startedAt: Date(), durationSeconds: 120, app: nil, names: [:])
+        let first = MeetingNotesPrompt.build(transcript: call, context: context)
+        XCTAssertTrue(first.contains("Lines that may commit the whole group"))
+        XCTAssertTrue(first.contains("  - [01:15] We'll each send our part by Friday."))
+        XCTAssertFalse(first.contains("  - [01:05] Then I will upload"))
+        XCTAssertFalse(MeetingNotesPrompt.build(transcript: Array(call.prefix(3)), context: context).contains("Lines that may commit the whole group"))
+
         var listed = empty
         listed.actions = [ActionItem(text: "Upload the screenshots", owner: nil, deadline: "in the evening")]
         XCTAssertNil(MeetingNotesPrompt.missingActions(listed, transcript: call))

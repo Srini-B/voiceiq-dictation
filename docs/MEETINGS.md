@@ -574,6 +574,10 @@ Rules added 2026-11-30 after the 0.9.0 cut's AMI runs
   action, while arranging that meeting or work to finish before it still
   does, and a remark that commits nobody adds none. A
   retry that quotes only "I'll" lines is unchanged.
+- The first request quotes the transcript's group lines in the meeting
+  context, so the first draft sees them as the retry does, and the final check
+  asks that every action comes from a line where someone took on a task or
+  was asked to do one.
 - A detail confirmed only by a guessed answer ("I'd guess so") stays a guess
   unless someone confirms it plainly; the rest of the statement stays as
   said, and a hedged yes to a request is still an action.
