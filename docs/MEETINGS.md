@@ -572,8 +572,7 @@ Rules added 2026-11-30 after the 0.9.0 cut's AMI runs
   step's text names the work when the meeting said it (else keeps the
   speaker's words, never invented), and that agreeing to meet again adds no
   action, while arranging that meeting or work to finish before it still
-  does; what someone will only do at the meeting itself, and a remark that
-  commits nobody, add none. A
+  does, and a remark that commits nobody adds none. A
   retry that quotes only "I'll" lines is unchanged.
 - A detail confirmed only by a guessed answer ("I'd guess so") stays a guess
   unless someone confirms it plainly; the rest of the statement stays as
