@@ -18,6 +18,8 @@ public enum DarwinNotifier {
         case dictionary = "io.blue.voiceiq.bridge.dictionary"
         /// Keyboard → app: the keyboard typed a result.
         case inserted = "io.blue.voiceiq.bridge.inserted"
+        /// Keyboard → app: a draft stayed in the field as heard.
+        case keptDraft = "io.blue.voiceiq.bridge.keptDraft"
     }
 
     private static let lock = NSLock()

@@ -15,6 +15,9 @@ final class DraftStage {
     private let turn: InsertTurns.Ticket?
     private let onShown: () -> Void
     private var showing: Task<DraftShown, Never>?
+    /// The transcript offered as the draft, which stays in the field when
+    /// the swap doesn't happen (`KeptDraft.heard`).
+    private(set) var heard: String?
     private var ended = false
     private var withdrawn = false
 
@@ -26,6 +29,7 @@ final class DraftStage {
 
     func show(_ text: String) {
         guard showing == nil else { return }
+        heard = text
         showing = Task { [weak self, draft, turn, onShown] in
             await turn?.waitForPreviousPlaced()
             // Cancelled (Esc) or finished while it waited its turn.
@@ -72,6 +76,13 @@ final class DraftStage {
                 NotificationCenter.default.post(name: .voiceIQDraftKept, object: DictationCoordinator.withdrawKeptNotice)
             }
         }.value
+    }
+
+    /// What History records when the swap didn't happen: the draft's own
+    /// reason, or `reason`, and the transcript only while it is known to be
+    /// in the field.
+    func kept(otherwise reason: String) -> KeptDraft {
+        KeptDraft(reason: draft.keptReason ?? reason, heard: draft.keptDraftInField ? heard : nil)
     }
 
     func end() {

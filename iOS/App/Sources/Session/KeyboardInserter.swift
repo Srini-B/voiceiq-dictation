@@ -45,6 +45,28 @@ final class KeyboardInserter: TextInserting {
     /// Where the dictation in progress goes (`DictationTarget.destination`).
     var destination: (() -> FieldIdentity?)?
 
+    /// A draft offered to a keyboard: its dictation's History row and the
+    /// transcript it held, for when the keyboard reports it kept as heard
+    /// (`SharedStore.keptDrafts`).
+    struct OfferedDraft {
+        let sessionID: UUID
+        let heard: String
+    }
+    /// In this process only, the newest few.
+    private var offeredDrafts: [UUID: OfferedDraft] = [:]
+    private var offeredOrder: [UUID] = []
+
+    fileprivate func noteOffered(_ draftID: UUID, _ draft: OfferedDraft) {
+        offeredDrafts[draftID] = draft
+        offeredOrder.append(draftID)
+        while offeredOrder.count > 16 { offeredDrafts[offeredOrder.removeFirst()] = nil }
+    }
+
+    /// The offered draft `draftID`, once: a second report of it is ignored.
+    func takeOfferedDraft(_ draftID: UUID) -> OfferedDraft? {
+        offeredDrafts.removeValue(forKey: draftID)
+    }
+
     func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
         onDeliver?(text, nil)
         return .inserted
@@ -67,7 +89,7 @@ final class KeyboardInserter: TextInserting {
         guard Self.offersDrafts, let destination = destination?(), destination.documentID != nil,
               let host = destination.hostBundleID,
               Delivery.takesDrafts(host, trying: SharedStore.shared.triesMoreDraftHosts) else { return nil }
-        return KeyboardTextDraft(inserter: self)
+        return KeyboardTextDraft(inserter: self, sessionID: context.sessionID)
     }
 }
 
@@ -84,9 +106,12 @@ private final class KeyboardTextDraft: TextDraft {
     /// The draft this dictation offered, which its written text names.
     private var draftID: UUID?
     private var ended = false
+    /// The dictation's History row (`DictationContext.sessionID`).
+    private let sessionID: UUID?
 
-    init(inserter: KeyboardInserter) {
+    init(inserter: KeyboardInserter, sessionID: UUID?) {
         self.inserter = inserter
+        self.sessionID = sessionID
     }
 
     func show(_ text: String) async -> DraftShown {
@@ -95,6 +120,8 @@ private final class KeyboardTextDraft: TextDraft {
         }
         let draft = Delivery(text: text, destination: destination)
         offered = draft
+        // Before the offer: a keyboard may keep the draft at once.
+        if let sessionID { inserter.noteOffered(draft.id, .init(sessionID: sessionID, heard: text)) }
         inserter.onDraft?(draft)
         let deadline = draft.createdAt.addingTimeInterval(Delivery.draftWait)
         while !ended, Date() < deadline, store.typedDraftID != draft.id {

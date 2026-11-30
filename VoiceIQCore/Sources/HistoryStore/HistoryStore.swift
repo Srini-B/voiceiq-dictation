@@ -20,6 +20,9 @@ public struct DictationRecord: Codable, Equatable, Identifiable, FetchableRecord
     public var pipelineSeconds: Double?
     /// Stored as JSON. Nil for rows from another device.
     public var steps: DictationSteps?
+    /// The draft stayed in the field as heard (`SessionMeta.keptDraft`).
+    /// Stored as JSON; this device only, never synced.
+    public var keptDraft: KeptDraft?
     /// The device that dictated it, for rows that came from iCloud. Nil for
     /// dictations made on this device.
     public var origin: String?
@@ -53,6 +56,7 @@ public struct DictationRecord: Codable, Equatable, Identifiable, FetchableRecord
         self.errorMessage = meta.errorMessage
         self.pipelineSeconds = meta.pipelineSeconds
         self.steps = meta.steps
+        self.keptDraft = meta.keptDraft
     }
 }
 
@@ -152,6 +156,11 @@ public final class HistoryStore: @unchecked Sendable {
                 t.add(column: "steps", .text)
             }
         }
+        migrator.registerMigration("v6-keptDraft") { db in
+            try db.alter(table: DictationRecord.databaseTableName) { t in
+                t.add(column: "keptDraft", .text)
+            }
+        }
         try migrator.migrate(queue)
     }
 
@@ -175,6 +184,18 @@ public final class HistoryStore: @unchecked Sendable {
         } catch {
             Log.history.error("HistoryStore: upsert failed: \(error)")
         }
+    }
+
+    /// A dictation whose draft stayed in the field as heard after its row
+    /// was saved (an iPhone keyboard says so later): its meta.json, the
+    /// source of truth, and its row say so too. The text and status stay,
+    /// so a row already in iCloud is not uploaded again.
+    public func markKept(id: String, _ kept: KeptDraft) {
+        guard let record = self.record(id: id), record.hasFolder,
+              var meta = SessionMeta.read(from: record.folderURL) else { return }
+        meta.keptDraft = kept
+        meta.write(to: record.folderURL)
+        upsert(meta: meta, folder: record.folderURL)
     }
 
     public func delete(id: String, removeFolder: Bool) {

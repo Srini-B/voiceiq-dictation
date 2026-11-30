@@ -284,7 +284,8 @@ public final class DictationCoordinator: ObservableObject {
         do {
             let folder = try FileLayout.makeSessionFolder(id: id, now: startedAt)
             var meta = SessionMeta(id: id, startedAt: startedAt, status: .recording)
-            let context = contextProvider()
+            var context = contextProvider()
+            context.sessionID = id
             meta.targetAppBundleID = context.targetAppBundleID
             meta.targetAppName = context.targetAppName
             meta.write(to: folder)
@@ -658,20 +659,29 @@ public final class DictationCoordinator: ObservableObject {
         // Whether that note comes before the writer's own ("Inserted as
         // heard"), which would say the text is in the field.
         var draftNoticeFirst = false
+        // The draft stayed in the field instead of the written text: History says so.
+        var kept: KeptDraft?
         switch shown {
         case .shown, .pending:
-            if await draft?.draft.replace(with: outcome.inserted) != true { draftNotice = Self.keptDraftNotice }
+            if await draft?.draft.replace(with: outcome.inserted) != true {
+                kept = draft?.kept(otherwise: "the swap didn't happen")
+            }
             insertionOutcome = .inserted
         case .lost:
-            draftNotice = Self.keptDraftNotice
+            kept = draft?.kept(otherwise: "the draft couldn't be found again")
             insertionOutcome = .inserted
         case .unseen:
-            draftNotice = Self.unseenDraftNotice
-            draftNoticeFirst = true
+            kept = KeptDraft(reason: "the field never showed the paste", heard: nil)
             insertionOutcome = .inserted
         case .notInserted:
             draft?.end()
             insertionOutcome = await insertion.insert(outcome.inserted, context: job.context)
+        }
+        if let kept {
+            // As History words it: the transcript is in the field only while
+            // `heard` says so; otherwise neither text may be there.
+            draftNotice = kept.heard == nil ? Self.unseenDraftNotice : Self.keptDraftNotice
+            draftNoticeFirst = kept.heard == nil
         }
         if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
         let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice
@@ -686,7 +696,11 @@ public final class DictationCoordinator: ObservableObject {
         case .fellBackToClipboard: (status, event, result) = (.copiedToClipboard, .insertionFellBackToClipboard, .copiedToClipboard)
         case .blockedSecureField: (status, event, result) = (.heldSecure, .insertionBlockedSecure, .heldForSecureField)
         }
-        updateMeta(sessionID) { $0.status = status; $0.pipelineSeconds = pipelineSeconds; $0.steps = stages }
+        updateMeta(sessionID) {
+            $0.status = status; $0.pipelineSeconds = pipelineSeconds; $0.steps = stages
+            // Never cleared here: an iPhone keyboard may have said so already (`recordKeptDraft`).
+            if let kept { $0.keptDraft = kept }
+        }
         lastResult = outcome.cleanedTranscript
         if session?.id == sessionID {
             // Set before the state changes, so observers of the state read it.
@@ -709,6 +723,16 @@ public final class DictationCoordinator: ObservableObject {
             }
         }
         reportStageTimes(stages, sessionID: sessionID, requestedAt: startedAt)
+    }
+
+    /// A keyboard left this dictation's draft in the field as heard
+    /// (iPhone: it says so after the app sent the written text). A job
+    /// still running keeps it in its meta. False once the job has ended:
+    /// the caller marks its History row (`HistoryStore.markKept`).
+    public func recordKeptDraft(_ kept: KeptDraft, sessionID: UUID) -> Bool {
+        guard job(sessionID) != nil else { return false }
+        updateMeta(sessionID) { $0.keptDraft = kept }
+        return true
     }
 
     /// The session with this id, whether it owns the pill or was detached.
