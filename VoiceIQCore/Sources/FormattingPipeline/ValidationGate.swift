@@ -142,7 +142,7 @@ public enum ValidationGate {
     /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
     private static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
         let field = before.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let last = field.last, last.isLetter || last.isNumber || last == "," else { return nil }
+        guard let last = field.last, last.isLetter || last.isNumber else { return nil }
         let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
         guard (1...12).contains(fragment.count) else { return nil }
         let said = Array(words(transcript).drop { fillers.contains($0) })
