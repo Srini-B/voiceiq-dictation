@@ -45,6 +45,9 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "quick update on the invoice"),
                        "Quick update on the invoice.")
         XCTAssertEqual(ValidationGate.droppingEcho("4. Quick update.", before: "2. Eggs\n[90] ", transcript: "quick update"), "Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
+                                                   before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
+                       "Please call me.")
         XCTAssertEqual(ValidationGate.droppingEcho("3.5 million signed up.", before: "Totals\n[4] ", transcript: "about three point five million signed up"),
                        "3.5 million signed up.")
         XCTAssertEqual(ValidationGate.droppingEcho("[14] Note to self, renew the domain. Okay, so I checked the invoice.",
@@ -88,6 +91,10 @@ final class ValidationGateTests: XCTestCase {
                        "Please call me.", "a line with an amount that nobody said is still the field's")
         XCTAssertEqual(ValidationGate.droppingEcho("Ask Kalaivani for the invoice. Quick update.", before: notes, transcript: "quick update"),
                        "Quick update.", "a line nobody said is still the field's")
+        XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
+                                                   before: "I'll sign in to the dashboard with my work email.\nNext: ",
+                                                   transcript: "I'll sign in with my work email to the dashboard. Please call me."),
+                       "I'll sign in to the dashboard with my work email. Please call me.", "a line said in another order was said")
 
         for (text, transcript) in [
             ("1. Call the bank.\n2. Renew the domain.\n3. Email Priya.", "call the bank renew the domain and email Priya"),
