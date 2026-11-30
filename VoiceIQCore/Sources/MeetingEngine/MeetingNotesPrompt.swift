@@ -92,10 +92,11 @@ public enum MeetingNotesPrompt {
         // Most matches are no task (a state, a step done in the meeting, a joke),
         // so the label says so. Whole lines, as the retry quotes them: a turn can
         // run 20 s, and the phrase can sit past any cut (Fable on #227).
-        let groupLines = transcript.filter { $0.text.contains(groupCommitment) }
+        // An unlabelled import's paragraphs have no speaker or time; they get no block.
+        let groupLines = transcript.filter { $0.start != nil && $0.text.contains(groupCommitment) }
         let group = groupLines.isEmpty ? "" : """
 
-            - Lines quoted from the transcript with "we're all", "we'll each", "each of us", or "everyone will" wording. Most are not tasks: a state ("we're all set"), a step done during the meeting, or a joke. Only a step the whole group took on for after the meeting is an action, one action owned by the output language's word for "Everyone":
+            - Lines quoted from the transcript with "we're all", "we'll each", "each of us", or "everyone will" wording. Most are not tasks: a state ("we're all set"), a step done during the meeting, or a joke. A step the whole group took on for after the meeting is one action owned by the output language's word for "Everyone". A task one person takes in such a line, or tasks it splits by name, stay those people's actions:
             \(groupLines.map { "  - [\(clock($0.start ?? 0))] \($0.text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " "))" }.joined(separator: "\n"))
             """
         let output = outputLanguage(transcript, preferred: context.languageCode)
@@ -374,7 +375,7 @@ public enum MeetingNotesPrompt {
       - owner: the person who takes the task or is asked to do it, not the person who raised the topic. The speaker who says "I'll" or "I can" owns it. The output language's word for "Everyone" owns a step the whole group took on. Use the note owner's name, a confirmed name, or a name from "speakers" exactly as written. An anonymous speaker you name in "speakers" owns their tasks under that name. Never write a role ("an engineering colleague") for a speaker whose name is known. Use null when the owner is not explicit or unambiguous. "Speaker 2" is not a name; use null instead.
       - deadline: the deadline exactly as spoken for that task, such as "by Friday" or "end of Q3". Use null when none was spoken. Never compute or infer a date, and never carry one task's deadline to another. When the speaker points back to a time just said ("send it Friday and I'll sign off then"), both tasks get that time.
       - recaps: a closing recap that restates tasks ("so the draft by Tuesday, and Sam books the room") creates no new action. Match each recapped task to the commitment made earlier in the meeting and give that action the deadline the recap states for it. A task the recap gives a named person for the first time is a new action for that person. A recapped phrase that names no one and matches no earlier commitment is not an action.
-    - notes: open questions (with the answer if one was given), risks, problems, blockers, dependencies, important numbers, dates, links, and constraints that are not already a decision, an action, or in a section. Keep every problem or concern someone raised. Write only what someone said: a risk nobody voiced is your inference and is left out.
+    - notes: open questions (with the answer if one was given), needs nobody took on (with their deadline), risks, problems, blockers, dependencies, important numbers, dates, links, and constraints that are not already a decision, an action, or in a section. Keep every problem or concern someone raised. Write only what someone said: a risk nobody voiced is your inference and is left out.
     - State each fact once across all fields.
     - Keep disagreement and each person's reasons separate. Do not merge objections unless the transcript says they are shared.
 
