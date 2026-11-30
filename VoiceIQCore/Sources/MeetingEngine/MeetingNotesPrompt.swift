@@ -84,16 +84,19 @@ public enum MeetingNotesPrompt {
 
             - Speaker labels: the call showed \(context.screenNames?.remote ?? 0) other people, more than the transcript's other speakers, so one label may hold several people. Where the content makes clear who is talking (a name said in reply, a change of topic owner), say so; never credit one person with all of that label's lines.
             """ : ""
-        // MEASURED 2026-11-30: on AMI ES2004a the first draft dropped the group
-        // step in 24 of 24 runs from 2e717871 to 52e87bb7 (v0.8.0: 0 of 6), and
-        // in one it listed two remarks as actions instead, so the no-action
-        // retry never fired. The retry, which quotes these lines, recovered the
-        // step every time it ran; quoting them here shows them to the first draft.
+        // MEASURED 2026-11-30: since #210 the first draft dropped ES2004a's group
+        // step in 24 of 24 runs, and in one it listed two remarks as actions
+        // instead, so the no-action retry never fired. The retry, which quotes
+        // these lines, recovered the step every time it ran. (v0.8.0 kept it in
+        // 6 of 6, but its prompt carried a near-copy of that line as an example.)
+        // Most matches are no task (a state, a step done in the meeting, a joke),
+        // so the label says so. Whole lines, as the retry quotes them: a turn can
+        // run 20 s, and the phrase can sit past any cut (Fable on #227).
         let groupLines = transcript.filter { $0.text.contains(groupCommitment) }
         let group = groupLines.isEmpty ? "" : """
 
-            - Lines that may commit the whole group (a step the whole group took on is one action, owned by the output language's word for "Everyone"; a line that commits nobody to a task adds none):
-            \(groupLines.map { "  - [\(clock($0.start ?? 0))] \(oneLine($0.text))" }.joined(separator: "\n"))
+            - Lines quoted from the transcript with "we're all", "we'll each", "each of us", or "everyone will" wording. Most are not tasks: a state ("we're all set"), a step done during the meeting, or a joke. Only a step the whole group took on for after the meeting is an action, one action owned by the output language's word for "Everyone":
+            \(groupLines.map { "  - [\(clock($0.start ?? 0))] \($0.text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " "))" }.joined(separator: "\n"))
             """
         let output = outputLanguage(transcript, preferred: context.languageCode)
         let language = "OUTPUT LANGUAGE: \(output). Write every field in \(output)."
@@ -393,7 +396,7 @@ public enum MeetingNotesPrompt {
     If there is no substantive discussion (only greetings, sound checks, or fragments), use type "general", a short title or an empty title, a one-sentence summary saying no substantive content was captured, and empty arrays. Never invent topics to fill fields.
 
     BEFORE ANSWERING, CHECK
-    - No proposal is listed as a decision, and no topic is listed as an action. Every action comes from a line where someone took on a task or was asked to do one after the meeting; a remark or a joke about something that could be done ("we'd need a bigger room for that") is not one.
+    - No proposal is listed as a decision, and no topic is listed as an action. Every action comes from a line where someone took on a task or was asked to do one, also indirectly ("Sam, it would be good to have the deck by Monday"). A need nobody took on ("we need to renew the certificate before Friday") goes in "notes" with its deadline, never lost. A passing remark or a joke that asks nobody to act ("we'd need a bigger room for that") is neither.
     - A step the whole group took on is in "actions", and its "text" names the work when the meeting said what it is.
     - Every owner is explicit in the transcript, and every deadline was spoken. The output language's word for "Everyone" is on an action only when the whole group took the step on; a task one person took has that person.
     - No price, cost, budget, or target that nobody doubted or called a problem sits under a risks section.

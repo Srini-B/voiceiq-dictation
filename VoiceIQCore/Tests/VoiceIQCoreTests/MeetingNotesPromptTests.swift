@@ -56,10 +56,14 @@ final class MeetingNotesPromptTests: XCTestCase {
         // The first request quotes the group lines too, and only those.
         let context = MeetingNotesPrompt.Context(startedAt: Date(), durationSeconds: 120, app: nil, names: [:])
         let first = MeetingNotesPrompt.build(transcript: call, context: context)
-        XCTAssertTrue(first.contains("Lines that may commit the whole group"))
+        XCTAssertTrue(first.contains("Lines quoted from the transcript with"))
         XCTAssertTrue(first.contains("  - [01:15] We'll each send our part by Friday."))
         XCTAssertFalse(first.contains("  - [01:05] Then I will upload"))
-        XCTAssertFalse(MeetingNotesPrompt.build(transcript: Array(call.prefix(3)), context: context).contains("Lines that may commit the whole group"))
+        XCTAssertFalse(MeetingNotesPrompt.build(transcript: Array(call.prefix(3)), context: context).contains("Lines quoted from the transcript with"))
+        // A long turn is quoted whole, so a phrase past its first sentences is still shown.
+        let long = String(repeating: "We went through the agenda and the budget again. ", count: 4) + "So we'll each draft our section before Thursday."
+        XCTAssertTrue(MeetingNotesPrompt.build(transcript: [TranscriptSegment(speaker: "s1", text: long, chunkIndex: 0, start: 90, end: 110)], context: context)
+            .contains("  - [01:30] \(long)"))
 
         var listed = empty
         listed.actions = [ActionItem(text: "Upload the screenshots", owner: nil, deadline: "in the evening")]
