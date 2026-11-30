@@ -1,0 +1,142 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft probe fields</title>
+<style>
+  body { font: 18px -apple-system, sans-serif; margin: 12px; }
+  .field { display: block; width: 95%; min-height: 6em; font-size: 20px; border: 1px solid #888; margin-bottom: 8px; }
+  [hidden] { display: none !important; }
+</style>
+<link rel="stylesheet" href="vendor/quill.snow.css" onerror="this.remove()">
+</head>
+<body>
+<!--
+  One field shows at a time: fields.html?field=<id>&text=<initial>&cursor=<n>.
+  Each field logs its composition and input events, and its value and
+  selection whenever they change, to the probe server (POST /log) and, in
+  the field zoo's WKWebView, to window.webkit.messageHandlers.zoo.
+-->
+<textarea id="textarea" class="field" hidden></textarea>
+<input id="input" class="field" type="text" hidden>
+<div id="contenteditable" class="field" contenteditable="true" hidden></div>
+<textarea id="controlled" class="field" hidden></textarea>
+<input id="uppercase" class="field" type="text" hidden>
+<div id="quill" class="field" hidden></div>
+<script src="vendor/quill.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const which = params.get('field') || 'textarea';
+const initial = params.has('text') ? params.get('text') : 'Hi ';
+const cursor = params.has('cursor') ? Number(params.get('cursor')) : initial.length;
+let composing = false;
+let last = '';
+let editable;
+
+function send(entry) {
+  entry.page = which;
+  entry.t = Date.now();
+  entry.source = 'page';
+  const body = JSON.stringify(entry);
+  try { window.webkit.messageHandlers.zoo.postMessage(entry); } catch (e) {}
+  fetch('/log', { method: 'POST', body, keepalive: true }).catch(() => {});
+}
+
+function textOf(node) {
+  // innerText keeps the line breaks a rich editor shows between blocks.
+  return node.innerText.replace(/\n$/, '');
+}
+
+function state() {
+  if (editable.value !== undefined && editable.tagName !== 'DIV') {
+    return { text: editable.value, selected: [editable.selectionStart, editable.selectionEnd - editable.selectionStart] };
+  }
+  const sel = window.getSelection();
+  let selected = null;
+  if (sel.rangeCount && editable.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    const pre = document.createRange();
+    pre.selectNodeContents(editable);
+    pre.setEnd(range.startContainer, range.startOffset);
+    selected = [pre.toString().length, range.toString().length];
+  }
+  return { text: textOf(editable), selected };
+}
+
+function record(reason) {
+  const now = state();
+  now.composing = composing;
+  const key = JSON.stringify(now);
+  if (key === last && !reason) return;
+  last = key;
+  if (reason) now.reason = reason;
+  send(now);
+}
+
+function watch(node) {
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input']) {
+    node.addEventListener(type, (event) => {
+      if (type === 'compositionstart') composing = true;
+      if (type === 'compositionend') composing = false;
+      send({ event: type, data: event.data ?? null, inputType: event.inputType ?? null, isComposing: event.isComposing ?? null });
+      record(type);
+    }, true);
+  }
+}
+
+if (which === 'quill' && window.Quill) {
+  const host = document.getElementById('quill');
+  host.hidden = false;
+  const quill = new Quill(host, { theme: 'snow' });
+  quill.setText(initial);
+  editable = host.querySelector('.ql-editor');
+  editable.id = 'quill-editor';
+  watch(editable);
+  editable.addEventListener('focus', () => setTimeout(() => quill.setSelection(cursor, 0), 0));
+} else {
+  editable = document.getElementById(which);
+  editable.hidden = false;
+  if (editable.tagName === 'DIV') editable.textContent = initial; else editable.value = initial;
+  watch(editable);
+  editable.addEventListener('focus', () => setTimeout(() => {
+    if (editable.tagName === 'DIV') {
+      const range = document.createRange();
+      range.setStart(editable.firstChild || editable, Math.min(cursor, (editable.firstChild || editable).length || 0));
+      range.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } else {
+      editable.setSelectionRange(cursor, cursor);
+    }
+  }, 0));
+}
+
+// A script that sets the field's own value on every input event (a
+// controlled field), and one that upper-cases it.
+if (which === 'controlled') {
+  editable.addEventListener('input', () => { const at = editable.selectionStart; editable.value = editable.value; editable.setSelectionRange(at, at); });
+}
+if (which === 'uppercase') {
+  editable.addEventListener('input', () => { const at = editable.selectionStart; editable.value = editable.value.toUpperCase(); editable.setSelectionRange(at, at); });
+}
+
+// The script's own rewrite, on request (measurement D): POST /rewrite on the
+// server sets a flag this poll reads.
+async function pollRewrite() {
+  try {
+    const response = await fetch('/rewrite?page=' + which);
+    const text = await response.text();
+    if (text) {
+      if (editable.tagName === 'DIV') editable.textContent = editable.textContent; else editable.value = editable.value;
+      send({ event: 'scriptRewrite' });
+    }
+  } catch (e) {}
+}
+setInterval(pollRewrite, 250);
+setInterval(() => record(null), 50);
+send({ event: 'loaded', text: initial, cursor, hasQuill: !!window.Quill });
+</script>
+</body>
+</html>

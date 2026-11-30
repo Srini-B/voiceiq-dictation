@@ -564,8 +564,16 @@ final class KeyboardModel: ObservableObject {
               offered.route(in: currentField(), handledID: nil, firstReturn: false) == .type(.sameSession)
         else { return }
         resolveHostIfMissing(now: true)
+        #if DEBUG && targetEnvironment(simulator)
+        // The draft probe (`DraftProbe`) measures drafts in every host.
+        let host = session?.host ?? (DraftProbe.draftsEverywhere ? "unresolved" : nil)
+        let canType = fieldTakesProse && host.map {
+            DraftProbe.draftsEverywhere || Delivery.takesDrafts($0, trying: store.triesMoreDraftHosts)
+        } == true
+        #else
         let host = session?.host
         let canType = fieldTakesProse && host.map { Delivery.takesDrafts($0, trying: store.triesMoreDraftHosts) } == true
+        #endif
         // Before the draft goes in, as for a delivery typed in.
         if canType { onWillInsertDictation?() }
         guard canType, let host, let typed = typeOrAdd(offered, documentID: documentID, into: proxy) else {
