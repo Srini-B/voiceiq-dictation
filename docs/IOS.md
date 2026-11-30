@@ -274,7 +274,9 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    field was cleared or changed around the draft (Send empties a Messages
    field) or the keyboard left it, the report says the transcript may be
    gone (`KeptDraftReport.draftInField`, read as true from an older
-   keyboard), and History says "Couldn't see the text land" instead.
+   keyboard), and History says "Went in as heard" instead: the keyboard
+   typed it, but can no longer see it (the Mac says "Couldn't see the
+   text land", because there the draft may never have landed).
 
    Where a host made the draft plain text without telling the keyboard,
    the insert lands beside it: the dictation is there twice, and no text is

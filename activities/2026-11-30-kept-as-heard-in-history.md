@@ -55,8 +55,13 @@ real iPhone.
 
 The next commit (second review) makes a draft edited or deleted before the
 swap record no transcript, and makes the pill say "Couldn't see the text
-land" whenever History does; its test extends the changed-field case. It
-was not part of the Mac mini run above.
+land" whenever History does; its test extends the changed-field case. The
+commit after it makes the iPhone record no transcript when the field was
+cleared or changed around the draft, or the keyboard left it
+(`KeptDraftReport.draftInField`). The Mac mini passed both at 68f592f: 417
+tests, both unsigned builds. In the third review, the iPhone History label
+for such a row changed from "Couldn't see the text land" to "Went in as
+heard": the keyboard typed it, so only "can't see it now" is true there.
 
 ## Not covered
 
