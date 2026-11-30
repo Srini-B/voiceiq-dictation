@@ -30,6 +30,7 @@ public enum ValidationGate {
     /// the FIELD rule against it; this drops each of those and changed no
     /// other output of 270 (0 of 99 inserted on the final 33-case set).
     public static func droppingEcho(_ text: String, before: String, transcript: String) -> String {
+        if let restarted = droppingRestart(text, before: before, transcript: transcript) { return restarted }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -133,6 +134,35 @@ public enum ValidationGate {
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
+    /// A restart: the field stops mid-sentence ("Can you send me") and the
+    /// transcript opens with that unfinished sentence again, so its words
+    /// are in the field already. A written text that starts with them, or
+    /// with their last two or more, goes on after them instead. nil when it
+    /// isn't a restart. MEASURED 2026-12-01 (Fable 5.2 review of #226):
+    /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
+    private static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
+        let field = before.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = field.last, last.isLetter || last.isNumber || last == "," else { return nil }
+        let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
+        guard (1...12).contains(fragment.count) else { return nil }
+        let said = Array(words(transcript).drop { fillers.contains($0) })
+        guard said.starts(with: fragment) else { return nil }
+        let written = words(text)
+        for count in stride(from: fragment.count, through: 1, by: -1)
+            where (count == fragment.count || count > 1) && written.starts(with: fragment.suffix(count)) {
+            var seen = 0, index = text.startIndex
+            while index < text.endIndex, seen < count {
+                guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+                seen += 1
+            }
+            let rest = text[index...].drop { $0.isWhitespace }
+            return rest.isEmpty ? nil : String(rest)
+        }
+        return nil
+    }
+
+    private static let fillers: Set<String> = ["um", "uh", "uhm", "erm", "so", "okay", "ok"]
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number

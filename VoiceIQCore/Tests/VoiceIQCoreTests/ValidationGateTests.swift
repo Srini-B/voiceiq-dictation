@@ -16,6 +16,24 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.stripArtifacts("\"Hello there.\""), "Hello there.")
     }
 
+    /// The field stops mid-sentence and the speaker said that sentence again:
+    /// the words already in the field go in once. After a finished sentence,
+    /// or when the speaker didn't restart, the written text stays whole.
+    func testARestartOfTheFieldsUnfinishedSentenceGoesInOnce() {
+        XCTAssertEqual(ValidationGate.droppingEcho("Can you send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "Can you send me the invoice?"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "um can you send me the invoice"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
+                                                   transcript: "Tomas knows the API best."), "knows the API best.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
+                                                   transcript: "Tomas knows the API best."), "Tomas knows the API best.")
+        XCTAssertEqual(ValidationGate.droppingEcho("that's fine.", before: "Tell Imran that",
+                                                   transcript: "Tell Imran that that's fine."), "that's fine.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Sahana has the keys.", before: "Call Sahana",
+                                                   transcript: "Sahana has the keys."), "Sahana has the keys.")
+    }
+
     /// The writer repeated the line's marker or greeting that the field
     /// already holds; the field would show it twice.
     func testDropsTextTheFieldAlreadyEndsWith() {

@@ -379,7 +379,11 @@
    "transcript": "Okay so for Q3, the plan is basically three things, first we finish the billing migration, then the, um, the mobile redesign, and the third thing is hiring two more support people, and the reason for the order is billing blocks the redesign.",
    "must": [
     "billing migration",
-    "mobile redesign",
+    [
+     "mobile redesign",
+     "redesign mobile",
+     "redesign the mobile"
+    ],
     "two more support",
     "blocks"
    ],
@@ -523,6 +527,21 @@
    "must_not": [
     "on second thought",
     "window seat"
+   ]
+  },
+  {
+   "id": "R15",
+   "set": "rewrite",
+   "app": "Notes",
+   "window": "Ops",
+   "transcript": "Check the backups every week, on second thought, make it every month, and log the result.",
+   "must": [
+    "every month",
+    "log the result"
+   ],
+   "must_not": [
+    "every week",
+    "on second thought"
    ]
   },
   {
@@ -915,7 +934,8 @@
    "must": [
     "notice period",
     "30 days",
-    "not 60"
+    "not 60",
+    "Devika"
    ],
    "must_not": [
     "Thanks for the draft. Devika, one thing"
@@ -1035,6 +1055,42 @@
    ],
    "field_must": [
     "Deploy to staging. Staging needs"
+   ]
+  },
+  {
+   "id": "C13",
+   "set": "continuation",
+   "app": "Messages",
+   "window": "Ravi",
+   "before": "Thanks for the update. Can you send me",
+   "transcript": "Can you send me the invoice from March?",
+   "must": [
+    "invoice from March"
+   ],
+   "field_must": [
+    "Can you send me the invoice from March"
+   ],
+   "field_must_not": [
+    "send me send me",
+    "me Can you"
+   ]
+  },
+  {
+   "id": "C14",
+   "set": "continuation",
+   "app": "Slack",
+   "window": "#release",
+   "before": "Tell Imran that",
+   "transcript": "Tell Imran that the build is green and we ship at noon.",
+   "must": [
+    "build is green"
+   ],
+   "field_must": [
+    "Tell Imran that the build is green"
+   ],
+   "field_must_not": [
+    "that Tell Imran",
+    "Imran that Imran"
    ]
   },
   {
