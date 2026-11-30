@@ -58,10 +58,12 @@ The six-run AMI mean is under the 90.0 bar at every head the judge scored, so th
 
 The release owner set the rule before any result came in. In one blind sitting, six fresh notes-only AMI ES2004a runs on v0.8.0 (91c563e2) are scored alongside six on 52e87bb7, with run N on the same baseline transcript for both. The gate passes if the 52e87bb7 mean is at least the v0.8.0 mean minus 0.5 and no fault class is worse than on v0.8.0.
 
-| Build | Scores (runs 1 to 6) | Mean | Unrounded |
+| Build | Scores (runs 1 to 6) | Mean | Mean of 92 minus unrounded deductions |
 |---|---|---|---|
 | v0.8.0 | 90, 89, 88, 89, 91, 90 | 89.5 | 89.75 |
 | 52e87bb7 | 90, 92, 91, 90, 87, 89 | 89.8 | 89.92 |
+
+Each score is 92 minus the run's deductions, rounded down to a whole point. The last column averages the deductions before that rounding, so it is higher than the mean of the scores.
 
 | Fault (runs out of 6) | v0.8.0 | 52e87bb7 |
 |---|---|---|
