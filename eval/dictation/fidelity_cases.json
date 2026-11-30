@@ -485,13 +485,44 @@
    "before": "Sounds good.",
    "transcript": "Um, so, like, the thing is we, we should probably, you know, move the demo to Friday.",
    "must": [
-    "move the demo to Friday",
-    "probably"
+    "we should probably move the demo to Friday"
    ],
    "must_not": [
     "um",
     "you know",
     "we, we"
+   ]
+  },
+  {
+   "id": "R13",
+   "set": "rewrite",
+   "app": "Amp",
+   "window": "Lint pass",
+   "before": "Start with the API tests.",
+   "transcript": "Then run the linter on the whole repo, scratch that, only on the changed files, and report back.",
+   "must": [
+    "changed files",
+    "report back"
+   ],
+   "must_not": [
+    "scratch that",
+    "whole repo"
+   ]
+  },
+  {
+   "id": "R14",
+   "set": "rewrite",
+   "app": "Slack",
+   "window": "Travel",
+   "before": "Let's book the Thursday flight.",
+   "transcript": "Get me a window seat, on second thought, an aisle seat is better, and add one checked bag.",
+   "must": [
+    "aisle",
+    "checked bag"
+   ],
+   "must_not": [
+    "on second thought",
+    "window seat"
    ]
   },
   {
@@ -977,6 +1008,34 @@
     "He said he'll take"
    ],
    "max_dropped": 0
+  },
+  {
+   "id": "C11",
+   "set": "continuation",
+   "app": "Slack",
+   "window": "#builds",
+   "before": "I pinged Raghav.",
+   "transcript": "Raghav says the build is green.",
+   "must": [
+    "Raghav says the build is green"
+   ],
+   "field_must": [
+    "I pinged Raghav. Raghav says the build is green"
+   ]
+  },
+  {
+   "id": "C12",
+   "set": "continuation",
+   "app": "Amp",
+   "window": "Release",
+   "before": "Deploy to staging.",
+   "transcript": "Staging needs a new API key before that.",
+   "must": [
+    "Staging needs a new API key"
+   ],
+   "field_must": [
+    "Deploy to staging. Staging needs"
+   ]
   },
   {
    "id": "D1",

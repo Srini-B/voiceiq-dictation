@@ -6,8 +6,8 @@ text the app would send. The app's own prompt (eval/promptdump) goes to the
 LLM Gateway, the reply goes through the app's own parsing and post-processing
 (promptdump's "reply" mode), and the inserted text is checked against the
 case. Sets are scored apart, because turning rewriting down raises "keep" and
-lowers "rewrite": "rewrite", "keep", "continuation" and "dictionary"
-(see the cases file's "about").
+lowers "rewrite": "rewrite", "keep", "heldout", "continuation",
+"dictionary" and "control" (see the cases file's "about").
 
 The Dictionary goes in as the app sends it: every term, the user's own
 words first, then auto-learned ones, newest first. --cap 100 sends what
@@ -67,6 +67,8 @@ def present(phrase, text: str) -> bool:
     True
     >>> present("Hi Dana,", "Hi Dana,\\n\\nThanks")
     True
+    >>> present("move", "movement")
+    False
     >>> present("um", "the number")
     False
     """
@@ -75,7 +77,11 @@ def present(phrase, text: str) -> bool:
     norm = lambda s: re.sub(r"\s+", " ", s.replace("\u2019", "'").lower())
     edge = lambda c: r"\b" if c.isalnum() else ""
     p = norm(phrase)
-    return re.search(edge(p[:1]) + re.escape(p), norm(text)) is not None
+    # A phrase that starts with a word matches whole words (a plural "s"
+    # allowed: "400" finds "400s"); one that starts with a mark ("[10") stays
+    # a prefix, so it also finds "[101]".
+    end = "s?" + edge(p[-1:]) if p[:1].isalnum() else ""
+    return re.search(edge(p[:1]) + re.escape(p) + end, norm(text)) is not None
 
 
 def misses(case: dict, inserted: str, field: str = "") -> list[str]:
@@ -95,6 +101,9 @@ def misses(case: dict, inserted: str, field: str = "") -> list[str]:
         lost = dropped(case["transcript"], inserted)
         if len(lost) > case["max_dropped"]:
             out.append(f"dropped {' '.join(lost)}")
+    marker = r"\s*(\d+[.)]|\[\d+\]|[-*\u2022])\s"
+    if (case.get("before") or case.get("before_ref")) and re.match(marker, inserted) and not re.match(marker, case["transcript"]):
+        out.append("added a list marker")
     first = next((c for c in inserted if c.isalpha()), "")
     if case.get("start") == "lower" and first.isupper() or case.get("start") == "upper" and first.islower():
         out.append(f"starts {first}")
