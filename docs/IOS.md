@@ -270,7 +270,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    `DarwinNotifier.Name.keptDraft`); the app, which remembers which
    dictation offered each draft in this process, marks that dictation's
    History row (`KeptDraft`, as on the Mac). History then shows "Kept as
-   heard" with the reason, and Copy still has the written text.
+   heard" with the reason, and Copy still has the written text. When the
+   field was cleared or changed around the draft (Send empties a Messages
+   field) or the keyboard left it, the report says the transcript may be
+   gone (`KeptDraftReport.draftInField`, read as true from an older
+   keyboard), and History says "Couldn't see the text land" instead.
 
    Where a host made the draft plain text without telling the keyboard,
    the insert lands beside it: the dictation is there twice, and no text is

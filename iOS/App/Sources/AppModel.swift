@@ -285,7 +285,9 @@ final class AppModel: ObservableObject {
         store.reloadFromDisk()
         for report in store.keptDrafts {
             guard let draft = inserter.takeOfferedDraft(report.draftID) else { continue }
-            let kept = KeptDraft(reason: report.reason, heard: draft.heard)
+            // As on the Mac: no transcript is claimed in a field that was
+            // cleared or changed around it, or that the keyboard left.
+            let kept = KeptDraft(reason: report.reason, heard: report.isDraftInField ? draft.heard : nil)
             if !coordinator.recordKeptDraft(kept, sessionID: draft.sessionID) {
                 historyStore?.markKept(id: draft.sessionID.uuidString, kept)
             }

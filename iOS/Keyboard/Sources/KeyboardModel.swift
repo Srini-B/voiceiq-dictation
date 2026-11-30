@@ -252,30 +252,35 @@ final class KeyboardModel: ObservableObject {
     }
 
     /// Ends the draft this keyboard holds, leaving its text in the field as
-    /// heard. Its written text is in Paste last and History.
-    private func keepDraft(_ commit: KeyboardDraft.Commit, because reason: String) {
+    /// heard. Its written text is in Paste last and History. `moved`: the
+    /// keyboard is in another field, so the draft's field can't be read.
+    private func keepDraft(_ commit: KeyboardDraft.Commit, because reason: String, moved: Bool = false) {
         guard let held = draft else { return }
         draft = nil
         lastUnmark = Date()
-        if documentID == held.documentID, let proxy = controller?.textDocumentProxy, held.keep(proxy, commit) {
-            noteMarkedTextCall()
+        // Read before `keep` makes it plain: the field as the draft left it.
+        var inField = !moved
+        if documentID == held.documentID, let proxy = controller?.textDocumentProxy {
+            inField = held.isInPlace(proxy)
+            if held.keep(proxy, commit) { noteMarkedTextCall() }
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
-        reportKept(held, because: reason, note: Self.keptForHistory)
+        reportKept(held, because: reason, inField: inField, note: Self.keptForHistory)
     }
 
     /// Tells the app which dictations' drafts stayed as heard, for History,
     /// and says so here. Parts whose written text is already in the marked
-    /// text went in written.
-    private func reportKept(_ held: KeyboardDraft, because reason: String, note: String) {
-        store.reportKeptDrafts(held.parts.filter { $0.written == nil }.map(\.id), reason: reason)
+    /// text went in written. `inField` is false when the field was cleared
+    /// or changed around the draft, or the keyboard left it.
+    private func reportKept(_ held: KeyboardDraft, because reason: String, inField: Bool, note: String) {
+        store.reportKeptDrafts(held.parts.filter { $0.written == nil }.map(\.id), reason: reason, inField: inField)
         flash(note, for: 4, isProblem: false)
     }
 
     private func keepDraftIfDisturbed() {
         guard let held = draft, documentID == held.documentID, let proxy = controller?.textDocumentProxy,
               !held.isInPlace(proxy) else { return }
-        keepDraft(.alone, because: "the field changed around it")
+        keepDraft(.alone, because: "the field was cleared or changed around it")
     }
 
     func disappeared() {
@@ -624,7 +629,7 @@ final class KeyboardModel: ObservableObject {
             store.markInserted(delivery)
             KeyboardLog.note("[\(instanceTag)] written text not typed: its draft went in where this keyboard no longer is, and stays as heard")
             if let id = delivery.replacesDraft {
-                store.reportKeptDrafts([id], reason: "the keyboard left its field")
+                store.reportKeptDrafts([id], reason: "the keyboard left its field", inField: false)
                 flash(Self.keptWithPasteLast, for: 4, isProblem: false)
             }
             return
@@ -635,9 +640,11 @@ final class KeyboardModel: ObservableObject {
         guard documentID == held.documentID, let proxy = controller?.textDocumentProxy else {
             draft = nil
             KeyboardLog.note("[\(instanceTag)] written text not typed: the keyboard moved to another field; the draft stays as heard")
-            reportKept(held, because: "the keyboard moved to another field", note: Self.keptWithPasteLast)
+            reportKept(held, because: "the keyboard moved to another field", inField: false, note: Self.keptWithPasteLast)
             return
         }
+        // Before the swap, which makes a kept draft plain.
+        let inPlace = held.isInPlace(proxy)
         switch held.replace(id, with: delivery.text, in: proxy, fit: fit()) {
         case .replaced(let fitted):
             draft = nil
@@ -655,7 +662,8 @@ final class KeyboardModel: ObservableObject {
             lastUnmark = Date()
             noteMarkedTextCall()
             KeyboardLog.note("[\(instanceTag)] written text not typed: the field changed around its draft, which stays as heard")
-            reportKept(held, because: "the field changed around it", note: Self.keptWithPasteLast)
+            reportKept(held, because: inPlace ? "the swap didn't happen" : "the field was cleared or changed around it",
+                       inField: inPlace, note: Self.keptWithPasteLast)
         }
     }
 
@@ -676,7 +684,7 @@ final class KeyboardModel: ObservableObject {
         let writing = Set(snapshot.writingDrafts ?? []).union([snapshot.draft?.id].compactMap { $0 })
         let ended = !held.parts.contains { $0.written == nil && writing.contains($0.id) }
         guard moved || expired || (!writtenWaits && (!appAlive || ended)) else { return }
-        keepDraft(.alone, because: moved ? "the keyboard moved to another field" : "no written text came")
+        keepDraft(.alone, because: moved ? "the keyboard moved to another field" : "no written text came", moved: moved)
     }
 
     /// The fitting `insert` does, for a draft and its written text alike,

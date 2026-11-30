@@ -115,10 +115,11 @@ public final class SharedStore: @unchecked Sendable {
         decode([KeptDraftReport].self, forKey: Key.keptDrafts) ?? []
     }
 
-    /// Called by the keyboard when drafts stay as heard. Pings the app.
-    public func reportKeptDrafts(_ draftIDs: [UUID], reason: String) {
+    /// Called by the keyboard when drafts stay as heard; `inField` is false
+    /// when the transcript may no longer be in the field. Pings the app.
+    public func reportKeptDrafts(_ draftIDs: [UUID], reason: String, inField: Bool) {
         guard !draftIDs.isEmpty else { return }
-        let reports = keptDrafts + draftIDs.map { KeptDraftReport(draftID: $0, reason: reason) }
+        let reports = keptDrafts + draftIDs.map { KeptDraftReport(draftID: $0, reason: reason, draftInField: inField) }
         encode(Array(reports.suffix(16)), forKey: Key.keptDrafts)
         DarwinNotifier.post(.keptDraft)
     }
