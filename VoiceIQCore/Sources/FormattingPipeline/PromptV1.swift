@@ -126,7 +126,10 @@ public enum PromptV1 {
     /// format so the cached prefix stays the same. Text, not screenshots: with
     /// an image attached, the writing model of 2026-11-26 thought on 94% of
     /// calls (p90 16.8 s) and wrote screen names over spoken English ones. Lines
-    /// repeated across captures are sent once; nil when nothing was read.
+    /// repeated across captures are sent once, except that a line of the
+    /// window dictated into past what it keeps alone (`screenTextLimit` from
+    /// its top) does not hide the same spelling in a window looked at; nil
+    /// when nothing was read.
     ///
     /// `captures` holds the window dictated into first, then the windows
     /// looked at, oldest to newest. The first is sent as its lines. A window
@@ -156,7 +159,7 @@ public enum PromptV1 {
     /// a name read off the bottom of a long page is sent. When no other
     /// window is sent, the first is cut from the top.
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
-        var seen = Set<String>()
+        var seen = Set<String>(), targetLines = Set<String>(), targetUsed = 0
         var words = SpokenWords(spoken)
         let pages = captures.enumerated().map { index, capture -> [String] in
             // A window that is left out has sent nothing, so what it showed
@@ -164,7 +167,13 @@ public enum PromptV1 {
             var seenHere = seen
             let page = capture.components(separatedBy: .newlines).compactMap { line -> String? in
                 guard let clean = sanitizeLine(line, limit: 200) else { return nil }
-                guard index > 0 else { return seenHere.insert(clean).inserted ? clean : nil }
+                guard index > 0 else {
+                    guard targetLines.insert(clean).inserted else { return nil }
+                    // Only a line the window keeps when it is alone hides the same spelling in a window looked at.
+                    targetUsed += clean.count + 1
+                    if targetUsed <= screenTextLimit { seenHere.insert(clean) }
+                    return clean
+                }
                 let spellings = words.spellings(in: clean).filter { seenHere.insert($0).inserted }.map { spelling in
                     spelling.split(separator: " ").map { word in
                         words.heard(as: word).map { "\(word) (RAW's \"\($0)\" is this)" } ?? String(word)

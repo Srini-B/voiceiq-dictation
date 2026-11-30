@@ -328,6 +328,10 @@ final class ScreenReadsTests: XCTestCase {
     func testAWindowLeftOutDoesNotHideWhatALaterOneShows() {
         XCTAssertEqual(screenLines(["target", "Kalpetta Cloudnest", "Kalpetta Cloudnest\nENG-2291"], spoken: "Book it under ENG-2291."),
                        ["target", "Kalpetta Cloudnest", "ENG-2291"])
+        // Neither does a line of the window dictated into past what it keeps.
+        let target = page("target", lines: 150) + "\nKalaivani Sundaresan"
+        XCTAssertTrue(screenLines([target, "Team directory\nKalaivani Sundaresan\nFinance"], spoken: "Ask Kalivani to send the invoice.")
+            .contains("Kalaivani Sundaresan"))
     }
 
     func testAWindowInAnotherScriptIsSentWhenItShowsAWordThatWasSaid() {
