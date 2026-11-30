@@ -15,6 +15,9 @@ final class DraftStage {
     private let turn: InsertTurns.Ticket?
     private let onShown: () -> Void
     private var showing: Task<DraftShown, Never>?
+    /// The transcript offered as the draft, which stays in the field when
+    /// the swap doesn't happen (`KeptDraft.heard`).
+    private(set) var heard: String?
     private var ended = false
     private var withdrawn = false
 
@@ -26,6 +29,7 @@ final class DraftStage {
 
     func show(_ text: String) {
         guard showing == nil else { return }
+        heard = text
         showing = Task { [weak self, draft, turn, onShown] in
             await turn?.waitForPreviousPlaced()
             // Cancelled (Esc) or finished while it waited its turn.

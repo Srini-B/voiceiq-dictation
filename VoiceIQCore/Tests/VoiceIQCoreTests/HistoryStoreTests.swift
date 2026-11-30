@@ -71,4 +71,45 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(steps.rows.map(\.label), ["Finish recording", "Transcription", "Writing model", "Insert"])
         XCTAssertEqual(steps.rows.map(\.value), ["0.10s", "0.34s", "2.31s", "0.15s"])
     }
+
+    /// An iPhone keyboard says its draft stayed after the row was saved:
+    /// the row and its meta.json say "kept as heard", and a row already in
+    /// iCloud stays there rather than uploading again.
+    func testAKeptDraftReportedLaterMarksTheSavedRow() throws {
+        var meta = try makeSession(status: .inserted, transcript: "as heard", onDisk: true)
+        meta.cleanedTranscript = "As written."
+        let folder = root.appendingPathComponent("recordings/\(meta.id.uuidString)", isDirectory: true)
+        meta.write(to: folder)
+        store.upsert(meta: meta, folder: folder)
+        store.markSynced(ids: [meta.id.uuidString])
+
+        let kept = KeptDraft(reason: "the field changed around it", heard: "as heard")
+        store.markKept(id: meta.id.uuidString, kept)
+
+        let row = try XCTUnwrap(store.record(id: meta.id.uuidString))
+        XCTAssertEqual(row.keptDraft, kept)
+        XCTAssertEqual(row.displayText, "As written.")
+        XCTAssertNotNil(row.cloudSyncedAt)
+        XCTAssertEqual(SessionMeta.read(from: folder)?.keptDraft, kept)
+    }
+
+    /// meta.json from a build before kept drafts were recorded still reads,
+    /// as an ordinary inserted dictation.
+    func testHistoryReadsDictationsSavedBeforeKeptDrafts() throws {
+        let id = UUID()
+        let folder = root.appendingPathComponent("recordings/\(id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let older = """
+            {"id":"\(id.uuidString)","startedAt":"2026-11-29T10:00:00Z","status":"inserted",
+             "gapMarkers":[],"rawTranscript":"as heard","cleanedTranscript":"As written."}
+            """
+        try Data(older.utf8).write(to: FileLayout.metaJSON(in: folder))
+
+        store.reindex(recordingsRoot: root.appendingPathComponent("recordings", isDirectory: true))
+
+        let row = try XCTUnwrap(store.record(id: id.uuidString))
+        XCTAssertEqual(row.status, "inserted")
+        XCTAssertEqual(row.displayText, "As written.")
+        XCTAssertNil(row.keptDraft)
+    }
 }

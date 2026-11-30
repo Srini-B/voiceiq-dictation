@@ -58,6 +58,8 @@ private final class LearningDraft: TextDraft {
         return replaced
     }
 
+    var keptReason: String? { draft.keptReason }
+
     func stopShowing() { draft.stopShowing() }
 
     func end() { draft.end() }

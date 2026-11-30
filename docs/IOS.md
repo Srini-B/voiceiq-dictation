@@ -258,6 +258,17 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    stays as heard, and the session log says why. The keyboard never presses
    Delete on a draft and never reads the field to check a write.
 
+   Whenever a draft stays as heard (the field changed, the keyboard moved
+   or was dismissed, a key was typed, Start was tapped, or no written text
+   came within 60 s), the strip says so for 4 s: "Kept as heard. Paste
+   last has it written" once the written text has come, "Kept as heard.
+   It's in History" before. The keyboard lists the draft with the reason
+   in `SharedStore.keptDrafts` (writer: keyboard, pinged with
+   `DarwinNotifier.Name.keptDraft`); the app, which remembers which
+   dictation offered each draft in this process, marks that dictation's
+   History row (`KeptDraft`, as on the Mac). History then shows "Kept as
+   heard" with the reason, and Copy still has the written text.
+
    Where a host made the draft plain text without telling the keyboard,
    the insert lands beside it: the dictation is there twice, and no text is
    lost. So the keyboard types drafts only in apps this was tried in

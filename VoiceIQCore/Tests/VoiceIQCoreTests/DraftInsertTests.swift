@@ -29,6 +29,7 @@ final class DraftInsertTests: XCTestCase {
     final class FakeDraft: TextDraft {
         var shows: DraftShown
         var replaces: Bool
+        var keptReason: String?
         private(set) var events: [String] = []
         init(shows: DraftShown, replaces: Bool = true) {
             self.shows = shows
@@ -83,6 +84,14 @@ final class DraftInsertTests: XCTestCase {
         return coordinator
     }
 
+    /// The dictation's meta.json, which History indexes.
+    private func savedMeta() -> SessionMeta? {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: FileLayout.recordingsRoot, includingPropertiesForKeys: nil
+        )) ?? []
+        return folders.compactMap { SessionMeta.read(from: $0) }.first
+    }
+
     func testTheDraftIsSwappedForTheWrittenTextAndNothingIsInsertedTwice() async {
         let draft = FakeDraft(shows: .shown)
         let inserter = DraftingInserter(draft: draft)
@@ -92,6 +101,7 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(inserter.inserted, [])
         XCTAssertNil(c.insertedNotice)
         XCTAssertFalse(c.writingDraft)
+        XCTAssertNil(savedMeta()?.keptDraft)
     }
 
     /// A field that took nothing gets the written text by the usual insert.
@@ -114,6 +124,19 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertEqual(c.lastResult, "Written words.")
     }
 
+    /// A draft that stayed is saved as kept, with the draft's reason and
+    /// the transcript left in the field; the row's text is still the
+    /// written text, for Copy and Paste last.
+    func testAKeptDraftIsSavedAsKeptWithItsReason() async throws {
+        let draft = FakeDraft(shows: .shown, replaces: false)
+        draft.keptReason = "you were typing"
+        _ = await dictate(into: DraftingInserter(draft: draft))
+        let meta = try XCTUnwrap(savedMeta())
+        XCTAssertEqual(meta.status, .inserted)
+        XCTAssertEqual(meta.cleanedTranscript, "Written words.")
+        XCTAssertEqual(meta.keptDraft, KeptDraft(reason: "you were typing", heard: "raw words"))
+    }
+
     /// A ⌘V the field never showed: the written text does not go in beside
     /// a paste that may be there, and the note does not claim the transcript
     /// is in the field.
@@ -126,6 +149,8 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertFalse(draft.events.contains { $0.hasPrefix("replace") })
         XCTAssertEqual(c.insertedNotice, DictationCoordinator.unseenDraftNotice)
         XCTAssertEqual(c.lastResult, "Written words.")
+        // Nothing may be in the field: History doesn't claim the transcript is.
+        XCTAssertEqual(savedMeta()?.keptDraft, KeptDraft(reason: "the field never showed the paste", heard: nil))
     }
 
     /// The user edited the draft: it stays, with a note, and Paste last

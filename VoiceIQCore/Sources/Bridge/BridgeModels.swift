@@ -265,6 +265,23 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A keyboard left a draft in the field as heard: the written text did not
+/// replace it (`SharedStore.keptDrafts`). The app marks that dictation's
+/// History row.
+public struct KeptDraftReport: Codable, Equatable, Sendable {
+    /// The draft (`SessionSnapshot.draft`), one per dictation.
+    public let draftID: UUID
+    /// Why, in a few words, for History.
+    public let reason: String
+    public let at: Date
+
+    public init(draftID: UUID, reason: String, at: Date = Date()) {
+        self.draftID = draftID
+        self.reason = reason
+        self.at = at
+    }
+}
+
 /// A short message the keyboard shows instead of a result.
 public struct Notice: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID

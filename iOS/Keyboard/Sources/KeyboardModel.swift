@@ -26,6 +26,13 @@ final class KeyboardModel: ObservableObject {
     /// open it. The app answers in well under 100 ms when it is running.
     static let acknowledgementTimeout: TimeInterval = 0.7
     static let waiting = Notice(text: "Dictation ready. Paste last puts it here.", isProblem: false)
+    /// A draft stayed as heard after its written text came: the Mac's pill
+    /// note, no longer than `waiting` so the one-line strip shows it whole.
+    static let keptWithPasteLast = "Kept as heard. Paste last has it written"
+    /// A draft stayed as heard before its written text came, which may
+    /// never come, or reach Paste last only to be replaced by the next
+    /// dictation's.
+    static let keptForHistory = "Kept as heard. It's in History"
 
     weak var controller: KeyboardViewController?
     /// Makes the keyboard's edits, so the edit panel can undo a dictation.
@@ -227,7 +234,7 @@ final class KeyboardModel: ObservableObject {
     /// turn. The draft is made plain text first (`KeyboardDraft.Commit`), so
     /// the edit goes in after it instead of replacing it, and stays as heard.
     func userWillEdit() {
-        keepDraft(.beforeEdit, because: "the user edited the field")
+        keepDraft(.beforeEdit, because: "you typed in the field")
     }
 
     /// The host says its text or selection changed: a draft the change
@@ -254,6 +261,15 @@ final class KeyboardModel: ObservableObject {
             noteMarkedTextCall()
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
+        reportKept(held, because: reason, note: Self.keptForHistory)
+    }
+
+    /// Tells the app which dictations' drafts stayed as heard, for History,
+    /// and says so here. Parts whose written text is already in the marked
+    /// text went in written.
+    private func reportKept(_ held: KeyboardDraft, because reason: String, note: String) {
+        store.reportKeptDrafts(held.parts.filter { $0.written == nil }.map(\.id), reason: reason)
+        flash(note, for: 4, isProblem: false)
     }
 
     private func keepDraftIfDisturbed() {
@@ -607,6 +623,10 @@ final class KeyboardModel: ObservableObject {
         guard let held = draft, let id = delivery.replacesDraft, held.holds(id) else {
             store.markInserted(delivery)
             KeyboardLog.note("[\(instanceTag)] written text not typed: its draft went in where this keyboard no longer is, and stays as heard")
+            if let id = delivery.replacesDraft {
+                store.reportKeptDrafts([id], reason: "the keyboard left its field")
+                flash(Self.keptWithPasteLast, for: 4, isProblem: false)
+            }
             return
         }
         // Focus moving between fields reads as no field for one poll.
@@ -615,6 +635,7 @@ final class KeyboardModel: ObservableObject {
         guard documentID == held.documentID, let proxy = controller?.textDocumentProxy else {
             draft = nil
             KeyboardLog.note("[\(instanceTag)] written text not typed: the keyboard moved to another field; the draft stays as heard")
+            reportKept(held, because: "the keyboard moved to another field", note: Self.keptWithPasteLast)
             return
         }
         switch held.replace(id, with: delivery.text, in: proxy, fit: fit()) {
@@ -634,6 +655,7 @@ final class KeyboardModel: ObservableObject {
             lastUnmark = Date()
             noteMarkedTextCall()
             KeyboardLog.note("[\(instanceTag)] written text not typed: the field changed around its draft, which stays as heard")
+            reportKept(held, because: "the field changed around it", note: Self.keptWithPasteLast)
         }
     }
 

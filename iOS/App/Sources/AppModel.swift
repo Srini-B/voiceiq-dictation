@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var commandObserver: UUID?
     private var insertedObserver: UUID?
+    private var keptDraftObserver: UUID?
     /// Commands acted on in this process. Guards against acting twice when a
     /// command arrives both by Darwin ping and by URL.
     private var processed: Set<UUID> = []
@@ -130,6 +131,9 @@ final class AppModel: ObservableObject {
         }
         insertedObserver = DarwinNotifier.observe(.inserted) { [weak self] in
             Task { @MainActor in self?.session.resultSettled() }
+        }
+        keptDraftObserver = DarwinNotifier.observe(.keptDraft) { [weak self] in
+            Task { @MainActor in self?.recordKeptDrafts() }
         }
     }
 
@@ -247,6 +251,8 @@ final class AppModel: ObservableObject {
     // MARK: - Commands from the keyboard
 
     private func drainCommands() {
+        // A Start tapped over a draft keeps it first; its ping may be lost.
+        recordKeptDrafts()
         let commands = store.commands
         let start = commands.lastIndex { $0.id == store.handledCommandID }.map { $0 + 1 } ?? 0
         for command in commands[start...] where command.isFresh() && !processed.contains(command.id) {
@@ -269,6 +275,21 @@ final class AppModel: ObservableObject {
            Date().timeIntervalSince(request.issuedAt) < KeyboardCommand.maximumAge {
             lastActivityRequestID = request.id
             handle(request)
+        }
+    }
+
+    /// Drafts a keyboard left in the field as heard: their dictations'
+    /// History rows say so, with the reason (`KeptDraft`). Each draft this
+    /// process offered is recorded once; reports for others are ignored.
+    private func recordKeptDrafts() {
+        store.reloadFromDisk()
+        for report in store.keptDrafts {
+            guard let draft = inserter.takeOfferedDraft(report.draftID) else { continue }
+            let kept = KeptDraft(reason: report.reason, heard: draft.heard)
+            if !coordinator.recordKeptDraft(kept, sessionID: draft.sessionID) {
+                historyStore?.markKept(id: draft.sessionID.uuidString, kept)
+            }
+            SessionDiagnostics.note("draft stayed as heard: \(report.reason)")
         }
     }
 

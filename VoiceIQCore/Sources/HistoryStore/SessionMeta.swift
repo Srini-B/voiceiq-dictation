@@ -51,6 +51,11 @@ public struct SessionMeta: Codable, Equatable, Sendable {
     /// Optional, so meta.json written by older builds still decodes.
     public var noiseFloorDBFS: Double?
     public var speechPeakDBFS: Double?
+    /// Set when the dictation's draft stayed in the field instead of the
+    /// written text, which is still `cleanedTranscript` (and Paste last).
+    /// Nil when the written text went in, or no draft did. Optional, so
+    /// meta.json written by older builds still decodes.
+    public var keptDraft: KeptDraft?
 
     public init(id: UUID, startedAt: Date, status: Status) {
         self.id = id
@@ -80,6 +85,23 @@ public struct SessionMeta: Codable, Equatable, Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(SessionMeta.self, from: data)
+    }
+}
+
+/// A dictation whose draft stayed in the field as heard: the swap to the
+/// written text did not happen (Mac: `TextDraft.replace` or `DraftShown`;
+/// iPhone: the keyboard's report, `SharedStore.keptDrafts`). History says
+/// "Kept as heard" with the reason and still offers the written text.
+public struct KeptDraft: Codable, Equatable, Sendable {
+    /// Why, in a few words: "you were typing", "the field lost focus".
+    public var reason: String
+    /// The text left in the field: the transcript as heard. Nil when the
+    /// field may hold nothing (a paste it never showed).
+    public var heard: String?
+
+    public init(reason: String, heard: String?) {
+        self.reason = reason
+        self.heard = heard
     }
 }
 
