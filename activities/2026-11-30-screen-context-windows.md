@@ -140,7 +140,8 @@ review's fixes change 8 of them: a tab of the window dictated into no
 longer repeats the lines that window shows. The cases are scored again
 before merge.
 
-RESCORE
+The blind scoring of this change follows the rebase onto #226 (see "Open
+before merge").
 
 Other checks:
 - With every looked-at window swapped for an unrelated one (`--glance`),
@@ -256,34 +257,76 @@ answers without the invoice or the ticket number:
 | this change, the notes window only | 10 of 24 |
 | this change, the two tabs | 18 of 24 |
 
-So the writer drops it on main too, and the looked-at windows' names make
-it worse. In a mail draft neither build lost it (0 of 16). Four other
-dictations of that kind, into the notes and the mail draft, lost a fact
-in 1 of 64 calls here, 0 of 64 on main with one window and 3 of 64 on
-main with the tabs.
+`windows_cases.json` now has 13 such cases: 9 tuned (`narrated_*`, the
+live clip among them) and 4 held out (`narrated_held_*`, not run yet).
+Four prompt forms were measured on them and on the 25 older tuned cases,
+on this branch's base and on a scratch merge with #226 (at 49b36da6),
+which changes the writer's rules about keeping what was said:
 
-What was tried on the live clip, 12 to 24 calls each, none of it in the
-code. Other wordings of the label, the shorter introduction, and the
-names after the window dictated into still lost the opening sentence in
-5 of 12 to 22 of 24 calls. Three forms lost the numbers no more often
-than main does, and each costs something else:
+- A: this branch as pushed, the looked-at windows' names and identifiers
+  in a labelled block.
+- F: no block. After the longer introduction, one sentence per spelling
+  the transcript has another way (`RAW's "ZEP4410" is ZEP-4410.`), paired
+  by letters and digits for identifiers and by sound for names.
+- G: F's sentences plus a labelled block of the identifiers on lines that
+  hold something said and are not paired.
+- J: F when every name and identifier the transcript has is paired or
+  shown by a window as written, A otherwise.
 
-- No label over the names, or the label under them: 4 or 5 of 16. On the
-  tuned cases the unlabelled prompt left out an opening sentence in 5 of
-  75 calls; the labelled one left out none of 100 when it was scored.
-- The names in one block with the window dictated into: 2 of 16. Another
-  dictation of this kind then lost its ticket number in 5 of 12 calls,
-  and a third had its date rewritten from the invoice ("December 14" for
-  "the 14th").
-- Only the two identifiers the transcript has differently, and no names:
-  3 of 16 as a block, 0 of 16 as a sentence ("RAW's "ZEP4410" is
-  ZEP-4410"). A person's or a company's name in the block brought the
-  loss back (13 to 16 of 16), whether or not it had been said. Sending
-  only what can be paired with the transcript would leave out a name the
-  speech model mangled past pairing, which many of the cases test.
+The 9 narrated cases, 6 rounds (54 calls). Main sends no looked-at
+window, so its score counts the spellings only the lookups show as
+missed.
 
-Not fixed. The eval has no such case
-yet; it gets some, and the change is not merged until they are measured.
+| Form | Base: calls leaving a sentence out | Base: mean | With #226: out | With #226: mean |
+| --- | --- | --- | --- | --- |
+| main | 0 and 1 of 54 | 58.3 and 57.4 | 0 of 54 (#226 alone) | 59.3 |
+| A | 6 of 54 | 88.0 | 3 of 54 | 96.3 |
+| F | 1 of 54 | 98.8 | 0 of 54 | 100.0 |
+| G | 7 and 6 of 54 | 88.0 and 89.5 | 0 of 54 | 100.0 |
+| J | 6 and 2 of 54 | 90.1 and 96.9 | 0 and 0 of 54 | 100.0 and 100.0 |
+
+The 25 older tuned cases, 3 rounds (75 calls):
+
+| Form | Base: out | Base: mean | With #226: out | With #226: mean |
+| --- | --- | --- | --- | --- |
+| main | | 46.2 | | |
+| A | 2 of 75 | 98.2 | 0 of 75 | 99.3 |
+| F | 0 of 75 | 94.4 | 1 of 75 | 94.5 |
+| G | 0 of 75 | 89.7 | 0 of 75 | 91.2 |
+| J | 1 of 75 | 98.7 | 0 of 75 | 100.0 |
+
+Commands, from `eval/dictation` of the `screen-context-narrated-forms-wip`
+branch at 57d1bee3, which has a `--form` switch (the merge's runs add
+`--promptdump` with the merge's build, and main's run uses
+`--as-main` with main's build):
+
+```
+python3 windows.py n_J --rounds 6 --workers 4 --only narrated_ --form J
+python3 windows.py o_J --rounds 3 --workers 4 --only tab_ window_ app_ long_ scroll_ many_ late_ control_ --form J
+python3 windows.py n_main --rounds 6 --workers 4 --only narrated_ --as-main MAIN_PROMPTDUMP
+```
+
+What the runs show:
+
+- Under main's writer rules, any second labelled block costs opening
+  sentences, names or not: G's block held only identifiers and still left
+  a sentence out in 6 and 7 of 54 calls, as A's names did in 6.
+- Bare identifiers in a block get values nobody said written: G wrote the
+  block's full pod name for the one said in 3 of 75 older calls (each
+  scored 0), and with #226 also another booking reference in 2; with
+  #226, A's and G's blocks made the writer put "INV-" before a spoken
+  invoice number in 5 of 54 calls each.
+- F alone fails the older cases: a spelling the transcript has past
+  pairing ("parse_json_line" for parse_gstin_line, "Doc" for Đặng) needs
+  the names block. J sends the block only then; it picks A in 6 of the 34
+  tuned cases.
+- With #226, J left no sentence out in 108 narrated calls and 75 older
+  ones. On this branch's base it does not meet the narrated bar.
+
+Plan: this PR waits for #226 and is rebased onto it once #226 lands. J
+then becomes the code (it is written on the work-in-progress branch,
+with tests), and the held-out cases, `--glance`, `echo.py`, a blind
+scoring, a review and the latency gate run on that head.
 
 ## What the reviews found
 
