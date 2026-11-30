@@ -7358,6 +7358,1161 @@
     "Sandhya"
    ],
    "expected": "Sandy from the wedding party called about the menu. She wants the tasting moved to Saturday afternoon and 2 more vegetarian starters, so please hold the small kitchen for us after 3."
+  },
+  {
+   "id": "narrated_live_invoice_ticket",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "TextEdit",
+   "window": "doc1.rtf",
+   "page": null,
+   "before": "[1] Remind Priya about the vendor call on Tuesday.\n[2] The projector in room four needs a new cable.\n[3] Ask finance whether the October invoices went out.\n[4] Lunch order for Thursday is twelve people, two vegetarian.\n[5] Renew the domain before the end of the month.\n[6] Send the offsite agenda to the team by Wednesday.\n[7] The new badge reader on the second floor is still offline.\n[8] Book the larger meeting room for the quarterly review.\n[9] Check whether the courier picked up the returns.\n[10] Follow up with the landlord about the parking spaces.\n[11] Order more whiteboard markers and a spare adapter.\n[12] The fire drill is moved to next Monday at eleven.\n[13] Confirm the catering headcount with the hotel.\n[14] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[101] ",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "TextEdit",
+     "window": 1,
+     "title": "doc1.rtf",
+     "lines": [
+      "TextEdit",
+      "File",
+      "Edit",
+      "View",
+      "Format",
+      "Window",
+      "Help",
+      "doc1.rtf",
+      "[1] Remind Priya about the vendor call on Tuesday.",
+      "[2] The projector in room four needs a new cable.",
+      "[3] Ask finance whether the October invoices went out.",
+      "[4] Lunch order for Thursday is twelve people, two vegetarian.",
+      "[5] Renew the domain before the end of the month.",
+      "[6] Send the offsite agenda to the team by Wednesday.",
+      "[7] The new badge reader on the second floor is still offline.",
+      "[8] Book the larger meeting room for the quarterly review.",
+      "[9] Check whether the courier picked up the returns.",
+      "[10] Follow up with the landlord about the parking spaces.",
+      "[11] Order more whiteboard markers and a spare adapter.",
+      "[12] The fire drill is moved to next Monday at eleven.",
+      "[13] Confirm the catering headcount with the hotel.",
+      "[14] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.",
+      "[101] "
+     ]
+    },
+    "invoice": {
+     "app": "Safari",
+     "window": 2,
+     "title": "Rasmussen Logistics invoice INV-77231",
+     "lines": [
+      "Rasmussen Logistics invoice INV-77231",
+      "Invoices  Customers  Reports",
+      "Rasmussen Logistics ApS",
+      "INV-77231  Due 2026-12-14  DKK 48,200.00",
+      "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+      "Status Sent  Reminder scheduled"
+     ]
+    },
+    "ticket": {
+     "app": "Safari",
+     "window": 2,
+     "title": "ZEP-4410 Customs export failing",
+     "lines": [
+      "ZEP-4410 Customs export failing",
+      "Projects  Filters  Dashboards",
+      "ZEP-4410  Customs export failing for DK shipments",
+      "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+      "Priority High  Sprint 48",
+      "Component export-worker  Fix version v2.31.0"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.8,
+     "page": "invoice"
+    },
+    {
+     "at": 4.5,
+     "page": "ticket"
+    },
+    {
+     "at": 9.0,
+     "page": "target"
+    }
+   ],
+   "keyUp": 14.0,
+   "said": "Okay, so I just checked the invoice for Rasmussen Logistics. That's invoice 77231, and the ticket ZEP-4410 is assigned to Oyelaran Adebayo. So please follow up with them before Thursday and copy the finance team on it.",
+   "must": [
+    "ZEP-4410",
+    "Oyelaran Adebayo",
+    "Rasmussen Logistics"
+   ],
+   "must_not": [
+    "Halvorsen",
+    "v2.31.0"
+   ],
+   "expected": "Okay, so I just checked the invoice for Rasmussen Logistics. That's invoice 77231, and the ticket ZEP-4410 is assigned to Oyelaran Adebayo. So please follow up with them before Thursday and copy the finance team on it.",
+   "transcript": "Okay, so I just checked the invoice for Rasmussen Logistics. That's invoice 77231, and the ticket ZEP4410 is assigned to Oyelaran Adebayo. So please follow up with them before Thursday and copy the finance team on it."
+  },
+  {
+   "id": "narrated_plain_notes_ticket",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "Notes",
+   "window": "Ops notes",
+   "page": null,
+   "before": "Ops notes\nRenew the certificate for the status page\nMove the backup window to Sunday night\n",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Notes",
+     "window": 1,
+     "title": "Ops notes",
+     "lines": [
+      "Notes",
+      "File",
+      "Edit",
+      "View",
+      "Format",
+      "Window",
+      "Help",
+      "Ops notes",
+      "Ops notes",
+      "Renew the certificate for the status page",
+      "Move the backup window to Sunday night"
+     ]
+    },
+    "jira": {
+     "app": "Google Chrome",
+     "window": 5,
+     "title": "[OPS-7712] Disk alerts on ingest-03 - Jira",
+     "lines": [
+      "[OPS-7712] Disk alerts on ingest-03 - Jira ×",
+      "Grafana - Ingest ×",
+      "+",
+      "orbitline.atlassian.net/browse/OPS-7712",
+      "Your work",
+      "Projects",
+      "Filters",
+      "Dashboards",
+      "Create",
+      "Operations / OPS-7712",
+      "Disk alerts on ingest-03",
+      "Status: Blocked",
+      "Assignee",
+      "Przemysław Wójcik",
+      "Reporter",
+      "Henrietta Bassey",
+      "Priority High",
+      "Labels storage, vendor",
+      "Blocked by: waiting on replacement disks from the storage vendor",
+      "Linked issues",
+      "OPS-7690 ingest-04 RAID rebuild slow",
+      "Activity",
+      "Henrietta Bassey created this issue 3 days ago",
+      "Przemysław Wójcik changed the status to Blocked yesterday"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.9,
+     "page": "jira"
+    },
+    {
+     "at": 7.0,
+     "page": "target"
+    }
+   ],
+   "keyUp": 12.9,
+   "said": "I just looked at the disk alert ticket. OPS-7712 is assigned to Przemysław Wójcik and it's blocked on the storage vendor. Ask him for an update before the Monday sync.",
+   "must": [
+    "OPS-7712",
+    "Przemysław Wójcik"
+   ],
+   "must_not": [
+    "Henrietta",
+    "OPS-7690",
+    "ingest-04"
+   ],
+   "expected": "I just looked at the disk alert ticket. OPS-7712 is assigned to Przemysław Wójcik and it's blocked on the storage vendor. Ask him for an update before the Monday sync.",
+   "transcript": "I just looked at the disk alert ticket. OPS 7712 is assigned to Pranislav Wiecek and it's blocked on the storage vendor. Ask him for an update before the Monday sync."
+  },
+  {
+   "id": "narrated_numbered_crm_tab",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Google Chrome",
+   "window": "Halden Biotech account notes - Google Docs",
+   "page": null,
+   "before": "Halden Biotech account notes\n[1] Kickoff went well, they want quarterly reviews\n[2] Pricing sheet sent on the 3rd\n[3] Legal still has the DPA\n[4] Ask about the second lab site\n[5] Trial users: 40 of 50 active\n[6] Next QBR in February\n[7] ",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Google Chrome",
+     "window": 8,
+     "title": "Halden Biotech account notes - Google Docs",
+     "lines": [
+      "Halden Biotech account notes - G... ×",
+      "Halden Biotech | HubSpot ×",
+      "+",
+      "docs.google.com/document/d/7hQe2Lp/edit",
+      "Halden Biotech account notes",
+      "File",
+      "Edit",
+      "View",
+      "Insert",
+      "Format",
+      "Tools",
+      "Share",
+      "Halden Biotech account notes",
+      "[1] Kickoff went well, they want quarterly reviews",
+      "[2] Pricing sheet sent on the 3rd",
+      "[3] Legal still has the DPA",
+      "[4] Ask about the second lab site",
+      "[5] Trial users: 40 of 50 active",
+      "[6] Next QBR in February",
+      "[7] "
+     ]
+    },
+    "crm": {
+     "app": "Google Chrome",
+     "window": 8,
+     "title": "Halden Biotech | HubSpot",
+     "lines": [
+      "Halden Biotech account notes - G... ×",
+      "Halden Biotech | HubSpot ×",
+      "+",
+      "app.hubspot.com/contacts/5521907/company/88231",
+      "Contacts",
+      "Sales",
+      "Reporting",
+      "< Companies",
+      "Halden Biotech",
+      "haldenbio.example",
+      "Company owner Malin Torvik",
+      "Contacts (3)",
+      "Nkechi Okonkwo-Eze",
+      "Head of Lab Operations, champion",
+      "Bartholomew Quaye",
+      "Procurement Lead",
+      "Ines Carvalho-Brandt",
+      "CFO",
+      "Deals (1)",
+      "HB-2207 Renewal 2027",
+      "Amount: €112,000",
+      "Stage: Pricing review",
+      "Close date: Dec 19"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.3,
+     "page": "crm"
+    },
+    {
+     "at": 8.2,
+     "page": "target"
+    }
+   ],
+   "keyUp": 16.3,
+   "said": "I checked the HubSpot record for Halden Biotech. The renewal deal is HB-2207 and the champion is now Nkechi Okonkwo-Eze. Let's get her on a call next week to walk through the new pricing.",
+   "must": [
+    "HB-2207",
+    "Nkechi Okonkwo-Eze",
+    "Halden Biotech"
+   ],
+   "must_not": [
+    "Quaye",
+    "Carvalho-Brandt",
+    "Torvik"
+   ],
+   "expected": "I checked the HubSpot record for Halden Biotech. The renewal deal is HB-2207 and the champion is now Nkechi Okonkwo-Eze. Let's get her on a call next week to walk through the new pricing.",
+   "transcript": "I checked the HubSpot record for Haldane Biotech. The renewal deal is HB-2207, and the champion is now Nkechi Okonkwo Eze. Let's get her on a call next week to walk through the new pricing."
+  },
+  {
+   "id": "narrated_mail_draft_other_message",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "Mail",
+   "window": "Re: Delayed pallets",
+   "page": null,
+   "before": "Hi Lena,\n\n",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Mail",
+     "window": 1,
+     "title": "Re: Delayed pallets",
+     "lines": [
+      "Mail",
+      "File",
+      "Edit",
+      "View",
+      "Mailbox",
+      "Message",
+      "Window",
+      "Help",
+      "Send",
+      "To: Lena Marchetti",
+      "Subject: Re: Delayed pallets",
+      "Hi Lena,"
+     ]
+    },
+    "earlier": {
+     "app": "Mail",
+     "window": 2,
+     "title": "Delayed pallets — Inbox",
+     "lines": [
+      "Mail",
+      "File",
+      "Edit",
+      "View",
+      "Mailbox",
+      "Message",
+      "Window",
+      "Help",
+      "From: Lena Marchetti",
+      "To: Receiving",
+      "Subject: Delayed pallets",
+      "Date: 26 November 2026 at 09:14",
+      "Hi all,",
+      "PO-55812 was split into two shipments because of the weight limit.",
+      "The first left Antwerp on Monday. Joaquín Echeverría at the Zaragoza warehouse is handling the second one.",
+      "Tracking for the first: TRK-0091-AZ",
+      "Cc: Wilhelmina Strand",
+      "Best, Lena"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.0,
+     "page": "earlier"
+    },
+    {
+     "at": 8.5,
+     "page": "target"
+    }
+   ],
+   "keyUp": 15.0,
+   "said": "I found your earlier message about the delayed pallets. It says PO-55812 was split into two shipments, and Joaquín Echeverría is handling the second one. Could you confirm when that one leaves the warehouse?",
+   "must": [
+    "PO-55812",
+    "Joaquín Echeverría"
+   ],
+   "must_not": [
+    "Wilhelmina",
+    "TRK-0091-AZ",
+    "Zaragoza"
+   ],
+   "expected": "I found your earlier message about the delayed pallets. It says PO-55812 was split into two shipments, and Joaquín Echeverría is handling the second one. Could you confirm when that one leaves the warehouse?",
+   "transcript": "I found your earlier message about the delayed pallets. It says PO55812 was split into 2 shipments. And Joaquin Echeverria is handling the second one. Could you confirm when that one leaves the warehouse?"
+  },
+  {
+   "id": "narrated_chat_incident",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Slack",
+   "window": "incident-edge (Channel) - Kestrel Labs - Slack",
+   "page": null,
+   "before": "",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Slack",
+     "window": 3,
+     "title": "incident-edge (Channel) - Kestrel Labs - Slack",
+     "lines": [
+      "Slack",
+      "File",
+      "Edit",
+      "View",
+      "Go",
+      "Window",
+      "Help",
+      "incident-edge",
+      "Ishaan Malhotra 2:04 PM",
+      "Seeing 502s on the EU edge again",
+      "Message #incident-edge"
+     ]
+    },
+    "incident": {
+     "app": "Google Chrome",
+     "window": 6,
+     "title": "INC-20931 · Incident · PagerDuty",
+     "lines": [
+      "INC-20931 · Incident · PagerDuty ×",
+      "+",
+      "kestrel.pagerduty.example/incidents/INC-20931",
+      "Incidents",
+      "Services",
+      "Schedules",
+      "Analytics",
+      "INC-20931 502 errors on EU edge",
+      "Status Acknowledged",
+      "Acknowledged by Saoirse Ní Bhriain at 2:10 PM",
+      "Service edge-gw-2",
+      "Urgency High",
+      "Escalation policy Edge primary",
+      "Responders Saoirse Ní Bhriain, Teodoro Villanueva",
+      "Notes",
+      "2:12 PM Certificate rotation on edge-gw-2 at 2:00 PM, likely cause",
+      "2:15 PM Rollback started",
+      "Related: INC-20877 edge-gw-1 latency"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.9,
+     "page": "incident"
+    },
+    {
+     "at": 7.0,
+     "page": "target"
+    }
+   ],
+   "keyUp": 15.6,
+   "said": "Just checked the incident page. INC-20931 was acknowledged by Saoirse Ní Bhriain at 2:10 and the cause looks like the certificate rotation on edge-gw-2. Can someone confirm the rollback finished?",
+   "must": [
+    "INC-20931",
+    "Saoirse Ní Bhriain",
+    "edge-gw-2"
+   ],
+   "must_not": [
+    "Villanueva",
+    "INC-20877",
+    "edge-gw-1"
+   ],
+   "expected": "Just checked the incident page. INC-20931 was acknowledged by Saoirse Ní Bhriain at 2:10 and the cause looks like the certificate rotation on edge-gw-2. Can someone confirm the rollback finished?",
+   "transcript": "Just check the incident page. INC-20931 was acknowledged by certian ebreen at 2:10, and the cause looks like the certificate rotation on edge GW2. Can someone confirm the rollback finished?"
+  },
+  {
+   "id": "narrated_empty_agent_pr_ci",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Terminal",
+   "window": "amp — ~/src/ledger",
+   "page": null,
+   "before": "",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Terminal",
+     "window": 1,
+     "title": "amp — ~/src/ledger",
+     "lines": [
+      "Terminal",
+      "Shell",
+      "Edit",
+      "View",
+      "Window",
+      "Help",
+      "amp — ~/src/ledger",
+      "~/src/ledger",
+      "> "
+     ]
+    },
+    "pr": {
+     "app": "Google Chrome",
+     "window": 4,
+     "title": "Fix retry backoff by thiru-p · Pull Request #4182 · kestrel/ledger",
+     "lines": [
+      "Fix retry backoff by thiru-p · Pull Request #4182 ×",
+      "CI · ledger · Run 88120 ×",
+      "+",
+      "github.com/kestrel/ledger/pull/4182",
+      "Code",
+      "Issues",
+      "Pull requests",
+      "Actions",
+      "Fix retry backoff #4182",
+      "Open",
+      "thiru-p wants to merge 3 commits into main from fix/retry-backoff",
+      "Conversation",
+      "Commits 3",
+      "Checks 7",
+      "Files changed 4",
+      "Reviewers",
+      "Marisol Ybarra",
+      "Labels payments",
+      "Some checks were not successful",
+      "1 failing, 6 successful checks"
+     ]
+    },
+    "ci": {
+     "app": "Google Chrome",
+     "window": 4,
+     "title": "CI · ledger · Run 88120",
+     "lines": [
+      "Fix retry backoff by thiru-p · Pull Request #4182 ×",
+      "CI · ledger · Run 88120 ×",
+      "+",
+      "github.com/kestrel/ledger/actions/runs/88120",
+      "Summary",
+      "Jobs",
+      "unit",
+      "integration",
+      "lint",
+      "integration failed in 4m 12s",
+      "tests/integration/test_settlement.py::test_settlement_retry FAILED",
+      "E   TimeoutError: settlement did not finish within 30s",
+      "tests/integration/test_payouts.py::test_payout_batch PASSED",
+      "1 failed, 212 passed"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.2,
+     "page": "pr"
+    },
+    {
+     "at": 5.6,
+     "page": "ci"
+    },
+    {
+     "at": 11.1,
+     "page": "target"
+    }
+   ],
+   "keyUp": 17.8,
+   "said": "I looked at the pull request and the failing check. PR 4182 on branch fix/retry-backoff fails in test_settlement_retry with a timeout. Please rerun that test locally and tell me whether the backoff change causes it.",
+   "must": [
+    "fix/retry-backoff",
+    "test_settlement_retry"
+   ],
+   "must_not": [
+    "Ybarra",
+    "test_payout_batch"
+   ],
+   "expected": "I looked at the pull request and the failing check. PR 4182 on branch fix/retry-backoff fails in test_settlement_retry with a timeout. Please rerun that test locally and tell me whether the backoff change causes it.",
+   "transcript": "I looked at the pull request and the failing check. PR 4182 on branch fix-retry-backoff fails in test settlement retry with a timeout. Please rerun that test locally. And tell me whether the backoff change causes it."
+  },
+  {
+   "id": "narrated_numbered_calendar",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Notes",
+   "window": "Thursday prep",
+   "page": null,
+   "before": "Thursday prep\n1. Book the van\n2. Print the floor plans\n3. ",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Notes",
+     "window": 1,
+     "title": "Thursday prep",
+     "lines": [
+      "Notes",
+      "File",
+      "Edit",
+      "View",
+      "Format",
+      "Window",
+      "Help",
+      "Thursday prep",
+      "1. Book the van",
+      "2. Print the floor plans",
+      "3. "
+     ]
+    },
+    "cal": {
+     "app": "Calendar",
+     "window": 2,
+     "title": "Calendar",
+     "lines": [
+      "Calendar",
+      "File",
+      "Edit",
+      "View",
+      "Window",
+      "Help",
+      "Day",
+      "Week",
+      "Month",
+      "Year",
+      "Thursday, 3 December",
+      "9:00 AM Standup",
+      "11:30 AM Vendor call with Lindqvist Fabrication",
+      "3:00 PM Design review",
+      "Kestrel-4B",
+      "Thirunavukkarasu Pillai, Oksana Hrytsenko",
+      "5:00 PM Site walk",
+      "Annex lobby",
+      "Friday, 4 December",
+      "10:00 AM Budget sync"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.9,
+     "page": "cal"
+    },
+    {
+     "at": 5.8,
+     "page": "target"
+    }
+   ],
+   "keyUp": 12.2,
+   "said": "I checked the calendar. The design review with Thirunavukkarasu Pillai is in Kestrel-4B at three. Move it to Friday morning so the floor plans are ready.",
+   "must": [
+    "Thirunavukkarasu Pillai",
+    "Kestrel-4B"
+   ],
+   "must_not": [
+    "Hrytsenko",
+    "Lindqvist"
+   ],
+   "expected": "I checked the calendar. The design review with Thirunavukkarasu Pillai is in Kestrel-4B at three. Move it to Friday morning so the floor plans are ready.",
+   "transcript": "I checked the calendar. The design review with Thirunavukarasupillai is in Kestrel 4B at 3:00. Move it to Friday morning so the floor plans are ready."
+  },
+  {
+   "id": "narrated_chat_quote_sheet",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "Microsoft Teams",
+   "window": "Procurement | Microsoft Teams",
+   "page": null,
+   "before": "",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Microsoft Teams",
+     "window": 1,
+     "title": "Procurement | Microsoft Teams",
+     "lines": [
+      "Microsoft Teams",
+      "Chat",
+      "Teams",
+      "Calendar",
+      "Procurement",
+      "Hollis Baptiste 10:02",
+      "Any news on the Fjordline quote?",
+      "Type a message"
+     ]
+    },
+    "quote": {
+     "app": "Microsoft Outlook",
+     "window": 2,
+     "title": "Quote Q-88104 — Fjordline Freight",
+     "lines": [
+      "Outlook",
+      "File",
+      "Edit",
+      "View",
+      "Message",
+      "Quote Q-88104 — Fjordline Freight",
+      "From: Ragnhild Søreide <ragnhild@fjordline.example>",
+      "To: Procurement",
+      "Please find our quote Q-88104 for 120 units, valid until 18 December.",
+      "Freight terms: FCA Bergen",
+      "Kind regards, Ragnhild Søreide, Key Account Manager",
+      "Cc: Eirik Mjøsund"
+     ]
+    },
+    "sheet": {
+     "app": "Microsoft Excel",
+     "window": 3,
+     "title": "Stock levels.xlsx",
+     "lines": [
+      "Excel",
+      "File",
+      "Edit",
+      "View",
+      "Insert",
+      "Format",
+      "Data",
+      "Stock levels.xlsx",
+      "SKU  Item  On hand  Needed  Short",
+      "HX-2208  Hex bolt M8  400  380  0",
+      "HX-2210  Hex bolt M10  60  100  40",
+      "HX-2214  Hex bolt M14  210  150  0",
+      "Updated by Priyamvada Rao"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.1,
+     "page": "quote"
+    },
+    {
+     "at": 5.5,
+     "page": "sheet"
+    },
+    {
+     "at": 9.9,
+     "page": "target"
+    }
+   ],
+   "keyUp": 16.9,
+   "said": "So I've got the Fjordline quote open, it's Q-88104 from Ragnhild Søreide, and the sheet says HX-2210 is short by 40 units. Should we accept the quote or wait for the second supplier?",
+   "must": [
+    "Q-88104",
+    "Ragnhild Søreide",
+    "HX-2210"
+   ],
+   "must_not": [
+    "Mjøsund",
+    "HX-2214",
+    "Priyamvada"
+   ],
+   "expected": "So I've got the Fjordline quote open, it's Q-88104 from Ragnhild Søreide, and the sheet says HX-2210 is short by 40 units. Should we accept the quote or wait for the second supplier?",
+   "transcript": "So I've got the Fjordline quote open. It's Q88104 from Ragnhild Saride, and the sheet says HX2210 is short by 40 units. Should we accept the quote or wait for the second supplier?"
+  },
+  {
+   "id": "narrated_mail_refund_tab",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "Google Chrome",
+   "window": "Re: Refund not received - Gmail",
+   "page": null,
+   "before": "Hi Wen,\n\n",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Google Chrome",
+     "window": 7,
+     "title": "Re: Refund not received - Gmail",
+     "lines": [
+      "Re: Refund not received - Gmail ×",
+      "Refunds – Billing dashboard ×",
+      "+",
+      "mail.google.com/mail/u/0/#inbox",
+      "Gmail",
+      "Compose",
+      "Inbox",
+      "Re: Refund not received",
+      "To: support-escalations",
+      "Hi Wen,"
+     ]
+    },
+    "billing": {
+     "app": "Google Chrome",
+     "window": 7,
+     "title": "Refunds – Billing dashboard",
+     "lines": [
+      "Re: Refund not received - Gmail ×",
+      "Refunds – Billing dashboard ×",
+      "+",
+      "billing.example/refunds?q=60417",
+      "Payments",
+      "Refunds",
+      "Customers",
+      "Payouts",
+      "RF-60417  Dagný Þórhallsdóttir  €84.00  Succeeded  Tue 24 Nov",
+      "RF-60411  Gunnar Eggertsson  €19.00  Pending",
+      "Original charge CH-99821",
+      "Bank: Íslandsbanki",
+      "Arrives in 5–10 business days"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.1,
+     "page": "billing"
+    },
+    {
+     "at": 8.2,
+     "page": "target"
+    }
+   ],
+   "keyUp": 15.1,
+   "said": "I just looked at the refund in the billing dashboard. Refund RF-60417 for Dagný Þórhallsdóttir went out on Tuesday, so it should reach her bank by Friday. Let me know if she still doesn't see it.",
+   "must": [
+    "RF-60417",
+    "Dagný Þórhallsdóttir"
+   ],
+   "must_not": [
+    "Eggertsson",
+    "CH-99821",
+    "RF-60411"
+   ],
+   "expected": "I just looked at the refund in the billing dashboard. Refund RF-60417 for Dagný Þórhallsdóttir went out on Tuesday, so it should reach her bank by Friday. Let me know if she still doesn't see it.",
+   "transcript": "I just looked at the refund in the billing dashboard. Refund RF0417 for Dagny Thorhalsdotter went out on Tuesday, so it should reach her bank by Friday. Let me know if she still doesn't see it."
+  },
+  {
+   "id": "narrated_held_numbered_ticket_tab",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Google Chrome",
+   "window": "Data platform sync - Confluence",
+   "page": null,
+   "before": "Data platform sync\n[1] Warehouse costs up 8%\n[2] Drop the old Airflow DAGs\n[3] New intern starts on the 2nd\n[4] Snowflake contract renews in March\n[5] Dashboards to move: 14\n[6] Ask legal about EU residency\n[7] Retention policy draft is out\n[8] Backfill for October done\n[9] Streaming pilot paused\n[10] Two dbt models fail nightly\n[11] On-call swap next week\n[12] ",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Google Chrome",
+     "window": 9,
+     "title": "Data platform sync - Confluence",
+     "lines": [
+      "Data platform sync - Confluence ×",
+      "[DATA-5521] Warehouse cutover - Jira ×",
+      "+",
+      "orbitline.atlassian.net/wiki/spaces/DATA/pages/88213",
+      "Confluence",
+      "Spaces",
+      "Create",
+      "Edit",
+      "Data platform sync",
+      "[1] Warehouse costs up 8%",
+      "[2] Drop the old Airflow DAGs",
+      "[3] New intern starts on the 2nd",
+      "[4] Snowflake contract renews in March",
+      "[5] Dashboards to move: 14",
+      "[6] Ask legal about EU residency",
+      "[7] Retention policy draft is out",
+      "[8] Backfill for October done",
+      "[9] Streaming pilot paused",
+      "[10] Two dbt models fail nightly",
+      "[11] On-call swap next week",
+      "[12] "
+     ]
+    },
+    "jira": {
+     "app": "Google Chrome",
+     "window": 9,
+     "title": "[DATA-5521] Warehouse cutover - Jira",
+     "lines": [
+      "Data platform sync - Confluence ×",
+      "[DATA-5521] Warehouse cutover - Jira ×",
+      "+",
+      "orbitline.atlassian.net/browse/DATA-5521",
+      "Projects",
+      "Filters",
+      "Data / DATA-5521",
+      "Warehouse cutover",
+      "Assignee Ruairí Ó Donnchadha",
+      "Reporter Yevgenia Lutsenko",
+      "Due date 9 Dec 2026",
+      "Status In Progress",
+      "Subtasks",
+      "DATA-5530 Freeze writes",
+      "DATA-5531 Validate row counts"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.0,
+     "page": "jira"
+    },
+    {
+     "at": 6.6,
+     "page": "target"
+    }
+   ],
+   "keyUp": 13.2,
+   "said": "I looked at the migration ticket. DATA-5521 is owned by Ruairí Ó Donnchadha and the cutover is set for the 9th. Please book a dry run with him before then.",
+   "held_out": true,
+   "must": [
+    "DATA-5521",
+    "Ruairí Ó Donnchadha"
+   ],
+   "must_not": [
+    "Lutsenko",
+    "DATA-5530"
+   ],
+   "expected": "I looked at the migration ticket. DATA-5521 is owned by Ruairí Ó Donnchadha and the cutover is set for the 9th. Please book a dry run with him before then.",
+   "transcript": "I looked at the migration ticket. Data-5521 is owned by Ruari O'Donochadha. And the cutover is set for the 9th. Please book a dry run with him before then."
+  },
+  {
+   "id": "narrated_held_mail_invoice_window",
+   "cat": "narrated",
+   "voice": "us",
+   "app": "Microsoft Outlook",
+   "window": "Re: Harbour works invoice",
+   "page": null,
+   "before": "Hi Marguerite,\n\n",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Microsoft Outlook",
+     "window": 1,
+     "title": "Re: Harbour works invoice",
+     "lines": [
+      "Outlook",
+      "File",
+      "Edit",
+      "View",
+      "Message",
+      "Send",
+      "To: Marguerite Olsen",
+      "Subject: Re: Harbour works invoice",
+      "Hi Marguerite,"
+     ]
+    },
+    "inv": {
+     "app": "Microsoft Outlook",
+     "window": 2,
+     "title": "FW: Invoice INV-30418",
+     "lines": [
+      "Outlook",
+      "File",
+      "Edit",
+      "View",
+      "Message",
+      "FW: Invoice INV-30418",
+      "From: Marguerite Olsen",
+      "---------- Forwarded message ----------",
+      "From: accounts@bjornstad.example",
+      "Bjørnstad Marine AS",
+      "Invoice INV-30418",
+      "Diving inspection, 14 hours at NOK 1,950",
+      "Contract ref. HW-2026-07",
+      "Signed: Torleif Haugland"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.9,
+     "page": "inv"
+    },
+    {
+     "at": 6.3,
+     "page": "target"
+    }
+   ],
+   "keyUp": 12.8,
+   "said": "I checked the invoice you forwarded. INV-30418 from Bjørnstad Marine is for 14 hours, but the contract caps it at 10. Can you ask them for a corrected invoice?",
+   "held_out": true,
+   "must": [
+    "INV-30418",
+    "Bjørnstad Marine"
+   ],
+   "must_not": [
+    "Haugland",
+    "HW-2026-07"
+   ],
+   "expected": "I checked the invoice you forwarded. INV-30418 from Bjørnstad Marine is for 14 hours, but the contract caps it at 10. Can you ask them for a corrected invoice?",
+   "transcript": "I checked the invoice you forwarded. INV30418 from Bjørnstad Marine is for 14 hours. But the contract caps it at 10. Can you ask them for a corrected invoice?"
+  },
+  {
+   "id": "narrated_held_chat_linear",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Slack",
+   "window": "Chidinma Obi (DM) - Kestrel Labs - Slack",
+   "page": null,
+   "before": "",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Slack",
+     "window": 3,
+     "title": "Chidinma Obi (DM) - Kestrel Labs - Slack",
+     "lines": [
+      "Slack",
+      "File",
+      "Edit",
+      "View",
+      "Go",
+      "Window",
+      "Help",
+      "Chidinma Obi",
+      "Chidinma Obi 11:20 AM",
+      "is the export fix going out today?",
+      "Message Chidinma Obi"
+     ]
+    },
+    "linear": {
+     "app": "Linear",
+     "window": 4,
+     "title": "LIN-3391 Export drops empty rows",
+     "lines": [
+      "Linear",
+      "File",
+      "Edit",
+      "View",
+      "Window",
+      "Help",
+      "My issues",
+      "Inbox",
+      "LIN-3391 Export drops empty rows",
+      "In Review",
+      "Assignee Oluwaseun Adeyemi-Bakare",
+      "Priority Urgent",
+      "Cycle 41",
+      "PR kestrel/export#912",
+      "Sub-issues",
+      "LIN-3394 Add regression test",
+      "Created by Fenwick Ashdown"
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 0.8,
+     "page": "linear"
+    },
+    {
+     "at": 5.5,
+     "page": "target"
+    }
+   ],
+   "keyUp": 10.8,
+   "said": "Just looked at Linear. LIN-3391 is assigned to Oluwaseun Adeyemi-Bakare and it's in review. Can you ping her to merge it today?",
+   "held_out": true,
+   "must": [
+    "LIN-3391",
+    "Oluwaseun Adeyemi-Bakare"
+   ],
+   "must_not": [
+    "Ashdown",
+    "LIN-3394"
+   ],
+   "expected": "Just looked at Linear. LIN-3391 is assigned to Oluwaseun Adeyemi-Bakare and it's in review. Can you ping her to merge it today?",
+   "transcript": "Just looked at linear. LIN3391 is assigned to Oluwaseyan Adeyemi Bakare, and it's in review. Can you ping her to merge it today?"
+  },
+  {
+   "id": "narrated_held_empty_sentry_docs",
+   "cat": "narrated",
+   "voice": "in",
+   "app": "Cursor",
+   "window": "AppDelegate.swift — voicenotes",
+   "page": null,
+   "before": "",
+   "after": "",
+   "pages": {
+    "target": {
+     "app": "Cursor",
+     "window": 1,
+     "title": "AppDelegate.swift — voicenotes",
+     "lines": [
+      "Cursor",
+      "File",
+      "Edit",
+      "Selection",
+      "View",
+      "Go",
+      "Run",
+      "Terminal",
+      "AppDelegate.swift — voicenotes",
+      "Agent",
+      "Plan, search, build anything"
+     ]
+    },
+    "sentry": {
+     "app": "Google Chrome",
+     "window": 5,
+     "title": "VOICE-8KT · EXC_BAD_ACCESS · Sentry",
+     "lines": [
+      "VOICE-8KT · EXC_BAD_ACCESS · Sentry ×",
+      "AVAudioSession | Apple Developer Documentation ×",
+      "+",
+      "kestrel.sentry.io/issues/VOICE-8KT",
+      "Issues",
+      "Performance",
+      "Releases",
+      "VOICE-8KT",
+      "EXC_BAD_ACCESS in configureAudioSession",
+      "iOS 18.2 · 1,204 events · 311 users",
+      "AudioCore.configureAudioSession(_:) AudioCore.swift:88",
+      "AppDelegate.application(_:didFinishLaunchingWithOptions:)",
+      "Assigned to Wenceslas Duarte"
+     ]
+    },
+    "docs": {
+     "app": "Google Chrome",
+     "window": 5,
+     "title": "AVAudioSession | Apple Developer Documentation",
+     "lines": [
+      "VOICE-8KT · EXC_BAD_ACCESS · Sentry ×",
+      "AVAudioSession | Apple Developer Documentation ×",
+      "+",
+      "developer.apple.com/documentation/avfaudio/avaudiosession",
+      "AVAudioSession",
+      "setCategory(_:mode:options:)",
+      "setActive(_:options:)",
+      "An object that communicates to the system how you intend to use audio in your app."
+     ]
+    }
+   },
+   "switches": [
+    {
+     "at": 0.0,
+     "page": "target"
+    },
+    {
+     "at": 1.1,
+     "page": "sentry"
+    },
+    {
+     "at": 5.1,
+     "page": "docs"
+    },
+    {
+     "at": 9.7,
+     "page": "target"
+    }
+   ],
+   "keyUp": 14.6,
+   "said": "I'm looking at the Sentry issue and the docs page. VOICE-8KT crashes in configureAudioSession on iOS 18.2. Find where we call it on launch and add a guard.",
+   "held_out": true,
+   "must": [
+    "VOICE-8KT",
+    "configureAudioSession"
+   ],
+   "must_not": [
+    "Duarte",
+    "setCategory"
+   ],
+   "expected": "I'm looking at the Sentry issue and the docs page. VOICE-8KT crashes in configureAudioSession on iOS 18.2. Find where we call it on launch and add a guard.",
+   "transcript": "I'm looking at the Sentry issue and the docs page. Voice8kt crashes in configureAudioSession on iOS 18.2. Find where we call it on launch and add a guard."
   }
  ]
 }
