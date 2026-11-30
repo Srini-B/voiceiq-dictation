@@ -148,18 +148,32 @@ final class DraftLedgerTests: XCTestCase {
                      "only the space may read back differently")
     }
 
-    /// An empty Gmail body reads as "\n", and the draft's paste replaces it.
-    func testADraftThatReplacesAnEmptyBodysLineBreakStillCountsAsTheDraft() {
+    /// Gmail's body reads an empty line as "\n", and the draft's paste
+    /// replaces it: an empty body, a new line after a greeting, and a line
+    /// above a signature.
+    func testADraftThatReplacesAnEmptyLinesLineBreakStillCountsAsTheDraft() {
         let draft = "Let's meet at 1 PM. Actually, no, make it 2 PM."
-        var ledger = DraftLedger(value: "\n")
-        XCTAssertEqual(ledger.add(a, text: draft, at: 0, over: 0, landedIn: draft), DraftSpan(location: 0, text: draft))
-        let span = ledger.draft(a)
-        XCTAssertEqual(span?.replacing(in: ledger.value, with: "Let's meet at 2 PM."), "Let's meet at 2 PM.")
+        let cases: [(before: String, at: Int, after: String)] = [
+            ("\n", 0, draft),
+            ("Hi Priya,\n\n", 10, "Hi Priya,\n" + draft),
+            ("Hi Priya,\n\n\nThanks, Sam", 10, "Hi Priya,\n" + draft + "\nThanks, Sam"),
+            ("\n\n-- Sam", 0, draft + "\n-- Sam"),
+        ]
+        for (before, at, after) in cases {
+            var ledger = DraftLedger(value: before)
+            XCTAssertEqual(ledger.add(a, text: draft, at: at, over: 0, landedIn: after),
+                           DraftSpan(location: at, text: draft), before.debugDescription)
+            let written = "Let's meet at 2 PM."
+            let expected = after.replacingOccurrences(of: draft, with: written)
+            XCTAssertEqual(ledger.draft(a)?.replacing(in: ledger.value, with: written), expected)
+        }
 
         var kept = DraftLedger(value: "\n")
         XCTAssertNotNil(kept.add(b, text: draft, at: 0, over: 0, landedIn: draft + "\n"), "a body that keeps it")
         var other = DraftLedger(value: "\n")
         XCTAssertNil(other.add(b, text: draft, at: 0, over: 0, landedIn: "Let's meet at 1 PM. Actually, no, make it 3 PM."))
+        var notEmpty = DraftLedger(value: "Hi\nyou")
+        XCTAssertNil(notEmpty.add(b, text: "x", at: 2, over: 0, landedIn: "Hixyou"), "a line break that isn't an empty line")
     }
 
     /// A change that is not exactly this dictation's insert records nothing.

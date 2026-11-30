@@ -136,7 +136,7 @@ public final class FieldDraft: TextDraft {
         // Nothing to show (a lone mark fitted away), or a selection of the
         // same text, which a paste would leave as it is and so can't be told
         // from a miss: the written text goes in alone.
-        guard !fitted.isEmpty, replaced != fitted else {
+        guard !fitted.isEmpty, !DraftSpan.matches(replaced.utf16, fitted.utf16) else {
             marks.clear()
             return .notInserted
         }

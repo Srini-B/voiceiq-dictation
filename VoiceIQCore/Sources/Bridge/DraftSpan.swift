@@ -138,20 +138,24 @@ public struct DraftLedger: Equatable, Sendable {
     /// and the field now reads `new`. The draft is recorded only when that
     /// is exactly the change, as the field holds it (`DraftSpan.held`);
     /// otherwise the change is read as someone else's and nil is returned.
-    /// An empty Gmail body reads as a lone line break that the first insert
-    /// replaces: there the draft counts when it is all the field holds.
+    /// Gmail's body reads an empty line as a line break that an insert on
+    /// that line replaces: there the draft counts when it took that line
+    /// break's place.
     public mutating func add(_ id: UUID, text: String, at location: Int, over selected: Int,
                              landedIn new: String) -> DraftSpan? {
-        let selected = value == "\n" && location == 0 && selected == 0 && new.utf16.count == text.utf16.count
-            ? 1 : selected
-        guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + selected,
+        let units = Array(value.utf16)
+        let onEmptyLine = selected == 0 && location >= 0 && location < units.count && units[location] == 0x0A
+            && (location == 0 || units[location - 1] == 0x0A)
+            && new.utf16.count == units.count - 1 + text.utf16.count
+        let over = onEmptyLine ? 1 : selected
+        guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + over,
               let landed = DraftSpan(location: location, text: text).held(in: new),
-              DraftSpan(location: location, text: Self.slice(value, location, selected)).replacing(in: value, with: landed) == new
+              DraftSpan(location: location, text: Self.slice(value, location, over)).replacing(in: value, with: landed) == new
         else {
             observe(new)
             return nil
         }
-        apply(FieldEdit(location: location, removed: selected, inserted: landed), giving: new)
+        apply(FieldEdit(location: location, removed: over, inserted: landed), giving: new)
         let added = DraftSpan(location: location, text: landed)
         drafts[id] = added
         return added
