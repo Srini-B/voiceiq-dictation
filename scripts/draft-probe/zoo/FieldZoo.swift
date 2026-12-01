@@ -73,6 +73,18 @@ final class RefusingField: UITextField, UITextFieldDelegate {
     }
 }
 
+/// Refuses any change that would make its text longer than 12 characters.
+final class LimitedField: UITextField, UITextFieldDelegate {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+        ((textField.text ?? "") as NSString).replacingCharacters(in: range, with: string).utf16.count <= 12
+    }
+}
+
 struct SwiftUIField: View {
     @State var text = initialText
     let editor: Bool
@@ -142,6 +154,7 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
             let field: UITextField = switch fieldKind {
             case "controlled": ControlledField()
             case "refusing": RefusingField()
+            case "limited": LimitedField()
             default: UITextField()
             }
             field.isSecureTextEntry = fieldKind == "secure"
