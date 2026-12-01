@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Drafts everywhere: whole dictations through the keyboard's draft, swap
+and check (`DraftCheck`), judged on the field's own text.
+
+    everywhere.py HOST [HOST ...]    one table row per host and case
+    everywhere.py --cases a,b HOST   only those cases
+
+HOST as in probe.py. Needs the Simulator from `probe.py setup` and a Debug
+build with the probe. The probe plays the app's part (`draft`, then
+`written`); the keyboard's own code types the draft, swaps it, checks the
+field, repairs it and learns the place. Expected text comes from the inputs
+only: the start text, and the pieces that should be in the field, compared
+with whitespace and case squashed (`squash`), as group G does. A row fails
+when that differs; `lost` or `twice` says which piece.
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import probe  # noqa: E402
+from probe import op, run, squash, step  # noqa: E402
+
+RAW = "so this is what i said"
+WRITTEN = "So this is what I wrote."
+LONG_RAW = ("we should move the launch to thursday because the build is not ready and the team needs two more days " * 6)[:600].strip()
+LONG_WRITTEN = "We should move the launch to Thursday."
+EMOJI_RAW = "see you there waving"
+EMOJI_WRITTEN = "See you there 👋"
+
+
+def dictation(name, raw, written, delay_ms=900):
+    return [step(op("draft", id=name, text=raw), then=delay_ms),
+            step(op("written", id=name, text=written), then=1800)]
+
+
+# name: (start text, cursor, steps, pieces expected between start[:cursor] and start[cursor:])
+CASES = {
+    "empty": ("", 0, dictation("d1", RAW, WRITTEN), [WRITTEN]),
+    "end": ("Hi there. ", 10, dictation("d1", RAW, WRITTEN), [WRITTEN]),
+    "middle": ("Hi there", 3, dictation("d1", RAW, WRITTEN), [WRITTEN]),
+    "twice": ("Hi ", 3, dictation("d1", RAW, WRITTEN) + dictation("d2", "and again", "And again."),
+              [WRITTEN, "And again."]),
+    "key": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("key", text="k"), then=0),
+                       step(op("backspace"), then=600), step(op("written", id="d1", text=WRITTEN), then=1800)],
+            [RAW]),
+    "long": ("Hi ", 3, dictation("d1", LONG_RAW, LONG_WRITTEN), [LONG_WRITTEN]),
+    "emoji": ("Hi ", 3, dictation("d1", EMOJI_RAW, EMOJI_WRITTEN), [EMOJI_WRITTEN]),
+    # Mid-text: a nudge whose -1 a native field ignores after an emoji would
+    # leave the cursor one ahead.
+    "emoji-middle": ("Hi there", 3, dictation("d1", EMOJI_RAW, EMOJI_WRITTEN), [EMOJI_WRITTEN]),
+    "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=800),
+                           step(op("written", id="d1", text=WRITTEN), then=1500)],
+                [RAW]),
+    # A dictation in a third input session, after one in each of two
+    # earlier sessions (`run_learned`): where both failed, no draft.
+    "learned": ("Hi ", 3, dictation("d3", RAW, WRITTEN), [WRITTEN]),
+}
+
+
+def drafts_shown(log):
+    """Dictation ids whose draft the keyboard marked in the field."""
+    marked = [e for e in log if e.get("event") == "write" and "setMarkedText" in e.get("call", "")
+              and e.get("argument") and "DraftProbe" not in " ".join(e.get("from", []))]
+    return len(marked)
+
+
+def run_case(host, name):
+    text, cursor, steps, pieces = CASES[name]
+    host.open(text, cursor)
+    run([step(op("forgetPlaces"), op("pReset"), then=200)])
+    if name == "learned":
+        for session in ("s1", "s2"):
+            run(dictation(session, RAW, WRITTEN) + [step(op("idle"), then=800)], timeout=120)
+            host.open(text, cursor)
+    log = run(steps + [step(op("idle"), then=800), step(op("sample", label="end"))], timeout=120)
+    time.sleep(0.5)
+    final = host.truth(time.time())
+    got = final["text"] if final else None
+    expected = text[:cursor] + " ".join(p.strip() for p in pieces) + " " + text[cursor:]
+    checks = [e for e in log if e.get("event") == "check"]
+    declined = [e for e in log if e.get("event") == "declined"]
+    notes = []
+    if got is None:
+        return dict(case=name, expected=expected, got="no reading", result="not run",
+                    draft="?", notes="the field could not be read")
+    for piece in pieces:
+        found = squash(got).count(squash(piece))
+        if found > 1:
+            notes.append(f"{piece[:20]!r} twice")
+        if found == 0:
+            notes.append(f"{piece[:20]!r} lost")
+    if RAW in got and RAW not in pieces:
+        notes.append("transcript left in")
+    ok = squash(got) == squash(expected)
+    return dict(case=name, expected=expected, got=got, result="pass" if ok else "FAIL",
+                draft=drafts_shown(log), notes="; ".join(notes),
+                checks=[(c.get("outcome"), c.get("tookMs")) for c in checks],
+                declined=[(d.get("reason"), d.get("afterOfferMs")) for d in declined],
+                traces=[c.get("trace") for c in checks])
+
+
+def main(args):
+    cases = list(CASES)
+    if args and args[0] == "--cases":
+        cases = args[1].split(",")
+        args = args[2:]
+    out = os.environ.get("DRAFT_EVERYWHERE_OUT")
+    for spec in args:
+        host = probe.Host(spec)
+        for name in cases:
+            try:
+                row = run_case(host, name)
+            except RuntimeError as error:
+                row = dict(case=name, result="not run", notes=str(error))
+            row["host"] = spec
+            line = " | ".join(str(row.get(k, "")) for k in
+                              ("host", "case", "expected", "got", "result", "draft", "notes", "checks", "declined"))
+            print(line, flush=True)
+            if out:
+                with open(out, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    main(sys.argv[1:])

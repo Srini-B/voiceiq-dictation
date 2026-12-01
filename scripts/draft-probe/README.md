@@ -11,9 +11,9 @@ iOS Simulator only.
   `DEBUG && targetEnvironment(simulator)`. It reads commands from
   `probe/cmd.json` in the App Group container (`group.io.blue.voiceiq`),
   appends what it saw to `probe/log.jsonl`, and writes the command's id to
-  `probe/done`. The op list is in the file's doc comment. While it plays a
-  dictation, drafts go into every host (`DraftProbe.draftsEverywhere`), not
-  only `Delivery.draftHosts`.
+  `probe/done`. The op list is in the file's doc comment. It also logs each
+  draft check the keyboard runs (`event: check`, with its outcome, duration
+  and writes) and each draft it declines (`event: declined`).
 - `zoo/`: the field zoo, a host app built with `swiftc` (no Xcode target). It
   shows one field per launch and logs the field's text, marked range and
   selection to `Documents/zoo.jsonl` on every change.
@@ -98,35 +98,29 @@ sel=[location, length]`; page fields show `marked=composing` between
 
 ## Round 2: swap prototypes (`swap.py`)
 
-`iOS/Keyboard/Sources/DraftSwapPrototype.swift` holds two candidate swaps the
-probe drives in-process (ops `pBegin`, `pSwap`, `pReset`): P types the
-transcript with `insertText`, H as marked text and sends `unmarkText` alone in
-a turn before swapping. Both trust only the document state the host pushes
-after a sync, and stop (logged as `proto stop` with the rule) on any mismatch.
-The sync is `nudge` by default: the cursor one character back in one turn and
-forward in the next, which makes the host push twice; `adjustTextPosition(0)`
-and the `requiresInputManagerSync` flag push nothing when the host's text has
-not changed.
+The two prototype swaps (`DraftSwapPrototype.swift`, groups SYNC, S, P, H)
+were rejected and removed on 2026-12-01; `swap.py` and `round3.py` to
+`round7.py` are kept as the record of rounds 2 to 7 (`activities/2026-12-01-*`).
+Groups that used the prototype ops no longer run.
 
-The zoo and the page take scripted edits from the host's side (`Host.act`):
-`reset` (text and cursor), `caretStart`, `clear`, `append`, and `rewrite` for
-page fields. The zoo reads them from `Documents/act.json`; the page polls the
-server's `/act` queue.
+## Drafts everywhere (`everywhere.py`)
 
-- SYNC: with nothing marked, `insertText("abc")`, or `setMarkedText` then
-  `unmarkText`, and a sync by each method; then the host's own edits and a
-  real tap, with the pushes that arrived unprompted and each sync after them.
-  Each sync row says whether the pushed text equals the field, and whether
-  the field changed.
-- S, P, H: whole dictations, by today's swap (S, the keyboard's own draft
-  code) or a prototype, from `Hi |`, `Hi |there` and an empty field. Each row
-  is `swapped`, `kept`, `spacing only` or `FAIL` (with its kind), judged on
-  the exact final text, with the rules that stopped a prototype, the time
-  from the swap to the final text, and the syncs' latency.
+Whole dictations through the shipped draft, swap, check and place memory,
+one row per host and case, judged on the field's own text:
 
 ```sh
-scripts/draft-probe/probe.py suite zoo:textView SYNC P H S
+scripts/draft-probe/everywhere.py zoo:textView safari:controlled
+scripts/draft-probe/everywhere.py --cases empty,middle zoo:refusing
 ```
+
+Cases: `empty`, `end`, `middle`, `twice` (two dictations back to back),
+`key` (a key and Delete while the draft is up), `long` (600 characters),
+`emoji` (a written text ending in an emoji), `dismiss` (the keyboard
+dismissed while the draft is up), `learned` (a third input session after a
+dictation in each of two earlier ones). Each row has the expected and the
+field's text, pass or FAIL, how many drafts the keyboard marked, which
+piece was lost or doubled, and each check's outcome and duration.
+`DRAFT_EVERYWHERE_OUT=<file>` also writes the rows as JSON lines.
 
 If taps stop reaching the device (no tap moves the cursor), reboot it with
 `xcrun simctl shutdown` and `boot`; it happened after reinstalling the app
