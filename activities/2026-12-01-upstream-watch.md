@@ -30,6 +30,8 @@ Reviewed Hex `6e50ad92..9ab706cd` (96 commits), FluidVoice `413fafde..69dd1b14` 
 ## Follow-ups from the reviews (not done)
 
 - Space right after a dictation can still autocorrect its last word, and dictation learning may read that as the user's fix. The same per-letter taps check that return uses would close it.
+- Space and closing marks still revise a dictated word before a typed one ("Well see " becomes "We'll see "), and `DictationEditTracker` can't tell that from the user's fix. This behaviour is already on main. Moving the typed-whole check into `finishWord` for every ending would close it; the control in `testReturnLeavesADictationsLastWord` would then flip.
+- docs/IOS.md (#234): the Caps Lock clause "a letter typed meanwhile commits it" is true for a held space only. A held delete is never committed, so Caps Lock stays on through shift.
 - To report to Hex: `isMicroRoll` treats untimed strokes as micro-rolls (`>=`); `prefixAnchor` falls back to ""; and on a direct `replacementOnSpace` call `pronounCapital` runs before `consumeDismantledRetype`.
 - The 0014 swipe tie-break has not been measured on a device. Swipe "pepper" and "paper" with and without a hold on p.
 - #236: `#"` + text now gets a space, which affects Swift and Rust raw strings. A `#` glued to the word before it always takes a space ("PR# 42", "color:# fff"). That is the trade for C#, the same as Blurt makes.
