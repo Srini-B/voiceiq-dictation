@@ -148,14 +148,15 @@ extension PasteCheck {
     }
 
     /// Whether a browser page's field can't place a draft exactly: its
-    /// offsets don't index its value (`selectionText`), or the caret sits
-    /// before a line break, which in Chromium is a paragraph's edge or an
-    /// empty line's placeholder. There, one offset names both the end of a
+    /// offsets don't index its value (`selectionText`), or the caret sits on
+    /// an empty line that reads as the end of the line above
+    /// (`AXInserter.caretStartsEmptyLine`; a textarea's caret at a line's
+    /// end is not). There, one offset names both the end of a
     /// paragraph and the start of the next, so a swap's selection can take
     /// the paragraph break with it (measured in Gmail, 2026-12-02: the swap
     /// added blank lines, or joined the draft to the next line).
     static func offsetsAreAmbiguous(_ element: AXUIElement, _ reading: Reading) -> Bool {
-        if isBeforeALineBreak(reading) { return true }
+        if isBeforeALineBreak(reading), AXInserter.caretStartsEmptyLine(element) { return true }
         let text = selectionText(value: reading.value) { length in
             var whole = CFRange(location: 0, length: length)
             var out: CFTypeRef?
