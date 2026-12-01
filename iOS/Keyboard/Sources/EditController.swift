@@ -139,9 +139,15 @@ final class EditController: ObservableObject {
         if markedTextThisTurn?() != true, holdsEdits?() != true { willEdit?() }
         if holdsEdits?() == true {
             // After the check, in the order typed (`releaseHeld`).
-            if let change { waiting.append(change) }
+            if let change {
+                waiting.append(change)
+                heldChanges += 1
+            }
             held.append { [weak self] in
-                if change != nil { self?.waiting.removeFirst() }
+                if change != nil {
+                    self?.waiting.removeFirst()
+                    self?.heldChanges -= 1
+                }
                 edit()
             }
             return false
@@ -159,6 +165,16 @@ final class EditController: ObservableObject {
     private var waiting: [TextEdit] = []
     /// Edits held while a draft check writes to the field (`holdsEdits`).
     private var held: [@MainActor () -> Void] = []
+    /// How many of `waiting`, its last ones, are held edits.
+    private var heldChanges = 0
+
+    /// Forgets the edits held during a draft check whose field the keyboard
+    /// left: they were typed for that field.
+    func dropHeld() {
+        held = []
+        waiting.removeLast(heldChanges)
+        heldChanges = 0
+    }
 
     /// Makes the edits held during a draft check, in order, on the next turn.
     func releaseHeld() {

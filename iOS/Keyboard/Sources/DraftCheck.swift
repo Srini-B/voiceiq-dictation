@@ -61,7 +61,10 @@ struct DraftCheck {
         /// The field refused the write and the plain insert; it is as it was
         /// before the dictation.
         case refused
-        /// Something else changed the field, or the host stopped reporting.
+        /// The host reported nothing after a move: the field is unread, and
+        /// most likely as written (every measured host reported).
+        case unconfirmed
+        /// Something else changed the field.
         case stopped(String)
     }
 
@@ -147,9 +150,11 @@ struct DraftCheck {
         self.timing = timing
     }
 
-    /// Right after the write that ended the draft, in the same turn.
+    /// Right after the write that ended the draft, in the same turn. An
+    /// `unmarkText` is not refused as an insert is, and the recovery's
+    /// insert would put the draft in a second time: no refusal test there.
     mutating func start() -> Step {
-        .wait(timing.refusal)
+        ending == .unmark ? nudge(.swap) : .wait(timing.refusal)
     }
 
     /// The host reported its text (`textDidChange`).
@@ -161,6 +166,11 @@ struct DraftCheck {
         case .settling(let purpose):
             pushes += 1
             last = reading
+            // The -1's late push, the cursor one step back: not the answer
+            // yet; the +1's push is still to come.
+            if oneBack(reading, for: purpose) {
+                return pushes >= Self.mostPushes ? finish(.stopped("the cursor did not come back")) : .wait(timing.firstPush)
+            }
             // A host that keeps pushing: its latest state is as true as any.
             return pushes >= Self.mostPushes ? settled(reading, for: purpose) : .wait(timing.quiet)
         default:
@@ -178,7 +188,7 @@ struct DraftCheck {
             phase = .settling(purpose)
             return write(.move(1))
         case .settling(let purpose):
-            guard pushes > 0, let last else { return finish(.stopped("the host reported nothing")) }
+            guard pushes > 0, let last else { return finish(.unconfirmed) }
             return settled(last, for: purpose)
         default:
             return .listen
@@ -286,11 +296,43 @@ struct DraftCheck {
     }
 
     /// A refused write: the host pushed the text before the cursor not
-    /// grown, or still holds marked text.
+    /// grown and the text after it unchanged. Marked text alone never says
+    /// so: its private reading 50 ms after an accepted insert is unmeasured,
+    /// and a false refusal would type the text a second time.
     private func refused(_ reading: Reading) -> Bool {
-        if let marked = reading.marked, !marked.isEmpty { return true }
-        return Self.endsLike(reading.before, before) && !Self.endsLike(reading.before, before + typed)
+        Self.endsLike(reading.before, before) && !Self.endsLike(reading.before, before + typed)
             && Self.startsLike(reading.after, after)
+    }
+
+    /// The states a settled reading for `purpose` may show.
+    private func states(for purpose: Purpose) -> [(before: String, after: String)] {
+        switch purpose {
+        case .swap:
+            return [(before + typed, after), (before + typed, draft + after), (before, typed + after)]
+        case .recovered:
+            return [(before + typed, after), (before, after)]
+        case .deleted(let count, let from):
+            return Self.candidates(in: draft, from: from, after: count)
+                .map { (before + typed + Self.prefix(draft, scalars: $0), after) }
+        case .movedPastStray:
+            return [(before + typed + draft, after)]
+        case .movedPastKept:
+            return [(before + typed, after)]
+        }
+    }
+
+    /// Whether `reading` is one of those states with the cursor one cluster
+    /// or one scalar back: what the nudge's -1 leaves.
+    private func oneBack(_ reading: Reading, for purpose: Purpose) -> Bool {
+        guard let character = reading.after.first, let scalar = reading.after.unicodeScalars.first else { return false }
+        var rest = String.UnicodeScalarView()
+        rest.append(contentsOf: reading.after.unicodeScalars.dropFirst())
+        let steps = [(String(character), String(reading.after.dropFirst())), (String(scalar), String(rest))]
+        return states(for: purpose).contains { state in
+            steps.contains { step, after in
+                Self.endsLike(reading.before + step, state.before) && Self.startsLike(after, state.after)
+            }
+        }
     }
 
     private func fits(_ reading: Reading, _ expectedBefore: String, _ expectedAfter: String) -> Bool {

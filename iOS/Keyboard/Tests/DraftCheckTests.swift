@@ -43,12 +43,15 @@ final class DraftCheckTests: XCTestCase {
     }
 
     /// Makes the check's writes, each in its own turn, and hands it the
-    /// host's reports, then the end of each wait.
+    /// host's reports as they arrive on the test's clock, then the end of
+    /// each wait.
     private func run(_ check: DraftCheck, in field: HostField,
                      meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> DraftCheck.Outcome {
         var check = check
         var step = check.start()
         var writes = 0
+        var now: TimeInterval = 0
+        var deadline: TimeInterval = 0
         for _ in 0..<2000 {
             switch step {
             case .done(let outcome):
@@ -56,6 +59,7 @@ final class DraftCheckTests: XCTestCase {
             case .write(let write):
                 if writes == at { meanwhile?(field) }
                 writes += 1
+                field.now = now
                 switch write {
                 case .clearMarked: field.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
                 case .unmark: field.unmarkText()
@@ -64,18 +68,29 @@ final class DraftCheckTests: XCTestCase {
                 case .delete(let count): for _ in 0..<count { field.deleteBackward() }
                 }
                 field.endTurn()
+                now += 0.001
                 step = check.wrote()
-            case .wait, .listen:
-                if let report = field.takeReport() {
-                    let next = check.pushed(report)
-                    if next != .listen { step = next }
-                } else {
-                    step = check.elapsed(field.reading)
-                }
+            case .wait(let seconds):
+                deadline = now + seconds
+                step = next(&check, field, &now, deadline) ?? step
+            case .listen:
+                step = next(&check, field, &now, deadline) ?? step
             }
         }
         XCTFail("the check never ended")
         return .stopped("loop")
+    }
+
+    /// The next report by `deadline`, or the wait's end; nil to keep waiting.
+    private func next(_ check: inout DraftCheck, _ field: HostField, _ now: inout TimeInterval,
+                      _ deadline: TimeInterval) -> DraftCheck.Step? {
+        if let report = field.takeReport(by: deadline) {
+            now = max(now, report.at)
+            let step = check.pushed(report.reading)
+            return step == .listen ? .listen : step
+        }
+        now = deadline
+        return check.elapsed(field.reading)
     }
 
     // MARK: - Fields that take the swap
@@ -151,7 +166,41 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi abck")
     }
 
+    /// The nudge's -1 reports late, after the +1 was sent, and the +1's
+    /// report comes later than the quiet wait: the cursor-one-back state is
+    /// not taken for the answer, so the stray draft still comes out.
+    func testALateReportOfTheNudgesBackStepIsNotTheAnswer() throws {
+        let field = rewrittenField("Hi")
+        field.reportDelay = { move in move == -1 ? 0.02 : move == 1 ? 0.12 : 0.005 }
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .repaired)
+        XCTAssertEqual(field.string, "Hi XYZ")
+    }
+
     // MARK: - A field that refuses the insert
+
+    /// Marked text still readable after an accepted insert is no refusal:
+    /// the written text is not typed a second time.
+    func testMarkedTextAloneIsNoRefusal() throws {
+        let field = nativeField("Hi")
+        field.readsStaleMarkedText = true
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .clean)
+        XCTAssertEqual(field.string, "Hi XYZ")
+    }
+
+    /// A draft kept with `unmarkText` gets no refusal test, so a host that
+    /// reports the text before it right after cannot get it typed again.
+    func testADraftKeptWithUnmarkIsNeverTypedAgain() throws {
+        let field = nativeField("Hi")
+        field.reportsStaleUnmark = true
+        let draft = try XCTUnwrap(KeyboardDraft.type("abc", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        XCTAssertTrue(draft.keep(field, .alone))
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: draft.text, draft: draft.text, ending: .unmark)
+        XCTAssertEqual(run(check, in: field), .clean)
+        XCTAssertEqual(field.string, "Hi abc")
+    }
+
 
     /// The insert over the draft is refused and the field takes a plain one:
     /// the draft is cleared first, then the written text goes in once. A

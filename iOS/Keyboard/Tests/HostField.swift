@@ -128,12 +128,25 @@ final class HostField: NSObject, UITextDocumentProxy {
     var upperCases = false
     /// What the host reported, oldest first, not yet read
     /// (`takeReport`): each is a `textDidChange` with the context in it.
-    private(set) var reports: [DraftCheck.Reading] = []
+    private var reports: [(reading: DraftCheck.Reading, at: TimeInterval)] = []
+    /// The test's clock, in seconds; a report arrives `reportDelay` after
+    /// the turn that caused it.
+    var now: TimeInterval = 0
+    /// How long after its turn a report arrives; the argument is the turn's
+    /// cursor move, nil for a turn without one.
+    var reportDelay: (Int?) -> TimeInterval = { _ in 0.005 }
+    /// A host whose proxy still reads the marked text after an accepted
+    /// insert (unmeasured at 50 ms; round 6 read nil at 400 ms).
+    var readsStaleMarkedText = false
+    /// A host that reports its state from before `unmarkText` right after it.
+    var reportsStaleUnmark = false
+    private var lastMarked: String?
 
     /// The run loop turn ends: the host gets the keyboard's calls of this turn.
     func endTurn() {
         let start = host
         var refused = false, moved = false
+        let offset: Int?
         for edit in edits {
             switch edit {
             case .insert(let string):
@@ -153,6 +166,7 @@ final class HostField: NSObject, UITextDocumentProxy {
                 }
                 host.move(by: offset)
                 moved = true
+                lastOffset = offset
             }
         }
         if let marks { host.mark(marks) }
@@ -165,32 +179,46 @@ final class HostField: NSObject, UITextDocumentProxy {
             if marks != nil { host.cursor = range.lowerBound }
         }
         if upperCases { host.characters = host.characters.map { Character($0.uppercased()) } }
+        let unmarked = unmarks
         edits = []
         unmarks = false
         marks = nil
-        if refused { report(host, marked: host.marked.map { String(host.characters[$0]) }) }
+        offset = moved ? lastOffset : nil
+        if refused { report(host, marked: host.marked.map { String(host.characters[$0]) }, move: nil) }
+        if unmarked && reportsStaleUnmark {
+            var stale = start
+            stale.marked = nil
+            if let range = start.marked { stale.characters.removeSubrange(range); stale.cursor = range.lowerBound }
+            report(stale, marked: nil, move: nil)
+        }
         if moved && reportsMoves {
-            if reportsStaleFirst { report(start, marked: nil) }
-            report(host, marked: nil)
+            if reportsStaleFirst { report(start, marked: nil, move: offset) }
+            report(host, marked: nil, move: offset)
         }
     }
 
+    private var lastOffset: Int?
+
     /// The host pushes `state`: the keyboard's copy becomes it.
-    private func report(_ state: Text, marked: String?) {
+    private func report(_ state: Text, marked: String?, move: Int?) {
         copy = state
-        reports.append(DraftCheck.Reading(before: documentContextBeforeInput ?? "",
-                                          after: documentContextAfterInput ?? "", marked: marked))
+        let reading = DraftCheck.Reading(before: documentContextBeforeInput ?? "",
+                                         after: documentContextAfterInput ?? "", marked: marked)
+        reports.append((reading, now + reportDelay(move)))
+        reports.sort { $0.at < $1.at }
     }
 
-    /// The oldest report not yet read.
-    func takeReport() -> DraftCheck.Reading? {
-        reports.isEmpty ? nil : reports.removeFirst()
+    /// The oldest report that has arrived by `deadline`, and its time.
+    func takeReport(by deadline: TimeInterval = .infinity) -> (reading: DraftCheck.Reading, at: TimeInterval)? {
+        guard let first = reports.first, first.at <= deadline else { return nil }
+        return reports.removeFirst()
     }
 
     /// What the proxy reads now, its private marked text included.
     var reading: DraftCheck.Reading {
-        DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? "",
-                           marked: copy.marked.map { String(copy.characters[$0]) })
+        let marked = copy.marked.map { String(copy.characters[$0]) }
+        return DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? "",
+                                  marked: readsStaleMarkedText ? marked ?? lastMarked : marked)
     }
 
     /// The user or the host changes the field without the keyboard. The host
@@ -200,7 +228,7 @@ final class HostField: NSObject, UITextDocumentProxy {
         change(self)
         copy = host
         copy.marked = nil
-        reports.append(DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""))
+        reports.append((DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""), now))
     }
 
     /// For `hostDid`: text after the cursor, which stays where it is.
@@ -251,6 +279,7 @@ final class HostField: NSObject, UITextDocumentProxy {
     }
 
     func setMarkedText(_ markedText: String, selectedRange: NSRange) {
+        if !markedText.isEmpty { lastMarked = markedText }
         copy.mark(markedText)
         marks = markedText
     }

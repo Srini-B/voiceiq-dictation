@@ -28,6 +28,7 @@ LONG_RAW = ("we should move the launch to thursday because the build is not read
 LONG_WRITTEN = "We should move the launch to Thursday."
 EMOJI_RAW = "see you there waving"
 EMOJI_WRITTEN = "See you there 👋"
+MARK = "¦"
 
 
 def dictation(name, raw, written, delay_ms=900):
@@ -94,7 +95,26 @@ def run_case(host, name):
     if RAW in got and RAW not in pieces:
         notes.append("transcript left in")
     ok = squash(got) == squash(expected)
-    return dict(case=name, expected=expected, got=got, result="pass" if ok else "FAIL",
+    # The cursor belongs right before the start text's tail (UTF-16, as the
+    # zoo's selected range and the page's selectionStart count).
+    caret = (final.get("selected") or [None])[0]
+    if caret is None and host.kind == "app":
+        # A system app's field shows no selection: type a marker at the
+        # cursor and find it.
+        run([step(op("insert", text=MARK), then=800)])
+        marked = host.truth(time.time())
+        found = marked["text"].find(MARK) if marked else -1
+        caret = len(marked["text"][:found].encode("utf-16-le")) // 2 if found >= 0 else None
+    tail = text[cursor:].strip()
+    where = got.rfind(tail) if tail else len(got)
+    allowed = {len(got[:where].encode("utf-16-le")) // 2}
+    if not tail:
+        allowed.add(len(got.rstrip().encode("utf-16-le")) // 2)
+    caret_ok = None if caret is None else caret in allowed
+    if caret_ok is False:
+        notes.append(f"cursor at {caret}, expected {sorted(allowed)}")
+    return dict(case=name, expected=expected, got=got, result="pass" if ok and caret_ok is not False else "FAIL",
+                caret="not read" if caret is None else ("right" if caret_ok else "displaced"),
                 draft=drafts_shown(log), notes="; ".join(notes),
                 checks=[(c.get("outcome"), c.get("tookMs")) for c in checks],
                 declined=[(d.get("reason"), d.get("afterOfferMs")) for d in declined],
@@ -116,7 +136,7 @@ def main(args):
                 row = dict(case=name, result="not run", notes=str(error))
             row["host"] = spec
             line = " | ".join(str(row.get(k, "")) for k in
-                              ("host", "case", "expected", "got", "result", "draft", "notes", "checks", "declined"))
+                              ("host", "case", "expected", "got", "result", "caret", "draft", "notes", "checks", "declined", "traces"))
             print(line, flush=True)
             if out:
                 with open(out, "a", encoding="utf-8") as handle:

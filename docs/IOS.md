@@ -272,9 +272,12 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    wait and go in after it, in order (`EditController.holdsEdits`); so do
    results and new drafts.
 
-   - Refused: within 50 ms of the write the host pushes the text before the
-     cursor not grown, or its marked text (private `markedText` on the
-     proxy) is still there. The keyboard sends `setMarkedText("")`, then
+   - Refused: within 50 ms of an insert the host pushes the text before the
+     cursor not grown and the text after it unchanged. The private
+     `markedText` on the proxy is only logged, never decisive: a false
+     refusal would type the text twice. A draft kept with `unmarkText` gets
+     no refusal test, since that call is not refused as an insert is and the
+     recovery would type the draft again. The keyboard sends `setMarkedText("")`, then
      `unmarkText`, then the text as a plain insert, each alone in a turn, and
      reads the field back with a nudge. If the plain insert went in, that is
      the end (`refusedAndRecovered`). If the field refused that too, it holds
@@ -283,7 +286,10 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      the written text.
    - Otherwise a nudge: the cursor one back, then one forward, each alone in
      a turn, then the last push after the forward move once no push came
-     for 50 ms (Safari's first push of a move is stale). If the written text
+     for 50 ms (Safari's first push of a move is stale). A push that shows
+     the cursor one cluster or scalar back (the back step's push arriving
+     late) is not the answer: the check waits up to 300 ms more for the
+     forward step's push. If the written text
      ends before the cursor and the field's own text after it, the swap was
      clean. If the draft's text (compared case aside, for fields that
      upper-case) sits right after the cursor, the host had made the draft
@@ -296,12 +302,18 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      characters around the cursor (`repaired`). A draft kept with
      `unmarkText` in such a field leaves the cursor before it; the keyboard
      moves past it.
-   - Anything else (the user moved the cursor, text changed around it, no
-     push came within 300 ms of a move, the field is gone): the keyboard
-     writes nothing more, and the field keeps what it has (`stopped`).
+   - No push within 300 ms of a move (`unconfirmed`): nothing more is
+     written, nothing is learned about the place, and Undo and learning are
+     recorded as before the check, since every measured host did push.
+   - Anything else (the user moved the cursor, text changed around it, the
+     field is gone): the keyboard writes nothing more, and the field keeps
+     what it has (`stopped`). Undo and learning of the dictation are not
+     recorded: Undo would delete other text, and learning would read the
+     difference as the user's edit.
 
-   A repaired or recovered swap shows no notice. Undo of the dictation is
-   recorded only once the check knows the written text is in.
+   A repaired or recovered swap shows no notice. Keys held during a check
+   that ends because the keyboard was dismissed or left the field are
+   dropped, not typed into the next field.
 
    **Places.** Nothing a keyboard can read names a site, a page or one
    field (`activities/2026-12-01-iphone-draft-place.md`), so a place is the

@@ -16,6 +16,8 @@ final class DraftChecker {
     let startedAt = Date()
     private var timer: Timer?
     private var finished = false
+    /// The keyboard went or left the field before the check ended.
+    private(set) var abandoned = false
     private let onDone: (DraftCheck.Outcome) -> Void
     /// Each write and report with its time, for the session log.
     private(set) var trace: [String] = []
@@ -36,13 +38,14 @@ final class DraftChecker {
     /// The host reported its text.
     func hostTextChanged() {
         guard !finished, let reading = reading() else { return }
-        note("push \(reading.before.count)|\(reading.after.count)")
+        note("push \(reading.before.count)|\(reading.after.count) marked \(reading.marked.map { $0.isEmpty ? "none" : "\($0.count)" } ?? "unreadable")")
         act(check.pushed(reading))
     }
 
     /// The keyboard is going or left the field: nothing more is written.
     func abandon(_ reason: String) {
         guard !finished else { return }
+        abandoned = true
         finish(.stopped(reason))
     }
 
@@ -64,6 +67,8 @@ final class DraftChecker {
                 MainActor.assumeIsolated {
                     guard let self, !self.finished else { return }
                     guard let reading = self.reading() else { return self.finish(.stopped("the field is gone")) }
+                    let marked = reading.marked.map { $0.isEmpty ? "none" : "\($0.count)" } ?? "unreadable"
+                    self.note("read \(reading.before.count)|\(reading.after.count) marked \(marked)")
                     self.act(self.check.elapsed(reading))
                 }
             }

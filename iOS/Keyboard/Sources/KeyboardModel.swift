@@ -723,6 +723,7 @@ final class KeyboardModel: ObservableObject {
     private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, place: String?, written: String?) {
         let trace = checker?.trace.joined(separator: ", ") ?? ""
         let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
+        let left = checker?.abandoned == true || documentID != held.documentID
         checker = nil
         // A check that stopped records nothing: the user changed the field, not the field itself.
         switch outcome {
@@ -731,13 +732,16 @@ final class KeyboardModel: ObservableObject {
         case .repaired, .refusedAndRecovered, .refused:
             failedSessions.insert(held.documentID)
             if let place { store.draftPlaces.noteFailure(place, session: held.documentID) }
-        case .stopped:
+        case .unconfirmed, .stopped:
             break
         }
         switch outcome {
-        case .clean, .repaired, .refusedAndRecovered:
+        case .clean, .repaired, .refusedAndRecovered, .unconfirmed:
             // The cursor is right after the written text: Undo takes it
-            // out, as for a dictation typed in.
+            // out, as for a dictation typed in. Unconfirmed (the host
+            // reported nothing) keeps main's behaviour; a field found to
+            // hold something else gets neither, since Undo would delete
+            // other text and learning would read it as the user's edit.
             if let written {
                 editor?.recordDictation(inserted: written)
                 onDidInsertDictation?(written, held.before, held.after)
@@ -751,7 +755,7 @@ final class KeyboardModel: ObservableObject {
         #if DEBUG && targetEnvironment(simulator)
         DraftProbe.shared.record(["event": "check", "outcome": "\(outcome)", "tookMs": took, "trace": trace])
         #endif
-        editor?.releaseHeld()
+        if left { editor?.dropHeld() } else { editor?.releaseHeld() }
         onDraftChange?()
     }
 
