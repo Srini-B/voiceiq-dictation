@@ -268,17 +268,17 @@ and `long` ran again after a test run disturbed the Simulator.
 | zoo:swiftUITextField | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 77 | right |
 | zoo:swiftUITextField | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 32 | right |
 | zooweb:controlled | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | repaired 171 | right |
-| zooweb:controlled | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing (stale caret from the host), no text lost or doubled | 1 |  | repaired 178 | right |
+| zooweb:controlled | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing differs (stale caret from the host) | 1 |  | repaired 178 | right |
 | zooweb:controlled | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 1 |  | repaired 179, declined in 1 | right |
 | zooweb:controlled | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | repaired 1279 | right |
 | zooweb:controlled | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | repaired 180 | right |
-| zooweb:controlled | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing (stale caret from the host), no text lost or doubled | 1 | Kept as heard. It's in History | repaired 102 | right |
+| zooweb:controlled | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing differs (stale caret from the host) | 1 | Kept as heard. It's in History | repaired 102 | right |
 | zooweb:textarea | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | unconfirmed 659 | right |
-| zooweb:textarea | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing (stale caret from the host), no text lost or doubled | 1 |  | clean 127 | right |
+| zooweb:textarea | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing differs (stale caret from the host) | 1 |  | clean 127 | right |
 | zooweb:textarea | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 70, clean 76 | right |
 | zooweb:textarea | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 70 | right |
 | zooweb:textarea | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | unconfirmed 656 | right |
-| zooweb:textarea | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing (stale caret from the host), no text lost or doubled | 1 | Kept as heard. It's in History | clean 65 | right |
+| zooweb:textarea | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing differs (stale caret from the host) | 1 | Kept as heard. It's in History | clean 65 | right |
 
 The zoo's web view (`zooweb`) sets the caret mid-text by script when the
 field takes focus, and the host still tells the keyboard the caret is at
@@ -286,9 +286,40 @@ the end (`'Hi there'|''` with the caret really at 3). Before `a4cee41f`
 the check stopped there, and in `zooweb:controlled` `middle` the stray
 draft stayed beside the written text (`Hi  so this is what I wrote. so
 this is what i saidthere`). Now the check reads the text around the swap
-from the field and repairs it. The spacing is fitted to the stale caret,
-as main's plain insert is, so those rows are marked as spacing only.
-Safari reports the same page's caret correctly.
+from the field and repairs it (rows run on `a4cee41f`). `84c8763b` adds
+that the text around must join to the copy's text; in these rows both
+join to `Hi there`, but the rows were not run again on it. The spacing is fitted to the stale caret, as main's
+plain insert is. Safari reports the same page's caret correctly. This does
+not close the stale-caret case: review found that a stale caret with the
+dictated words already after the cursor still deletes them without a read
+from the field (`Ok| ok`, stale copy `Ok ok|`, draft ` ok`, written ` Ok.`:
+the field holds `Ok Ok.| ok`, which fits the stray state through the
+word-cut window rule, and the check deletes ` ok`). Open, High.
+
+### Tests and Release build, 2026-12-02 04:00 to 04:10 IST
+
+CI does not run the keyboard tests; this is the record of them. All ran in
+the Mac queue on the Simulator device used for the suite.
+
+| What | Command | Source | Result |
+|---|---|---|---|
+| Keyboard tests | `xcodebuild test -project VoiceIQ.xcodeproj -scheme VoiceIQiOS -configuration Debug -destination "platform=iOS Simulator,id=<device>" -derivedDataPath build/probe -only-testing:KeyboardTests` | `7eebb6af` plus the expected-failure test of this entry's commit | 66 tests, 0 failures; 1 expected failure (the open stale-caret case) |
+| Core tests | `swift test --package-path VoiceIQCore` | `7eebb6af` | 423 tests, 1 skipped, 0 failures |
+| Release build | `xcodebuild build -project VoiceIQ.xcodeproj -scheme VoiceIQiOS -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/release CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=` | `7eebb6af` | BUILD SUCCEEDED |
+| Probe symbols | `nm` and `strings -a` on `VoiceiQ` and `VoiceIQKeyboard` for `DraftProbe`, `SimulatedTranscription`, `VIQProbe` | Release build above | 0 matches in each |
+
+The two stale-copy examples (`Hi XYZ|abcthere `, `Ok Yes.| yes please`)
+fail on the `a4cee41f` rule (the user's `abc` and ` yes` are deleted,
+outcome `repaired`) and pass on `84c8763b`. Private API the shipped
+keyboard uses: KVC `markedText` on the proxy (the check's readings), and
+the ivars `_controllerState`, `_textInputTraits`, `_auxMask` (the place's
+field kind).
+
+Marked text at the check's 50 ms reading: in the 246 accepted swaps
+(clean, repaired, unconfirmed) whose trace has that reading, the private
+`markedText` read was nil every time (none was empty, none had a value).
+The only values seen were in 40 pushes, all in refused checks
+(`zoo:refusing` 24, `zoo:limited` 16), each the draft's length.
 
 ### Place memory
 

@@ -337,11 +337,15 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      A stale copy has the wrong cursor but the right text, so the text
      around must join to the copy's text (or, where a report may be a
      window, one holds the other), and exactly one reading of the field
-     may pass; otherwise the check stops. So the user's own words after
-     the cursor, equal to the draft, are never deleted.
-     Known limit: the spacing was fitted to the stale caret
+     may pass; otherwise the check stops. This guards the read from the
+     field only. Known limit: the spacing was fitted to the stale caret
      (`Hi  so this is what I wrote.there`), as main's plain insert would be.
-     No text is lost or doubled.
+     Open (High, from review): a stale caret with the dictated words already
+     after it can still delete the user's words without that read. Field
+     `Ok| ok`, stale copy `Ok ok|`, draft ` ok`, written ` Ok.`: the field
+     holds `Ok Ok.| ok`, that report fits the stray state because `Ok Ok.`
+     is a suffix cut at a word of the stale `Ok ok Ok.`, and the check
+     deletes ` ok`. The fix belongs where the stale copy comes from.
 
    A repaired or recovered swap shows no notice. A check that stops after
    its Deletes began shows the same notice as above. Keys held during a check

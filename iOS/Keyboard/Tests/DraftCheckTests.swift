@@ -212,6 +212,26 @@ final class DraftCheckTests: XCTestCase {
         }
     }
 
+    /// Open (High, from review): a stale copy with the dictated words
+    /// already after the cursor. The report `Ok Ok.| ok` fits the stray
+    /// state through the word-cut window of the stale `Ok ok Ok.`, with no
+    /// read from the field, and the user's ` ok` is deleted.
+    func testTheUsersOwnWordsAfterAStaleCopyWithoutARead() throws {
+        let field = nativeField("Ok")
+        field.hostDid { $0.insertAfterCursor(" ok") }
+        let draft = try XCTUnwrap(KeyboardDraft.type("ok", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "Ok.", in: field, fit: fit) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: "Ok ok", after: "", typed: typed, draft: draft.text, ending: .insert)
+        let outcome = run(check, in: field)
+        XCTExpectFailure("open: the stale caret is fixed where the copy comes from")
+        XCTAssertEqual(field.string, "Ok Ok. ok")
+        XCTAssertNotEqual(outcome, .repaired)
+    }
+
     /// What a check teaches. A kept draft that checks clean says nothing
     /// about the swap, so a refusing place can still be learned; a field the
     /// keyboard could not read gets no more drafts in that session, and its
