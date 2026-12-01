@@ -335,6 +335,8 @@ final class DictationController {
             // Idle time, not insert time: Sauce's one-time keyboard-layout
             // lookup otherwise lands between transcript-ready and ⌘V.
             Task { @MainActor in PasteInserter.warmKeyboardLayout() }
+            // Drops draft places past their 30 days now, not at the first draft.
+            _ = MacDraftPlaces.shared
         } else {
             onStatusChange?("Grant Accessibility to enable the dictation key")
             onStatusItemState?(.attention)

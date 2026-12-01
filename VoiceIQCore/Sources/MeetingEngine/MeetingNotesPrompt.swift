@@ -259,17 +259,12 @@ public enum MeetingNotesPrompt {
     }
 
     /// Lines where a speaker commits to doing something ("I'll", "I will",
-    /// "I can", "I'm going to"), or the group does ("we're all", "we'll
-    /// each", "each of us", "everyone will"), in transcript order. MEASURED 2026-11-29: on
-    /// AMI ES2004a the only task was "we're all gonna go off and do our
-    /// individual things", the "I'll" lines were icebreaker chatter, and the
-    /// retry came back empty in 2 of 3 runs.
+    /// "I can", "I'm going to"), in transcript order.
     static func commitments(in transcript: [TranscriptSegment]) -> [TranscriptSegment] {
-        transcript.filter { $0.text.contains(personalCommitment) || $0.text.contains(groupCommitment) }
+        transcript.filter { $0.text.contains(commitment) }
     }
 
-    nonisolated(unsafe) private static let personalCommitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b/#
-    nonisolated(unsafe) private static let groupCommitment = #/(?i)\bwe(?:'ll|’ll| will|'re|’re| are) (?:all|each)\b|\beach of us\b|\beveryone(?:'ll|’ll| will| is going to)\b/#
+    nonisolated(unsafe) private static let commitment = #/(?i)\bI(?:'ll|’ll| will| can| am going to|'m going to|’m going to)\b/#
 
     /// What to add to the request when the reply has no action items but the
     /// transcript holds commitments; nil when nothing is missing.
@@ -280,19 +275,12 @@ public enum MeetingNotesPrompt {
         let lines = commitments(in: transcript)
         guard notes.actions.isEmpty, !lines.isEmpty else { return nil }
         let quoted = lines.map { "- [\(clock($0.start ?? 0))] \($0.text)" }.joined(separator: "\n")
-        // MEASURED 2026-11-30: on AMI ES2004a at 2e717871 the retry wrote the
-        // group step in 6 of 6 runs, but in 4 of 6 as "Do individual work" or
-        // with a "reconvene" action beside it. Only a retry that quotes a group
-        // line gets this, so an "I'll"-only retry is asked as before.
-        let group = lines.contains { $0.text.contains(groupCommitment) } ? """
-         A group step's "text" says what the work is when the meeting said that anywhere, not just the loose line again; when it never did, keep the speaker's own words, and never invent the work. Agreeing to meet again ("see you Thursday") adds no action. Arranging that meeting, getting back to someone with an answer, and work to finish before it are still actions. The next meeting is a deadline only for a task its speaker tied to it. A remark that commits nobody ("someone should look at that") adds no action.
-        """ : ""
         return """
 
         CHECK BEFORE ANSWERING
         A first draft of these notes had no action items, but these lines commit someone to a task:
         \(quoted)
-        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline.\(group) Return the complete JSON again.
+        Every one of them that is a task to do after the meeting must be in "actions", with its owner and its spoken deadline. Return the complete JSON again.
         """
     }
 
@@ -344,10 +332,8 @@ public enum MeetingNotesPrompt {
     FIDELITY
     - Use only what the transcript supports. Never invent participants, facts, decisions, owners, deadlines, or context. When unsure, leave it out.
     - Keep a cost, risk, or doubt someone raised about an idea next to that idea. A point voiced as a doubt is a concern, not an idea.
-    - A risk is only something that might go wrong. A price, cost, budget, or target that was only stated is a fact: put it with the goal or scope it belongs to, or in "notes", not in a risks section. A doubt or problem someone stated about it ("the quote may not fit the budget", "we are over budget") stays a risk.
-    - Credit a question, idea, or concern to a person only when their own line says it. A person who only answered ("Yeah") did not raise it; credit the one who did, or write "another participant" when that speaker has no name.
     - Keep the speaker's scope and terms. Never narrow or widen a claim ("sales fell after the move" is not "the move's sales fell"), shorten a term into another word ("the billing system" is not "the bill system"), or turn "not a priority" into "no limits".
-    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears. A guess given as the answer to a question about a detail ("Is that per site?" "I'd guess so", "as far as I know") keeps that detail a guess ("presumably per site") unless someone confirms it plainly, then or later; the rest of the statement stays as said. A hedged yes to a request ("Can you send it Friday?" "I think so") is still that person's action.
+    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears.
     - Never write a label such as "Speaker 3" outside "speakers". For a speaker with no name, write "another participant" or the role they stated.
     - Keep exact names, numbers, amounts, percentages, dates, product and project names, and acronyms. Do not round figures or expand acronyms the speakers did not expand. Never replace a named thing with "the client" or "the project". If a name is unclear, write [name unclear].
     - Leave out passwords, one-time codes, and other secrets that were read aloud; say only that one was shared.
@@ -356,9 +342,9 @@ public enum MeetingNotesPrompt {
     CLASSIFY EACH ITEM BEFORE PLACING IT
     First decide whether each point was discussed, proposed, requested, agreed, or decided. Then:
     - decisions: only outcomes explicitly agreed, approved, or finalized. Proposals, preferences, "we should", and open suggestions are not decisions. Write each as a standalone sentence and include the stated reason when there is one. A vote or approval is a decision, not an action.
-    - actions: only tasks someone committed to ("I'll send it", "I can take that") or was asked to do after the meeting. Every such task goes in actions, one entry per task, even when a section covers its topic; a section or the summary may mention it but never instead of the action. A decision a named person will make later ("I'll decide by Wednesday") is that person's action. A next step the whole group took on, said with "all", "everyone", or "each of us" ("we'll all read the draft and bring comments"), is one action owned by the output language's word for "Everyone". A "we" that means the speaker's team or company, a step one person then takes, and a step split by name are not group steps: give those to the person, or null. A group step is an action even when it is said loosely ("we'll each do our bit before Thursday"); never drop it as a vague intention. Its "text" says what the work is when the transcript says that anywhere, including earlier in the meeting; when it never does, keep the speaker's own words. Put the deadline only in "deadline", never also in "text". Discussion topics, vague intentions ("we should look into"), general commitments, and steps done live during the meeting are not actions. Write "text" as an imperative task that makes sense without the transcript and names the object it acts on.
-      - owner: the person who takes the task or is asked to do it, not the person who raised the topic. The speaker who says "I'll" or "I can" owns it. The output language's word for "Everyone" owns a step the whole group took on. Use the note owner's name, a confirmed name, or a name from "speakers" exactly as written. An anonymous speaker you name in "speakers" owns their tasks under that name. Never write a role ("an engineering colleague") for a speaker whose name is known. Use null when the owner is not explicit or unambiguous. "Speaker 2" is not a name; use null instead.
-      - deadline: the deadline exactly as spoken for that task, such as "by Friday" or "end of Q3". Use null when none was spoken. Never compute or infer a date, and never carry one task's deadline to another. When the speaker points back to a time just said ("send it Friday and I'll sign off then"), both tasks get that time.
+    - actions: only tasks someone committed to ("I'll send it", "I can take that") or was asked to do after the meeting. Every such task goes in actions, one entry per task, even when a section covers its topic; a section or the summary may mention it but never instead of the action. A decision a named person will make later ("I'll decide by Wednesday") is that person's action. A next step the group agreed to take before the next meeting ("we'll all go off and do our parts") is an action with owner null; say what it prepares for when the transcript says so. Put the deadline only in "deadline", never also in "text". Discussion topics, vague intentions ("we should look into"), general commitments, and steps done live during the meeting are not actions. Write "text" as an imperative task that makes sense without the transcript and names the object it acts on.
+      - owner: the person who takes the task or is asked to do it, not the person who raised the topic. The speaker who says "I'll" or "I can" owns it. Use the note owner's name, a confirmed name, or a name from "speakers" exactly as written. An anonymous speaker you name in "speakers" owns their tasks under that name. Never write a role ("an engineering colleague") for a speaker whose name is known. Use null when the owner is not explicit or unambiguous. "Speaker 2" is not a name; use null instead.
+      - deadline: the deadline exactly as spoken for that task, such as "by Friday" or "end of Q3". Use null when none was spoken. Never compute or infer a date, and never carry one task's deadline to another.
       - recaps: a closing recap that restates tasks ("so the draft by Tuesday, and Sam books the room") creates no new action. Match each recapped task to the commitment made earlier in the meeting and give that action the deadline the recap states for it. A task the recap gives a named person for the first time is a new action for that person. A recapped phrase that names no one and matches no earlier commitment is not an action.
     - notes: open questions (with the answer if one was given), risks, problems, blockers, dependencies, important numbers, dates, links, and constraints that are not already a decision, an action, or in a section. Keep every problem or concern someone raised. Write only what someone said: a risk nobody voiced is your inference and is left out.
     - State each fact once across all fields.
@@ -383,8 +369,7 @@ public enum MeetingNotesPrompt {
 
     BEFORE ANSWERING, CHECK
     - No proposal is listed as a decision, and no topic is listed as an action.
-    - Every owner is explicit in the transcript, and every deadline was spoken. The output language's word for "Everyone" is on an action only when the whole group took the step on; a task one person took has that person.
-    - No price, cost, budget, or target that nobody doubted or called a problem sits under a risks section.
+    - Every owner is explicit in the transcript, and every deadline was spoken.
     - Every important name, number, and date is preserved, and no secret is repeated.
     - Every person and term is spelled as in "glossary", and no participant is called "you".
     - No fact appears in more than one field.

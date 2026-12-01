@@ -153,10 +153,14 @@ public struct InsertionCoordinator: TextInserting {
         // Tier 2: guarded paste. "true" means the ⌘V was POSTED — there is no
         // OS-level delivery receipt for synthetic paste, so a readable field is
         // read back afterwards (PasteCheck) and a certain miss is copied.
-        let before = PasteCheck.focusedReading()
+        let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
+        let before = drawsOwnText ? nil : PasteCheck.focusedReading()
         if await paster.paste(text) {
             Log.insertion.info("⌘V posted")
             guard let before else {
+                // Where the field never shows the paste, nothing proves it
+                // landed, so no Return goes in after it.
+                if drawsOwnText { return (.inserted, false) }
                 await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
                 return (.inserted, false)
             }
