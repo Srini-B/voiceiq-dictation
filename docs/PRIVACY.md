@@ -41,7 +41,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    of your Mac (read from its region for each dictation), the frontmost
    app's name and the title of its focused window (a document name, a page
    title, a chat name), in Safari, Chrome, Edge, Brave, Vivaldi, Arc, Dia,
-   Opera, Firefox and Zen the host and path of the page in that window
+   Opera, Opera GX, Firefox (and its Developer Edition and Nightly), Zen,
+   DuckDuckGo and Orion, and their other channels and installed web apps
+   (such as Chrome Beta or a site added to the Dock), the host and path of the page in that window
    (never the query string or fragment, so no search terms or tokens), and
    up to 300 characters before the cursor and 100 after it in the field you
    are dictating into. No tone or category is derived from the app; the
@@ -212,6 +214,12 @@ provider's terms. It is off by default; details in
   meeting's notes and transcript are also written to the folder you chose,
   as plain Markdown. Deleting a meeting in VoiceiQ leaves that file; it is
   yours to keep or delete ([MEETINGS.md](MEETINGS.md#save-each-meeting-as-markdown)).
+- Places where the Mac's draft can't be swapped (`draftSkippedPlaces` in
+  VoiceiQ's preferences, this Mac only, never synced): a SHA-256 hash of
+  the app, the site's host and the kind of field, with the date it was
+  learned. No host or address is written, though a hash can be checked
+  against a guessed app, host and kind; entries older than 30 days are
+  dropped at launch.
 - Logs. See [DEBUG_LOG.md](DEBUG_LOG.md). The opt-in debug log (Settings ›
   Advanced) stays on the device until you export or share it. It never holds
   API keys, tokens or text the app marks private, and keeps 7 days. The

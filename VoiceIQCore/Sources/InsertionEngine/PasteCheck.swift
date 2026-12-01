@@ -27,6 +27,27 @@ public enum PasteCheck {
 
     public enum Verdict: Equatable, Sendable { case landed, missed, unknown }
 
+    /// Sites that draw their own text: a paste shows in the document but
+    /// never in the hidden field Accessibility reads, so a read-back there
+    /// would call every paste a miss (Google Docs, Sheets and Slides,
+    /// measured 2026-12-01; Drawings shares the Slides editor). Only the editors count: Forms on the same host
+    /// has plain fields. In an editor the title, find and comment boxes are
+    /// readable too, but get the editor's rules (no read-back, no Return
+    /// after paste, no draft).
+    public static let sitesWithoutFieldText: Set<String> = ["docs.google.com"]
+    static let editorPaths = ["/document", "/spreadsheets", "/presentation", "/drawings"]
+
+    /// Whether `page` (host and path, as `BrowserPageURL` reads it) is on
+    /// one of `sitesWithoutFieldText`; a subdomain counts as its site.
+    public static func drawsOwnText(page: String?) -> Bool {
+        guard let page, let host = DraftPlace.host(of: page),
+              sitesWithoutFieldText.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return false }
+        let start = page.prefix(8).lowercased()
+        let scheme = start.hasPrefix("https://") ? 8 : start.hasPrefix("http://") ? 7 : 0
+        let path = page.dropFirst(scheme).drop { $0 != "/" }
+        return editorPaths.contains { path.hasPrefix($0) }
+    }
+
     /// Delays after the paste for each read.
     static let readDelays: [TimeInterval] = [0.15, 0.5, 1.5]
     /// Above this the field is not read at all: comparing it costs too much.
@@ -112,9 +133,10 @@ extension PasteCheck {
         return .missed
     }
 
-    private static func userActed(since date: Date) -> Bool {
+    /// A hardware key or click since `date`.
+    static func userActed(since date: Date) -> Bool {
         let elapsed = Date().timeIntervalSince(date)
-        let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown]
+        let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .leftMouseUp]
         return types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed }
     }
 }

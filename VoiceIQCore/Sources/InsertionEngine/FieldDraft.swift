@@ -46,11 +46,8 @@ public final class FieldDraft: TextDraft {
     /// verified selection plus ⌘V. So is the swap in any field the draft
     /// itself went into by paste.
     private var usesPasteOnly: Bool
-    /// Apps whose field showed nothing of a posted draft: they get no more
-    /// drafts until VoiceiQ restarts.
-    private static var noDraftApps: Set<String> = []
-    /// Apps where a draft went in but didn't read as one exact insert.
-    private static var misreadApps: Set<String> = []
+    /// Where this draft is, for learning where drafts fail (`MacDraftPlaces`).
+    private let place: DraftPlace?
     private let id = UUID()
     private var field: DraftField?
     /// Why the draft stayed (`TextDraft.keptReason`).
@@ -80,8 +77,9 @@ public final class FieldDraft: TextDraft {
     static let maxLines = 30
 
     private init(element: AXUIElement, context: DictationContext, inserter: InsertionCoordinator,
-                 marks: DraftMarking, usesPasteOnly: Bool) {
+                 marks: DraftMarking, usesPasteOnly: Bool, place: DraftPlace?) {
         self.element = element
+        self.place = place
         self.context = context
         self.inserter = inserter
         self.marks = marks
@@ -95,7 +93,6 @@ public final class FieldDraft: TextDraft {
         guard !SecureInput.isActive, !ReturnAfterPaste.isWanted(for: context) else { return nil }
         let bundleID = context.targetAppBundleID
         if let bundleID, AppQuirks.forcePaste.contains(bundleID) { return nil }
-        if let app = appKey(context), noDraftApps.contains(app) { return nil }
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         guard TypingInserter.mode(bundleID: bundleID, bundleURL: bundleURL) == nil else { return nil }
         guard let element = focusedTarget(context: context), let reading = PasteCheck.reading(of: element),
@@ -112,9 +109,21 @@ public final class FieldDraft: TextDraft {
            subrole as? String == "AXSecureTextField" {
             return nil
         }
+        // A place where a swap failed for the field's own reason takes the
+        // written text alone (`MacDraftPlaces`).
+        let place = DraftPlace(bundleID: bundleID, pid: context.targetPID, isBrowser: BrowserPageURL.isBrowser(bundleID),
+                               page: context.focusedField?.pageURL,
+                               kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
+        if MacDraftPlaces.shared.skips(place) || PasteCheck.drawsOwnText(page: context.focusedField?.pageURL) { return nil }
+        // Monaco (VS Code for the web) in Safari ignores a selection set by
+        // Accessibility, so the swap's ⌘V lands at Monaco's own cursor and
+        // the field holds both texts (measured 2026-12-01; Chrome's Monaco
+        // swaps).
+        if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
-                                   || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element))
+                                   || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
+                               place: place)
         if let caret = caretRect(in: element, at: reading.caret, of: reading.value),
            let clip = visibleFrame(of: element), let spot = spinnerSpot(for: caret, in: clip) {
             marks.showSpinner(at: spot)
@@ -146,6 +155,7 @@ public final class FieldDraft: TextDraft {
             return .notInserted
         }
         // A withdraw while Accessibility was tried stops the paste after it.
+        attemptStartedAt = Date()
         let insert = await inserter.insertReportingTier(fitted, context: context, announcesMiss: false,
                                                         stillWanted: { [weak self] in
                                                             self.map { !$0.stopped && !$0.ended } ?? false
@@ -188,33 +198,31 @@ public final class FieldDraft: TextDraft {
             if changed {
                 // A field whose value doesn't read as the draft at the caret
                 // (Chromium counts line breaks one way in its value and
-                // another in its offsets) does it every time: a second time
-                // in an app, it gets no more drafts.
-                if let app = Self.appKey(context), !Self.misreadApps.insert(app).inserted {
-                    Self.noDraftApps.insert(app)
-                }
+                // another in its offsets) does it every time: at its second
+                // misread since launch, a place gets no more drafts.
+                if failureIsTheField { MacDraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 keptReason = "the draft couldn't be followed in the field"
                 return .lost
             }
             // Nothing showed. Let the paste's own read-back finish (quiet for
-            // a draft, so the raw text is never offered). Either way the app
+            // a draft, so the raw text is never offered). Either way the place
             // gets no more drafts. A field still exactly as before after an
             // Accessibility write never took it, so the written text goes in
             // by the usual ladder; after a ⌘V, or a field that changed, the
             // paste may be there, so the written text never goes in beside it.
             await inserter.finishPendingPaste()
             if let now = PasteCheck.reading(of: element), now.value == before.value {
-                if let app = Self.appKey(context) { Self.noDraftApps.insert(app) }
+                refusedByApp()
                 // A field can take a paste and still read as before (a
                 // terminal clears its input box once it passes the text on):
                 // after a ⌘V the written text never goes in beside it.
                 guard insert.byAccessibility else {
-                    Log.insertion.info("draft: the field never showed the paste — it may be there; no more drafts in this app")
+                    Log.insertion.info("draft: the field never showed the paste — it may be there; no more drafts in this place")
                     return .unseen
                 }
-                Log.insertion.info("draft: the field never showed the write — no more drafts in this app")
+                Log.insertion.info("draft: the field never showed the write — no more drafts in this place")
                 return .notInserted
             }
             Log.insertion.info("draft: not seen in the field in time — the written text is in Paste last")
@@ -260,6 +268,7 @@ public final class FieldDraft: TextDraft {
             keptReason = "you were typing"
             return false
         }
+        attemptStartedAt = Date()
         guard let reading = field.sync(), let span = field.ledger.draft(id) else {
             Log.insertion.info("draft: edited or gone — kept as it was")
             keptReason = "the draft was edited or deleted before the swap"
@@ -322,6 +331,23 @@ public final class FieldDraft: TextDraft {
             }
             // Still the draft, selected: the write has not shown yet.
             if span.isIntact(in: now.value) { return nil }
+            // The field wrote the text its own way: only its whitespace differs.
+            if !written.isEmpty, let loose = span.replacement(from: reading.value, to: now.value, loosely: written) {
+                field.ledger.replace(id, with: loose, landedIn: now.value)
+                landed = loose
+                // As above, over what the write left only, with the field's
+                // own length for the written text.
+                let looseEnd = span.location + loose.utf16.count
+                let leftByWrite = (now.caret == looseEnd && now.selectionLength == 0)
+                    || (now.caret == span.location && now.selectionLength == loose.utf16.count)
+                if leftByWrite {
+                    let after = span.selection((reading.caret, reading.selectionLength),
+                                               afterReplacingWith: loose.utf16.count)
+                    _ = await select(after.location, after.length)
+                }
+                await ScrollToCaret.ensureVisible(element, context: context)
+                return true
+            }
             field.ledger.observe(now.value)
             landed = nil
             Log.insertion.info("draft: the field changed otherwise after the write — left as it is")
@@ -517,18 +543,26 @@ public final class FieldDraft: TextDraft {
         return String(decoding: units[location..<end], as: UTF16.self)
     }
 
-    /// The app's field refused a swap for a reason that isn't the user's:
-    /// it gets no more drafts until VoiceiQ restarts, so the cost is one
+    /// The field refused a swap for a reason that isn't the user's: its
+    /// place gets no more drafts (`MacDraftPlaces`), so the cost is one
     /// dictation kept as heard.
     private func refusedByApp() {
-        if let app = Self.appKey(context) { Self.noDraftApps.insert(app) }
+        if failureIsTheField { MacDraftPlaces.shared.refused(place) }
     }
 
-    /// The app a field that never shows a draft belongs to, by bundle ID
-    /// so it holds across that app's restarts.
-    private static func appKey(_ context: DictationContext) -> String? {
-        context.targetAppBundleID ?? context.targetPID.map { "pid \($0)" }
+    /// Whether a failure just now says something about the field: the
+    /// dictation wasn't cancelled or ended meanwhile, and its field is still
+    /// the focused one. A learned place lasts 30 days, so an Esc or a click
+    /// elsewhere during a paste must not teach it.
+    /// A key or click since the insert or the swap began may be what
+    /// changed the field or moved its selection.
+    private var failureIsTheField: Bool {
+        !ended && !stopped && !PasteCheck.userActed(since: attemptStartedAt)
+            && Self.focusedTarget(context: context).map { CFEqual($0, element) } == true
     }
+
+    /// When the draft's insert, or its swap after the typing pause, began.
+    private var attemptStartedAt = Date()
 
     static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {
         bundleID.map(AppQuirks.needsManualAccessibility.contains) == true
@@ -611,6 +645,15 @@ public final class FieldDraft: TextDraft {
         let x = min(max(caret.minX, visible.minX), visible.maxX - room)
         guard x >= visible.minX else { return nil }
         return CGRect(x: x, y: caret.minY, width: 0, height: caret.height)
+    }
+
+    /// Monaco's hidden input: a textarea of class `inputarea`, or the
+    /// `native-edit-context` div that replaces it in newer Monaco.
+    static func isMonaco(_ element: AXUIElement) -> Bool {
+        var classes: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXDOMClassList" as CFString, &classes) == .success,
+              let list = classes as? [String] else { return false }
+        return list.contains("inputarea") || list.contains("native-edit-context")
     }
 
     /// WebKit and Chromium page fields report a selected-text write as
