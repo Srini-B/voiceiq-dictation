@@ -819,8 +819,11 @@ VoiceiQ adds no row.
     (`0013-voiceiq-return-typed-words.patch`), so a dictated word, even
     with its last letters retyped, is left alone. Send never sends an
     autocorrection of it you didn't see, and learning from dictation fixes
-    never takes one for yours. A word typed with an apostrophe ("don't")
-    isn't corrected at return either: the apostrophe clears the keys' taps.
+    never takes one for yours. The word before it is revised at return
+    ("well see" to "we'll see") only if it was typed whole on the keys
+    too, so a dictated "Well" before a typed "see" stays. A word typed
+    with an apostrophe ("don't") isn't corrected at return either: the
+    apostrophe clears the keys' taps.
     Space is unchanged. A Send key ends the dictation's edit window before
     a typed word's correction goes in (`TypingBridge`, `onReturnKey`).
   - Spatial autocorrect is calibrated: a valid word of four or more letters
@@ -842,7 +845,9 @@ VoiceiQ adds no row.
     strip's revert. Learn how I type's per-key offsets are capped at a
     quarter of a key, and a tap that the next-letter odds moved to a
     neighbouring key no longer teaches an offset. Caps Lock stays on when
-    shift is pressed while another finger still holds space or delete.
+    shift is pressed while another finger still holds space or delete, but
+    only while that held key hasn't gone in yet: a letter typed meanwhile
+    commits it, and then shift turns Caps Lock off as usual.
 - The edit panel (`EditPanel`, `EditController`), in place of the keys, in
   three rows of one height: line start, previous word, left and right chevrons
   that repeat while held, next word and line end; then copy, cut, paste (Full

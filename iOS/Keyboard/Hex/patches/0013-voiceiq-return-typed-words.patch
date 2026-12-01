@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 130244a4..5479e967 100644
+index 130244a4..bd940600 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -800,8 +800,12 @@ final class FullKeyboardEngine {
+@@ -800,8 +800,17 @@ final class FullKeyboardEngine {
              // A text replacement and the word's own correction go in on return too, as on
              // Apple's keyboard; the new line goes in on its own, so a field's return (Send,
              // Search) still sees just "\n". finishWord respects takesWords and autocorrection.
@@ -13,6 +13,11 @@ index 130244a4..5479e967 100644
 +            // return must not rewrite it unseen (Send) or as if you had fixed it.
 +            if !afterSwipe, !applyTextReplacement(ending: ""), let taps = currentTokenTaps,
 +               taps.count == AutocorrectEngine.currentToken(in: textBefore)?.filter(\.isLetter).count {
++                // Nor the word before it ("Well" dictated, "see" typed: not "We'll see"),
++                // unless that one was typed whole too.
++                if let finished = finishedWord, finished.taps?.count != finished.typed.filter(\.isLetter).count {
++                    finishedWord = nil
++                }
 +                autocorrect.decoderTaps = taps
                  _ = finishWord(ending: "")
              }

@@ -98,6 +98,28 @@ final class SpellingCaseTests: XCTestCase {
         tap(.returnKey, retyping)
         XCTAssertEqual(retyped.text, "I dont\n", "dictated, last letter retyped")
 
+        // Nor the word before a typed one: "Well" dictated, "see" typed, then return. Space
+        // still revises it as Hex does, which shows the revision is there to skip.
+        for (end, want) in [(KeyKind.returnKey, "Well see\n"), (.space, "We'll see ")] {
+            let pair = Field()
+            let pairing = try engine(pair)
+            pair.insertText("Well")
+            pairing.forgetTextAroundKeys()
+            pairing.textDidChange()
+            tap(.space, pairing)
+            for letter in "see" { tap(.character(String(letter)), pairing) }
+            tap(end, pairing)
+            XCTAssertEqual(pair.text, want, "dictated Well, typed see, \(end)")
+        }
+        // Typed whole, both words are still revised at return.
+        let both = Field()
+        let typing = try engine(both)
+        for letter in "well" { tap(.character(String(letter)), typing) }
+        tap(.space, typing)
+        for letter in "see" { tap(.character(String(letter)), typing) }
+        tap(.returnKey, typing)
+        XCTAssertEqual(both.text, "We'll see\n", "typed well see, return")
+
         let typed = Field(text: "I said ")
         let keys = try engine(typed)
         for letter in "dont" { tap(.character(String(letter)), keys) }

@@ -805,6 +805,11 @@ final class FullKeyboardEngine {
             // return must not rewrite it unseen (Send) or as if you had fixed it.
             if !afterSwipe, !applyTextReplacement(ending: ""), let taps = currentTokenTaps,
                taps.count == AutocorrectEngine.currentToken(in: textBefore)?.filter(\.isLetter).count {
+                // Nor the word before it ("Well" dictated, "see" typed: not "We'll see"),
+                // unless that one was typed whole too.
+                if let finished = finishedWord, finished.taps?.count != finished.typed.filter(\.isLetter).count {
+                    finishedWord = nil
+                }
                 autocorrect.decoderTaps = taps
                 _ = finishWord(ending: "")
             }

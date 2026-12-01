@@ -133,6 +133,28 @@ None needed rebasing. Review added `0013-voiceiq-return-typed-words` and
   isn't corrected at return. Space is unchanged. Test: the retyped case in
   `testReturnLeavesADictationsLastWord`.
 
+## Review follow-ups (CodeRabbit, PR #234 at 48396f2e)
+
+1. MAJOR, reachable, fixed in 0013. Dictate "Well", tap space, type
+   "see", tap Send. Space after the dictation remembers "Well" as the
+   finished word (`rememberFinishedWord`) with no taps, and typing "see"
+   keeps it. 0013 checked only "see"'s taps, so return's `finishWord` ran
+   its previous-word revision (`AutocorrectEngine.revision`, text only, no
+   taps) and could send "We'll see" unseen. The merge path needs the
+   finished word's taps, so it was not reachable. On return only, 0013 now
+   drops `finishedWord` unless its own taps (`FinishedWord.taps`, kept per
+   word) cover each of its letters. Space is unchanged. Test: in
+   `testReturnLeavesADictationsLastWord`, dictated "Well" + typed "see"
+   stays "Well see" at return. Two controls: the same with space gives
+   "We'll see " (so the revision is really there), and "well see" typed
+   whole still becomes "We'll see" at return.
+2. Minor, docs fixed: Caps Lock survives shift only while the held space
+   or delete is still uncommitted.
+3. Minor, kept from Hex, no patch: if the host echoes the text before
+   return (`textDidChange`), `tokenTaps` is cleared and return doesn't
+   correct even a word typed whole. That fails safe (the word is left as
+   typed).
+
 ## Review follow-ups (Neon, PR #234 at 321d489b)
 
 Fixed in `0014-voiceiq-retype-undo-and-double-letters.patch`:
@@ -177,6 +199,14 @@ harmless on the keyboard path):
 - `AppliedCorrection.prefixAnchor` falls back to "".
 - `replacementOnSpace` checks `pronounCapital` before
   `consumeDismantledRetype` when called directly.
+- A row-2 slide to space records a `b` tap sample in the journal at
+  touch-down (CodeRabbit).
+- A pending swipe's promotion checks only the stroke's endpoint, not the
+  coalesced samples' excursion (CodeRabbit).
+- The double-letter loop lookahead needs 5 points where 4 would do
+  (CodeRabbit).
+- The post-promotion row-2 space rescue (`rowTwoSpaceRescue`) doesn't
+  require a low touchdown, as the pre-promotion one does (CodeRabbit).
 
 ## Glue
 
