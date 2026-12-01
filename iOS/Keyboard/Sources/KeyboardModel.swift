@@ -768,7 +768,9 @@ final class KeyboardModel: ObservableObject {
                 onDidInsertDictation?(written, held.before, held.after)
             }
         case .refused:
-            flash(Self.refusedNotice, for: 4, isProblem: false)
+            // A kept draft's written text comes later; `finishDraft` says
+            // so then, once Paste last has it.
+            if kept == nil { flash(Self.refusedNotice, for: 4, isProblem: false) }
         case .stopped:
             break
         }
