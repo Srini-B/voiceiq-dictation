@@ -1,0 +1,9 @@
+# Clipboard backup: skip file promises
+
+**When:** 2026-12-01.
+
+**Why:** Before a paste, `PasteInserter.snapshot` saves the clipboard so it can be restored about a second later. It read every type of every item. When the user has copied a file from an app that offers it as a file promise, reading a promised type makes that app write the file: that can be slow, and some apps open a dialog. A restored copy is plain data with no promise behind it, so it can't hand over the file anyway.
+
+**What:** `snapshot` no longer reads `com.apple.pasteboard.promised-file-url`, `com.apple.pasteboard.promised-file-content-type`, `com.apple.pasteboard.promised-suggested-file-name` or `com.apple.NSFilePromiseItemMetaData`. That list comes from Hex at `e45e2a34` (`FILE_PROMISE_FLAVORS`, `src/paste/macos.rs`, MIT; credited in `THIRD_PARTY_NOTICES.md`). An item that has nothing left to save is dropped, so the restore doesn't write an empty item. Hex skips these types only while the promise is still unfulfilled, which it reads from the Carbon flavor flags. `NSPasteboard` doesn't expose those flags, so VoiceiQ skips the types by name every time. The restore can't fulfil a promise either way. The rest of the snapshot and the restore is unchanged. VoiceiQ still has no size cap on the backup: on 2026-11-22 a 32 MB cap was turned down (`2026-11-22-upstream-hex-fluidvoice.md`), and this change doesn't add one.
+
+**Verification:** `PasteInserterTests.testSnapshotSkipsAFilePromise` puts an item on a uniquely named pasteboard whose data provider records each type it is asked for. It checks that the snapshot asks for the plain text and saves it, and never asks for `promised-file-url`. `snapshot` is now internal so the test can call it. In the orb, `swiftc -parse` checked the syntax of both files. AppKit can't be built there, so the test runs only in CI.

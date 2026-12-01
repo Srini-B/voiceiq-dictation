@@ -276,6 +276,10 @@ SOFTWARE.
   (`eval/meetings/Sources/LocalMeetingsEval/HexStyle.swift`, from
   `src/meeting/transcript.rs`, `src/meeting/chunk_level.rs`,
   `src/meeting/echo.rs` and `src/transcription/pause_segmenter.rs`)
+- Also, from Hex at `e45e2a34`, rewritten in Swift: the list of file-promise
+  pasteboard types the clipboard backup does not read
+  (`FILE_PROMISE_FLAVORS` in `src/paste/macos.rs`), in
+  `VoiceIQCore/Sources/InsertionEngine/PasteInserter.swift`
 - License: MIT
 
 ```
