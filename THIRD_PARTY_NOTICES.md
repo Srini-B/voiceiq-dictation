@@ -358,6 +358,9 @@ SOFTWARE.
 - `AssemblyAIClient.keyCheck` adapts which statuses reject an API key
   (`Sources/AssemblyAI/APIKeyValidator.swift`), and `AssemblyAIClient.userAgent`
   follows its User-Agent (`Sources/BlurtAssemblyAI/UserAgent.swift`).
+- `SurroundingText.isOpening` follows its rule that `#` opens only at the
+  start of a word, so "C#" is not taken for a hashtag
+  (`Sources/BlurtEngine/Injection/InsertionSeparator.swift`, at `a1a7b35`).
 - Source: [AssemblyAI/blurt](https://github.com/AssemblyAI/blurt) at
   `264d0ccb`, MIT License, Copyright (c) 2026 Alex Kroman.
 
