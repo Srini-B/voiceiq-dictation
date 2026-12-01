@@ -359,6 +359,10 @@ final class ScreenReadsTests: XCTestCase {
         let target = page("target", lines: 150) + "\nKalaivani Sundaresan"
         XCTAssertTrue(screenLines([target, "Team directory\nKalaivani Sundaresan\nFinance"], spoken: "Ask Kalivani to send the invoice.")
             .contains("Kalaivani Sundaresan"))
+        // Nor does a line an earlier window looked at drops for its share.
+        let vendors = (0..<350).map { "Kalaivani Vendor\($0)" }.joined(separator: "\n")
+        XCTAssertTrue(PromptV1.screenContext(["Draft", vendors + "\nThirunavukkarasu Pillai", "Thirunavukkarasu Pillai"],
+                                             spoken: "Ask Kalivani and Tirunavukarasu to send it.")?.contains("Thirunavukkarasu Pillai") == true)
     }
 
     func testAWindowInAnotherScriptIsSentWhenItShowsAWordThatWasSaid() {

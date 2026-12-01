@@ -126,10 +126,7 @@ public enum PromptV1 {
     /// format so the cached prefix stays the same. Text, not screenshots: with
     /// an image attached, the writing model of 2026-11-26 thought on 94% of
     /// calls (p90 16.8 s) and wrote screen names over spoken English ones. Lines
-    /// repeated across captures are sent once, except that a line of the
-    /// window dictated into past what it keeps alone (`screenTextLimit` from
-    /// its top) does not hide the same spelling in a window looked at; nil
-    /// when nothing was read.
+    /// repeated across captures are sent once; nil when nothing was read.
     ///
     /// `captures` holds the window dictated into first, then the windows
     /// looked at, oldest to newest. The first is sent as its lines. A window
@@ -158,33 +155,46 @@ public enum PromptV1 {
     /// something `spoken` (the transcript) says, then lines from the top, so
     /// a name read off the bottom of a long page is sent. When no other
     /// window is sent, the first is cut from the top.
+    ///
+    /// A spelling is hidden only by a copy the prompt sends. When a window's
+    /// share drops a line whose spelling hid a later window's copy, the
+    /// windows are laid out again with that spelling hiding nothing, so the
+    /// later copy is sent (and the earlier one too, when the shares move).
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
-        var seen = Set<String>(), targetLines = Set<String>(), targetUsed = 0
+        screenContext(captures, spoken: spoken, hidingNothing: [])
+    }
+
+    private static func screenContext(_ captures: [String], spoken: String, hidingNothing: Set<String>) -> String? {
+        var seen = Set<String>(), hidden = Set<String>()
         var words = SpokenWords(spoken)
-        let pages = captures.enumerated().map { index, capture -> [String] in
+        // Each line with the spellings it put in `seen`: the window
+        // dictated into puts its whole line there.
+        let read = captures.enumerated().map { index, capture -> (lines: [String], keys: [[String]]) in
             // A window that is left out has sent nothing, so what it showed
             // is not yet `seen` for the windows after it.
-            var seenHere = seen
-            let page = capture.components(separatedBy: .newlines).compactMap { line -> String? in
+            var seenHere = seen, own = Set<String>()
+            let fresh = { (key: String) -> Bool in
+                guard own.insert(key).inserted else { return false }
+                guard !seenHere.contains(key) else { hidden.insert(key); return false }
+                if !hidingNothing.contains(key) { seenHere.insert(key) }
+                return true
+            }
+            let page = capture.components(separatedBy: .newlines).compactMap { line -> (String, [String])? in
                 guard let clean = sanitizeLine(line, limit: 200) else { return nil }
-                guard index > 0 else {
-                    guard targetLines.insert(clean).inserted else { return nil }
-                    // Only a line the window keeps when it is alone hides the same spelling in a window looked at.
-                    targetUsed += clean.count + 1
-                    if targetUsed <= screenTextLimit { seenHere.insert(clean) }
-                    return clean
-                }
-                let spellings = words.spellings(in: clean).filter { seenHere.insert($0).inserted }.map { spelling in
+                guard index > 0 else { return fresh(clean) ? (clean, [clean]) : nil }
+                let keys = words.spellings(in: clean).filter(fresh)
+                let spellings = keys.map { spelling in
                     spelling.split(separator: " ").map { word in
                         words.heard(as: word).map { "\(word) (RAW's \"\($0)\" is this)" } ?? String(word)
                     }.joined(separator: " ")
                 }
-                return spellings.isEmpty ? nil : spellings.joined(separator: "; ")
+                return spellings.isEmpty ? nil : (spellings.joined(separator: "; "), keys)
             }
-            guard index == 0 || page.contains(where: { words.namesSomethingSaid($0) }) else { return [] }
+            guard index == 0 || page.contains(where: { words.namesSomethingSaid($0.0) }) else { return ([], []) }
             seen = seenHere
-            return page
+            return (page.map(\.0), page.map(\.1))
         }
+        let pages = read.map(\.lines)
         let needs = pages.map { $0.reduce(0) { $0 + $1.count + 1 } }
         let weights = pages.indices.map { $0 == 0 ? 2 : 1 }
         let weight = max(1, weights.reduce(0, +))
@@ -214,6 +224,14 @@ public enum PromptV1 {
                 left -= page[line].count + 1
             }
             return page.indices.filter(kept.contains).map { page[$0] }
+        }
+        let dropped = zip(read, kept).flatMap { read, kept in
+            let sent = Set(kept)
+            return read.lines.indices.filter { !sent.contains(read.lines[$0]) }.flatMap { read.keys[$0] }
+        }
+        let unhide = hidden.intersection(dropped)
+        if !unhide.isSubset(of: hidingNothing) {
+            return screenContext(captures, spoken: spoken, hidingNothing: hidingNothing.union(unhide))
         }
         // The windows looked at come first, under their label, and the
         // window dictated into last, as it is when no other window was
