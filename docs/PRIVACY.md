@@ -66,13 +66,18 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    it. It reads the text on the Mac with Apple's Vision framework, keeps the
    window you dictate into and the seven you looked at last, and sends up to
    6,000 characters in the same writing request: the text of the window you
-   dictate into, and from each window you looked at only its names and
+   dictate into, and from the windows you looked at only names and
    identifiers (words that start with a capital or read as a number, a
-   path or code), not its sentences. In a script other than Latin, such
-   as Tamil, Chinese or Cyrillic, every word counts as one. A window you
-   looked at that shows no name or identifier you said is not sent at
-   all. When several windows are sent and one is too long for its share,
-   its lines that hold something you said go first.
+   path or code), not their sentences. When every name and identifier you
+   said is either written as a window shows it or matches one a window
+   shows, only those matches are sent, one short sentence each (what the
+   speech model heard, and how the window spells it); otherwise the
+   names and identifiers of each window you looked at are sent. In a
+   script other than Latin, such as Tamil, Chinese or Cyrillic, every
+   word counts as one. A window you looked at that shows no name or
+   identifier you said is not sent at all. When several windows are sent
+   and one is too long for its share, its lines that hold something you
+   said go first.
    Nothing is captured while a password field
    has secure input on or while a password manager (1Password, Passwords,
    Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Keychain Access) or VoiceiQ itself is in front. No image leaves the Mac; the captures stay in memory

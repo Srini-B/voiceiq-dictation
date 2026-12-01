@@ -32,9 +32,14 @@ not slow dictation (TextEdit gate p90 at most 3.0 s).
   when the transcript arrives, and the writing request waits for it until
   then at most. A read that has already run 1.5 s at key-up is stopped,
   as before.
-- **What is sent.** The window dictated into as its lines, as before. A
-  window looked at as its names and identifiers only, and only when it
-  shows a name or identifier that was said. The first window's share of
+- **What is sent.** The window dictated into as its lines, as before.
+  When every name and identifier the transcript has is paired with a
+  window's spelling or shown by a window as written, the windows looked
+  at are not sent: only one sentence per spelling the transcript has
+  another way (`RAW's "ZEP4410" is ZEP-4410.`). Otherwise a window looked
+  at goes as its names and identifiers only, and only when it shows a
+  name or identifier that was said (see "Dictations that tell what a
+  window shows"). The first window's share of
   the 6,000 characters counts double. A page too long for its share keeps
   the lines that hold something said, then lines from the top.
 - When no other window is sent, the writing request is byte for byte what
@@ -140,8 +145,8 @@ review's fixes change 8 of them: a tab of the window dictated into no
 longer repeats the lines that window shows. The cases are scored again
 before merge.
 
-The blind scoring of this change follows the rebase onto #226 (see "Open
-before merge").
+The blind scoring of this change follows on the head merged with #226
+(see "Dictations that tell what a window shows").
 
 Other checks:
 - With every looked-at window swapped for an unrelated one (`--glance`),
@@ -239,7 +244,7 @@ dictation (see below). And it wrote "Siobhan Ni FhJAOJA" for a name the
 second document showed as "Siobhan Ní Fhaoláin": the OCR's reading of the
 accented name, most likely, which is the last of the known gaps.
 
-## Open before merge
+## Dictations that tell what a window shows
 
 A dictation that tells what a looked-at window shows and then asks for
 something, into numbered notes, loses what it told. The live clip was "Okay,
@@ -323,10 +328,15 @@ What the runs show:
 - With #226, J left no sentence out in 108 narrated calls and 75 older
   ones. On this branch's base it does not meet the narrated bar.
 
-Plan: this PR waits for #226 and is rebased onto it once #226 lands. J
-then becomes the code (it is written on the work-in-progress branch,
-with tests), and the held-out cases, `--glance`, `echo.py`, a blind
-scoring, a review and the latency gate run on that head.
+What was done, on 2 December: #226 merged to main, main was merged into
+this branch, and J became the code (`PromptV1.screenContext`,
+`screenPairs`, `screenNames`, `SpokenWords.pairs` and `unsettled`). The
+introduction and the field rules are #226's; the introduction sent with
+other windows is #226's with this change's sentences about spellings
+heard by ear. `windows.py` asks the writer once more without the field
+when #226's check says so, as the app does. The held-out cases,
+`--glance`, `echo.py`, a blind scoring, a review and the latency gate run
+on that head.
 
 ## What the reviews found
 
@@ -385,6 +395,32 @@ The second review found four faults in those fixes:
   only began like an earlier line, the "1." of a list the writer numbered
   itself, and "100." for a spoken "One hundred." All stay now. The 117
   saved answers of `echo.py` come out as before: none inserted.
+
+## Fixes after review, 30 November and 1 December
+
+Review findings on the pushed branch, each with a test:
+
+- **Echo guard.** An earlier field line is dropped only when the
+  transcript plainly does not have it: a line counts as said when the
+  transcript has its longer words in any order and in any sentence (all
+  of them for two or three, all but one for four or more), so a sentence
+  the writer put in written order, a line of two spoken sentences and two
+  sentences joined into one line all stay. A number written in digits is
+  not looked for, and spoken number words do not count against the
+  reach. `echo.py` counts an earlier line repeated with or without its
+  marker.
+- **A name hidden by a copy that is not sent.** A line of the window
+  dictated into, or of an earlier window looked at, hid the same
+  spelling in a later window even when its share then dropped that line,
+  so the name was sent nowhere. A spelling is now hidden only by a copy
+  the prompt sends.
+- **A tab of the window dictated into.** It lost every line the target
+  had shown, also lines past what the prompt sends of the target. It now
+  loses only the lines within `screenTextLimit` from the target's top.
+- **A title that changed only in digits.** The rule that checked such a
+  title by what the window shows made a window dictated into whose title
+  ticks a looked-at window of itself (22 reads in 60 s on a clock model).
+  It was reverted; a test pins 2 reads.
 
 ## Known gaps
 
