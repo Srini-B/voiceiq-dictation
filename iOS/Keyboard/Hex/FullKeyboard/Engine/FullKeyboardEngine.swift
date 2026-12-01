@@ -800,9 +800,11 @@ final class FullKeyboardEngine {
             // A text replacement and the word's own correction go in on return too, as on
             // Apple's keyboard; the new line goes in on its own, so a field's return (Send,
             // Search) still sees just "\n". finishWord respects takesWords and autocorrection.
-            // VoiceiQ: only a word typed on these keys. A dictation's last word has no taps,
-            // and return must not rewrite it unseen (Send) or as if you had fixed it.
-            if !afterSwipe, !applyTextReplacement(ending: ""), let taps = currentTokenTaps {
+            // VoiceiQ: only a word typed whole on these keys, a tap for each of its letters. A
+            // dictation's last word has none, or only the ones retyped after a backspace, and
+            // return must not rewrite it unseen (Send) or as if you had fixed it.
+            if !afterSwipe, !applyTextReplacement(ending: ""), let taps = currentTokenTaps,
+               taps.count == AutocorrectEngine.currentToken(in: textBefore)?.filter(\.isLetter).count {
                 autocorrect.decoderTaps = taps
                 _ = finishWord(ending: "")
             }

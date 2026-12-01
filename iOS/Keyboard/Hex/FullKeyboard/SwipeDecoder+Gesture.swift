@@ -268,7 +268,9 @@ nonisolated extension SwipeDecoder {
             var bestD2 = Double.infinity
             for v in 0..<m {
                 let d2 = squared(vertices[v], site.point)
-                if d2 < bestD2 {
+                // VoiceiQ: on a tie (the same key earlier in the word: pepper, daddy, bubble)
+                // the repeated vertex takes the site, or the bonus never applies.
+                if d2 < bestD2 || (d2 == bestD2 && (mask & (1 &<< UInt64(v))) != 0) {
                     bestD2 = d2
                     bestV = v
                 }

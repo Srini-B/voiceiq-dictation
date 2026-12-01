@@ -64,8 +64,8 @@ emoji index.
 ## Patches
 
 All twelve existing patches (0001–0012) apply unchanged to the new files.
-None needed rebasing. Review added `0013-voiceiq-return-typed-words`
-(below). I checked each for intent, not just for applying:
+None needed rebasing. Review added `0013-voiceiq-return-typed-words` and
+`0014-voiceiq-retype-undo-and-double-letters` (below). I checked each for intent, not just for applying:
 
 - `0011-voiceiq-adaptive-touch-on`: `AdaptiveTouch.swift` is unchanged
   upstream. `FullKeyboardEngine+Keys.swift` only gained functions at its
@@ -116,6 +116,63 @@ None needed rebasing. Review added `0013-voiceiq-return-typed-words`
    on the keys can still be corrected at return after `DictationLearning`'s
    edit window has closed, as in Hex: that is ordinary typing, not a fix to
    a dictation.
+
+## Review follow-ups (Codex, PR #234 at 07ba4d15)
+
+- `FullKeyboardEngine.swift:807`, fixed in 0013. `currentTokenTaps` is
+  non-nil whenever every tap since the last text change came from a key,
+  so "I dont" dictated, its "t" deleted and typed again, became "don't" at
+  return. Return now also needs a tap for each letter of the token
+  (`taps.count == currentToken(in: textBefore)?.filter(\.isLetter).count`).
+  `tokenTaps` gets one entry per letter `insert` types, loses its last on a
+  backspace over a letter, and is cleared by any other insert (including an
+  apostrophe), a delete with none left, and text changed around the keys.
+  So a dictated word with letters retyped has fewer taps than letters; a
+  word typed whole still matches, and so does one typed, backspaced and
+  retyped. A typed word with an apostrophe has taps only after it and
+  isn't corrected at return. Space is unchanged. Test: the retyped case in
+  `testReturnLeavesADictationsLastWord`.
+
+## Review follow-ups (Neon, PR #234 at 321d489b)
+
+Fixed in `0014-voiceiq-retype-undo-and-double-letters.patch`:
+
+1. HIGH. `noteDeleteAcrossCorrection` guarded `let after = afterDelete`. On
+   a real iPhone an empty field reports nil before the cursor, so erasing a
+   field's first word's correction was never recorded and retyping it was
+   corrected again. Both sides now read `?? ""`. Test:
+   `SpellingCaseTests.testRetypeUndoOnAnEmptyFieldsFirstWord` ("teh" → "The",
+   erased with a field reporting nil, retyped, stays "Teh").
+2. MEDIUM. After the erase, a wrong letter typed (`isDismantledRetype` sets
+   `dismantledTypedAny`) and deleted left `dismantledTypedAny` set, so the
+   host's echo of the empty word (`hostDidChange`) called
+   `forgetCorrection()`. The guard chain could not reset it: it returns
+   unless the text before the delete is a start of `lastCorrection.corrected`,
+   and "x" is not. A separate check before it: with `dismantledCorrection`
+   set and the delete back at its anchor, reset `dismantledTypedAny` and
+   return. First-time detection is unchanged, since `dismantledCorrection`
+   is nil until it fires (`recordAppliedCorrection` clears it). No unit
+   test: it needs the host echo (`textDidChange`), which `Field` doesn't send.
+3. MEDIUM. Confirmed by reading `SwipeDecoder.swift`: a word's vertices are
+   its keys with consecutive repeats collapsed, and the repeat sets the
+   mask bit of the collapsed vertex ("pepper": p e p e r, bit 2). The
+   nearest-vertex search in `repeatBonus` used a strict `<`, so vertex 0
+   (the same p centre) won the tie and the unmasked vertex gave no credit.
+   A tie now goes to a masked vertex. Test:
+   `testDoubledLetterAlsoEarlierInTheWordGetsTheRepeatBonus` calls
+   `SwipeDecoder.repeatBonus` with "pepper"'s vertices and a site on p
+   (6 with the fix, 0 without). There is no swipe-decode case: VoiceiQ's
+   swipe driver (`SpellingCaseTests.swiped`) sends untimed straight paths,
+   which make no repeat sites, and which competitor "pepper" beats only
+   through this credit can't be told without running the model.
+
+Skipped, to report to Hex as upstream issues, with no patch (unreachable or
+harmless on the keyboard path):
+
+- `isMicroRoll` uses `>=` for untimed strokes.
+- `AppliedCorrection.prefixAnchor` falls back to "".
+- `replacementOnSpace` checks `pronounCapital` before
+  `consumeDismantledRetype` when called directly.
 
 ## Glue
 

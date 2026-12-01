@@ -391,10 +391,16 @@ final class AutocorrectEngine {
 
     /// Records when Backspace erased a just-applied autocorrection back to where it began.
     func noteDeleteAcrossCorrection(beforeDelete: String?, afterDelete: String?) {
+        // VoiceiQ: an empty field reports nil before the cursor on a real iPhone, not "".
+        let before = beforeDelete ?? "", after = afterDelete ?? ""
+        // VoiceiQ: a slip after the erase ("teh" erased, "x" typed, "x" deleted) is back at the
+        // start: the retype is still to come, so the host's echo must not forget it.
+        if let dismantled = dismantledCorrection, dismantled.suffixAfterPrefix(in: after)?.isEmpty == true {
+            dismantledTypedAny = false
+            return
+        }
         guard let lastCorrection,
-              let after = afterDelete,
               lastCorrection.suffixAfterPrefix(in: after)?.isEmpty == true,
-              let before = beforeDelete,
               let remaining = lastCorrection.suffixAfterPrefix(in: before),
               !remaining.isEmpty,
               remaining.count <= lastCorrection.corrected.count + 2,

@@ -814,12 +814,15 @@ VoiceiQ adds no row.
   - Return finishes a word typed on the keys as space does: the word's
     autocorrection or text replacement goes in, then the new line. After a
     swiped word, return adds only the new line, and after a dictation's
-    last word only a text replacement can change it: a word with no taps
-    is not corrected at return (`0013-voiceiq-return-typed-words.patch`),
-    so Send never sends an autocorrection of it you didn't see, and
-    learning from dictation fixes never takes one for yours. A Send key ends the
-    dictation's edit window before a typed word's correction goes in
-    (`TypingBridge`, `onReturnKey`).
+    last word only a text replacement can change it: return corrects a
+    word only when the keys hold a tap for each of its letters
+    (`0013-voiceiq-return-typed-words.patch`), so a dictated word, even
+    with its last letters retyped, is left alone. Send never sends an
+    autocorrection of it you didn't see, and learning from dictation fixes
+    never takes one for yours. A word typed with an apostrophe ("don't")
+    isn't corrected at return either: the apostrophe clears the keys' taps.
+    Space is unchanged. A Send key ends the dictation's edit window before
+    a typed word's correction goes in (`TypingBridge`, `onReturnKey`).
   - Spatial autocorrect is calibrated: a valid word of four or more letters
     in the model's rare tail is scored no rarer than a valid word the model
     lacks, and an English inflection ("-s", "-ed", "-ing", "-ly", "-er")
@@ -900,6 +903,12 @@ VoiceiQ adds no row.
   password content type) gets no auto-correction and nothing goes into the
   typing journal (`TypingBridge.autocorrectionType`,
   `0007-voiceiq-secure-journal.patch`).
+- Two fixes to Hex's synced code (`0014-voiceiq-retype-undo-and-double-letters.patch`):
+  backspace-retype undo works on a field's first word, where iOS reports nil
+  before the cursor once the field is empty, and survives a wrong letter
+  typed and deleted before the retype; and a loop or hold on a doubled
+  letter's key earns the swipe's double-letter credit even when that letter
+  is also earlier in the word ("pepper", "daddy", "bubble").
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library and saves the typing journal.
 - VoiceiQ's Dictionary words reach Hex's vocabulary capped at 100; over the
