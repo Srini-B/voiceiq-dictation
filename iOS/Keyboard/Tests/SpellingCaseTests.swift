@@ -73,6 +73,27 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(try swiped("iphone", into: swipe, keys: swiping), "I said Iphone")
     }
 
+    /// Return corrects only a word typed on the keys (`0013-voiceiq-return-typed-words.patch`):
+    /// a dictation's last word stays as dictated, even one space would fix ("dont").
+    func testReturnLeavesADictationsLastWord() throws {
+        for dictated in ["Thanks Saran", "I dont"] {
+            let field = Field()
+            let keys = try engine(field)
+            // A dictation goes in, reported to the keys as `FullKeyboardView.didInsertDictation` does.
+            field.insertText(dictated)
+            keys.forgetTextAroundKeys()
+            keys.textDidChange()
+            tap(.returnKey, keys)
+            XCTAssertEqual(field.text, dictated + "\n", "dictated \(dictated)")
+        }
+
+        let typed = Field(text: "I said ")
+        let keys = try engine(typed)
+        for letter in "dont" { tap(.character(String(letter)), keys) }
+        tap(.returnKey, keys)
+        XCTAssertEqual(typed.text, "I said don't\n")
+    }
+
     private func swiped(_ word: String, into field: Field, keys given: FullKeyboardEngine? = nil) throws -> String {
         let keys = try given ?? engine(field)
         let plane = KeyboardKeyPlaneView(engine: keys)

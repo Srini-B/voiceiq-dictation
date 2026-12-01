@@ -63,8 +63,9 @@ emoji index.
 
 ## Patches
 
-All twelve patches (0001–0012) apply unchanged to the new files. None
-needed rebasing. I checked each for intent, not just for applying:
+All twelve existing patches (0001–0012) apply unchanged to the new files.
+None needed rebasing. Review added `0013-voiceiq-return-typed-words`
+(below). I checked each for intent, not just for applying:
 
 - `0011-voiceiq-adaptive-touch-on`: `AdaptiveTouch.swift` is unchanged
   upstream. `FullKeyboardEngine+Keys.swift` only gained functions at its
@@ -72,10 +73,11 @@ needed rebasing. I checked each for intent, not just for applying:
   Adaptive touch has a profile) lands as before. Those offsets are now
   capped at ±0.25 of a key upstream (`TypingDecoder.tapOffsets`), which
   this fallback uses too. Backspace-retype undo does not call
-  `AdaptiveTouch.undone`. Deleting the space after a correction already
-  drops that word's pending taps (`AdaptiveTouchLabels.willDelete`:
-  outcome `.corrected` → `forget()`), so the correction teaches Adaptive
-  touch nothing. The retyped word is labelled as typed. Adaptive touch
+  `AdaptiveTouch.undone`. Deleting the space after a correction skips
+  `AdaptiveTouchLabels.willDelete` (the strip can still revert it); the
+  next delete, over the corrected word's last letter, finds no word being
+  typed and calls `forget()`, dropping the word's pending taps, so the
+  correction teaches Adaptive touch nothing. The retyped word is labelled as typed. Adaptive touch
   stays always on.
 - `0009-voiceiq-unfinished-words`: its own guard keeps it to starts of one
   to three letters. Upstream's longer completions only fill the strip and
@@ -87,6 +89,33 @@ needed rebasing. I checked each for intent, not just for applying:
   `FullKeyboardEngine.learning` (`TypingJournal.allows`). In a secure field
   autocorrection is off, so no correction is recorded and none can be
   undone.
+
+## Review follow-ups (Fable, PR #234, 84)
+
+1. MEDIUM, fixed. Since this sync, return ran `finishWord(ending: "")` on
+   whatever word sat before the cursor. After a dictation the keys hold no
+   taps for it, so the fix came from learned typos, context pairs, the
+   two-letter fix or a `UITextChecker` guess, and a dictation's last word
+   (often with no period after it) could be rewritten: sent unseen on
+   Send, or read by `DictationLearning` as your fix on a newline return.
+   New `0013-voiceiq-return-typed-words.patch`: return corrects the word
+   only when `currentTokenTaps` is non-nil, every letter typed on these
+   keys. A typed word still gets return's correction, bounded by
+   `0009-voiceiq-unfinished-words` as on space (0009 sits inside
+   `AutocorrectEngine.replacementOnSpace`, which `finishWord` calls for
+   either key). Text replacements still apply at return, as at space.
+   `SpellingCaseTests.testReturnLeavesADictationsLastWord`: "Thanks Saran"
+   and "I dont" inserted as dictations stay as they are plus the new line;
+   "dont" typed on the keys becomes "don't" at return.
+2. LOW, fixed. docs/IOS.md named row 2 as a to l; it is the bottom letter
+   row, z to m (`rowTwoSlideToSpace` checks `touch.key.row == 2`).
+3. LOW, fixed. The Adaptive touch note above wrongly said deleting the
+   space after a correction drops the word's taps; that delete skips
+   `willDelete`, and the next one forgets.
+4. With 0013 a dictated word is no longer changed at return. A word typed
+   on the keys can still be corrected at return after `DictationLearning`'s
+   edit window has closed, as in Hex: that is ordinary typing, not a fix to
+   a dictation.
 
 ## Glue
 
@@ -105,9 +134,9 @@ always on):
   again. Space keeps it, and the fix is learned.
 - Return correcting the word before it: on a Send key, `TypingBridge`
   ends the edit window in `onReturnKey`, which Hex calls before that
-  correction. The learned fix is your typing, not autocorrect's. On other
-  return keys the window goes on and sees the corrected word, as it already
-  did after space.
+  correction. On other return keys the window goes on and sees the
+  corrected word, as it already did after space. Patch 0013 (below) keeps
+  return from correcting a dictation's last word at all.
 - `TypingLearning.dictationWords` reads Hex's journal dictation records
   (`TypingJournal.recordDictation`). VoiceiQ never writes them, because its
   fixes go to the Dictionary, which already reaches the keys as vocabulary,

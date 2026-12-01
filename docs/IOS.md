@@ -803,17 +803,22 @@ VoiceiQ adds no row.
     aren't cut.
   - A swipe that crosses a punctuation or digit key before it has gone a
     key's width stays a swipe.
-  - A thumb that lands low on a row-2 letter (a to l) and slides down onto
-    the space bar types a space, not the letter or a swiped word.
+  - A thumb that lands low on a key of the bottom letter row (z to m) and
+    slides down onto the space bar types a space, not the letter or a
+    swiped word.
     The space bar also takes half of the 9 pt dead strip beside the emoji
     key. A touch that drifts a few points across a key's edge keeps its
     key. A space bar the finger has slid on doesn't start the trackpad.
     A quick two-key roll types the letter it went down on, unless what it
     spells is a common word ("we", "as", "ok") or one of your own words.
-  - Return finishes the word before it as space does: the word's
+  - Return finishes a word typed on the keys as space does: the word's
     autocorrection or text replacement goes in, then the new line. After a
-    swiped word, return adds only the new line. A Send key ends the
-    dictation's edit window before that correction goes in
+    swiped word, return adds only the new line, and after a dictation's
+    last word only a text replacement can change it: a word with no taps
+    is not corrected at return (`0013-voiceiq-return-typed-words.patch`),
+    so Send never sends an autocorrection of it you didn't see, and
+    learning from dictation fixes never takes one for yours. A Send key ends the
+    dictation's edit window before a typed word's correction goes in
     (`TypingBridge`, `onReturnKey`).
   - Spatial autocorrect is calibrated: a valid word of four or more letters
     in the model's rare tail is scored no rarer than a valid word the model
@@ -1101,7 +1106,8 @@ the embedded keyboard's typing model loads) compiles the keyboard's sources
 and Hex's against fake text fields: undo and redo of a dictation and deletes,
 typing over a selection, word and line steps, an edit by the app dropping
 undo, and spellings with inner capitals at a sentence's start, typed and
-swiped through the real keys (`SpellingCaseTests`), and which fixes to a
+swiped through the real keys (`SpellingCaseTests`, which also checks that
+return leaves a dictation's last word as dictated), and which fixes to a
 dictation are handed over to learn (`DictationLearningTests`).
 
 The earlier typing keyboard and the keyboard's Ask and Translate modes were
