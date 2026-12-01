@@ -18,6 +18,8 @@ The research on 2026-09-27 found four pipeline defects that no prompt could fix.
 
 ## Rules for the notes call
 
+The rows marked MEASURED 2026-11-29 or 2026-11-30 were reverted on 2026-12-01: `MeetingNotesPrompt.swift` is v0.8.0's file again (activities/2026-11-30-ami-retry-hedge.md). They stay here as the record for 0.10.0.
+
 ### Input handling
 
 | Rule | Sources |

@@ -555,6 +555,13 @@ Rules added 2026-11-26 after a Fable judge scored the notes
   notes are written once more with that name (`MeetingEngine.writeNotes`), so
   the voice's tasks carry it.
 
+**Reverted 2026-12-01 (0.9.0):** `MeetingNotesPrompt.swift` is back to v0.8.0's
+file, so the rules from 2026-11-29 and 2026-11-30 below, and the group lines
+in the retry, are not in the app. In a blind sitting against v0.8.0, main
+wrote a non-task action in 2 of 6 AMI runs against 0 of 6
+([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)).
+They stay listed as the record for 0.10.0.
+
 Rules added 2026-11-29 after the AMI baseline
 ([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
 
