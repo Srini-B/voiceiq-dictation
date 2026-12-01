@@ -20,7 +20,7 @@ final class EarconPlayer {
     var enabled: Bool { SettingsStore().soundsEnabled }
 
     init() {
-        // Loading 7 players blocks the caller (~120ms measured) — never on the
+        // Loading 6 players blocks the caller (~120ms measured) — never on the
         // main thread at launch, and never in front of the first key press.
         loadInBackground()
         NotificationCenter.default.addObserver(forName: .voiceIQPreviewSound, object: nil, queue: .main) { [weak self] _ in
