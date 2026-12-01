@@ -20,7 +20,13 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     public var learnedFrom: String?
     public var starred: Bool
     public var createdAt: Date
-    public var source: DictionarySource
+    public var source: DictionarySource {
+        didSet { unknownSource = nil }
+    }
+    /// A `source` written by a newer build, kept as written: the entry
+    /// reads as `.manual` here, and saving it must not change the value
+    /// for the newer build. Part of equality, so sync sees it.
+    private var unknownSource: String?
     /// Last change on any device. Sync keeps the newer copy of an entry.
     public var updatedAt: Date
 
@@ -53,7 +59,11 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         learnedFrom = try container.decodeIfPresent(String.self, forKey: .learnedFrom)
         starred = try container.decode(Bool.self, forKey: .starred)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
-        source = try container.decodeIfPresent(DictionarySource.self, forKey: .source) ?? .manual
+        // A missing or non-string source reads as manual; one from a newer
+        // build too, keeping its raw value.
+        let rawSource = try? container.decode(String.self, forKey: .source)
+        source = rawSource.flatMap(DictionarySource.init) ?? .manual
+        if let rawSource, DictionarySource(rawValue: rawSource) == nil { unknownSource = rawSource }
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         // Auto-learned entries used to be stored as wrong→right rules. Demote
         // them to plain words so an old edit cannot rewrite unrelated text.
@@ -61,6 +71,20 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
             learnedFrom = learnedFrom ?? rule
             misspelling = nil
         }
+    }
+
+    /// What synthesis would write, except an unknown source is written back
+    /// as it was read.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(term, forKey: .term)
+        try container.encodeIfPresent(misspelling, forKey: .misspelling)
+        try container.encodeIfPresent(learnedFrom, forKey: .learnedFrom)
+        try container.encode(starred, forKey: .starred)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(unknownSource ?? source.rawValue, forKey: .source)
+        try container.encode(updatedAt, forKey: .updatedAt)
     }
 
     /// Equal apart from `updatedAt`: whether an edit changed anything.
@@ -71,17 +95,35 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// One element of a stored entry list: nil when it doesn't decode, so one
+/// bad entry costs only itself.
+struct LossyDictionaryEntry: Decodable {
+    let entry: DictionaryEntry?
+
+    init(from decoder: Decoder) {
+        entry = try? DictionaryEntry(from: decoder)
+    }
+}
+
 public struct DictionaryStore: Sendable {
     private static let key = "dictionaryEntries"
     private static let tombstonesKey = "dictionaryTombstones"
+    static let backupKey = "dictionaryEntries.unreadable"
     private static var defaults: UserDefaults { .standard }
 
     public init() {}
 
+    /// Entries that don't decode are skipped, not the whole list. When
+    /// anything is skipped, or the data isn't a list at all, it is copied to
+    /// `backupKey` before the next save replaces it; a backup already there
+    /// is never overwritten.
     public func entries() -> [DictionaryEntry] {
-        guard let data = Self.defaults.data(forKey: Self.key),
-              let entries = try? JSONDecoder().decode([DictionaryEntry].self, from: data) else {
-            return []
+        guard let data = Self.defaults.data(forKey: Self.key) else { return [] }
+        let decoded = try? JSONDecoder().decode([LossyDictionaryEntry].self, from: data)
+        let entries = decoded?.compactMap(\.entry) ?? []
+        let skippedAny = decoded.map { entries.count < $0.count } ?? true
+        if skippedAny, Self.defaults.data(forKey: Self.backupKey) == nil {
+            Self.defaults.set(data, forKey: Self.backupKey)
         }
         return entries
     }
