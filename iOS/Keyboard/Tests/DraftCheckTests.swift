@@ -187,6 +187,45 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi XYZthere")
     }
 
+    /// The draft's words already in the field after the cursor, with a
+    /// stale copy (the cursor at the end): they are the user's own, since
+    /// the copy's text held them, and are never deleted. Read as the
+    /// written text right before the cursor, the field is as the swap left
+    /// it.
+    func testTheUsersOwnWordsAfterAStaleCopyAreNeverDeleted() throws {
+        for (start, rest, heard, written, stale, expected) in [
+            ("Hi ", "abcthere ", "abc", "XYZ", "Hi abcthere ", "Hi XYZabcthere "),
+            ("Ok", " yes please", "yes", "Yes.", "Ok yes please", "Ok Yes. yes please"),
+        ] {
+            let field = nativeField(start)
+            field.hostDid { $0.insertAfterCursor(rest) }
+            let draft = try XCTUnwrap(KeyboardDraft.type(heard, id: UUID(), documentID: UUID(), into: field, fit: fit))
+            field.endTurn()
+            guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: written, in: field, fit: fit) else {
+                return XCTFail("no swap")
+            }
+            field.endTurn()
+            let check = DraftCheck(before: stale, after: "", typed: typed, draft: draft.text, ending: .insert)
+            let outcome = run(check, in: field)
+            XCTAssertEqual(field.string, expected)
+            XCTAssertNotEqual(outcome, .repaired)
+        }
+    }
+
+    /// What a check teaches. A kept draft that checks clean says nothing
+    /// about the swap, so a refusing place can still be learned; a field the
+    /// keyboard could not read gets no more drafts in that session, and its
+    /// place learns nothing.
+    func testWhatAChecksEndTeaches() {
+        typealias Lesson = DraftCheck.Outcome.Lesson
+        XCTAssertEqual(DraftCheck.Outcome.clean.lesson(swappedIn: true), Lesson(placeClean: true))
+        XCTAssertEqual(DraftCheck.Outcome.clean.lesson(swappedIn: false), Lesson())
+        XCTAssertEqual(DraftCheck.Outcome.refused.lesson(swappedIn: false), Lesson(placeFailed: true, endsSession: true))
+        XCTAssertEqual(DraftCheck.Outcome.repaired.lesson(swappedIn: true), Lesson(placeFailed: true, endsSession: true))
+        XCTAssertEqual(DraftCheck.Outcome.stopped("x").lesson(swappedIn: true), Lesson(endsSession: true))
+        XCTAssertEqual(DraftCheck.Outcome.unconfirmed.lesson(swappedIn: true), Lesson(endsSession: true))
+    }
+
     /// Safari reports the text before the cursor from a word's start after
     /// a move: such a window still shows where the stray draft is.
     func testAStrayDraftIsFoundThroughAWindowCutAtAWord() throws {

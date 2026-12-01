@@ -311,10 +311,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      it; the keyboard moves past it.
    - No push that answers within 300 ms of the forward step
      (`unconfirmed`, never `clean`): nothing more is written, nothing is
-     learned about the place, and Undo and learning are recorded as before
-     the check. If Deletes had already gone in, part of the transcript may
-     be left: no more drafts in that input session, and the notice line
-     says "Part of what you said may still be in the field".
+     learned about the place, no more drafts are typed in that input
+     session, and Undo and learning are recorded as before the check. If
+     Deletes had already gone in, part of the transcript may be left, and
+     the notice line says "Part of what you said may still be in the
+     field".
      Known cost: in a Safari textarea about 3 of 26 checks ended this way,
      each after about 660 ms. In each, Safari sent only the stale echo
      after the back step; the push showing the cursor one back arrived only
@@ -322,7 +323,8 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      The 300 ms wait is kept: those swaps were exact, but nothing proved it.
    - Anything else (the user moved the cursor, text changed around it, the
      field is gone): the keyboard writes nothing more, and the field keeps
-     what it has (`stopped`). Undo and learning of the dictation are not
+     what it has (`stopped`). The place learns nothing, but no more drafts
+     are typed in that input session. Undo and learning of the dictation are not
      recorded: Undo would delete other text, and learning would read the
      difference as the user's edit.
    - A host may report a stale caret: an in-app web view whose page moves
@@ -332,6 +334,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      draft right after the written text, a kept draft right after the
      cursor, or the written text right before it), the check reads that
      text from the field, once, and goes on: the stray draft is taken out.
+     A stale copy has the wrong cursor but the right text, so the text
+     around must join to the copy's text (or, where a report may be a
+     window, one holds the other), and exactly one reading of the field
+     may pass; otherwise the check stops. So the user's own words after
+     the cursor, equal to the draft, are never deleted.
      Known limit: the spacing was fitted to the stale caret
      (`Hi  so this is what I wrote.there`), as main's plain insert would be.
      No text is lost or doubled.
@@ -346,8 +353,9 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    host's bundle ID and the field's trait signature (`FieldTraits`: the
    public traits but `keyboardAppearance`, and the private
    `_controllerState._textInputTraits._auxMask` where it can be read), and
-   one place can cover fields that behave differently. After a refusal or a
-   stray draft, no more drafts are typed in that input session (in memory).
+   one place can cover fields that behave differently. After a refusal, a
+   stray draft, or a check that stopped or ended unconfirmed, no more drafts
+   are typed in that input session (in memory).
    `SharedStore.draftPlaces` (writer: keyboard, 64 places at most, the
    least recently changed dropped first) keeps each place's last clean swap
    and its failures with their input sessions. A place with a clean swap
@@ -355,8 +363,10 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    covers fields that work, and a failure there costs one repaired draft in
    that input session. A place with no clean swap skips drafts while it has
    failures from at least two input sessions and its last failure is under
-   24 hours old; then one draft is tried again. A check that stopped
-   records nothing. A keyboard cannot tell one page or one field from
+   24 hours old; then one draft is tried again. Only a written text
+   swapped in records a clean swap: a draft kept as heard records nothing
+   clean. A check that stopped or ended unconfirmed records nothing for
+   the place. A keyboard cannot tell one page or one field from
    another of the same kind, so on a page whose script rewrites its field,
    each new focus shows one draft that is then repaired. Known gap: a kind
    of field that failed in two input sessions before it ever worked gets

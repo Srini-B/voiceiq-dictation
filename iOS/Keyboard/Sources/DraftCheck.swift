@@ -319,11 +319,24 @@ struct DraftCheck {
     /// Whether `before` and `after` were read from the field instead.
     private var rebased = false
 
+    /// Whether a copy's text and the field's are the same text, case aside,
+    /// or, where a report may be a window cut from a longer text, one holds
+    /// the other.
+    static func sameText(_ copy: String, _ field: String, windowed: Bool) -> Bool {
+        let copy = copy.lowercased(), field = field.lowercased()
+        return copy == field || (windowed && (copy.contains(field) || field.contains(copy)))
+    }
+
     /// The text around what the write left, read from the field instead of
     /// the copy, where `reading` (also with the cursor one character back)
     /// shows one of the swap's states with other text around it: the stray
     /// draft right after the written text, a kept draft right after the
-    /// cursor, or the written text right before it. Only once.
+    /// cursor, or the written text right before it. A stale copy has the
+    /// wrong cursor but the right text, so the text around must join to the
+    /// copy's text; where it does not, the draft's words were in the field
+    /// already (the user's own), and they are never taken for a stray
+    /// draft. Nil, and the check stops, unless exactly one reading of the
+    /// field passes. Only once.
     private func aroundInField(_ reading: Reading, for purpose: Purpose) -> (String, String)? {
         guard !rebased, purpose == .swap, !typed.isEmpty else { return nil }
         let shapes: [(String, String)] = ending == .insert
@@ -333,15 +346,20 @@ struct DraftCheck {
         if let first = reading.after.first {
             shifted.append(Reading(before: reading.before + String(first), after: String(reading.after.dropFirst())))
         }
+        let windowed = [reading.before, reading.after, before, after].contains { $0.count >= Self.window }
+        var found: [(String, String)] = []
         for (ends, starts) in shapes where !(ends + starts).isEmpty {
             for candidate in shifted {
                 let before = candidate.before, after = candidate.after
                 guard before.lowercased().hasSuffix(ends.lowercased()),
                       after.lowercased().hasPrefix(starts.lowercased()) else { continue }
-                return (String(before.dropLast(ends.count)), String(after.dropFirst(starts.count)))
+                let around = (String(before.dropLast(ends.count)), String(after.dropFirst(starts.count)))
+                guard Self.sameText(self.before + self.after, around.0 + around.1, windowed: windowed),
+                      !found.contains(where: { $0 == around }) else { continue }
+                found.append(around)
             }
         }
-        return nil
+        return found.count == 1 ? found[0] : nil
     }
 
     private mutating func settled(_ reading: Reading, for purpose: Purpose) -> Step {
@@ -508,5 +526,31 @@ struct DraftCheck {
             || (expected.hasPrefix(reported)
                 && (reported.count >= window || (!reported.isEmpty && expected.dropFirst(reported.count).first?.isWhitespace == true)))
             || (expected.count >= window && reported.hasPrefix(expected))
+    }
+}
+
+extension DraftCheck.Outcome {
+    /// What a check's end teaches: the place (`DraftPlaces`) and the input
+    /// session the draft was typed in.
+    struct Lesson: Equatable {
+        /// The written text went in clean: the place covers fields that work.
+        var placeClean = false
+        /// The field failed the draft: a failure for the place.
+        var placeFailed = false
+        /// No more drafts in this input session.
+        var endsSession = false
+    }
+
+    /// `swappedIn`: a written text replaced the draft. A draft kept as heard
+    /// shows nothing about the swap, so it records nothing clean. A check
+    /// that stopped or ended unconfirmed teaches the place nothing (the
+    /// user may have changed the field), but a field the keyboard could not
+    /// read gets no more drafts while the keyboard stays in it.
+    func lesson(swappedIn: Bool) -> Lesson {
+        switch self {
+        case .clean: Lesson(placeClean: swappedIn)
+        case .repaired, .refusedAndRecovered, .refused: Lesson(placeFailed: true, endsSession: true)
+        case .unconfirmed, .stopped: Lesson(endsSession: true)
+        }
     }
 }

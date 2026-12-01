@@ -744,18 +744,10 @@ final class KeyboardModel: ObservableObject {
         let left = checker?.abandoned == true || documentID != held.documentID
         let deleted = checker?.deleted == true
         checker = nil
-        // A check that stopped records nothing: the user changed the field, not the field itself.
-        switch outcome {
-        case .clean:
-            if let place { store.draftPlaces.noteClean(place) }
-        case .repaired, .refusedAndRecovered, .refused:
-            failedSessions.insert(held.documentID)
-            if let place { store.draftPlaces.noteFailure(place, session: held.documentID) }
-        case .unconfirmed, .stopped:
-            // Deletes went in only after the stray draft was seen: no more
-            // drafts in this session, though the place learns nothing.
-            if deleted { failedSessions.insert(held.documentID) }
-        }
+        let lesson = outcome.lesson(swappedIn: written != nil)
+        if lesson.endsSession { failedSessions.insert(held.documentID) }
+        if let place, lesson.placeClean { store.draftPlaces.noteClean(place) }
+        if let place, lesson.placeFailed { store.draftPlaces.noteFailure(place, session: held.documentID) }
         switch outcome {
         case .clean, .repaired, .refusedAndRecovered, .unconfirmed:
             // The cursor is right after the written text: Undo takes it
