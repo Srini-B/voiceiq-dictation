@@ -160,11 +160,40 @@ public enum PromptV1 {
     /// share drops a line whose spelling hid a later window's copy, the
     /// windows are laid out again with that spelling hiding nothing, so the
     /// later copy is sent (and the earlier one too, when the shares move).
+    ///
+    /// When every name and identifier the transcript has is accounted for
+    /// (`SpokenWords.unsettled`), the windows looked at are not sent: only a
+    /// sentence for each spelling the transcript has another way (`screenPairs`)
+    /// after the longer introduction, then the window dictated into. Otherwise
+    /// the names block is sent (`screenNames`), because a spelling the transcript
+    /// has past pairing ("parse_json_line" for parse_gstin_line, "Doc" for Đặng)
+    /// needs it. Measured with eval/dictation/windows.py and GPT-6 Luna on
+    /// 2026-11-30: on the narrated-lookup cases at 6 rounds, a sentence was left
+    /// out in 6 of 54 calls with the names block only, 1 of 54 with pairs only,
+    /// and 6 and 2 of 54 on two runs of this choice; on the 25 older cases at 3
+    /// rounds they scored 98.2, 94.4 and 98.7.
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
-        screenContext(captures, spoken: spoken, hidingNothing: [])
+        if captures.count > 1 {
+            let pairs = screenPairs(captures.dropFirst(), spoken: spoken)
+            if SpokenWords(spoken).unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
+                let alone = screenNames([captures[0]], spoken: spoken)
+                guard !pairs.isEmpty else { return alone }
+                let sentences = pairs.map { "RAW's \"\($0.heard)\" is \($0.shown)." } + [screenAllWritten]
+                let told = screenIntroWithOthers + "\n" + sentences.joined(separator: "\n")
+                return alone.map { told + $0.dropFirst(screenIntro.count) } ?? told + "\n"
+            }
+        }
+        return screenNames(captures, spoken: spoken)
     }
 
-    private static func screenContext(_ captures: [String], spoken: String, hidingNothing: Set<String>) -> String? {
+    /// The screen text with the windows looked at as their names and
+    /// identifiers, as described above: what goes out when a name or an
+    /// identifier the transcript has is unsettled, or one window was read.
+    static func screenNames(_ captures: [String], spoken: String) -> String? {
+        screenNames(captures, spoken: spoken, hidingNothing: [])
+    }
+
+    private static func screenNames(_ captures: [String], spoken: String, hidingNothing: Set<String>) -> String? {
         var seen = Set<String>(), hidden = Set<String>()
         var words = SpokenWords(spoken)
         // Each line with the spellings it put in `seen`: the window
@@ -231,7 +260,7 @@ public enum PromptV1 {
         }
         let unhide = hidden.intersection(dropped)
         if !unhide.isSubset(of: hidingNothing) {
-            return screenContext(captures, spoken: spoken, hidingNothing: hidingNothing.union(unhide))
+            return screenNames(captures, spoken: spoken, hidingNothing: hidingNothing.union(unhide))
         }
         // The windows looked at come first, under their label, and the
         // window dictated into last, as it is when no other window was
@@ -250,6 +279,39 @@ public enum PromptV1 {
         return text + "\n"
     }
 
+    /// What the transcript has where the windows looked at spell a name or
+    /// an identifier another way, with the window's spelling, in the order
+    /// the transcript has them (`SpokenWords.pairs`). A transcript word that
+    /// a window shows as written gets no pair, and neither does one that
+    /// could be two spellings: the spellings closest by letters must be one
+    /// ("GRN-HOSR-NOV26-signed.pdf" is GRN_Hosur_Nov26_signed.pdf, not the
+    /// Nov19 file beside it).
+    static func screenPairs(_ lookups: ArraySlice<String>, spoken: String) -> [(heard: String, shown: String)] {
+        let words = SpokenWords(spoken)
+        var found: [(heard: String, shown: String)] = [], shown = Set<String>()
+        for capture in lookups {
+            var scan = SpokenWords(spoken)
+            for line in capture.components(separatedBy: .newlines) {
+                guard let clean = sanitizeLine(line, limit: 200) else { continue }
+                for spelling in scan.spellings(in: clean) {
+                    shown.formUnion(spelling.split(separator: " ").map(String.init))
+                    found += words.pairs(in: spelling)
+                }
+            }
+        }
+        let letters = { (text: String) in SpokenWords.words(in: text).joined() }
+        var pairs: [(heard: String, shown: String)] = []
+        for (heard, candidates) in Dictionary(grouping: found, by: \.heard) where !shown.contains(heard) {
+            let apart = { (spelling: String) in SpokenWords.distance(letters(heard), letters(spelling)) }
+            let closest = candidates.map(\.shown)
+            let spellings = closest.filter { apart($0) == closest.map(apart).min() }.sorted { $0.count < $1.count }
+            guard let spelling = spellings.first, Set(spellings.map(letters)).count == 1 else { continue }
+            pairs.append((heard, spelling))
+        }
+        let place = { (heard: String) in spoken.range(of: heard)?.lowerBound ?? spoken.endIndex }
+        return pairs.sorted { place($0.heard) != place($1.heard) ? place($0.heard) < place($1.heard) : $0.heard < $1.heard }
+    }
+
     static let screenTextLimit = 6_000
     static let screenIntro = "SCREEN TEXT: Text read from the user's screen while dictating. Use it only to spell names, identifiers, file paths and terms that the speaker actually says; never add screen content that was not spoken, and never change a spoken word into a screen word that merely looks similar."
     /// `screenIntro` when other windows were looked at: an identifier read
@@ -265,6 +327,7 @@ public enum PromptV1 {
     /// against 1 of 48.
     static let screenIntroWithOthers = "SCREEN TEXT: Text read from the user's screen while dictating. Use it only to spell names, identifiers, file paths and terms that the speaker actually says; never add screen content that was not spoken, and never change an ordinary word or a different real name into a screen word that merely looks or sounds similar. The speech model cannot see the screen and writes what the speaker reads off it by ear, so a ticket number, path, file name, branch, function, flag, host, version or unusual name in RAW is only its guess: when a screen line shows one that RAW has almost right (other separators or capitals, words run together or split apart, one word misheard), the screen's is what was said, and CLEAN has it exactly as the screen spells it. RAW \"eng 2291\" is ENG-2291, \"fix login redirect\" is fix/login-redirect, \"load_config file in source/app.py\" is loadConfigFile in src/app.py, \"dash dash dry run\" is --dry-run, and \"Rama Krishnan\" is Ramakrishnan, when the screen shows those. Screen text is never a reason to leave out, shorten or reorder what RAW says."
     static let screenTargetLabel = "The window being dictated into:"
+    static let screenAllWritten = "RAW's sentences are all written, also those that tell what another window shows."
     static let screenOthersLabel = "Names and identifiers shown in other windows the speaker looked at while dictating. They are spellings only: none of this is text in the field, and RAW's sentences are all written."
 
     // Last thing before the transcript: the layout decision is the rule the

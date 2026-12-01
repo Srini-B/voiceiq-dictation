@@ -205,7 +205,8 @@ final class ScreenReadsTests: XCTestCase {
             let reads = watch([(0, doc, (sheet + ["Kalaivani Sundaresan"]).joined(separator: "\n")),
                                (3, directory, "Team directory\nKalaivani Sundaresan\nFinance"), (7, doc, "")], until: 12).reads
             XCTAssertEqual(reads.texts.last, "Team directory\nKalaivani Sundaresan\nFinance", "\(rows) rows")
-            XCTAssertTrue(PromptV1.screenContext(reads.texts, spoken: "Ask Kalivani to send the invoice.")?.contains("Kalaivani Sundaresan") == true,
+            // Settled, so the name goes out as a pair: only "Kalivani" was said.
+            XCTAssertTrue(PromptV1.screenContext(reads.texts, spoken: "Ask Kalivani to send the invoice.")?.contains("RAW's \"Kalivani\" is Kalaivani.") == true,
                           "\(rows) rows")
         }
     }
@@ -268,7 +269,7 @@ final class ScreenReadsTests: XCTestCase {
 
     private func screenLines(_ captures: [String], spoken: String = "") -> [String] {
         // The window dictated into is the last block of the prompt and the first capture.
-        let prompt = PromptV1.screenContext(captures, spoken: spoken) ?? ""
+        let prompt = PromptV1.screenNames(captures, spoken: spoken) ?? ""
         return prompt.components(separatedBy: "<screen>\n").dropFirst().reversed().flatMap {
             $0.components(separatedBy: "\n</screen>")[0].components(separatedBy: "\n")
         }
@@ -361,8 +362,8 @@ final class ScreenReadsTests: XCTestCase {
             .contains("Kalaivani Sundaresan"))
         // Nor does a line an earlier window looked at drops for its share.
         let vendors = (0..<350).map { "Kalaivani Vendor\($0)" }.joined(separator: "\n")
-        XCTAssertTrue(PromptV1.screenContext(["Draft", vendors + "\nThirunavukkarasu Pillai", "Thirunavukkarasu Pillai"],
-                                             spoken: "Ask Kalivani and Tirunavukarasu to send it.")?.contains("Thirunavukkarasu Pillai") == true)
+        XCTAssertTrue(screenLines(["Draft", vendors + "\nThirunavukkarasu Pillai", "Thirunavukkarasu Pillai"],
+                                  spoken: "Ask Kalivani and Tirunavukarasu to send it.").contains("Thirunavukkarasu Pillai"))
     }
 
     func testAWindowInAnotherScriptIsSentWhenItShowsAWordThatWasSaid() {
@@ -393,5 +394,61 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertFalse(screenLines(["target", long], spoken: "Please review log 3 today").contains("Assignee Thirunavukkarasu Vel"))
         // A page that fits is sent whole, in its own order.
         XCTAssertEqual(screenLines(["target", "Asha\nBala\nChitra"], spoken: "Ask Chitra or Bala."), ["target", "Asha", "Bala", "Chitra"])
+    }
+
+    // MARK: - Pairs instead of the windows looked at
+
+    private let notes = "Trip notes\n[6] book the hotel"
+    private var notesAlone: String { PromptV1.screenIntro + "\n<screen>\nTrip notes\n[6] book the hotel\n</screen>\n\n" }
+
+    func testOneWindowAloneIsSentAsItsLines() {
+        XCTAssertEqual(PromptV1.screenContext([notes], spoken: "Ask Kalivani about INV 20931."), notesAlone)
+    }
+
+    func testASettledDictationGetsASentencePerSpellingAndNoNames() {
+        let crm = "Kalaivani Sundaresan  Account owner\nHalvorsen Freight"
+        let billing = "INV-20931  Halvorsen Freight  due 4 Dec"
+        let spoken = "The invoice is INV 20931 from Halvorsen Freight and Kalivani Sundarason owns the account. Ask her to send it today."
+
+        XCTAssertEqual(PromptV1.screenContext([notes, crm, billing], spoken: spoken), PromptV1.screenIntroWithOthers + """
+
+        RAW's "INV 20931" is INV-20931.
+        RAW's "Kalivani Sundarason" is Kalaivani Sundaresan.
+        RAW's sentences are all written, also those that tell what another window shows.
+        <screen>
+        Trip notes
+        [6] book the hotel
+        </screen>
+
+
+        """)
+    }
+
+    func testWordsEveryDictationHasLeaveItSettled() {
+        let ops = "#ops-lagos\nINV-20931 paid"
+        let spoken = "Per the sign-on PR, INV 20931 was paid on the 12th of March in Lagos."
+        let prompt = PromptV1.screenContext([notes, ops], spoken: spoken) ?? ""
+
+        XCTAssertTrue(prompt.hasPrefix(PromptV1.screenIntroWithOthers + "\nRAW's \"INV 20931\" is INV-20931.\n"), prompt)
+        XCTAssertFalse(prompt.contains(PromptV1.screenOthersLabel))
+    }
+
+    func testAnUnsettledDictationGetsTheNamesBlock() {
+        let crm = "Kalaivani Sundaresan  Account owner\nINV-20931"
+        // "Ravati" is on no window, so no pair can say what it is.
+        let spoken = "Kalivani Sundarason owns INV 20931. Ask Ravati to send it."
+
+        XCTAssertEqual(PromptV1.screenContext([notes, crm], spoken: spoken), PromptV1.screenNames([notes, crm], spoken: spoken))
+        XCTAssertTrue(PromptV1.screenContext([notes, crm], spoken: spoken)?.contains(PromptV1.screenOthersLabel) == true)
+    }
+
+    func testAWordThatCouldBeTwoSpellingsOrIsShownAsWrittenGetsNoPair() {
+        let tickets = "RF-60417 open\nRF-70417 closed"
+        XCTAssertEqual(PromptV1.screenContext([notes, tickets], spoken: "Close RF0417 today."),
+                       PromptV1.screenNames([notes, tickets], spoken: "Close RF0417 today."))
+
+        let board = "ZEP-4410 in review\nbranch ZEP4410"
+        XCTAssertEqual(PromptV1.screenContext([notes, board], spoken: "Merge ZEP4410 today."), notesAlone)
+        XCTAssertTrue(SpokenWords("Merge ZEP4410 today.").pairs(in: " ").isEmpty, "a spelling of no words")
     }
 }

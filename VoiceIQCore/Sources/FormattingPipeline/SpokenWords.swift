@@ -133,6 +133,178 @@ struct SpokenWords {
         return heard == shown || self.heard.contains(shown) ? nil : heard
     }
 
+    /// What the transcript has where the speaker said `shown`, a name read off
+    /// a window, when it has it spelled another way: the run of transcript
+    /// words that sounds like it ("Kalivani Sundarason" for Kalaivani
+    /// Sundaresan, "Thirunavukarasupillai" for Thirunavukkarasu Pillai). A
+    /// name of two words or more also pairs with a run that sounds nearly
+    /// like it, from the same first sound ("Pranislav Wiecek" for Przemysław
+    /// Wójcik). Nil when the transcript has it as shown or nothing like it.
+    func heard(name shown: String, near: Bool) -> String? {
+        let screen = Self.words(in: Self.latin(shown))
+        guard shown.allSatisfy({ $0.isLetter || " -'’".contains($0) }), let key = Self.sound(of: screen.joined()) else { return nil }
+        let isName = shown.contains(" ") && shown.first?.isUppercase == true
+        var best: (distance: Int, run: Range<Int>)?
+        for start in heard.indices {
+            for end in (start + 1)...min(heard.count, start + screen.count + 1) {
+                let run = heard[start..<end].map { Self.words(in: Self.latin(String($0))) }
+                guard run.allSatisfy({ $0.contains(where: Self.tells) && $0.allSatisfy { $0.allSatisfy(\.isLetter) } }) else { break }
+                guard let sound = Self.sound(of: run.joined().joined()) else { continue }
+                let distance = Self.distance(key, sound)
+                let capitalized = heard[start..<end].allSatisfy { $0.first?.isUppercase == true }
+                let fits = near
+                    ? isName && key.count >= 6 && sound.first == key.first && distance > 0 && distance * 3 <= key.count + 2
+                        && (distance <= 1 || capitalized)
+                    : distance == 0 && (capitalized ? key.count >= 4 : key.count >= 6)
+                guard fits, distance < best?.distance ?? .max else { continue }
+                best = (distance, start..<end)
+            }
+        }
+        guard let run = best?.run else { return nil }
+        let said = heard[run].joined(separator: " ")
+        return said == shown ? nil : said
+    }
+
+    /// The spellings of `piece`, a name or identifier read off a window, that
+    /// the transcript has another way, each with what the transcript has:
+    /// the longest runs of its words first, and none for a run the
+    /// transcript has as shown.
+    func pairs(in piece: String) -> [(heard: String, shown: String)] {
+        let shown = piece.split(separator: " ").map { String(Self.bare($0)) }
+        guard !shown.isEmpty else { return [] }
+        var said = Set<Int>(), pairs: [(heard: String, shown: String, run: Range<Int>)] = []
+        let runs = (1...shown.count).reversed().flatMap { length in
+            (0...(shown.count - length)).map { $0..<($0 + length) }
+        }
+        let transcript = " " + heard.joined(separator: " ").lowercased() + " "
+        var covered: Set<Int> { said.union(pairs.flatMap(\.run)) }
+        for run in runs where covered.isDisjoint(with: run) {
+            let text = shown[run].joined(separator: " ")
+            if transcript.contains(" " + text.lowercased() + " ") {
+                said.formUnion(run)
+            } else if let heard = heard(as: Substring(text)) ?? heard(name: text, near: false) {
+                pairs.append((heard, text, run))
+            }
+        }
+        // A near pair may take the place of exact ones inside it when it
+        // pairs more of the transcript ("Folashade Adeyemi Cole" for
+        // Folasade Adeyemi-Cole, over "Adeyemi Cole" for Adeyemi-Cole).
+        for run in runs where said.isDisjoint(with: run) {
+            let text = shown[run].joined(separator: " ")
+            let inside = pairs.filter { $0.run.overlaps(run) }
+            guard inside.allSatisfy({ $0.run != run && run.contains($0.run.lowerBound) && run.contains($0.run.upperBound - 1) }),
+                  let heard = inside.isEmpty ? heard(name: text, near: true) ?? heard(near: text) : heard(name: text, near: true),
+                  !text.lowercased().contains(heard.lowercased()),
+                  inside.allSatisfy({ heard.count > $0.heard.count && heard.contains($0.heard) }) else { continue }
+            pairs.removeAll { $0.run.overlaps(run) }
+            pairs.append((heard, text, run))
+        }
+        var result = pairs.map { (heard: $0.heard, shown: $0.shown) }
+        // A test or a file at the end of a path ("tests/test_settle.py::test_settle_retry").
+        for index in shown.indices where !covered.contains(index) {
+            let parts = shown[index].components(separatedBy: "::").flatMap { $0.split(separator: "/") }
+            for part in parts.dropFirst(parts.count > 1 ? 0 : 1) {
+                if let heard = heard(as: part) ?? heard(near: String(part)) { result.append((heard, String(part))) }
+            }
+        }
+        return result
+    }
+
+    /// The run of transcript words that has an identifier read off a window
+    /// with a few letters or digits lost, added or misheard ("RF0417" for
+    /// RF-60417, "test settle item potent replay" for
+    /// test_settle_idempotent_replay): one in seven, at least one, from the
+    /// same first two, when no other run comes as close.
+    private func heard(near shown: String) -> String? {
+        let terms = Self.terms(in: shown)
+        guard !shown.contains(" "), let term = terms.first, term.isIdentifier, shown.contains(where: \.isLetter) else { return nil }
+        let key = term.words.joined()
+        guard key.count >= 5 else { return nil }
+        var best: (distance: Int, runs: Set<String>)?
+        for start in heard.indices {
+            var said = ""
+            for end in start..<min(heard.count, start + term.words.count + 2) {
+                said += Self.words(in: String(heard[end])).joined()
+                guard said.count <= key.count + 3 else { break }
+                let distance = Self.distance(key, said)
+                let run = heard[start...end].joined(separator: " ")
+                // Plain words are seldom a misheard identifier, unless there are many ("test settle item potent replay").
+                let readAsOne = run.contains { $0.isNumber || "-_./".contains($0) } || end - start >= 2
+                guard readAsOne, said.prefix(2) == key.prefix(2), distance > 0, distance <= max(1, key.count / 7) else { continue }
+                if distance < best?.distance ?? .max { best = (distance, [run]) } else if distance == best?.distance { best?.runs.insert(run) }
+            }
+        }
+        return best?.runs.count == 1 ? best?.runs.first : nil
+    }
+
+    /// The names and identifiers the transcript has that nothing accounts
+    /// for: no pair has them on its heard side (`paired`) and no window read
+    /// (`shown`) has them as the transcript writes them. A name is a word
+    /// the transcript writes with a capital inside a sentence; an identifier
+    /// is a term that reads as one and has a letter.
+    func unsettled(paired: [String], shown: String) -> [String] {
+        let pairedWords = Set(paired.flatMap { $0.split(separator: " ").map { String(Self.bare($0)) } })
+        var left: [String] = [], opensSentence = true
+        let lowered = shown.lowercased()
+        for token in transcript.split(whereSeparator: \.isWhitespace) {
+            defer { opensSentence = token.last.map { ".!?".contains($0) } ?? false }
+            let bare = String(Self.bare(token))
+            guard let term = Self.terms(in: bare).first else { continue }
+            let isName = !opensSentence && bare.first?.isUppercase == true && term.words.contains(where: Self.tells)
+                && !Self.calendar.contains(term.words[0])
+            // Not "sign-on", "Stand-up", "PR", "IDs" or "12th": words and abbreviations every dictation has.
+            let isWord = bare.allSatisfy { $0.isLetter || $0 == "-" } && !bare.dropFirst().contains(where: \.isUppercase)
+            let isAbbreviation = bare.wholeMatch(of: #/[A-Z]{2,4}s?/#) != nil
+            let isOrdinal = bare.wholeMatch(of: #/[0-9]+(st|nd|rd|th)/#) != nil
+            let isIdentifier = term.isIdentifier && bare.contains(where: \.isLetter) && !isWord && !isAbbreviation && !isOrdinal
+            // A name a window spells with the same letters is settled, whatever its capitals ("Lagos" in #ops-lagos).
+            guard isName || isIdentifier, !pairedWords.contains(bare),
+                  !Self.shows(shown, bare), !(isName && !isIdentifier && Self.shows(lowered, bare.lowercased())) else { continue }
+            left.append(bare)
+        }
+        return left
+    }
+
+    private static let calendar: Set<String> = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march",
+        "april", "june", "july", "august", "september", "october", "november", "december",
+    ]
+
+    /// Whether `text` has `word` as written, not inside a longer word.
+    private static func shows(_ text: String, _ word: String) -> Bool {
+        var from = text.startIndex
+        while let found = text.range(of: word, range: from..<text.endIndex) {
+            let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+            let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+            if !(before?.isLetter ?? false || before?.isNumber ?? false), !(after?.isLetter ?? false || after?.isNumber ?? false) { return true }
+            from = text.index(after: found.lowerBound)
+        }
+        return false
+    }
+
+    /// Letters that fold to no Latin letter spelled the way they sound.
+    private static func latin(_ text: String) -> String {
+        guard !text.allSatisfy(\.isASCII) else { return text }
+        let folded: [Character: String] = ["Þ": "Th", "þ": "th", "Ð": "D", "ð": "d", "Ø": "O", "ø": "o", "Æ": "Ae", "æ": "ae",
+                                           "Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "ß": "ss", "Œ": "Oe", "œ": "oe"]
+        return text.map { folded[$0] ?? String($0) }.joined()
+    }
+
+    static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        var row = Array(0...b.count)
+        for i in 1...max(1, a.count) where !a.isEmpty {
+            var previous = row[0]
+            row[0] = i
+            for j in stride(from: 1, through: b.count, by: 1) {
+                let kept = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+                previous = kept
+            }
+        }
+        return a.isEmpty ? b.count : row[b.count]
+    }
+
     /// The names and identifiers in `line`, as the window spells them: each
     /// run of neighbouring words that start with a capital, read as an
     /// identifier or a path, or sound like a word that was said and spelled
