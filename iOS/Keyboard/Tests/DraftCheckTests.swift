@@ -48,6 +48,8 @@ final class DraftCheckTests: XCTestCase {
     private func run(_ check: DraftCheck, in field: HostField,
                      meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> DraftCheck.Outcome {
         var check = check
+        // Reports from before the check were read when they came.
+        while field.takeReport() != nil {}
         var step = check.start()
         var writes = 0
         var now: TimeInterval = 0
