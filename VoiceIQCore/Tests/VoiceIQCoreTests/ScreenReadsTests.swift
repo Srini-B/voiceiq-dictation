@@ -218,6 +218,22 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertEqual(watched.asked.map(\.at), [0, 3.5], "read once more to see it is the same window, then left alone")
     }
 
+    func testTheWindowDictatedIntoWhoseTitleTicksIsNotALookupOfItselfWhenTheSpeakerComesBack() {
+        let notes = FrontWindow(id: 2, title: "Notes")
+        for start in [["agent started"], (1...200).map { "line \($0) of the agent's output, long enough to fill a row of this window" }] {
+            let agent = (0..<240).map { tick -> (at: Double, window: FrontWindow?, text: String) in
+                let second = Double(tick) / 4
+                let text = (start + (0..<(tick / 2)).map { "step \($0)" }).joined(separator: "\n")
+                return (second, FrontWindow(id: 1, title: "agent — \(Int(second))s"), text)
+            }
+            let fronts = agent.filter { $0.at < 3 || $0.at >= 6 } + [(3, notes, "Kalaivani Sundaresan")]
+            let watched = watch(fronts.sorted { $0.at < $1.at }, until: 60)
+
+            XCTAssertEqual(watched.asked.count, 2, "the target once at the start, the other window once")
+            XCTAssertEqual(watched.reads.texts.count, 2)
+        }
+    }
+
     func testAPageTooLongToHoldIsNotReadWithoutRest() {
         let long = (1...400).map { "row \($0) of a sheet that is longer than a page may be" }.joined(separator: "\n")
         let watched = watch([(0, mail, "target"), (1, chat, long)], until: 61)
