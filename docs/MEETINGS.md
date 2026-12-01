@@ -537,27 +537,22 @@ Rules added 2026-11-26 after a Fable judge scored the notes
 
 - Every task with an owner goes in `actions`, one entry per task, even when a
   section covers its topic. A decision someone will make later is their
-  action; a next step the whole group took on ("we'll all…", "each of us")
-  is one action owned by "Everyone", in the notes' language (changed
-  2026-11-29; it had no owner and often read "Complete individual work").
-  A "we" meaning the team, or a step one person then takes, is not a group
-  step.
+  action; a next step the whole group agreed to is an action with no owner.
 - The speaker who says "I'll" owns the task, by name, never by role. A task
   keeps only its own spoken deadline.
 - `notes` keeps every problem or concern someone raised and nothing nobody
   said. A call of a few minutes gets a short summary and only the sections
   that add something.
 - When the notes come back with no action items but the transcript has a
-  line with "I'll", "I will", "I can" or "I'm going to", or a group line
-  ("we're all", "we'll each", "each of us", "everyone will", added 2026-11-29), the request is
-  sent once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
+  line with "I'll", "I will", "I can" or "I'm going to", the request is sent
+  once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
 - When `byElimination` names a far-side voice the notes left unnamed, the
   notes are written once more with that name (`MeetingEngine.writeNotes`), so
   the voice's tasks carry it.
 
-**Reverted 2026-12-01 (0.9.0):** `MeetingNotesPrompt.swift` is back to v0.8.0's
-file, so the rules from 2026-11-29 and 2026-11-30 below, and the group lines
-in the retry, are not in the app. In a blind sitting against v0.8.0, main
+**Reverted 2026-12-01 (0.9.0):** `MeetingNotesPrompt.swift` and the planning
+type's "Risks" description are back to v0.8.0's, so the rules from 2026-11-29
+and 2026-11-30 below are not in the app. The list above is what the app does. In a blind sitting against v0.8.0, main
 wrote a non-task action in 2 of 6 AMI runs against 0 of 6
 ([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)).
 They stay listed as the record for 0.10.0.
