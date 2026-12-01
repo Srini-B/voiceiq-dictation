@@ -88,7 +88,7 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
         text2, seconds2, usage2 = ask(fieldless)
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        if not again(usage2):
+        if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
             text, usage = text2, usage2
         usage = dict(usage, writer_usd=cost, asked_again=True)
     return text, seconds, usage
@@ -176,7 +176,13 @@ def main() -> None:
                                        args.promptdump)
                 text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
                 seconds += seconds2
-                text, usage = text2, dict(usage2, writer_usd=usage["writer_usd"] + usage2["writer_usd"])
+                cost = usage["writer_usd"] + usage2["writer_usd"]
+                again2 = dict(again, again=usage2["content"])
+                if text2.strip() and "<<NO_SPEECH>>" not in text2 and subprocess.run(
+                        [args.promptdump], input=json.dumps(again2).encode(), capture_output=True,
+                        check=True).stdout.decode() == "0":
+                    text, usage = text2, usage2
+                usage = dict(usage, writer_usd=cost)
         text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)

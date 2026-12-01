@@ -29,8 +29,11 @@ public enum ValidationGate {
     /// GPT-6 Luna repeated a line marker in 5 of 90 dictations, 1 of 90 with
     /// the FIELD rule against it; this drops each of those and changed no
     /// other output of 270 (0 of 99 inserted on the final 33-case set).
-    public static func droppingEcho(_ text: String, before: String, transcript: String) -> String {
-        if let restarted = droppingRestart(text, before: before, transcript: transcript) { return restarted }
+    public static func droppingEcho(_ text: String, before: String, transcript: String,
+                                    start: LineStart = .sameLine) -> String {
+        if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
+            return restarted
+        }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -155,9 +158,11 @@ public enum ValidationGate {
             var index = 0
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
+                // "She said no. Wait for her reply." takes nothing back.
+                guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
                 let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
-                let after = Array(said[index...])
+                let after = Array(said[index...].drop { fillers.contains($0) })
                 if span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 taken.formUnion(clauseStart..<index)
             }
@@ -167,17 +172,21 @@ public enum ValidationGate {
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
         let restart = restartFragment(before: before, transcript: transcript)
-        let opening = said.firstIndex { !fillers.contains($0) } ?? 0
+        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
+        // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
-            !taken.contains($0) && !fillers.contains(said[$0]) && !($0 >= opening && $0 < opening + restart.count)
+            !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
+                && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
-        if kept.count >= 6, kept.filter({ output.contains(said[$0]) }).count * 2 < kept.count { return true }
+        let distinct = Set(kept.map { said[$0] })
+        if distinct.count >= 6, distinct.filter(output.contains).count * 2 < distinct.count { return true }
         // A finished sentence, or a line of its own, ends the field.
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
-        if opening < said.count, ".!?".contains(trimmed.last ?? " ") || ending.last == "\n",
+        if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
            words(trimmed).last == said[opening], output.first != said[opening] { return true }
-        for token in spoken.dropFirst() where token.capitalized && !token.startsSentence && token.word != "i"
+        for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
+            && !token.startsSentence && token.word != "i"
             && field.contains(token.word) && !restart.contains(token.word) && !output.contains(token.word) {
             return true
         }
@@ -185,7 +194,9 @@ public enum ValidationGate {
     }
 
     private static let retractions = [["scratch", "that"], ["strike", "that"], ["on", "second", "thought"],
-                                      ["no", "wait"], ["wait", "no"]]
+                                      ["no", "wait"], ["wait", "no"], ["never", "mind"], ["start", "over"],
+                                      ["delete", "that"], ["forget", "that"], ["changed", "my", "mind"],
+                                      ["actually", "no"]]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
@@ -208,8 +219,8 @@ public enum ValidationGate {
                 current.append(c)
             } else {
                 flush()
-                if ",.;:!?—\n".contains(c) { clause = true }
-                if ".!?\n".contains(c) { sentence = true }
+                if ",.;:!?—…".contains(c) || c.isNewline { clause = true }
+                if ".!?…".contains(c) || c.isNewline { sentence = true }
             }
         }
         flush()
@@ -227,7 +238,7 @@ public enum ValidationGate {
     private static func restartFragment(before: String, transcript: String) -> [String] {
         let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))
         guard let last = field.last, last.isLetter || last.isNumber else { return [] }
-        let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
+        let fragment = words(lastFragment(of: field))
         let said = Array(words(transcript).drop { fillers.contains($0) })
         return said.starts(with: fragment) ? fragment : []
     }
@@ -242,10 +253,12 @@ public enum ValidationGate {
         // Only spaces: a cursor on a fresh line starts a new entry, not a restart.
         let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         guard let last = field.last, last.isLetter || last.isNumber else { return nil }
-        let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
+        let fragment = words(lastFragment(of: field))
         guard (1...12).contains(fragment.count) else { return nil }
         let said = Array(words(transcript).drop { fillers.contains($0) })
         guard said.starts(with: fragment) else { return nil }
+        // A written text that opens with a sentence end (". No problem.") joins a finished thought.
+        guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
         let written = words(text)
         for count in stride(from: fragment.count, through: 1, by: -1)
             where (count == fragment.count || count > 1) && written.starts(with: fragment.suffix(count)) {
@@ -255,11 +268,33 @@ public enum ValidationGate {
                 while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
                 seen += 1
             }
+            // Never inside a word: "that" before "that's", "user" before "user-facing".
+            if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
             let rest = text[index...].drop { $0.isWhitespace }
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
     }
+
+    /// The text after the field's last sentence end, line break, colon or
+    /// semicolon. A mark counts only before a space or the end, and a period
+    /// after a title ("Dr. Patel") doesn't, so "1.2", "3:30" and "Fly.io" stay whole.
+    private static func lastFragment(of field: String) -> String {
+        var index = field.endIndex
+        while index > field.startIndex {
+            let mark = field.index(before: index)
+            defer { index = mark }
+            let c = field[mark]
+            if c.isNewline { return String(field[index...]) }
+            guard ".!?…:;".contains(c), index == field.endIndex || field[index].isWhitespace else { continue }
+            if c == ".", let title = field[..<mark].split(separator: " ").last,
+               titles.contains(title.lowercased()) { continue }
+            return String(field[index...])
+        }
+        return field
+    }
+
+    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
 
     private static let fillers: Set<String> = ["um", "uh", "uhm", "erm", "so", "okay", "ok"]
 

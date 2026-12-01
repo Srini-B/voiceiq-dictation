@@ -34,6 +34,14 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "Sahana has the keys."), "Sahana has the keys.")
         XCTAssertEqual(ValidationGate.droppingEcho("Buy milk chocolate too.", before: "Buy milk\n",
                                                    transcript: "Buy milk chocolate too."), "Buy milk chocolate too.")
+        XCTAssertEqual(ValidationGate.droppingEcho("I told him that's fine.", before: "I told him that",
+                                                   transcript: "I told him that's fine."), "I told him that's fine.")
+        XCTAssertEqual(ValidationGate.droppingEcho(". No problem.", before: "No", transcript: "No problem."), ". No problem.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Patel needs the file.", before: "Talk to Dr. Patel",
+                                                   transcript: "Patel needs the file."), "Patel needs the file.")
+        XCTAssertEqual(ValidationGate.droppingEcho("2 is out.", before: "Version 1.2", transcript: "Two is out."), "2 is out.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Ravi Kumar is out.", before: "Notes\nRavi", transcript: "Ravi Kumar is out.",
+                                                   start: .newLine), "Ravi Kumar is out.")
     }
 
     /// The field's text changed what was said: words taken back are still
@@ -59,6 +67,10 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Staging needs a new API key before that."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("the deck looks good.", before: "Hi Priya,",
                                                               transcript: "so um hi Priya the deck looks good"))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Add Arun.", before: "Ask Priya first.",
+                                                              transcript: "Add Priya, scratch that, add Arun."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("She said no. Wait for her reply.", before: "Any news?",
+                                                              transcript: "She said no. Wait for her reply."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Wait for me, I've got the keys.", before: "On my way.",
                                                              transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
     }

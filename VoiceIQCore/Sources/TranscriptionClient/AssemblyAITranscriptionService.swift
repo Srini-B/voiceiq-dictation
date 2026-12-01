@@ -148,14 +148,21 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             let before = context.focusedField?.surroundingText?.before ?? ""
             // The field's text changed what was said: ask once more without it,
             // and keep that answer only when it doesn't do the same.
+            // The answer without the field keeps the first answer's line start:
+            // only the field-aware prompt could judge it.
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before, transcript: raw),
                let again = try? await client.write(prompt: dictationPrompt(context: context, transcript: raw, field: false),
-                                                   model: model, deadline: 8),
-               !ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(again.text), before: before, transcript: raw) {
-                Log.transcription.info("writer: written again without the field")
-                (written, start) = again
+                                                   model: model, deadline: 8) {
+                let text = ValidationGate.stripArtifacts(again.text)
+                if !text.isEmpty, !ValidationGate.writesAgainWithoutField(text, before: before, transcript: raw) {
+                    Log.transcription.info("writer: written again without the field")
+                    written = again.text
+                    if again.start != .sameLine { start = again.start }
+                }
             }
-            let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw)
+            try Task.checkCancellation()
+            let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw,
+                                                       start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             let text = EmailLayout.apply(numbered, customRules: settings.customWritingRules)

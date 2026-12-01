@@ -36,8 +36,9 @@ struct Spec: Decodable {
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
-func postProcessed(_ output: String) -> String {
-    let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "", transcript: spec.transcript ?? "")
+func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
+    let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "",
+                                               transcript: spec.transcript ?? "", start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
     let numbered = ValidationGate.restoringListNumber(continued,
@@ -49,7 +50,8 @@ if let output = spec.output {
     exit(0)
 }
 if let again = spec.again {
-    let text = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
+    let answer = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
+    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
     let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
                                                        transcript: spec.transcript ?? "")
     print(retry ? "1" : "0", terminator: "")
@@ -57,7 +59,7 @@ if let again = spec.again {
 }
 if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let text = answer.map { postProcessed($0.text) } ?? ""
+    let text = answer.map { postProcessed($0.text, start: $0.start) } ?? ""
     let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
                                             transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
