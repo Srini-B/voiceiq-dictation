@@ -128,3 +128,26 @@ Gate for that PR, set by the release owner before any result. It is a new test, 
 ## Next
 
 The release owner's direction for the next window is to stop relying on prompt wording for the group step and change the structure instead. That means running an action check on every draft ("does the list carry the group step, and is every item a task?"), not retrying only when the list is empty. This is a hypothesis to test against the same blind v0.8.0 rule, not a settled design.
+
+## 2026-12-01: main against v0.8.0, and the revert
+
+The release owner set this rule the day before: one blind sitting with 6 fresh notes-only AMI ES2004a runs on v0.8.0 (91c563e2) and 6 on main (98a2aa24, which carries #224's wording). Run N used the same transcript on both builds. Main passes if its mean is at least v0.8.0's minus 0.5 and no fault class is worse by 2 or more runs. On ES2008a, 2 runs per build, main must not be lower. Judge: Fable 5.2, fixed ledger.
+
+| | v0.8.0 | main |
+|---|---|---|
+| ES2004a scores (runs 1 to 6) | 91, 90, 89, 90, 90, 90 | 91, 86, 91, 91, 91, 89 |
+| Mean | 90.00 | 89.83 (bar 89.50: pass) |
+| ES2008a | 89, 90 (89.5) | 90, 91 (90.5): pass |
+
+| Fault (runs out of 6) | v0.8.0 | main |
+|---|---|---|
+| "first year" stated as fact | 1 | 0 |
+| vague group step | 2 | 0 |
+| no group step | 0 | 1 |
+| non-task action | 0 | 2 |
+| reconvene or liaise action | 1 | 0 |
+| wrong credit to Sarah | 0 | 1 |
+| brainstorm type | 1 | 2 |
+| duplicated facts | 2 | 1 |
+
+Non-task action is worse by two runs ("Give another PowerPoint presentation" in main run 2, whose first draft had only that action, so the retry never fired; "Buy one of the remote controls" in main run 4), so main fails. As decided in advance, `MeetingNotesPrompt.swift`, its test file and the planning type's Risks description are restored to v0.8.0's, which passes the relative gate by definition. The structural fix (check every draft's action list, not only an empty one) is 0.10.0 work.

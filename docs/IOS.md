@@ -1039,7 +1039,7 @@ Dictionary's Auto-learned section, where swiping it away undoes it.
 Auto-learned words are spelling hints only, never replacement rules: later
 dictations get them in the writing model's vocabulary
 (`AssemblyAITranscriptionService.dictationPrompt`, through
-`DictionaryStore.sanitizedVocabulary`, the first 100 by `ranked()`, with
+`DictionaryStore.sanitizedVocabulary`, up to 400 by `ranked()`, with
 words the user added before auto-learned ones), in the sound-alike spelling
 pass when the transcript is tidied on the device
 (`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in
@@ -1080,6 +1080,14 @@ Every local edit and every change from iCloud merges the two copies with
   device does not bring a deleted word back;
 - the same word added on two devices becomes one entry (the older one,
   starred if either was).
+
+**Unreadable entries.** An entry this build can't read is skipped, locally
+and in the iCloud copy, and the rest of the dictionary is kept; missing or
+unreadable iCloud tombstones read as none. A `source` from a newer build
+reads as `manual` and is saved back as it was written. When an entry is
+skipped, or the stored dictionary isn't a list at all, `DictionaryStore`
+copies the stored value to the `dictionaryEntries.unreadable` default before
+the next save replaces it; a backup already there is never overwritten.
 
 ### Writing rules sync
 
