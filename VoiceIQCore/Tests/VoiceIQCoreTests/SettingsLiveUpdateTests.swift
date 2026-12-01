@@ -38,13 +38,15 @@ final class SettingsLiveUpdateTests: XCTestCase {
 final class DictionaryImportTests: XCTestCase {
     private let store = DictionaryStore()
 
-    override func setUp() {
-        UserDefaults.standard.removeObject(forKey: "dictionaryEntries")
+    private func clear() {
+        for key in ["dictionaryEntries", "dictionaryTombstones", DictionaryStore.backupKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
-    override func tearDown() {
-        UserDefaults.standard.removeObject(forKey: "dictionaryEntries")
-    }
+    override func setUp() { clear() }
+
+    override func tearDown() { clear() }
 
     func testHeaderRowIsDropped() {
         XCTAssertEqual(store.importCSV("term,misspelling\nKubernetes,cooper netties"), 1)
@@ -81,6 +83,55 @@ final class DictionaryImportTests: XCTestCase {
 
         XCTAssertTrue(store.add(term: "Gemini"))
         XCTAssertEqual(store.entries().map(\.term), ["Kubernetes", "Supabase", "Gemini"])
+    }
+
+    func testSkippedEntriesAreBackedUp() {
+        let data = Data("""
+        [null, 7, {"id":"33333333-3333-3333-3333-333333333333","starred":false,"createdAt":0},
+         {"id":"11111111-1111-1111-1111-111111111111","term":"Kubernetes","starred":false,"createdAt":0}]
+        """.utf8)
+        UserDefaults.standard.set(data, forKey: "dictionaryEntries")
+
+        XCTAssertEqual(store.entries().map(\.term), ["Kubernetes"])
+        XCTAssertTrue(store.add(term: "Gemini"))
+        XCTAssertEqual(UserDefaults.standard.data(forKey: DictionaryStore.backupKey), data)
+    }
+
+    func testExistingBackupIsNeverOverwritten() {
+        let first = Data(#"[{"term":"no id"}, {"id":"11111111-1111-1111-1111-111111111111","term":"Kubernetes","starred":false,"createdAt":0}]"#.utf8)
+        UserDefaults.standard.set(first, forKey: "dictionaryEntries")
+        _ = store.entries()
+        UserDefaults.standard.set(Data(#"{"not":"a list"}"#.utf8), forKey: "dictionaryEntries")
+        XCTAssertEqual(store.entries(), [])
+        XCTAssertEqual(UserDefaults.standard.data(forKey: DictionaryStore.backupKey), first)
+    }
+
+    func testUnknownSourceIsWrittenBackAsRead() throws {
+        UserDefaults.standard.set(Data("""
+        [{"id":"22222222-2222-2222-2222-222222222222","term":"Supabase","starred":false,"createdAt":0,"source":"future"}]
+        """.utf8), forKey: "dictionaryEntries")
+        XCTAssertEqual(store.entries().first?.source, .manual)
+
+        XCTAssertTrue(store.add(term: "Gemini"))
+        let stored = try XCTUnwrap(UserDefaults.standard.data(forKey: "dictionaryEntries"))
+        let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
+        XCTAssertEqual(objects.map { $0["source"] as? String }, ["future", "manual"])
+
+        var entry = try XCTUnwrap(store.entries().first)
+        entry.source = .auto
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        XCTAssertEqual(encoded["source"] as? String, "auto")
+    }
+
+    func testSnapshotKeepsGoodEntriesWithoutTombstones() throws {
+        let data = Data("""
+        {"entries":[{"id":"bad"},
+          {"id":"11111111-1111-1111-1111-111111111111","term":"Kubernetes","starred":false,"createdAt":0,"source":7}]}
+        """.utf8)
+        let snapshot = try JSONDecoder().decode(DictionarySnapshot.self, from: data)
+        XCTAssertEqual(snapshot.entries.map(\.term), ["Kubernetes"])
+        XCTAssertEqual(snapshot.entries.first?.source, .manual)
+        XCTAssertEqual(snapshot.tombstones, [:])
     }
 
     func testSpellingsPrioritizeStarred() {

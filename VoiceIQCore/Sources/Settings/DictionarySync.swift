@@ -12,12 +12,13 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
         self.tombstones = tombstones
     }
 
-    /// Skips entries that don't decode, so one bad entry in iCloud does not
-    /// make the whole copy unreadable and get it replaced by this device's.
+    /// Skips entries that don't decode, and reads missing or unreadable
+    /// tombstones as none, so one bad part of the iCloud copy does not make
+    /// the whole copy unreadable and get it replaced by this device's.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         entries = try container.decode([LossyDictionaryEntry].self, forKey: .entries).compactMap(\.entry)
-        tombstones = try container.decode([String: Date].self, forKey: .tombstones)
+        tombstones = (try? container.decodeIfPresent([String: Date].self, forKey: .tombstones)) ?? [:]
     }
 
     /// Deletions are kept this long, longer than a device is likely to stay
