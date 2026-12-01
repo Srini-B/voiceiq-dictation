@@ -155,7 +155,7 @@ public final class FieldDraft: TextDraft {
             return .notInserted
         }
         // A withdraw while Accessibility was tried stops the paste after it.
-        let insertedAt = Date()
+        attemptStartedAt = Date()
         let insert = await inserter.insertReportingTier(fitted, context: context, announcesMiss: false,
                                                         stillWanted: { [weak self] in
                                                             self.map { !$0.stopped && !$0.ended } ?? false
@@ -200,8 +200,7 @@ public final class FieldDraft: TextDraft {
                 // (Chromium counts line breaks one way in its value and
                 // another in its offsets) does it every time: a second time
                 // in a row in a place, it gets no more drafts.
-                // A key or click meanwhile may be what changed it.
-                if failureIsTheField, !PasteCheck.userActed(since: insertedAt) { DraftPlaces.shared.misread(place) }
+                if failureIsTheField { DraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 keptReason = "the draft couldn't be followed in the field"
@@ -269,6 +268,7 @@ public final class FieldDraft: TextDraft {
             keptReason = "you were typing"
             return false
         }
+        attemptStartedAt = Date()
         guard let reading = field.sync(), let span = field.ledger.draft(id) else {
             Log.insertion.info("draft: edited or gone — kept as it was")
             keptReason = "the draft was edited or deleted before the swap"
@@ -554,9 +554,15 @@ public final class FieldDraft: TextDraft {
     /// dictation wasn't cancelled or ended meanwhile, and its field is still
     /// the focused one. A learned place lasts 30 days, so an Esc or a click
     /// elsewhere during a paste must not teach it.
+    /// A key or click since the insert or the swap began may be what
+    /// changed the field or moved its selection.
     private var failureIsTheField: Bool {
-        !ended && !stopped && Self.focusedTarget(context: context).map { CFEqual($0, element) } == true
+        !ended && !stopped && !PasteCheck.userActed(since: attemptStartedAt)
+            && Self.focusedTarget(context: context).map { CFEqual($0, element) } == true
     }
+
+    /// When the draft's insert, or its swap after the typing pause, began.
+    private var attemptStartedAt = Date()
 
     static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {
         bundleID.map(AppQuirks.needsManualAccessibility.contains) == true
