@@ -157,7 +157,7 @@ States: `idle → warming → recording → finalizing → transcribing → inse
 
 | From | Event | To | Side effects |
 |---|---|---|---|
-| idle | `hotkey.begin` (keyDown) | warming | create session folder; start audio engine + CAF writes immediately; ConnectionPrewarmer HEAD; capture `InsertionTarget` provisionally; play start earcon; show HUD (mic-warming affordance if engine not yet running) |
+| idle | `hotkey.begin` (keyDown) | warming | create session folder; start audio engine + CAF writes immediately; ConnectionPrewarmer HEAD; capture `InsertionTarget` provisionally; arm the start earcon (Mac: it plays when the mic delivers its first audio, `audioFlowing`, and no sooner than the 40 ms chord grace after the press; a cancel or chord before then keeps it silent); show HUD (mic-warming affordance if engine not yet running) |
 | warming | `engineRunning` | recording | HUD waveform live |
 | warming | `engineFailed` | error(.audio) | earcon error; HUD error chip; folder marked failed |
 | warming/recording | `hotkey.abortAccidental` (other key <1s) | cancelled | stop engine; mark folder cancelled (kept, retention-purged) |

@@ -44,6 +44,11 @@ final class DictationController {
     /// for a shortcut arrive within it. The idea and the 40 ms come from Hex
     /// (MIT, Copyright (c) 2026 Christopher Langton, src/feedback.rs).
     private static let chordGrace: TimeInterval = 0.04
+    /// When the key went down, while the start tone waits for the microphone's
+    /// first audio: the tone says "speak" only once capture runs, and its
+    /// output never opens alongside a Bluetooth mic still starting. Nil when
+    /// no tone waits. The idea comes from Hex (anomalyco/hex a270d1a3).
+    private var startTonePressedAt: Date?
 
     var onStatusChange: ((String) -> Void)?
     var onStatusItemState: ((StatusItemController.VisualState) -> Void)?
@@ -778,6 +783,19 @@ final class DictationController {
             .sink { [weak self] writing in self?.hud.model.writing = writing }
             .store(in: &cancellables)
 
+        coordinator.$audioFlowing
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] flowing in
+                // Fires before the property changes, so the value is passed on.
+                guard let self, flowing, let pressedAt = self.startTonePressedAt else { return }
+                self.startTonePressedAt = nil
+                let elapsed = Date().timeIntervalSince(pressedAt)
+                let grace = max(0, Self.chordGrace - elapsed)
+                self.earcons.playStart(after: grace)
+                Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
+            }
+            .store(in: &cancellables)
+
         coordinator.$coachingHint
             .compactMap { $0 }
             .receive(on: DispatchQueue.main)
@@ -814,7 +832,11 @@ final class DictationController {
         dismissTask?.cancel()
         switch state {
         case .warming, .recording: break
-        default: earcons.cancelPendingStart() // never after the stop, cancel or error sound
+        default:
+            // Never after the stop, cancel or error sound. Covers .cancelled,
+            // which also retracts a tone already sounding.
+            startTonePressedAt = nil
+            earcons.cancelPendingStart()
         }
 
         // ⌘Esc must reach us even when the grammar is idle: in-flight transcription
@@ -841,7 +863,9 @@ final class DictationController {
 
         case .warming:
             sessionStartedAt = Date()
-            earcons.playStart(after: Self.chordGrace)
+            // The tone plays on the first audio ($audioFlowing), still no
+            // sooner than chordGrace after the press.
+            startTonePressedAt = sessionStartedAt
             hud.repositionToActiveScreen() // follow the dictation display (audit L14)
             setPill(.listening(locked: false))
             startElapsedTimer()
