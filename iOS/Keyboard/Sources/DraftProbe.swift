@@ -27,11 +27,9 @@ import VoiceIQBridge
 ///   the written text as a delivery that replaces it. The keyboard's own
 ///   draft code then types and swaps it.
 /// - `idle`: the app's dictations are over (no draft, nothing writing).
-/// - `sync method`: asks the host for fresh state (`adjust`, `flag`, `nudge`) and
-///   logs what it pushed. `pBegin id text mech`, `pSwap id text`: the swap
-///   prototypes (`DraftSwapPrototype`), P (plain draft) or H (marked draft).
-///   `pReset` forgets the prototypes' drafts. `dismiss`: the keyboard's
-///   dismiss key.
+/// - `pReset` forgets the dictation names. `dismiss`: the keyboard's dismiss
+///   key. `checkTiming n`: the check's gap between the nudge's -1 and +1, in
+///   ms (`DraftCheck.Timing`).
 ///
 /// Every `textWillChange`, `textDidChange`, `selectionWillChange` and
 /// `selectionDidChange` is logged with the readings inside it.
@@ -55,9 +53,6 @@ final class DraftProbe {
     private var destination: FieldIdentity?
     /// Document states the host pushed, counted, and the last one.
     private(set) var pushCount = 0
-    private(set) var lastPush: HostState?
-    private lazy var prototype = DraftSwapPrototype(
-        probe: self, proxy: { [weak self] in self?.controller?.textDocumentProxy }, log: { [weak self] in self?.log($0) })
 
     private let store = SharedStore.shared
     private let folder: URL? = FileManager.default
@@ -76,6 +71,12 @@ final class DraftProbe {
             Task { @MainActor in DraftProbe.shared.poll() }
         }
         log(["event": "attached", "documentIdentifier": controller.textDocumentProxy.documentIdentifier.uuidString])
+    }
+
+    /// An event of the keyboard's own (a draft check, a declined draft).
+    func record(_ entry: [String: Any]) {
+        guard controller != nil else { return }
+        log(entry)
     }
 
     func callback(_ name: String) {
@@ -118,9 +119,6 @@ final class DraftProbe {
     private func hostState(_ receiver: String, _ state: String, _ fields: [String: String], _ arrived: Date) {
         // Only the proxy's class has the method; the controller hook is not installed.
         pushCount += 1
-        lastPush = HostState(before: fields["contextBeforeInput"] ?? "", after: fields["contextAfterInput"] ?? "",
-                             marked: fields["markedText"], selected: fields["selectedText"],
-                             documentID: fields["documentIdentifier"], arrived: arrived)
         var entry = readings()
         entry["fields"] = fields
         entry["arrivedMs"] = Int(arrived.timeIntervalSince(startedAt) * 1000)
@@ -135,8 +133,6 @@ final class DraftProbe {
     private struct Command: Decodable {
         let id: String
         var paths: [String]?
-        var sync: String?
-        var timeoutMs: Int?
         let steps: [Step]
     }
 
@@ -153,7 +149,6 @@ final class DraftProbe {
         var id: String?
         var selector: String?
         var path: String?
-        var mech: String?
     }
 
     private func poll() {
@@ -167,8 +162,6 @@ final class DraftProbe {
         lastRun = command.id
         startedAt = Date()
         pathsToRead = command.paths ?? []
-        prototype.method = command.sync.flatMap(DraftSwapPrototype.SyncMethod.init) ?? .nudge
-        prototype.timeout = Double(command.timeoutMs ?? 150) / 1000
         log(["event": "start"])
         let steps = command.steps
         Task { @MainActor in await DraftProbe.shared.run(steps, id: command.id) }
@@ -176,8 +169,7 @@ final class DraftProbe {
 
     private var lastRun: String?
 
-    /// Each step's ops run in one run-loop turn unless one of them is a
-    /// prototype op, which waits for the host's pushes.
+    /// Each step's ops run in one run-loop turn.
     private func run(_ steps: [Step], id: String) async {
         for step in steps {
             for op in step.ops { await perform(op) }
@@ -201,24 +193,16 @@ final class DraftProbe {
         case "insert": proxy.insertText(op.text ?? "")
         case "delete": for _ in 0..<(op.n ?? 1) { proxy.deleteBackward() }
         case "adjust": proxy.adjustTextPosition(byCharacterOffset: op.n ?? 0)
-        case "key":
-            await prototype.prepareForKey()
-            key?(op.text ?? "")
-        case "backspace":
-            await prototype.prepareForKey()
-            for _ in 0..<(op.n ?? 1) { backspace?() }
+        case "key": key?(op.text ?? "")
+        case "backspace": for _ in 0..<(op.n ?? 1) { backspace?() }
         case "dismiss": controller?.dismissKeyboard()
-        case "sync":
-            let state = await prototype.sync(op.label ?? "probe", method: op.text.flatMap(DraftSwapPrototype.SyncMethod.init))
-            entry["answered"] = state != nil
-        case "pBegin":
-            await prototype.begin(op.id ?? "d", raw: op.text ?? "",
-                                  mechanism: op.mech.flatMap(DraftSwapPrototype.Mechanism.init) ?? .plain)
-        case "pSwap": await prototype.swap(op.id ?? "d", written: op.text ?? "")
         case "pReset":
             // Dictation names live until the next run, across commands.
-            prototype.reset()
             ids = [:]
+        case "checkTiming":
+            // The nudge's gap between -1 and +1, in ms (`DraftCheck.Timing`).
+            DraftChecker.timing.nudgeGap = Double(op.n ?? 0) / 1000
+
         case "sample":
             entry = readings()
             entry["event"] = "sample"

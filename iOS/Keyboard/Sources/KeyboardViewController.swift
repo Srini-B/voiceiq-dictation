@@ -45,6 +45,7 @@ final class KeyboardViewController: UIInputViewController {
         editor.onExternalEdit = { [weak typing] in typing?.textDidChange(fromKeys: true) }
         editor.willEdit = { [weak model] in model?.userWillEdit() }
         editor.markedTextThisTurn = { [weak model] in model?.markedTextThisTurn ?? false }
+        editor.holdsEdits = { [weak model] in model?.checksDraft ?? false }
         typing.controller = self
         typing.editor = editor
         typing.textBeforeWithDraft = { [weak model] in model?.textBeforeWithDraft }
@@ -188,7 +189,7 @@ final class KeyboardViewController: UIInputViewController {
         HostAppResolver.harvest()
         Self.onScreen.moved(keyboardID, to: TypingLogTraits.documentIdentifier(of: textDocumentProxy))
         updateBackdrop()
-        model.hostChanged()
+        model.hostChanged(text: true)
         editor.textChanged()
         typing.textDidChange()
     }

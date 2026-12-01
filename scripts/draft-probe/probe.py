@@ -246,9 +246,9 @@ class Host:
         else:
             return False
         time.sleep(0.3)
-        method = os.environ.get("DRAFT_PROBE_RESET_SYNC", "nudge")
-        if method != "none":
-            run([step(op("sync", text=method, label="reset"), then=200)])
+        # A nudge, so the keyboard's copy is the field's again.
+        if os.environ.get("DRAFT_PROBE_RESET_SYNC", "nudge") != "none":
+            run([step(op("adjust", n=-1), then=300), step(op("adjust", n=1), then=300)])
         return True
 
     def start_point(self):

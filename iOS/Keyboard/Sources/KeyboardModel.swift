@@ -78,6 +78,14 @@ final class KeyboardModel: ObservableObject {
     private static let typedDraftIDsKey = "keyboard.typedDraftIDs"
     /// A draft this keyboard could not type, logged once.
     private var skippedDraftID: UUID?
+    /// The check of the write that ended a draft (`DraftCheck`), while it
+    /// runs. Nothing else is written to the field meanwhile: keys wait
+    /// (`EditController.holdsEdits`), and so do results and new drafts.
+    private var checker: DraftChecker?
+    var checksDraft: Bool { checker != nil }
+    /// Shown when a field refused the written text and its plain insert,
+    /// and is as it was before the dictation.
+    static let refusedNotice = "This field didn't take it. Paste last has it"
     /// How long a typed draft waits for its written text.
     private static let draftLimit: TimeInterval = 60
     /// The input session this keyboard is in. Nil until the first poll
@@ -165,7 +173,8 @@ final class KeyboardModel: ObservableObject {
     /// The keyboard is going: a draft still marked becomes plain text, as
     /// heard. Its written text is in Paste last and History.
     func willDisappear() {
-        keepDraft(.alone, because: "the keyboard was dismissed")
+        checker?.abandon("the keyboard was dismissed")
+        keepDraft(.alone, because: "the keyboard was dismissed", checks: false)
     }
 
     /// The app and input session this keyboard last typed a draft in. When
@@ -239,7 +248,12 @@ final class KeyboardModel: ObservableObject {
 
     /// The host says its text or selection changed: a draft the change
     /// touched stays as heard now, not at the next poll.
-    func hostChanged() {
+    /// `text`: from `textDidChange`, whose context is what the host pushed.
+    func hostChanged(text: Bool = false) {
+        if let checker {
+            if text { checker.hostTextChanged() }
+            return
+        }
         keepDraftIfDisturbed()
     }
 
@@ -254,7 +268,10 @@ final class KeyboardModel: ObservableObject {
     /// Ends the draft this keyboard holds, leaving its text in the field as
     /// heard. Its written text is in Paste last and History. `moved`: the
     /// keyboard is in another field, so the draft's field can't be read.
-    private func keepDraft(_ commit: KeyboardDraft.Commit, because reason: String, moved: Bool = false) {
+    /// `checks`: the field is still here, so the write that kept it is
+    /// checked (`DraftCheck`).
+    private func keepDraft(_ commit: KeyboardDraft.Commit, because reason: String, moved: Bool = false,
+                           checks: Bool = true) {
         guard let held = draft else { return }
         draft = nil
         lastUnmark = Date()
@@ -262,7 +279,11 @@ final class KeyboardModel: ObservableObject {
         var inField = !moved
         if documentID == held.documentID, let proxy = controller?.textDocumentProxy {
             inField = held.isInPlace(proxy)
-            if held.keep(proxy, commit) { noteMarkedTextCall() }
+            let unmarked = held.keep(proxy, commit)
+            if unmarked { noteMarkedTextCall() }
+            if inField, checks, !moved {
+                startCheck(held, typed: held.text, ending: unmarked ? .unmark : .insert, written: nil)
+            }
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
         reportKept(held, because: reason, inField: inField, note: Self.keptForHistory)
@@ -284,6 +305,7 @@ final class KeyboardModel: ObservableObject {
     }
 
     func disappeared() {
+        checker?.abandon("the keyboard was dismissed")
         if Self.onScreen === self { Self.onScreen = nil }
         if let observer { DarwinNotifier.removeObserver(observer) }
         observer = nil
@@ -301,7 +323,7 @@ final class KeyboardModel: ObservableObject {
         // draft with `unmarkText` types no result, and a new draft is marked
         // only in a turn that began with none. The same goes for the turn
         // that makes a left draft plain, and for `unmarkQuiet` after either.
-        let heldDraft = draft != nil || settleLeftDraft() || Date().timeIntervalSince(lastUnmark) < Self.unmarkQuiet
+        let heldDraft = checker != nil || draft != nil || settleLeftDraft() || Date().timeIntervalSince(lastUnmark) < Self.unmarkQuiet
         keepDraftIfDisturbed()
         let held = draft
         let fresh = store.snapshot
@@ -316,11 +338,11 @@ final class KeyboardModel: ObservableObject {
             waitingForApp = false
             pendingCommandID = nil
         }
-        if draft != nil || !heldDraft { deliverIfNeeded() }
+        if checker == nil, draft != nil || !heldDraft { deliverIfNeeded() }
         dropDraftIfOver()
         // A later dictation's draft joins one still held, unless this turn
         // already changed it.
-        if !heldDraft || (draft != nil && draft === held && !markedTextThisTurn) { typeDraftIfNeeded() }
+        if checker == nil, !heldDraft || (draft != nil && draft === held && !markedTextThisTurn) { typeDraftIfNeeded() }
         showNoticeIfNeeded()
     }
 
@@ -656,11 +678,8 @@ final class KeyboardModel: ObservableObject {
         switch held.replace(id, with: delivery.text, in: proxy, fit: fit()) {
         case .replaced(let fitted):
             draft = nil
-            // The cursor is right after the written text: Undo takes it
-            // out, as for a dictation typed in.
-            editor?.recordDictation(inserted: fitted)
-            onDidInsertDictation?(fitted, held.before, held.after)
             KeyboardLog.note("[\(instanceTag)] written text replaced its draft in \(Self.describe(currentField()))")
+            startCheck(held, typed: fitted, ending: .insert, written: fitted)
         case .waiting:
             noteMarkedTextCall()
             onDraftChange?()
@@ -673,6 +692,46 @@ final class KeyboardModel: ObservableObject {
             reportKept(held, because: inPlace ? "the swap didn't happen" : "the field was cleared or changed around it",
                        inField: inPlace, note: Self.keptWithPasteLast)
         }
+    }
+
+    /// Checks the write that just ended `held`'s draft, in the same turn
+    /// (`DraftCheck`). `written`: the written text it put in, which Undo
+    /// takes out once the field is known to hold it.
+    private func startCheck(_ held: KeyboardDraft, typed: String, ending: DraftCheck.Ending, written: String?) {
+        guard let controller else { return }
+        let check = DraftCheck(before: held.before, after: held.after, typed: typed, draft: held.text,
+                               ending: ending, timing: DraftChecker.timing)
+        let checker = DraftChecker(check, in: controller, documentID: held.documentID) { [weak self] outcome in
+            self?.checkEnded(outcome, held: held, written: written)
+        }
+        self.checker = checker
+        checker.start()
+    }
+
+    /// Acts on what the check found, then lets the held keys in.
+    private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, written: String?) {
+        let trace = checker?.trace.joined(separator: ", ") ?? ""
+        let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
+        checker = nil
+        switch outcome {
+        case .clean, .repaired, .refusedAndRecovered:
+            // The cursor is right after the written text: Undo takes it
+            // out, as for a dictation typed in.
+            if let written {
+                editor?.recordDictation(inserted: written)
+                onDidInsertDictation?(written, held.before, held.after)
+            }
+        case .refused:
+            flash(Self.refusedNotice, for: 4, isProblem: false)
+        case .stopped:
+            break
+        }
+        KeyboardLog.note("[\(instanceTag)] draft check: \(outcome) in \(took) ms (\(trace))")
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.record(["event": "check", "outcome": "\(outcome)", "tookMs": took, "trace": trace])
+        #endif
+        editor?.releaseHeld()
+        onDraftChange?()
     }
 
     /// A draft whose written text will not come here stays as heard: the

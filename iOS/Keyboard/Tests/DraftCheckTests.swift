@@ -1,0 +1,190 @@
+import UIKit
+import XCTest
+
+/// A dictation's draft and swap, then the check (`DraftCheck`), against
+/// `HostField` hosts that behave as measured in the Simulator. Every
+/// expectation is the field's own text (`string`), computed from the inputs.
+@MainActor
+final class DraftCheckTests: XCTestCase {
+    private let fit: KeyboardDraft.Fit = { text, before, _ in
+        before.isEmpty || before.last?.isWhitespace == true ? text : " " + text
+    }
+
+    /// A page field whose script rewrites its value: the draft turns plain
+    /// with the cursor before it, and each move reports a stale state first.
+    private func rewrittenField(_ text: String) -> HostField {
+        let field = HostField(text)
+        field.commitsMarkedText = true
+        field.reportsMoves = true
+        field.reportsStaleFirst = true
+        field.deletesScalars = true
+        return field
+    }
+
+    private func nativeField(_ text: String) -> HostField {
+        let field = HostField(text)
+        field.reportsMoves = true
+        return field
+    }
+
+    /// Types `heard` as a draft, swaps in `written`, and runs the check.
+    /// `meanwhile` runs before the check's write number `at`.
+    private func dictate(_ heard: String, written: String, into field: HostField,
+                         meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) throws -> DraftCheck.Outcome {
+        let draft = try XCTUnwrap(KeyboardDraft.type(heard, id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: written, in: field, fit: fit) else {
+            XCTFail("no swap")
+            return .stopped("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        return run(check, in: field, meanwhile: meanwhile, at: at)
+    }
+
+    /// Makes the check's writes, each in its own turn, and hands it the
+    /// host's reports, then the end of each wait.
+    private func run(_ check: DraftCheck, in field: HostField,
+                     meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> DraftCheck.Outcome {
+        var check = check
+        var step = check.start()
+        var writes = 0
+        for _ in 0..<2000 {
+            switch step {
+            case .done(let outcome):
+                return outcome
+            case .write(let write):
+                if writes == at { meanwhile?(field) }
+                writes += 1
+                switch write {
+                case .clearMarked: field.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+                case .unmark: field.unmarkText()
+                case .insert(let text): field.insertText(text)
+                case .move(let offset): field.adjustTextPosition(byCharacterOffset: offset)
+                case .delete(let count): for _ in 0..<count { field.deleteBackward() }
+                }
+                field.endTurn()
+                step = check.wrote()
+            case .wait, .listen:
+                if let report = field.takeReport() {
+                    let next = check.pushed(report)
+                    if next != .listen { step = next }
+                } else {
+                    step = check.elapsed(field.reading)
+                }
+            }
+        }
+        XCTFail("the check never ended")
+        return .stopped("loop")
+    }
+
+    // MARK: - Fields that take the swap
+
+    /// A native field takes the swap: the check finds it clean, and its
+    /// nudge leaves text and cursor where they were.
+    func testAFieldThatTookTheSwapIsCleanAndUnchanged() throws {
+        let field = nativeField("Hi there,")
+        XCTAssertEqual(try dictate("see you at noon", written: "See you at noon.", into: field), .clean)
+        XCTAssertEqual(field.string, "Hi there, See you at noon.")
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string, "Hi there, See you at noon.!", "the cursor is back at the end")
+    }
+
+    // MARK: - A script that rewrites the field
+
+    /// The draft turned plain and the written text went in beside it: the
+    /// check takes the stray draft out, at the end and mid-text. Safari's
+    /// first report after each move is stale; reading it would see no stray.
+    func testAStrayDraftIsTakenOutAtTheEndAndInTheMiddle() throws {
+        let end = rewrittenField("Hi")
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: end), .repaired)
+        XCTAssertEqual(end.string, "Hi XYZ")
+
+        let middle = rewrittenField("Hi")
+        middle.hostDid { $0.insertAfterCursor(" there") }
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: middle), .repaired)
+        XCTAssertEqual(middle.string, "Hi XYZ there")
+    }
+
+    /// A field that upper-cases its text shows the stray draft upper-cased.
+    func testAStrayDraftIsFoundInAnUpperCasingField() throws {
+        let field = rewrittenField("Hi")
+        field.upperCases = true
+        XCTAssertEqual(try dictate("see you", written: "See you.", into: field), .repaired)
+        XCTAssertEqual(field.string, "HI SEE YOU.")
+    }
+
+    /// The move goes by grapheme clusters and each Delete takes one scalar
+    /// (Safari), so a draft ending in Tamil and an emoji family comes out
+    /// whole; a move counted in UTF-16 units would run past the end and be
+    /// ignored.
+    func testAStrayDraftOfClustersComesOutWhole() throws {
+        let field = rewrittenField("Note:")
+        XCTAssertEqual(try dictate("வணக்கம் நண்பரே 👨‍👩‍👧‍👦", written: "வணக்கம், நண்பரே! 👋", into: field), .repaired)
+        XCTAssertEqual(field.string, "Note: வணக்கம், நண்பரே! 👋")
+    }
+
+    /// A 600-character stray draft in a host that reports 100 characters
+    /// around the cursor comes out in checked batches.
+    func testALongStrayDraftComesOutInBatches() throws {
+        let field = rewrittenField("Start.")
+        field.window = 100
+        let heard = String(repeating: "one two three ", count: 43)
+        XCTAssertEqual(heard.count, 602)
+        XCTAssertEqual(try dictate(heard, written: "One, two, three.", into: field), .repaired)
+        XCTAssertEqual(field.string, "Start. One, two, three.")
+    }
+
+    /// A draft kept as heard with `unmarkText` leaves the cursor before it
+    /// in such a field; the check moves past it, so the next key goes after.
+    func testTheCursorIsMovedPastADraftKeptAsHeard() throws {
+        let field = rewrittenField("Hi")
+        let draft = try XCTUnwrap(KeyboardDraft.type("abc", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        XCTAssertTrue(draft.keep(field, .alone))
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: draft.text, draft: draft.text, ending: .unmark)
+        XCTAssertEqual(run(check, in: field), .repaired)
+        field.insertText("k")
+        field.endTurn()
+        XCTAssertEqual(field.string, "Hi abck")
+    }
+
+    // MARK: - A field that refuses the insert
+
+    /// The insert over the draft is refused and the field takes a plain one:
+    /// the draft is cleared first, then the written text goes in once. A
+    /// nudge before the clearing would put the word before it in again.
+    func testARefusedSwapIsClearedAndTypedPlain() throws {
+        let field = nativeField("Hi")
+        field.refusesInsertsOverMarkedText = true
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .refusedAndRecovered)
+        XCTAssertEqual(field.string, "Hi XYZ")
+        XCTAssertNil(field.marked)
+    }
+
+    /// A field that refuses every insert ends exactly as before the dictation.
+    func testAFieldThatRefusesEverythingEndsAsBefore() throws {
+        let field = nativeField("Hi")
+        field.hostDid { $0.insertAfterCursor(" there") }
+        field.refusesInserts = true
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .refused)
+        XCTAssertEqual(field.string, "Hi there")
+        XCTAssertNil(field.marked)
+    }
+
+    // MARK: - Someone else changed the field
+
+    /// The user sent the message while the check ran: it stops, and deletes
+    /// nothing from what the field now holds.
+    func testAFieldChangedDuringTheCheckIsLeftAlone() throws {
+        let field = rewrittenField("Hi")
+        let outcome = try dictate("abc", written: "XYZ", into: field, meanwhile: { field in
+            field.hostDid { $0.send() }
+            field.hostDid { $0.insertAfterCursor("next message") }
+        }, at: 2)
+        guard case .stopped = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(field.string, "next message")
+    }
+}

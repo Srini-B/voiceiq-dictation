@@ -39,19 +39,27 @@ final class HostField: NSObject, UITextDocumentProxy {
             selected = 0
         }
 
-        mutating func deleteOne() {
+        mutating func deleteOne(scalar: Bool = false) {
             marked = nil
             if selected > 0 {
                 characters.removeSubrange(cursor..<(cursor + selected))
                 selected = 0
             } else if cursor > 0 {
-                characters.remove(at: cursor - 1)
-                cursor -= 1
+                // Safari takes one scalar of a Tamil cluster per Delete.
+                let scalars = characters[cursor - 1].unicodeScalars
+                if scalar, scalars.count > 1 {
+                    var view = String.UnicodeScalarView()
+                    view.append(contentsOf: scalars.dropLast())
+                    characters[cursor - 1] = Character(String(view))
+                } else {
+                    characters.remove(at: cursor - 1)
+                    cursor -= 1
+                }
             }
         }
 
-        mutating func deleteAsHost() {
-            guard let range = marked else { return deleteOne() }
+        mutating func deleteAsHost(scalar: Bool) {
+            guard let range = marked else { return deleteOne(scalar: scalar) }
             characters.removeSubrange(range)
             cursor = range.lowerBound
             marked = nil
@@ -59,9 +67,14 @@ final class HostField: NSObject, UITextDocumentProxy {
 
         mutating func move(by offset: Int) {
             marked = nil
-            cursor = min(max((offset < 0 ? cursor : cursor + selected) + offset, 0), characters.count)
+            let target = (offset < 0 ? cursor : cursor + selected) + offset
+            // A move past either end is ignored silently (Safari).
+            guard (0...characters.count).contains(target) else { return }
+            cursor = target
             selected = 0
         }
+
+        var after: String { String(characters[(cursor + selected)...]) }
 
         var before: String {
             guard let marked, marked.upperBound <= cursor else { return String(characters[..<cursor]) }
@@ -91,24 +104,93 @@ final class HostField: NSObject, UITextDocumentProxy {
     /// The host's marked text, which it draws underlined.
     var marked: String? { host.marked.map { String(host.characters[$0]) } }
     /// A host that makes marked text plain as soon as it gets it, without
-    /// telling the keyboard (a field that rewrites its text on every change).
+    /// telling the keyboard, with the cursor left before it (a page field
+    /// whose script rewrites its value on every change).
     var commitsMarkedText = false
+    /// A host that refuses every insert (a delegate that returns false, a
+    /// length limit). It pushes its state right after, marked text and all.
+    var refusesInserts = false
+    /// A host that refuses only an insert over marked text, and takes a
+    /// plain one.
+    var refusesInsertsOverMarkedText = false
+    /// How many characters around the cursor the host reports (Safari 100).
+    var window: Int?
+    /// A host that reports its text after every cursor move of the
+    /// keyboard's, as every measured host did. Off, the keyboard learns
+    /// nothing after a move, as in the tests written before the check.
+    var reportsMoves = false
+    /// Safari: the first report after a move is the state before it; the
+    /// true one follows.
+    var reportsStaleFirst = false
+    /// Safari: one Delete takes one scalar of a cluster.
+    var deletesScalars = false
+    /// A page field that upper-cases its text on every change.
+    var upperCases = false
+    /// What the host reported, oldest first, not yet read
+    /// (`takeReport`): each is a `textDidChange` with the context in it.
+    private(set) var reports: [DraftCheck.Reading] = []
 
     /// The run loop turn ends: the host gets the keyboard's calls of this turn.
     func endTurn() {
+        let start = host
+        var refused = false, moved = false
         for edit in edits {
             switch edit {
-            case .insert(let string): host.insert(string)
-            case .delete: host.deleteAsHost()
-            case .move(let offset): host.move(by: offset)
+            case .insert(let string):
+                if refusesInserts || (refusesInsertsOverMarkedText && host.marked != nil) {
+                    refused = true
+                } else {
+                    host.insert(string)
+                }
+            case .delete: host.deleteAsHost(scalar: deletesScalars)
+            case .move(let offset):
+                // In a refusing field, a move while the host holds marked
+                // text takes the word before it in again (round 5: `HiHi `).
+                if refusesInserts || refusesInsertsOverMarkedText, let range = host.marked, range.upperBound <= host.cursor, range.lowerBound >= 2 {
+                    host.marked = nil
+                    host.characters.insert(contentsOf: host.characters[(range.lowerBound - 2)..<range.lowerBound], at: range.lowerBound)
+                    host.cursor += 2
+                }
+                host.move(by: offset)
+                moved = true
             }
         }
         if let marks { host.mark(marks) }
-        if unmarks { host.marked = nil }
-        if commitsMarkedText { host.marked = nil }
+        if unmarks {
+            if commitsMarkedText, let range = host.marked { host.cursor = range.lowerBound }
+            host.marked = nil
+        }
+        if commitsMarkedText, let range = host.marked {
+            host.marked = nil
+            if marks != nil { host.cursor = range.lowerBound }
+        }
+        if upperCases { host.characters = host.characters.map { Character($0.uppercased()) } }
         edits = []
         unmarks = false
         marks = nil
+        if refused { report(host, marked: host.marked.map { String(host.characters[$0]) }) }
+        if moved && reportsMoves {
+            if reportsStaleFirst { report(start, marked: nil) }
+            report(host, marked: nil)
+        }
+    }
+
+    /// The host pushes `state`: the keyboard's copy becomes it.
+    private func report(_ state: Text, marked: String?) {
+        copy = state
+        reports.append(DraftCheck.Reading(before: documentContextBeforeInput ?? "",
+                                          after: documentContextAfterInput ?? "", marked: marked))
+    }
+
+    /// The oldest report not yet read.
+    func takeReport() -> DraftCheck.Reading? {
+        reports.isEmpty ? nil : reports.removeFirst()
+    }
+
+    /// What the proxy reads now, its private marked text included.
+    var reading: DraftCheck.Reading {
+        DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? "",
+                           marked: copy.marked.map { String(copy.characters[$0]) })
     }
 
     /// The user or the host changes the field without the keyboard. The host
@@ -118,6 +200,12 @@ final class HostField: NSObject, UITextDocumentProxy {
         change(self)
         copy = host
         copy.marked = nil
+        reports.append(DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""))
+    }
+
+    /// For `hostDid`: text after the cursor, which stays where it is.
+    func insertAfterCursor(_ text: String) {
+        host.characters.insert(contentsOf: text, at: host.cursor)
     }
 
     /// For `hostDid`: the user selects the last occurrence of `word`.
@@ -135,8 +223,11 @@ final class HostField: NSObject, UITextDocumentProxy {
 
     // MARK: - UITextDocumentProxy, answered from the copy
 
-    var documentContextBeforeInput: String? { copy.before }
-    var documentContextAfterInput: String? { String(copy.characters[(copy.cursor + copy.selected)...]) }
+    var documentContextBeforeInput: String? { window.map { String(copy.before.suffix($0)) } ?? copy.before }
+    var documentContextAfterInput: String? {
+        let after = String(copy.characters[(copy.cursor + copy.selected)...])
+        return window.map { String(after.prefix($0)) } ?? after
+    }
     var selectedText: String? {
         copy.selected > 0 ? String(copy.characters[copy.cursor..<(copy.cursor + copy.selected)]) : nil
     }
@@ -150,7 +241,7 @@ final class HostField: NSObject, UITextDocumentProxy {
     }
 
     func deleteBackward() {
-        copy.deleteOne()
+        copy.deleteOne(scalar: deletesScalars)
         edits.append(.delete)
     }
 
