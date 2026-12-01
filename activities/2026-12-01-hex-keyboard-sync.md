@@ -151,8 +151,12 @@ Fixed in `0014-voiceiq-retype-undo-and-double-letters.patch`:
    and "x" is not. A separate check before it: with `dismantledCorrection`
    set and the delete back at its anchor, reset `dismantledTypedAny` and
    return. First-time detection is unchanged, since `dismantledCorrection`
-   is nil until it fires (`recordAppliedCorrection` clears it). No unit
-   test: it needs the host echo (`textDidChange`), which `Field` doesn't send.
+   is nil until it fires (`recordAppliedCorrection` clears it). Test:
+   `testRetypeUndoSurvivesASlipBeforeTheRetype` ("teh" → "The", erased,
+   "x" typed and deleted with `keys.textDidChange()` standing in for the
+   host's echo after each, then "teh" retyped stays "Teh"). Without the
+   reset the echo after the delete calls `forgetCorrection()` and the
+   retype is corrected again.
 3. MEDIUM. Confirmed by reading `SwipeDecoder.swift`: a word's vertices are
    its keys with consecutive repeats collapsed, and the repeat sets the
    mask bit of the collapsed vertex ("pepper": p e p e r, bit 2). The

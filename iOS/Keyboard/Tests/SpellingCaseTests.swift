@@ -122,6 +122,28 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after erasing the correction")
     }
 
+    /// Backspace-retype undo survives a slip: a wrong letter typed after erasing the correction
+    /// and deleted again, with the host's echo after each (`textDidChange`), still leaves the
+    /// retype to come (`0014-voiceiq-retype-undo-and-double-letters.patch`).
+    func testRetypeUndoSurvivesASlipBeforeTheRetype() throws {
+        let field = Field()
+        let keys = try engine(field)
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "the ", "autocorrected first")
+        for _ in 0..<4 { tap(.delete, keys) }
+        XCTAssertEqual(field.text, "")
+        tap(.character("x"), keys)
+        keys.textDidChange()
+        XCTAssertEqual(field.text.lowercased(), "x")
+        tap(.delete, keys)
+        keys.textDidChange()
+        XCTAssertEqual(field.text, "")
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
+    }
+
     /// The swipe decoder credits a loop or hold on a doubled letter's key even when that key is
     /// also earlier in the word ("pepper": p e p p e r), where the earlier vertex sits at the
     /// same centre (`0014-voiceiq-retype-undo-and-double-letters.patch`).
