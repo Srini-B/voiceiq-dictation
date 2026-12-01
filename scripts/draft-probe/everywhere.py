@@ -66,6 +66,11 @@ CASES = {
 }
 
 
+# Zoo fields that refuse every insert: the refusing delegate, and the field
+# whose length limit the start text already fills.
+REFUSES_ALL = {"zoo:refusing", "zoo:limited"}
+
+
 def drafts_shown(log):
     """Dictation ids whose draft the keyboard marked in the field."""
     marked = [e for e in log if e.get("event") == "write" and "setMarkedText" in e.get("call", "")
@@ -92,6 +97,10 @@ def run_case(host, name):
     final = host.truth(time.time())
     got = final["text"] if final else None
     expected = text[:cursor] + " ".join(p.strip() for p in pieces) + " " + text[cursor:]
+    if f"{host.kind}:{host.field}" in REFUSES_ALL:
+        # Nothing can go in: the field must end as it started, and the
+        # written text waits in Paste last.
+        pieces, expected = [], text
     checks = [e for e in log if e.get("event") == "check"]
     declined = [e for e in log if e.get("event") == "declined"]
     notes = []
