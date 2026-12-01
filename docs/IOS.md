@@ -214,7 +214,7 @@ the same "Keep dictations" picker as the Mac (`transcriptRetentionDays`);
 
 #### The transcript as a draft
 
-**On in the prose fields of Messages, Reminders, Contacts and Calendar (`Delivery.draftHosts`, 2026-11-28; `activities/2026-11-28-iphone-draft-hosts.md`).** In every other app, including Safari and every other browser, the keyboard types the written text once, as before drafts. The first swap committed the draft, deleted it key by key and typed the written text. In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The swap is now one insert over the marked draft, described below. It was tried in the Simulator, not on a device (`activities/2026-11-28-iphone-draft-swap-by-insert.md`).
+**On in every prose field of every app (2026-12-01; `activities/2026-12-01-iphone-drafts-everywhere.md`).** No app list: the keyboard checks every swap against what the host itself reports and repairs it (`DraftCheck`), and stops typing drafts only where they failed (`DraftPlaces`). The first swap committed the draft, deleted it key by key and typed the written text. In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The swap is now one insert over the marked draft, described below. It was tried in the Simulator, not on a device (`activities/2026-11-28-iphone-draft-swap-by-insert.md`).
 
 What a keyboard can rely on, measured in the iOS 27.0 Simulator in Messages, its search field, the app's Try it field and a Safari textarea:
 
@@ -239,12 +239,17 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    selection, and never into a field that reports text (`hasText`) but
    shows none around the cursor, since an edit there could not be noticed.
    Undo history is cleared when a draft goes in.
-3. The app offers a draft only for a destination in `Delivery.takesDrafts`,
-   so the written text is never held back elsewhere. A destination whose app
-   the keyboard could not name at Stop (at Dictate, for a dictation stopped
-   outside a keyboard) gets no draft. It waits up to 0.6 s
-   (`Delivery.draftWait`) for that ID, then
-   withdraws the draft from the snapshot. Without the ID, the written text
+3. The app offers a draft for every destination in a keyboard's input
+   session. The keyboard types none in a field that is not for prose
+   (`fieldTakesProse`), over a selection, for a transcript with a line
+   break, in a field that shows no text around a cursor it has, in an input
+   session where a draft already failed, or in a place that skips drafts
+   (`DraftPlaces`, below). There it writes the draft's ID to
+   `SharedStore.declinedDraftID` (writer: keyboard) at once, and the app
+   stops waiting: the written text goes in once, as a plain result
+   (`DraftShown.notInserted`), with no notice. Otherwise the app waits up to
+   0.6 s (`Delivery.draftWait`) for `typedDraftID` or `declinedDraftID`,
+   polling every 20 ms, then withdraws the draft from the snapshot. Without the ID, the written text
    comes as a plain result that still names the draft, in the dictation's
    insert turn (`DraftShown.pending`): a keyboard whose report was late
    swaps its draft, and any other keyboard types it as before.
@@ -256,7 +261,64 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    has text, nothing is selected, and the text around the cursor is the
    text that was there, with or without the draft. Otherwise the draft
    stays as heard, and the session log says why. The keyboard never presses
-   Delete on a draft and never reads the field to check a write.
+   Delete on a draft.
+
+   After every write that ends a draft (the swap, and a draft kept as heard
+   with an insert or with `unmarkText`) and while the keyboard is still in
+   that field, a check runs before anything else is written there
+   (`DraftCheck`, a value type; `DraftChecker` makes its writes, each alone
+   in a run loop turn, and feeds it the context the host pushes, read in
+   `textDidChange`, where it equals the pushed state). Keys typed meanwhile
+   wait and go in after it, in order (`EditController.holdsEdits`); so do
+   results and new drafts.
+
+   - Refused: within 50 ms of the write the host pushes the text before the
+     cursor not grown, or its marked text (private `markedText` on the
+     proxy) is still there. The keyboard sends `setMarkedText("")`, then
+     `unmarkText`, then the text as a plain insert, each alone in a turn, and
+     reads the field back with a nudge. If the plain insert went in, that is
+     the end (`refusedAndRecovered`). If the field refused that too, it holds
+     exactly what it held before the dictation (`refused`); the keyboard
+     says "This field didn't take it. Paste last has it", and History has
+     the written text.
+   - Otherwise a nudge: the cursor one back, then one forward, each alone in
+     a turn, then the last push after the forward move once no push came
+     for 50 ms (Safari's first push of a move is stale). If the written text
+     ends before the cursor and the field's own text after it, the swap was
+     clean. If the draft's text (compared case aside, for fields that
+     upper-case) sits right after the cursor, the host had made the draft
+     plain and the insert landed beside it: the keyboard moves past it by
+     its grapheme clusters, checks the new position (a move past the end is
+     ignored silently), and deletes it in batches of at most 100 Deletes and
+     at most one per remaining cluster, each followed by a nudge whose push
+     says how much is left, since one Delete removes what the host chooses
+     (Safari: one scalar of a Tamil cluster) and hosts report 100 to 300
+     characters around the cursor (`repaired`). A draft kept with
+     `unmarkText` in such a field leaves the cursor before it; the keyboard
+     moves past it.
+   - Anything else (the user moved the cursor, text changed around it, no
+     push came within 300 ms of a move, the field is gone): the keyboard
+     writes nothing more, and the field keeps what it has (`stopped`).
+
+   A repaired or recovered swap shows no notice. Undo of the dictation is
+   recorded only once the check knows the written text is in.
+
+   **Places.** Nothing a keyboard can read names a site, a page or one
+   field (`activities/2026-12-01-iphone-draft-place.md`), so a place is the
+   host's bundle ID and the field's trait signature (`FieldTraits`: the
+   public traits but `keyboardAppearance`, and the private
+   `_controllerState._textInputTraits._auxMask` where it can be read), and
+   one place can cover fields that behave differently. After a refusal or a
+   stray draft, no more drafts are typed in that input session (in memory).
+   `SharedStore.draftPlaces` (writer: keyboard, 64 places at most, the
+   least recently changed dropped first) keeps each place's last clean swap
+   and its failures with their input sessions. A place skips drafts only
+   while it has failures from at least two input sessions, no clean swap in
+   the last 30 days, and a failure under 7 days old; after 7 days one draft
+   is tried again, and one clean swap ends the skipping. A check that
+   stopped records nothing. Known gap: a browser whose first two dictation
+   sessions both fail before any clean swap types no draft on any page for
+   up to 7 days, since every page field of a browser is one place.
 
    Whenever a draft stays as heard (the field changed, the keyboard moved
    or was dismissed, a key was typed, Start was tapped, or no written text
@@ -278,12 +340,10 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    typed it, but can no longer see it (the Mac says "Couldn't see the
    text land", because there the draft may never have landed).
 
-   Where a host made the draft plain text without telling the keyboard,
-   the insert lands beside it: the dictation is there twice, and no text is
-   lost. So the keyboard types drafts only in apps this was tried in
-   (`Delivery.draftHosts`: Messages, Reminders, Contacts, Calendar). Safari stays off: a page field whose script rewrites its value on every change makes the draft plain text without telling the keyboard, and every dictation went in twice, while a plain textarea and a contenteditable passed; a keyboard can't tell these fields apart. Notes, Mail and third-party apps (WhatsApp, Slack, Chrome, Gmail) can't run in the Simulator and wait for a device run. For that run, Settings › Advanced › Try drafts in Notes, Mail and WhatsApp (off by default; `SharedStore.triesMoreDraftHosts`, writer: app) adds `Delivery.trialDraftHosts` for both the app's offer and the keyboard (`Delivery.takesDrafts`). The session log names the app each draft was typed in. No transcript with a line break is drafted
-   (`KeyboardDraft.canType`). Elsewhere the
-   written text goes in once, as before.
+   Notes and Mail are stubs in the iOS 27 Simulator and third-party apps
+   (WhatsApp, Chrome) cannot be installed there, so they have had no run;
+   the check covers them as any other field. The session log names the app
+   each draft was typed in and each check's outcome and duration.
 5. The app refuses a new dictation until the last one is delivered
    (`AppModel.startBlocker`: "Still working on the last one", from the
    keyboard, the Action button and Control Center alike), so today one draft
@@ -355,8 +415,8 @@ nothing else (`settleLeftDraft`), then forgets the place. The draft is then
 plain text, as heard. Where nothing is marked the call changes nothing. A
 session in an app the keyboard cannot name gets one `unmarkText` too, since
 it may be that app (a new keyboard process can name none), and the place is
-kept until that app is named. This is the one call the keyboard makes for a
-draft outside `Delivery.draftHosts`.
+kept until that app is named; a draft typed where the app could not be
+named is settled in the next session of any app.
 
 The keys plan an edit from the text before the cursor before they make it:
 autocorrect counts its Deletes from the word it read, and a word-wise move
@@ -1052,8 +1112,12 @@ the embedded keyboard's typing model loads) compiles the keyboard's sources
 and Hex's against fake text fields: undo and redo of a dictation and deletes,
 typing over a selection, word and line steps, an edit by the app dropping
 undo, and spellings with inner capitals at a sentence's start, typed and
-swiped through the real keys (`SpellingCaseTests`), and which fixes to a
-dictation are handed over to learn (`DictationLearningTests`).
+swiped through the real keys (`SpellingCaseTests`), which fixes to a
+dictation are handed over to learn (`DictationLearningTests`), and the draft
+swap with its check against hosts that refuse the insert, rewrite their text,
+upper-case it, report 100 characters or delete by scalar (`DraftCheckTests`,
+`KeyboardDraftTests`, `HostField`). `DraftPlacesTests` in `VoiceIQCore` covers
+when a place skips drafts.
 
 The earlier typing keyboard and the keyboard's Ask and Translate modes were
 removed on 2026-11-22 (`activities/2026-11-22-mini-keyboard.md`); Hex's
