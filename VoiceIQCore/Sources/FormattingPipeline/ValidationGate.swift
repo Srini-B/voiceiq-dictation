@@ -141,7 +141,8 @@ public enum ValidationGate {
     /// isn't a restart. MEASURED 2026-12-01 (Fable 5.2 review of #226):
     /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
     private static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
-        let field = before.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only spaces: a cursor on a fresh line starts a new entry, not a restart.
+        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         guard let last = field.last, last.isLetter || last.isNumber else { return nil }
         let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
         guard (1...12).contains(fragment.count) else { return nil }

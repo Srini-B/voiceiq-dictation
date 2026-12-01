@@ -32,6 +32,8 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "Tell Imran that that's fine."), "that's fine.")
         XCTAssertEqual(ValidationGate.droppingEcho("Sahana has the keys.", before: "Call Sahana",
                                                    transcript: "Sahana has the keys."), "Sahana has the keys.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Buy milk chocolate too.", before: "Buy milk\n",
+                                                   transcript: "Buy milk chocolate too."), "Buy milk chocolate too.")
     }
 
     /// The writer repeated the line's marker or greeting that the field

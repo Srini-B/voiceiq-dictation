@@ -1094,6 +1094,17 @@
    ]
   },
   {
+   "id": "C15",
+   "set": "continuation",
+   "app": "Notes",
+   "window": "Standup",
+   "before": "Standup notes\n\nRavi\n",
+   "transcript": "Ravi is out on Friday.",
+   "must": [
+    "Ravi is out on Friday"
+   ]
+  },
+  {
    "id": "D1",
    "set": "dictionary",
    "app": "Slack",
