@@ -109,6 +109,22 @@ CASES = {
 REFUSES_ALL = {"zoo:refusing", "zoo:limited"}
 
 
+def pieces_taken(host, name, text, pieces):
+    """The pieces a refusing zoo field takes. A draft kept as heard stays
+    (marked text never asks the delegate); every insert is refused by the
+    refusing field, and by the limited one when the field would pass 12
+    UTF-16 units."""
+    taken, length = [], len(text.encode("utf-16-le")) // 2
+    for kind, piece in pieces:
+        if kind == "fit" and name in ("kept", "dismiss"):
+            taken.append((kind, piece))
+            length += 99
+        elif kind == "key" and host.field == "limited" and length + len(piece.encode("utf-16-le")) // 2 <= 12:
+            taken.append((kind, piece))
+            length += len(piece.encode("utf-16-le")) // 2
+    return taken
+
+
 def page_report(host, timeout=4.0):
     """The page's value, read once after the check ended: the entry the page
     logs on request. The per-event log can arrive out of order (one fetch
@@ -154,7 +170,7 @@ def run_case(host, name):
     refuses = f"{host.kind}:{host.field}" in REFUSES_ALL
     # Nothing can go in a refusing field: it must end as it started, and the
     # written text waits in Paste last.
-    expected, at = expect(text, cursor, [] if refuses else pieces)
+    expected, at = expect(text, cursor, pieces_taken(host, name, text, pieces) if refuses else pieces)
     if host.field == "uppercase":
         expected = expected.upper()
     checks = [e for e in log if e.get("event") == "check"]
@@ -163,7 +179,7 @@ def run_case(host, name):
     if got is None:
         return dict(case=name, expected=shown(expected), got="no reading", result="not run",
                     draft="?", notes="the field could not be read")
-    for _, piece in ([] if refuses else pieces):
+    for _, piece in (pieces_taken(host, name, text, pieces) if refuses else pieces):
         found = squash(got).count(squash(piece))
         if found > 1:
             notes.append(f"{piece[:20]!r} twice")

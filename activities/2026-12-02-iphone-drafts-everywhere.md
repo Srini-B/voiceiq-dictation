@@ -1,95 +1,219 @@
-# 2026-12-01 to 12-02: iPhone drafts in every field (first-tier suite, partial)
+# 2026-12-01 to 12-02: iPhone drafts in every field
 
-Why: the keyboard now shows the transcript as a draft in every prose field and checks every swap (`DraftCheck`). The app list and the Advanced switch are gone. This entry records the Simulator suite (`scripts/draft-probe/everywhere.py`) that judges each case by the field's real text: the zoo's accessibility value, or the page's own `value`.
+## Why
 
-When: the run began on 2026-12-02 at about 00:45 IST. It was paused at 01:10 IST to give the Mac queue to a release gate. Rows marked "not run yet" resume when the queue turn returns.
+The keyboard showed the transcript as a draft and swapped in the written
+text only in four listed apps, with an Advanced switch for three more. The
+owner dictates into Messages, Notes, Mail, WhatsApp, Safari and Chrome
+every day and wants the draft everywhere, with no switch. Where a draft
+cannot work, the written text goes in once, with no "Kept as heard"
+notice. What the keyboard learns is kept per place, never per app.
 
-## Result so far
+## What changed
 
-In refusing and limited fields, the expected text is the start text. These fields take no insert, so the written text waits in Paste last.
+- The app list (`Delivery.draftHosts`, `trialDraftHosts`, `takesDrafts`)
+  and the Advanced switch (`SharedStore.triesMoreDraftHosts`) are gone.
+  Every prose field gets a draft, except a non-prose field, a selection, a
+  transcript with a line break, unreadable context, an input session where
+  a draft failed, and a place learned as failing.
+- After every write that ends a draft, a check (`DraftCheck`, a value type
+  driven by `DraftChecker`) finds out what the field really did and
+  repairs it: a refused insert is cleared and typed plain; a stray draft
+  beside the written text is moved past and deleted in checked batches;
+  anything else stops the check. Keys typed meanwhile are held and go in
+  after it.
+- Place memory (`DraftPlaces`, `SharedStore.draftPlaces`): a place is the
+  host's bundle ID and the field's trait signature. A place with a clean
+  swap on record never skips drafts; one that failed in two input sessions
+  before it ever worked skips them for 24 hours.
+- The app no longer waits for a draft the keyboard will not type: the
+  keyboard declines at once (`SharedStore.declinedDraftID`).
 
-| Host | Case | Expected | Field text | Result | Draft shown | Check | Caret |
-|---|---|---|---|---|---|---|---|
-| zoo:textView | empty | So this is what I wrote.  | So this is what I wrote. | pass | 1 | clean 131 ms | right |
-| zoo:textView | end | Hi there. So this is what I wrote.  | Hi there. So this is what I wrote. | pass | 1 | clean 127 ms | right |
-| zoo:textView | middle | Hi So this is what I wrote. there | Hi so this is what I wrote. there | pass | 1 | clean 136 ms | right |
-| zoo:textView | twice | Hi So this is what I wrote. And again.  | Hi so this is what I wrote. And again. | pass | 2 | clean 129 ms, clean 127 ms | right |
-| zoo:textView | key | Hi so this is what i said  | Hi so this is what i said | pass | 1 | clean 177 ms | right |
-| zoo:textView | long | Hi We should move the launch to Thursday.  | Hi we should move the launch to Thursday. | pass | 1 | clean 134 ms | right |
-| zoo:textView | emoji | Hi See you there 👋  | Hi See you there 👋 | pass | 1 | clean 121 ms | right |
-| zoo:textView | emoji-middle | Hi See you there 👋 there | Hi See you there 👋 there | pass | 1 | clean 121 ms | right |
-| zoo:textView | kept |  |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| zoo:textView | learned | Hi So this is what I wrote.  | Hi so this is what I wrote. | pass | 1 | clean 117 ms | right |
-| zoo:textView | dismiss | Hi so this is what i said  | Hi so this is what i said | text right; left marked | 0 |  | right |
-| zoo:textField | empty | So this is what I wrote.  | So this is what I wrote. | pass | 1 | clean 129 ms | right |
-| zoo:textField | end | Hi there. So this is what I wrote.  | Hi there. So this is what I wrote. | pass | 1 | clean 113 ms | right |
-| zoo:textField | middle | Hi So this is what I wrote. there | Hi so this is what I wrote. there | pass | 1 | clean 124 ms | right |
-| zoo:textField | twice | Hi So this is what I wrote. And again.  | Hi so this is what I wrote. And again. | pass | 2 | clean 127 ms, clean 120 ms | right |
-| zoo:textField | key | Hi so this is what i said  | Hi so this is what i said | pass | 1 | clean 154 ms | right |
-| zoo:textField | long | Hi We should move the launch to Thursday.  | Hi we should move the launch to Thursday. | pass | 1 | clean 130 ms | right |
-| zoo:textField | emoji | Hi See you there 👋  | Hi See you there 👋 | pass | 1 | clean 119 ms | right |
-| zoo:textField | emoji-middle | Hi See you there 👋 there | Hi See you there 👋 there | pass | 1 | clean 119 ms | right |
-| zoo:textField | kept |  |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| zoo:textField | learned | Hi So this is what I wrote.  | Hi so this is what I wrote. | pass | 1 | clean 124 ms | right |
-| zoo:textField | dismiss | Hi so this is what i said  | Hi so this is what i said | text right; left marked | 0 |  | right |
-| zoo:refusing | empty |  |  | pass | 1 | refused 87 ms | right |
-| zoo:refusing | end | Hi there.  | Hi there.  | pass | 1 | refused 90 ms | right |
-| zoo:refusing | middle | Hi there | Hi there | pass | 1 | refused 90 ms | right |
-| zoo:refusing | twice | Hi  | Hi  | pass | 1 | refused 88 ms | right |
-| zoo:refusing | key | Hi  | Hi  | pass | 1 | refused 94 ms | right |
-| zoo:refusing | long | Hi  | Hi  | pass | 1 | refused 88 ms | right |
-| zoo:refusing | emoji | Hi  | Hi  | pass | 1 | refused 89 ms | right |
-| zoo:refusing | emoji-middle | Hi there | Hi there | pass | 1 | refused 88 ms | right |
-| zoo:refusing | kept | Hi there |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| zoo:refusing | learned | Hi  | Hi  | pass | 0 | declined 3 ms | right |
-| zoo:refusing | dismiss | Hi  | Hi so this is what i said | text right; left marked | 0 |  | right |
-| zoo:limited | empty |  |  | pass | 1 | refused 89 ms | right |
-| zoo:limited | end | Hi there.  | Hi there.  | pass | 1 | refused 73 ms | right |
-| zoo:limited | middle | Hi there | Hi there | pass | 1 | refused 83 ms | right |
-| zoo:limited | twice | Hi  | Hi  | pass | 1 | refused 90 ms | right |
-| zoo:limited | key | Hi  | Hi  | pass | 1 | refused 90 ms | right |
-| zoo:limited | long | Hi  | Hi  | pass | 1 | refused 86 ms | right |
-| zoo:limited | emoji | Hi  | Hi  | pass | 1 | refused 87 ms | right |
-| zoo:limited | emoji-middle | Hi there | Hi there | pass | 1 | refused 94 ms | right |
-| zoo:limited | kept | Hi there |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| zoo:limited | learned | Hi  | Hi  | pass | 0 | declined 3 ms | right |
-| zoo:limited | dismiss | Hi  | Hi so this is what i said | text right; left marked | 0 |  | right |
-| safari:textarea | empty | So this is what I wrote.  | So this is what I wrote. | pass | 1 | clean 272 ms | right |
-| safari:textarea | end | Hi there. So this is what I wrote.  | Hi there. So this is what I wrote. | pass | 1 | clean 125 ms | right |
-| safari:textarea | middle | Hi So this is what I wrote. there | Hi so this is what I wrote. there | pass | 1 | clean 131 ms | right |
-| safari:textarea | twice | Hi So this is what I wrote. And again.  | Hi so this is what I wrote. And again. | pass | 2 | clean 130 ms, clean 117 ms | right |
-| safari:textarea | key | Hi so this is what i said  | Hi so this is what i said | pass | 1 | clean 121 ms | right |
-| safari:textarea | long | Hi We should move the launch to Thursday.  | Hi we should move the launch to Thursday. | pass | 1 | clean 127 ms | right |
-| safari:textarea | emoji | Hi See you there 👋  | Hi See you there 👋 | pass | 1 | clean 126 ms | right |
-| safari:textarea | emoji-middle | Hi See you there 👋 there | Hi See you there 👋 there | pass | 1 | clean 126 ms | right |
-| safari:textarea | kept |  |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| safari:textarea | learned | Hi So this is what I wrote.  | Hi so this is what I wrote. | pass | 1 | clean 131 ms | right |
-| safari:textarea | dismiss | Hi so this is what i said  | Hi so this is what i said | pass | 0 |  | right |
-| safari:controlled | empty | So this is what I wrote.  | So this is what I wrote. | pass | 1 | repaired 338 ms | right |
-| safari:controlled | end | Hi there. So this is what I wrote.  | Hi there. So this is what I wrote. | pass | 1 | repaired 296 ms | right |
-| safari:controlled | middle | Hi So this is what I wrote. there | Hi so this is what I wrote. there | pass | 1 | repaired 316 ms | right |
-| safari:controlled | twice | Hi So this is what I wrote. And again.  | Hi so this is what I wrote. And again. | pass | 1 | repaired 312 ms | right |
-| safari:controlled | key | Hi so this is what i said  | Hi so this is what i said | pass | 1 | repaired 300 ms | right |
-| safari:controlled | long | Hi We should move the launch to Thursday.  | Hi we should move the launch to Thursday.we should move the launch to  | FAIL (stray tail left; reading under recheck) | 1 | repaired 1508 ms | right |
-| safari:controlled | emoji | Hi See you there 👋  | Hi See you there 👋 | pass | 1 | repaired 307 ms | right |
-| safari:controlled | emoji-middle | Hi See you there 👋 there | Hi See you there 👋 there | pass | 1 | repaired 310 ms | right |
-| safari:controlled | kept |  |  | not run (followed dismiss; keyboard gone) |  |  |  |
-| safari:controlled | learned | | | not run yet | | | |
-| safari:controlled | dismiss | Hi so this is what i said  | Hi so this is what i said | text right; caret at 3 (before transcript) | 0 |  | displaced |
-| safari:uppercase | empty | | | not run yet | | | |
-| safari:uppercase | end | | | not run yet | | | |
-| safari:uppercase | middle | | | not run yet | | | |
-| safari:uppercase | twice | | | not run yet | | | |
-| safari:uppercase | key | | | not run yet | | | |
-| safari:uppercase | long | | | not run yet | | | |
-| safari:uppercase | emoji | | | not run yet | | | |
-| safari:uppercase | emoji-middle | | | not run yet | | | |
-| safari:uppercase | kept | | | not run yet | | | |
-| safari:uppercase | learned | | | not run yet | | | |
-| safari:uppercase | dismiss | | | not run yet | | | |
+## Decisions made during the run (2026-12-02)
 
-## Open items
+- **No verdict from quiet time.** The first version took the last push
+  after 50 ms without one as the answer. In a Safari field whose script
+  rewrites its value, a 600-character stray draft was then called clean
+  (the push showing it never came) or left with 499 characters after 100
+  Deletes (the host pushed back the keyboard's emptied copy, 0|0, and the
+  page's true state came 108 ms later, after the check had stopped). The
+  check now answers only from a push that shows the nudge's -1, or one
+  that shows what the keyboard's copy cannot; otherwise it ends
+  `unconfirmed`, never `clean`.
+- **The +1 is always sent.** A native text view's -1 from after an emoji
+  stops between the halves of its UTF-16 pair; the check read that as
+  "something else" and stopped with the cursor inside the emoji.
+- **A report cut at a word is a window.** Safari reports the text before
+  the cursor from a word's start after a move (39 characters).
+- **Judging.** Old Safari tabs answered the suite's report request with
+  their own value, and the page's per-event log can arrive out of order;
+  both looked like doublings. Each page open is its own instance now, and
+  a web field is judged by one report sent after the check ends. Expected
+  texts are fitted by the keyboard's own `SurroundingText` and compared
+  exactly.
+- **Place memory.** The first rule (skip after two failing sessions with
+  no clean swap in 30 days, for 7 days) turned every page field of a
+  browser off for a week after two bad sessions, and a skipped place could
+  never show a clean swap to end it. Changed to: a clean swap on record
+  keeps drafts on for good; with none, two failing sessions skip for a day.
+- **Kept as heard.** A draft kept in a field that then refused it showed
+  "Kept as heard" though nothing of it stayed. The notice and the History
+  mark now wait for the check, and such a field shows the refusal notice.
+- **Notice.** A repair that stops after its Deletes began says "Part of
+  what you said may still be in the field".
+- Accepted: the check's duration (keys are queued, not cut short);
+  dismissing the keyboard with the draft up leaves the transcript marked
+  until the next session, with the cursor before it in a script-rewritten
+  Safari field; a refusing field ends as it started, with the written text
+  in Paste last.
 
-- `safari:controlled`, long (600-character) draft: the check reported `repaired`, but the page's last logged value still holds 73 characters of the draft. Every reading wider than 100 characters is cut to Safari's window. The page logs through one `fetch` per input event, about 600 of them, so its last logged entry may be stale. That is under recheck with a forced page report. Until then this row counts as a doubling.
-- Dismiss while the draft is up: the text is right, but the field keeps the transcript marked until the next input session unmarks it (`settleLeftDraft`, unchanged from main). In `safari:controlled` the caret sat before the transcript.
-- `kept` has not run: in this run it came after the dismiss case, and the keyboard was gone. The case order is now fixed.
+## How it was verified
+
+iOS 27.0 Simulator, iPhone 17 Pro, a new device with no Apple ID, Debug
+build with the draft probe. The probe plays the app's part (draft, then
+written text) and the keyboard's own code types, swaps, checks and learns.
+Each row is judged by the field's real text: the zoo's accessibility value,
+or the page's own `value`. `scripts/draft-probe/everywhere.py` reruns it.
+
+Every row below ran on commit 9a2b5938 (keyboard and check code); the
+suite's judging of refusing fields was corrected afterwards in the script
+and the rows re-judged from their recorded field text. Expected texts are
+fitted by the keyboard's own `SurroundingText`; texts are in backticks
+with trailing spaces as `·`.
+
+### First tier
+
+| Host | Case | Expected | Field text | Result | Draft shown | Notice | Check (ms) | Caret |
+|---|---|---|---|---|---|---|---|---|
+| Messages compose | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 88 | right |
+| Messages compose | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | clean 87 | right |
+| Messages compose | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 81 | right |
+| Messages compose | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 75, clean 82 | right |
+| Messages compose | key | `Hi so this is what i saidk` | `Hi so this is what i saidk` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | clean 84 | right |
+| Messages compose | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 89 | right |
+| Messages compose | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 76 | right |
+| Messages compose | emoji-middle | `Hi See you there 👋 there` | `Hi See you there 👋 there` | pass | 1 |  | clean 68 | right |
+| Messages compose | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 40 | right |
+| Messages compose | learned | `Hi so this is what I wrote.` | `Hi so this is what I wrote.` | pass | 1 |  | clean 75 | right |
+| Messages compose | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | pass | 1 | Kept as heard. It's in History |  | not read |
+| safari:controlled | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | repaired 215 | right |
+| safari:controlled | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | repaired 190 | right |
+| safari:controlled | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | repaired 189 | right |
+| safari:controlled | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 1 |  | repaired 186, declined in 3 | right |
+| safari:controlled | key | `Hi so this is what i saidk` | `Hi so this is what i saidk` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | repaired 213 | right |
+| safari:controlled | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | repaired 1259 | right |
+| safari:controlled | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | repaired 271 | right |
+| safari:controlled | emoji-middle | `Hi See you there 👋 there` | `Hi See you there 👋 there` | pass | 1 |  | repaired 184 | right |
+| safari:controlled | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | repaired 73 | right |
+| safari:controlled | learned | `Hi so this is what I wrote.` | `Hi so this is what I wrote.` | pass | 0 |  | declined in 3 | right |
+| safari:controlled | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; cursor before the transcript (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| safari:textarea | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | unconfirmed 666 | right |
+| safari:textarea | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | clean 78 | right |
+| safari:textarea | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 77 | right |
+| safari:textarea | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 75, clean 70 | right |
+| safari:textarea | key | `Hi so this is what i saidk` | `Hi so this is what i saidk` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | unconfirmed 656 | right |
+| safari:textarea | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 85 | right |
+| safari:textarea | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 81 | right |
+| safari:textarea | emoji-middle | `Hi See you there 👋 there` | `Hi See you there 👋 there` | pass | 1 |  | clean 71 | right |
+| safari:textarea | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 41 | right |
+| safari:textarea | learned | `Hi so this is what I wrote.` | `Hi so this is what I wrote.` | pass | 1 |  | clean 78 | right |
+| safari:textarea | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | pass | 1 | Kept as heard. It's in History |  | right |
+| safari:uppercase | empty | `SO THIS IS WHAT I WROTE.` | `SO THIS IS WHAT I WROTE.` | pass | 1 |  | repaired 255 | right |
+| safari:uppercase | end | `HI THERE. SO THIS IS WHAT I WROTE.` | `HI THERE. SO THIS IS WHAT I WROTE.` | pass | 1 |  | repaired 183 | right |
+| safari:uppercase | middle | `HI SO THIS IS WHAT I WROTE. THERE` | `HI SO THIS IS WHAT I WROTE. THERE` | pass | 1 |  | repaired 182 | right |
+| safari:uppercase | twice | `HI SO THIS IS WHAT I WROTE. AND AGAIN.` | `HI SO THIS IS WHAT I WROTE. AND AGAIN.` | pass | 1 |  | repaired 194, declined in 5 | right |
+| safari:uppercase | key | `HI SO THIS IS WHAT I SAIDK` | `HI SO THIS IS WHAT I SAIDK` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | repaired 200 | right |
+| safari:uppercase | long | `HI WE SHOULD MOVE THE LAUNCH TO THURSDAY.` | `HI WE SHOULD MOVE THE LAUNCH TO THURSDAY.` | pass | 1 |  | repaired 1417 | right |
+| safari:uppercase | emoji | `HI SEE YOU THERE 👋` | `HI SEE YOU THERE 👋` | pass | 1 |  | repaired 210 | right |
+| safari:uppercase | emoji-middle | `HI SEE YOU THERE 👋 THERE` | `HI SEE YOU THERE 👋 THERE` | pass | 1 |  | repaired 188 | right |
+| safari:uppercase | kept | `HI SO THIS IS WHAT I SAID KTHERE` | `HI SO THIS IS WHAT I SAID KTHERE` | pass | 1 | Kept as heard. It's in History | repaired 74 | right |
+| safari:uppercase | learned | `HI SO THIS IS WHAT I WROTE.` | `HI SO THIS IS WHAT I WROTE.` | pass | 0 |  | declined in 2 | right |
+| safari:uppercase | dismiss | `HI SO THIS IS WHAT I SAID` | `HI SO THIS IS WHAT I SAID` | text right; cursor before the transcript (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| zoo:limited | empty | `` | `` | pass | 1 | This field didn't take it. Paste last has it | refused 322 | right |
+| zoo:limited | end | `Hi there.·` | `Hi there.·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
+| zoo:limited | middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 35 | right |
+| zoo:limited | twice | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 32, declined in 3 | right |
+| zoo:limited | key | `Hi k` | `Hi k` | pass | 1 | This field didn't take it. Paste last has it; This field didn't take it. Paste last has it | refused 74 | displaced |
+| zoo:limited | long | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 48 | right |
+| zoo:limited | emoji | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 41 | right |
+| zoo:limited | emoji-middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 40 | right |
+| zoo:limited | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 36 | displaced |
+| zoo:limited | learned | `Hi·` | `Hi·` | pass | 0 |  | declined in 4 | right |
+| zoo:limited | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| zoo:refusing | empty | `` | `` | pass | 1 | This field didn't take it. Paste last has it | refused 340 | right |
+| zoo:refusing | end | `Hi there.·` | `Hi there.·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
+| zoo:refusing | middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 38 | right |
+| zoo:refusing | twice | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 40, declined in 5 | right |
+| zoo:refusing | key | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it; This field didn't take it. Paste last has it | refused 81 | right |
+| zoo:refusing | long | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 27 | right |
+| zoo:refusing | emoji | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
+| zoo:refusing | emoji-middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 32 | right |
+| zoo:refusing | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 23 | displaced |
+| zoo:refusing | learned | `Hi·` | `Hi·` | pass | 0 |  | declined in 1 | right |
+| zoo:refusing | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| zoo:textField | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 82 | right |
+| zoo:textField | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | clean 71 | right |
+| zoo:textField | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 80 | right |
+| zoo:textField | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 81, clean 79 | right |
+| zoo:textField | key | `Hi so this is what i saidk` | `Hi so this is what i saidk` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | clean 88 | right |
+| zoo:textField | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 75 | right |
+| zoo:textField | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 71 | right |
+| zoo:textField | emoji-middle | `Hi See you there 👋 there` | `Hi See you there 👋 there` | pass | 1 |  | clean 77 | right |
+| zoo:textField | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 30 | right |
+| zoo:textField | learned | `Hi so this is what I wrote.` | `Hi so this is what I wrote.` | pass | 1 |  | clean 77 | right |
+| zoo:textField | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | right |
+| zoo:textView | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 87 | right |
+| zoo:textView | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | clean 75 | right |
+| zoo:textView | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 133 | right |
+| zoo:textView | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 90, clean 91 | right |
+| zoo:textView | key | `Hi so this is what i saidk` | `Hi so this is what i saidk` | pass | 1 | Kept as heard. It's in History; Kept as heard. Paste last has it written | clean 122 | right |
+| zoo:textView | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 107 | right |
+| zoo:textView | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 76 | right |
+| zoo:textView | emoji-middle | `Hi See you there 👋 there` | `Hi See you there 👋 there` | pass | 1 |  | clean 70 | right |
+| zoo:textView | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 39 | right |
+| zoo:textView | learned | `Hi so this is what I wrote.` | `Hi so this is what I wrote.` | pass | 1 |  | clean 79 | right |
+| zoo:textView | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | right |
+
+"Draft shown" counts drafts the keyboard marked. `refused`: the field took
+neither the swap nor the plain insert and is exactly as before the
+dictation; the written text is in Paste last. `zoo:limited` takes 12
+UTF-16 units, so the key in the `key` case goes in. Dismiss rows keep the
+transcript marked until the next session (accepted, as on main).
+
+### Place memory
+
+| Order and step | Field text | Result | Draft shown | Check or decline (ms) |
+|---|---|---|---|---|
+| failures first, 1: session 1 fails and repairs | `Hi so this is what I wrote.` | pass | 1 | repaired 232 |
+| failures first, 2: session 2 gets a draft and fails again | `Hi so this is what I wrote.` | pass | 1 | repaired 260 |
+| failures first, 3: session 3 gets no draft | `Hi so this is what I wrote.` | pass | 0 | declined in 4 |
+| failures first, 4: the plain textarea, same place, gets no draft | `Hi so this is what I wrote.` | pass | 0 | declined in 2 |
+| failures first, 5: session 5 gets no draft | `Hi so this is what I wrote.` | pass | 0 | declined in 2 |
+| clean first, 1: a clean swap in the plain textarea | `Hi so this is what I wrote.` | pass | 1 | clean 87 |
+| clean first, 2: session 2 fails and repairs | `Hi so this is what I wrote.` | pass | 1 | repaired 217 |
+| clean first, 3: session 3 gets a draft and fails again | `Hi so this is what I wrote.` | pass | 1 | repaired 223 |
+| clean first, 4: session 4 still gets a draft | `Hi so this is what I wrote.` | pass | 1 | repaired 221 |
+
+### Timing
+
+From each nudge move to the host's report that shows it (ms):
+
+| Host | -1 → report | +1 → report | Check |
+|---|---|---|---|
+| Messages compose | 5–23, median 16 | 5–14 | clean 40–89 |
+| zoo text view | 7–69, median 13 | 4–14 | clean 39–133 |
+| zoo text field | 6–14 | 6–10 | clean 30–88 |
+| Safari textarea | 10–20 | 7–37 | clean 41–87; unconfirmed 656–666 (2 rows) |
+| Safari, script-rewritten | 11–88 (long drafts up to 241 in earlier runs) | 9–19 | repaired 73–271; 600 characters 1069–1887 |
+| Safari, upper-casing | 13–115 | 11–20 | repaired 74–255; 600 characters 1417 |
+| zoo refusing, limited | 5–12 | 5–13 | refused 27–81 (first after launch 322–340) |
+
+The host's push after a refused insert came 5 to 14 ms after the insert
+(16 rows). The long-draft row in the script-rewritten Safari field ran 10
+times with the page's per-event log on and 3 times with it off: all 13
+exact. About 120 checks took their answer from a report that showed the
+nudge's -1; in every one the field's real text matched the verdict.
+
+Two `unconfirmed` rows (Safari textarea, `empty` and `key`): Safari sent
+no report for the -1 until after the +1; the field was exact and the
+check learned nothing.
