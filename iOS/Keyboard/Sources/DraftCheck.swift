@@ -453,30 +453,25 @@ struct DraftCheck {
     }
 
     /// Whether the host's text before the cursor is `expected`'s end, case
-    /// aside. A report this long, or one that starts a sentence, may be cut
-    /// from a longer text, and the expected text may itself be such a window.
+    /// aside. A report this long, or one cut at a word's start, may be a
+    /// window of a longer text: a native text view reports from the current
+    /// sentence's start, and Safari, after a move, from a word's start
+    /// (`"IS WHAT I WROTE. SO THIS IS WHAT I SAID"`, Simulator, 2026-12-02).
+    /// The expected text may itself be such a window.
     static func endsLike(_ reported: String, _ expected: String) -> Bool {
         let reported = reported.lowercased(), expected = expected.lowercased()
         return reported == expected
-            || (expected.hasSuffix(reported) && (reported.count >= window || startsSentence(expected.dropLast(reported.count))))
+            || (expected.hasSuffix(reported)
+                && (reported.count >= window || (!reported.isEmpty && expected.dropLast(reported.count).last?.isWhitespace == true)))
             || (expected.count >= window && reported.hasSuffix(expected))
-    }
-
-    /// Whether text after `head` starts a sentence or a line. A native
-    /// text view reports the text before the cursor from the current
-    /// sentence's start only (Simulator, 2026-12-01).
-    private static func startsSentence(_ head: Substring) -> Bool {
-        guard let last = head.last else { return false }
-        if last.isNewline { return true }
-        guard last.isWhitespace, let mark = head.last(where: { !$0.isWhitespace }) else { return false }
-        return ".!?".contains(mark)
     }
 
     /// The same for the text after the cursor.
     static func startsLike(_ reported: String, _ expected: String) -> Bool {
         let reported = reported.lowercased(), expected = expected.lowercased()
         return reported == expected
-            || (reported.count >= window && expected.hasPrefix(reported))
+            || (expected.hasPrefix(reported)
+                && (reported.count >= window || (!reported.isEmpty && expected.dropFirst(reported.count).first?.isWhitespace == true)))
             || (expected.count >= window && reported.hasPrefix(expected))
     }
 }

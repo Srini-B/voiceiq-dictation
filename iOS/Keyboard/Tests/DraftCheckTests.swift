@@ -146,6 +146,17 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(middle.string, "Hi XYZ there")
     }
 
+    /// Safari reports the text before the cursor from a word's start after
+    /// a move: such a window still shows where the stray draft is.
+    func testAStrayDraftIsFoundThroughAWindowCutAtAWord() throws {
+        let field = rewrittenField("Hi")
+        field.upperCases = true
+        field.wordWindow = 30
+        field.hostDid { $0.insertAfterCursor(" there") }
+        XCTAssertEqual(try dictate("so this is what i said", written: "So this is what I wrote.", into: field), .repaired)
+        XCTAssertEqual(field.string, "HI SO THIS IS WHAT I WROTE. THERE")
+    }
+
     /// A field that upper-cases its text shows the stray draft upper-cased.
     func testAStrayDraftIsFoundInAnUpperCasingField() throws {
         let field = rewrittenField("Hi")

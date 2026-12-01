@@ -115,6 +115,9 @@ final class HostField: NSObject, UITextDocumentProxy {
     var refusesInsertsOverMarkedText = false
     /// How many characters around the cursor the host reports (Safari 100).
     var window: Int?
+    /// Safari after a move: the text before the cursor cut to this many
+    /// characters, from the start of a word.
+    var wordWindow: Int?
     /// A native text view: the text before the cursor from the start of
     /// the current sentence only.
     var reportsSentence = false
@@ -287,6 +290,10 @@ final class HostField: NSObject, UITextDocumentProxy {
 
     private func context(of text: Text) -> DraftCheck.Reading {
         var before = window.map { String(text.before.suffix($0)) } ?? text.before
+        if let wordWindow, before.count > wordWindow {
+            let cut = before.suffix(wordWindow)
+            before = String(cut.drop { !$0.isWhitespace }.drop { $0.isWhitespace })
+        }
         if reportsSentence, let end = before.dropLast().lastIndex(where: { ".!?".contains($0) }) {
             before = String(before[before.index(after: end)...].drop { $0.isWhitespace })
         }
