@@ -30,7 +30,12 @@ def main():
     host = Host(spec)
     device = probe.udid()
     sh("xcrun", "simctl", "privacy", device, "grant", "microphone", "io.blue.voiceiq.ios")
-    env = dict(os.environ, SIMCTL_CHILD_VOICEIQ_SIMULATED_TRANSCRIPT=f"{HEARD}|{WRITTEN}|900")
+    # The Simulator has no microphone: the app records this file instead.
+    mic = os.path.join(probe.STATE_DIR, "mic.wav")
+    if not os.path.exists(mic):
+        sh("say", "-o", mic, "--data-format=LEI16@16000", HEARD)
+    env = dict(os.environ, SIMCTL_CHILD_VOICEIQ_SIMULATED_MIC=mic,
+               SIMCTL_CHILD_VOICEIQ_SIMULATED_TRANSCRIPT=f"{HEARD}|{WRITTEN}|900")
     subprocess.run(["xcrun", "simctl", "launch", "--terminate-running-process", device,
                     "io.blue.voiceiq.ios"], env=env, check=True)
     time.sleep(4)
