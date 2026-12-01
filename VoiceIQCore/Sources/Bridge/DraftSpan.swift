@@ -19,6 +19,25 @@ public struct DraftSpan: Equatable, Sendable {
         replacing(in: value, with: "") != nil
     }
 
+    /// The draft's text as `value` holds it at its location. A field may
+    /// read a pasted space back as a no-break space (Gmail in Chrome does),
+    /// so a space and U+00A0 match each other; every other unit must be the
+    /// same. Nil when the draft is not there.
+    public func held(in value: String) -> String? {
+        let units = Array(value.utf16)
+        guard location >= 0, end <= units.count else { return nil }
+        let found = units[location..<end]
+        guard Self.matches(found, text.utf16) else { return nil }
+        return String(decoding: found, as: UTF16.self)
+    }
+
+    /// Whether two texts are the same but for a space read back as U+00A0.
+    public static func matches<A: Collection, B: Collection>(_ a: A, _ b: B) -> Bool
+        where A.Element == UTF16.CodeUnit, B.Element == UTF16.CodeUnit {
+        func isSpace(_ unit: UTF16.CodeUnit) -> Bool { unit == 0x20 || unit == 0xA0 }
+        return a.count == b.count && zip(a, b).allSatisfy { $0 == $1 || (isSpace($0) && isSpace($1)) }
+    }
+
     /// `value` with the draft replaced by `replacement`. Nil when the draft
     /// does not fit `value` at its location.
     public func replacing(in value: String, with replacement: String) -> String? {
@@ -117,18 +136,27 @@ public struct DraftLedger: Equatable, Sendable {
 
     /// This dictation put `text` in at `location`, over `selected` units,
     /// and the field now reads `new`. The draft is recorded only when that
-    /// is exactly the change; otherwise the change is read as someone else's
-    /// and nil is returned.
+    /// is exactly the change, as the field holds it (`DraftSpan.held`);
+    /// otherwise the change is read as someone else's and nil is returned.
+    /// An empty Gmail body reads as a lone line break that the first insert
+    /// replaces (seen on the Mac; Chromium on Linux does it on any empty
+    /// line): a draft that took an empty line's line break counts.
     public mutating func add(_ id: UUID, text: String, at location: Int, over selected: Int,
                              landedIn new: String) -> DraftSpan? {
-        guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + selected,
-              DraftSpan(location: location, text: Self.slice(value, location, selected)).replacing(in: value, with: text) == new
+        let units = Array(value.utf16)
+        let onEmptyLine = selected == 0 && location >= 0 && location < units.count && units[location] == 0x0A
+            && (location == 0 || units[location - 1] == 0x0A)
+            && new.utf16.count == units.count - 1 + text.utf16.count
+        let over = onEmptyLine ? 1 : selected
+        guard !text.isEmpty, location >= 0, selected >= 0, value.utf16.count >= location + over,
+              let landed = DraftSpan(location: location, text: text).held(in: new),
+              DraftSpan(location: location, text: Self.slice(value, location, over)).replacing(in: value, with: landed) == new
         else {
             observe(new)
             return nil
         }
-        apply(FieldEdit(location: location, removed: selected, inserted: text), giving: new)
-        let added = DraftSpan(location: location, text: text)
+        apply(FieldEdit(location: location, removed: over, inserted: landed), giving: new)
+        let added = DraftSpan(location: location, text: landed)
         drafts[id] = added
         return added
     }

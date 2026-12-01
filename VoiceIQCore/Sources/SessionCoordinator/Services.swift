@@ -124,6 +124,9 @@ public struct DictationContext: Equatable, Sendable {
     public var focusedField: FocusedFieldCapture?
     /// The screen's text, one entry per capture, when screen context is on.
     public var screenText: [String]
+    /// The dictation's id, which names its History row. Set by
+    /// `DictationCoordinator`; nil in a context built anywhere else.
+    public var sessionID: UUID?
     /// When the key ended the recording. Press Return after paste skips the
     /// Return when Esc came after it.
     public var recordingEndedAt: Date?
@@ -167,6 +170,14 @@ public protocol TextDraft: AnyObject {
     /// Swaps the draft for the written text. False when the draft was
     /// edited, is gone, or can't be told apart; it then stays.
     func replace(with text: String) async -> Bool
+    /// Why the draft stayed, in a few words for History, after a `replace`
+    /// that returned false or a `show` that returned `.lost`. Nil when the
+    /// draft doesn't say.
+    var keptReason: String? { get }
+    /// False when the field no longer holds the transcript as heard after
+    /// all (a swap that changed it otherwise, a draft never seen): History
+    /// then doesn't say the transcript is there.
+    var keptDraftInField: Bool { get }
     /// Ends the draft: the spinner and the marks go, the text stays.
     /// `replace(with: "")` first takes it out instead.
     func end()
@@ -175,6 +186,10 @@ public protocol TextDraft: AnyObject {
     func stopShowing()
 }
 
+public extension TextDraft {
+    var keptReason: String? { nil }
+    var keptDraftInField: Bool { true }
+}
 
 public enum DraftShown: Equatable, Sendable {
     /// In the field, and found again for the replace.

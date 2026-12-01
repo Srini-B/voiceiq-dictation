@@ -321,6 +321,11 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertNil(snapshot.draft)
         XCTAssertNil(snapshot.delivery?.replacesDraft)
         XCTAssertNil(snapshot.writingDrafts)
+        // A kept-draft report from an older keyboard claims the draft stayed.
+        let report = try JSONDecoder().decode(KeptDraftReport.self, from: Data("""
+            {"draftID":"6F9619FF-8B86-D011-B42D-00C04FC964FF","reason":"no written text came","at":1000000}
+            """.utf8))
+        XCTAssertTrue(report.isDraftInField)
     }
 
     // MARK: - Drafts
