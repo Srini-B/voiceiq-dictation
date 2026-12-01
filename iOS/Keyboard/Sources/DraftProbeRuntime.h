@@ -39,6 +39,11 @@ BOOL VIQProbeHook(Class cls, NSString *selector, void (^handler)(NSString *argum
 /// on `cls` through `handler`, with the call's argument, before the original.
 void VIQProbeHookWrites(Class cls, void (^handler)(NSString *call, NSString *argument));
 
+/// The last `_UIInputViewControllerState` the host pushed.
+id _Nullable VIQProbeLastState(void);
+/// Every ivar under `object` to `depth` levels, as key path to value.
+NSDictionary<NSString *, NSString *> *VIQProbeFlatten(id _Nullable object, NSInteger depth, NSString *prefix);
+
 NS_ASSUME_NONNULL_END
 
 #endif

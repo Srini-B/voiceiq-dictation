@@ -190,7 +190,7 @@ class Host:
                "-field", self.field, "-text", text, "-cursor", str(cursor))
         else:
             server()
-            url = (f"http://127.0.0.1:{PORT}/fields.html?field={self.field}&text={quote(text)}"
+            url = (f"http://{os.environ.get('DRAFT_PROBE_ORIGIN', '127.0.0.1')}:{PORT}/fields.html?field={self.field}&text={quote(text)}"
                    f"&cursor={cursor}&r={int(time.time())}")
             if self.kind == "zooweb":
                 sh("xcrun", "simctl", "launch", "--terminate-running-process", device, ZOO_ID,

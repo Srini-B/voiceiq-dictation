@@ -106,7 +106,9 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
         view.backgroundColor = .systemBackground
         let field = makeField()
         field.translatesAutoresizingMaskIntoConstraints = false
-        field.accessibilityIdentifier = "zoo-field"
+        field.accessibilityIdentifier = "zoo-field-\(fieldKind)"
+        field.accessibilityLabel = "Label \(fieldKind)"
+        (field as? UITextField)?.placeholder = "Placeholder \(fieldKind)"
         view.addSubview(field)
         let isLarge = field is UITextView || field is WKWebView
         NSLayoutConstraint.activate([
@@ -128,8 +130,8 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
 
     private func makeField() -> UIView {
         switch fieldKind {
-        case "textView", "reformatting":
-            let view = fieldKind == "textView" ? UITextView() : ReformattingView()
+        case "textView", "textView2", "reformatting":
+            let view = fieldKind == "reformatting" ? ReformattingView() : UITextView()
             view.font = .systemFont(ofSize: 18)
             view.layer.borderWidth = 1
             view.text = initialText
@@ -220,6 +222,10 @@ final class ZooController: UIViewController, WKScriptMessageHandler {
             if !input.isFirstResponder { input.becomeFirstResponder() }
             caret(action["cursor"] as? Int ?? (text as NSString).length)
         case "caretStart": caret(0)
+        case "refocus":
+            // Focus leaves the field, then comes back, without a relaunch.
+            input.resignFirstResponder()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { input.becomeFirstResponder() }
         case "clear": setText("")
         case "append": setText(current + (action["text"] as? String ?? ""))
         default: break

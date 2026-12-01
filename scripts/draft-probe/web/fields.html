@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Draft probe fields</title>
+<script>document.title = "Draft probe " + (new URLSearchParams(location.search).get("field") || "textarea") + " " + location.host;</script>
 <style>
   body { font: 18px -apple-system, sans-serif; margin: 12px; }
   .field { display: block; width: 95%; min-height: 6em; font-size: 20px; border: 1px solid #888; margin-bottom: 8px; }
@@ -18,11 +19,11 @@
   selection whenever they change, to the probe server (POST /log) and, in
   the field zoo's WKWebView, to window.webkit.messageHandlers.zoo.
 -->
-<textarea id="textarea" class="field" hidden></textarea>
-<input id="input" class="field" type="text" hidden>
-<div id="contenteditable" class="field" contenteditable="true" hidden></div>
-<textarea id="controlled" class="field" hidden></textarea>
-<input id="uppercase" class="field" type="text" hidden>
+<textarea id="textarea" name="name-textarea" placeholder="Placeholder textarea" class="field" hidden></textarea>
+<input id="input" name="name-input" placeholder="Placeholder input" class="field" type="text" hidden>
+<div id="contenteditable" name="name-contenteditable" placeholder="Placeholder contenteditable" class="field" contenteditable="true" hidden></div>
+<textarea id="controlled" name="name-controlled" placeholder="Placeholder controlled" class="field" hidden></textarea>
+<input id="uppercase" name="name-uppercase" placeholder="Placeholder uppercase" class="field" type="text" hidden>
 <div id="quill" class="field" hidden></div>
 <script src="vendor/quill.js"></script>
 <script>
@@ -150,6 +151,7 @@ async function pollActions() {
       if (action.do === 'rewrite') setText(currentText());
       if (action.do === 'reset') { setText(action.text); editable.focus(); caret(action.cursor ?? action.text.length); }
       if (action.do === 'caretStart') caret(0);
+      if (action.do === 'refocus') editable.blur();
       if (action.do === 'clear') setText('');
       if (action.do === 'append') setText(currentText() + action.text);
       send({ event: 'act', do: action.do });

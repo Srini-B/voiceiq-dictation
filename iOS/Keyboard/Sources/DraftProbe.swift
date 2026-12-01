@@ -230,6 +230,28 @@ final class DraftProbe {
             entry["class"] = NSClassFromString(op.text ?? "").map { VIQProbeDescribeClass($0) } ?? "<no such class>"
         case "dumpProtocol":
             entry["class"] = VIQProbeDescribeProtocol(op.text ?? "")
+        case "place":
+            // Everything that might name the field or page, flattened.
+            var flat: [String: String] = [:]
+            let keys = ["autocapitalizationType", "autocorrectionType", "spellCheckingType", "smartQuotesType",
+                        "smartDashesType", "smartInsertDeleteType", "keyboardType", "keyboardAppearance",
+                        "returnKeyType", "enablesReturnKeyAutomatically", "secureTextEntry", "textContentType",
+                        "passwordRules", "inlinePredictionType", "mathExpressionCompletionType",
+                        "writingToolsBehavior", "allowedWritingToolsResultOptions", "conversationContext",
+                        "documentInputMode", "hasText", "selectedText"]
+            for key in keys {
+                flat["public.\(key)"] = VIQProbeValueForKeyPath(proxy as AnyObject, key).map { String(describing: $0) } ?? "nil"
+            }
+            if let controller {
+                for key in ["primaryLanguage", "hasFullAccess", "needsInputModeSwitchKey", "hasDictationKey",
+                            "textInputMode.primaryLanguage", "_hostBundleID", "_hostPID", "_hostApplicationBundleIdentifier"] {
+                    flat["controllerKVC.\(key)"] = VIQProbeValueForKeyPath(controller, key).map { String(describing: $0) } ?? "nil"
+                }
+                flat.merge(VIQProbeFlatten(controller, op.n ?? 3, "controller")) { a, _ in a }
+            }
+            flat.merge(VIQProbeFlatten(proxy as AnyObject, 7, "proxy")) { a, _ in a }
+            flat.merge(VIQProbeFlatten(VIQProbeLastState(), 7, "lastPushedState")) { a, _ in a }
+            entry["flat"] = flat
         case "dumpIvars":
             entry["ivars"] = VIQProbeDescribeIvars(proxy as AnyObject, op.n ?? 1)
         case "perform":

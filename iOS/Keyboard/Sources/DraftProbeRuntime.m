@@ -3,6 +3,7 @@
 #if DEBUG && TARGET_OS_SIMULATOR
 
 #import <objc/runtime.h>
+#import <UIKit/UIKit.h>
 
 static NSString *VIQScalar(const char *type, const void *bytes) {
     switch (type[0]) {
@@ -20,6 +21,7 @@ static NSString *VIQScalar(const char *type, const void *bytes) {
         case 'f': return [NSString stringWithFormat:@"%g", *(const float *)bytes];
         default: break;
     }
+    if (type[0] == '(') return [NSString stringWithFormat:@"0x%llx", *(const unsigned long long *)bytes];
     if (strncmp(type, "{_NSRange=", 10) == 0) return NSStringFromRange(*(const NSRange *)bytes);
     return [NSString stringWithFormat:@"<%s>", type];
 }
@@ -41,6 +43,68 @@ static NSDictionary *VIQStateFields(id state) {
     return fields;
 }
 
+static id VIQLastState;
+
+id VIQProbeLastState(void) { return VIQLastState; }
+
+static BOOL VIQIsLeaf(id value) {
+    for (Class c in @[[NSString class], [NSNumber class], [NSUUID class], [NSURL class], [NSDate class],
+                      [NSData class], [NSAttributedString class], [NSLocale class]])
+        if ([value isKindOfClass:c]) return YES;
+    return NO;
+}
+
+static void VIQFlatten(id object, NSInteger depth, NSString *path, NSMutableDictionary *out, NSMutableSet *seen) {
+    if (!object) { out[path] = @"nil"; return; }
+    NSString *cls = NSStringFromClass(object_getClass(object));
+    if (VIQIsLeaf(object)) { out[path] = [NSString stringWithFormat:@"%@", object]; return; }
+    NSValue *key = [NSValue valueWithPointer:(__bridge void *)object];
+    if ([seen containsObject:key] || depth < 0) { out[path] = [NSString stringWithFormat:@"<%@>", cls]; return; }
+    [seen addObject:key];
+    if ([object isKindOfClass:[UIView class]] || ([object isKindOfClass:[UIViewController class]] && [path containsString:@"."])
+        || [object isKindOfClass:[UIImage class]] || [object isKindOfClass:[UIColor class]] || [object isKindOfClass:[UIFont class]]) {
+        out[path] = [NSString stringWithFormat:@"<%@>", cls];
+        if (![object isKindOfClass:[UIView class]]) return;
+        return;
+    }
+    if ([object isKindOfClass:[NSArray class]] || [object isKindOfClass:[NSSet class]] || [object isKindOfClass:[NSOrderedSet class]]) {
+        NSArray *items = [object isKindOfClass:[NSArray class]] ? object : [object allObjects];
+        out[[path stringByAppendingString:@".@count"]] = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
+        for (NSUInteger i = 0; i < MIN(items.count, 24); i++)
+            VIQFlatten(items[i], depth - 1, [NSString stringWithFormat:@"%@[%lu]", path, (unsigned long)i], out, seen);
+        return;
+    }
+    if ([object isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = object;
+        out[[path stringByAppendingString:@".@count"]] = [NSString stringWithFormat:@"%lu", (unsigned long)dict.count];
+        for (id k in dict) VIQFlatten(dict[k], depth - 1, [NSString stringWithFormat:@"%@{%@}", path, k], out, seen);
+        return;
+    }
+    out[[path stringByAppendingString:@".@class"]] = cls;
+    for (Class c = object_getClass(object); c && c != [NSObject class]; c = class_getSuperclass(c)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(c, &count);
+        for (unsigned int i = 0; i < count; i++) {
+            const char *type = ivar_getTypeEncoding(ivars[i]);
+            NSString *sub = [NSString stringWithFormat:@"%@.%s", path, ivar_getName(ivars[i])];
+            if (type[0] == '@') {
+                VIQFlatten(object_getIvar(object, ivars[i]), depth - 1, sub, out, seen);
+            } else {
+                const void *bytes = (const char *)(__bridge void *)object + ivar_getOffset(ivars[i]);
+                out[sub] = VIQScalar(type, bytes);
+            }
+        }
+        free(ivars);
+    }
+}
+
+NSDictionary *VIQProbeFlatten(id object, NSInteger depth, NSString *prefix) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    @try { VIQFlatten(object, depth, prefix, out, [NSMutableSet set]); }
+    @catch (NSException *exception) { out[prefix] = [NSString stringWithFormat:@"<exception %@>", exception.reason]; }
+    return out;
+}
+
 BOOL VIQProbeHook(Class cls, NSString *selectorName, void (^handler)(NSString *argument, NSDictionary *fields)) {
     SEL selector = NSSelectorFromString(selectorName);
     Method method = class_getInstanceMethod(cls, selector);
@@ -48,6 +112,7 @@ BOOL VIQProbeHook(Class cls, NSString *selectorName, void (^handler)(NSString *a
     typedef void (*Original)(id, SEL, id);
     Original original = (Original)method_getImplementation(method);
     IMP replacement = imp_implementationWithBlock(^(id receiver, id argument) {
+        VIQLastState = argument;
         handler([argument description] ?: @"nil", VIQStateFields(argument));
         original(receiver, selector, argument);
     });
