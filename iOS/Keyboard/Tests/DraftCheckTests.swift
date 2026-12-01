@@ -169,6 +169,24 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(middle.string, "Hi XYZ there")
     }
 
+    /// A page that moved the cursor by script without telling the keyboard
+    /// (an in-app web view, Simulator, 2026-12-02): the keyboard's copy put
+    /// the cursor at the end, the field had it mid-text. The stray draft
+    /// right after the written text is still taken out, once.
+    func testAStrayDraftIsTakenOutWhenTheKeyboardsCopyWasStale() throws {
+        let field = rewrittenField("Hi ")
+        field.hostDid { $0.insertAfterCursor("there") }
+        let draft = try XCTUnwrap(KeyboardDraft.type("abc", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "XYZ", in: field, fit: fit) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let stale = DraftCheck(before: "Hi there", after: "", typed: typed, draft: draft.text, ending: .insert)
+        XCTAssertEqual(run(stale, in: field), .repaired)
+        XCTAssertEqual(field.string, "Hi XYZthere")
+    }
+
     /// Safari reports the text before the cursor from a word's start after
     /// a move: such a window still shows where the stray draft is.
     func testAStrayDraftIsFoundThroughAWindowCutAtAWord() throws {

@@ -105,8 +105,8 @@ struct DraftCheck {
     /// A report this long may be a window cut from a longer text.
     static let window = 64
 
-    private let before: String
-    private let after: String
+    private var before: String
+    private var after: String
     /// What the ending write leaves before the cursor, after `before`.
     private let typed: String
     /// The marked text the write ended.
@@ -208,6 +208,14 @@ struct DraftCheck {
         if (reading.before == copy.before && reading.after == copy.after) || (states.isEmpty && empty) || late {
             return .listen
         }
+        if states.isEmpty, let found = aroundInField(reading, for: purpose) {
+            // The copy the write was fitted to was stale (a page that moved
+            // the cursor by script): the field shows what the write left all
+            // the same. Read the text around it from the field, once.
+            (before, after) = found
+            rebased = true
+            return heard(reading, for: purpose)
+        }
         guard !states.isEmpty else { return stop("the field holds something else") }
         guard !states.isSubset(of: matching(copy, for: purpose)) else { return .listen }
         if afterPlus { return settled(reading, for: purpose) }
@@ -308,6 +316,33 @@ struct DraftCheck {
 
     /// Scalars of the stray draft still in the field.
     private var strayLeft = 0
+    /// Whether `before` and `after` were read from the field instead.
+    private var rebased = false
+
+    /// The text around what the write left, read from the field instead of
+    /// the copy, where `reading` (also with the cursor one character back)
+    /// shows one of the swap's states with other text around it: the stray
+    /// draft right after the written text, a kept draft right after the
+    /// cursor, or the written text right before it. Only once.
+    private func aroundInField(_ reading: Reading, for purpose: Purpose) -> (String, String)? {
+        guard !rebased, purpose == .swap, !typed.isEmpty else { return nil }
+        let shapes: [(String, String)] = ending == .insert
+            ? [(typed, draft), (typed, "")]
+            : [("", typed), (typed, "")]
+        var shifted = [reading]
+        if let first = reading.after.first {
+            shifted.append(Reading(before: reading.before + String(first), after: String(reading.after.dropFirst())))
+        }
+        for (ends, starts) in shapes where !(ends + starts).isEmpty {
+            for candidate in shifted {
+                let before = candidate.before, after = candidate.after
+                guard before.lowercased().hasSuffix(ends.lowercased()),
+                      after.lowercased().hasPrefix(starts.lowercased()) else { continue }
+                return (String(before.dropLast(ends.count)), String(after.dropFirst(starts.count)))
+            }
+        }
+        return nil
+    }
 
     private mutating func settled(_ reading: Reading, for purpose: Purpose) -> Step {
         switch purpose {
