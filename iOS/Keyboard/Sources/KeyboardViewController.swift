@@ -149,7 +149,8 @@ final class KeyboardViewController: UIInputViewController {
         editor.textChanged()
         #if DEBUG && targetEnvironment(simulator)
         DraftProbe.shared.attach(self, key: { [weak typing] in typing?.insertText($0) },
-                                 backspace: { [weak typing] in typing?.deleteBackward() })
+                                 backspace: { [weak typing] in typing?.deleteBackward() },
+                                 mic: { [weak model] in model?.micTapped() })
         #endif
     }
 

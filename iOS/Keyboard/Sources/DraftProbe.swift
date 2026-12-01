@@ -27,6 +27,8 @@ import VoiceIQBridge
 ///   the written text as a delivery that replaces it. The keyboard's own
 ///   draft code then types and swaps it.
 /// - `idle`: the app's dictations are over (no draft, nothing writing).
+/// - `mic`: the keyboard's microphone key, which starts or stops a real
+///   dictation in the app (Start, Stop).
 /// - `pReset` forgets the dictation names. `dismiss`: the keyboard's dismiss
 ///   key. `checkTiming n`: how long the check's nudge waits for a report of
 ///   each move, in ms (`DraftCheck.Timing.move`). `forgetPlaces`: empties `SharedStore.draftPlaces`.
@@ -40,6 +42,7 @@ final class DraftProbe {
     private weak var controller: UIInputViewController?
     private var key: ((String) -> Void)?
     private var backspace: (() -> Void)?
+    private var mic: (() -> Void)?
     private var timer: Timer?
     private var heartbeat: Timer?
     private var running: String?
@@ -56,10 +59,12 @@ final class DraftProbe {
         .containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupID)?
         .appendingPathComponent("probe", isDirectory: true)
 
-    func attach(_ controller: UIInputViewController, key: @escaping (String) -> Void, backspace: @escaping () -> Void) {
+    func attach(_ controller: UIInputViewController, key: @escaping (String) -> Void, backspace: @escaping () -> Void,
+                mic: @escaping () -> Void) {
         self.controller = controller
         self.key = key
         self.backspace = backspace
+        self.mic = mic
         guard let folder else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         hookStateUpdates(controller)
@@ -193,6 +198,7 @@ final class DraftProbe {
         case "key": key?(op.text ?? "")
         case "backspace": for _ in 0..<(op.n ?? 1) { backspace?() }
         case "dismiss": controller?.dismissKeyboard()
+        case "mic": mic?()
         case "pReset":
             // Dictation names live until the next run, across commands.
             ids = [:]
