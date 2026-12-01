@@ -150,4 +150,4 @@ The release owner set this rule the day before: one blind sitting with 6 fresh n
 | brainstorm type | 1 | 2 |
 | duplicated facts | 2 | 1 |
 
-Non-task action is worse by two runs ("Give another PowerPoint presentation" in main run 2, whose first draft had only that action, so the retry never fired; "Buy one of the remote controls" in main run 4), so main fails. As decided in advance, `MeetingNotesPrompt.swift` and its test file are restored to v0.8.0's, which passes the relative gate by definition. The structural fix (check every draft's action list, not only an empty one) is 0.10.0 work.
+Non-task action is worse by two runs ("Give another PowerPoint presentation" in main run 2, whose first draft had only that action, so the retry never fired; "Buy one of the remote controls" in main run 4), so main fails. As decided in advance, `MeetingNotesPrompt.swift`, its test file and the planning type's Risks description are restored to v0.8.0's, which passes the relative gate by definition. The structural fix (check every draft's action list, not only an empty one) is 0.10.0 work.
