@@ -51,10 +51,6 @@ CASES = {
     # Mid-text: a nudge whose -1 a native field ignores after an emoji would
     # leave the cursor one ahead.
     "emoji-middle": ("Hi there", 3, dictation("d1", EMOJI_RAW, EMOJI_WRITTEN), [EMOJI_WRITTEN]),
-    # The keyboard is gone after the dismiss, so the probe sends nothing
-    # more; the written text would go to Paste last.
-    "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=1500)],
-                [RAW]),
     # The written text never comes: the draft stays as heard (`unmarkText`
     # and the check's nudge right after it), then a key goes in after it.
     # Judged with whitespace removed, since the key joins the fitted gap.
@@ -63,6 +59,10 @@ CASES = {
     # A dictation in a third input session, after one in each of two
     # earlier sessions (`run_learned`): where both failed, no draft.
     "learned": ("Hi ", 3, dictation("d3", RAW, WRITTEN), [WRITTEN]),
+    # The keyboard is gone after the dismiss, so the probe sends nothing
+    # more; the written text would go to Paste last.
+    "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=1500)],
+                [RAW]),
 }
 
 
