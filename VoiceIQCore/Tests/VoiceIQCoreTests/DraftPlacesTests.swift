@@ -94,14 +94,13 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places.skips(gmail))
     }
 
-    /// Google Docs and Slack are skipped before any failure, in every
-    /// browser and in Slack's app; a site that only ends like them isn't.
+    /// Slack is skipped before any failure, in every browser and in its
+    /// app; a site that only ends like it isn't.
     func testKnownSitesAreSkippedFromTheStart() {
         let places = places()
-        XCTAssertTrue(places.skips(web("docs.google.com/document/d/abc/edit")))
         XCTAssertTrue(places.skips(web("app.slack.com/client/T0", in: "com.apple.Safari", kind: "chat")))
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
-        XCTAssertFalse(places.skips(web("notdocs.google.com/x")))
+        XCTAssertFalse(places.skips(web("notslack.com/x")))
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
     }
 
@@ -115,6 +114,8 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertFalse(places().skips(web("web.archive.org/web/2026/https://docs.google.com/document/d/x")))
         XCTAssertFalse(PasteCheck.drawsOwnText(page: "example.com/open/https://docs.google.com/d"))
         XCTAssertTrue(PasteCheck.drawsOwnText(page: "docs.google.com/spreadsheets/d/x"))
+        XCTAssertTrue(PasteCheck.drawsOwnText(page: "https://docs.google.com/document/d/abc/edit"))
+        XCTAssertFalse(PasteCheck.drawsOwnText(page: "docs.google.com/forms/d/x/viewform"), "Forms has plain fields")
         XCTAssertFalse(PasteCheck.drawsOwnText(page: nil))
     }
 
@@ -126,5 +127,6 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places().skips(gmail))
         clock += 2 * 24 * 3600
         XCTAssertFalse(places().skips(gmail))
+        XCTAssertNil(defaults.dictionary(forKey: DraftPlaces.defaultsKey), "dropped when the app starts")
     }
 }

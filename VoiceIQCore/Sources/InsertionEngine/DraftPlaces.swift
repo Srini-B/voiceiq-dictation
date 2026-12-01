@@ -11,6 +11,8 @@ public struct DraftPlace: Hashable, Sendable {
     let bundleID: String?
     /// The page's host in a browser, else empty.
     let site: String
+    /// The field's kind, "?" when unknown.
+    let kind: String
     /// False for a browser page whose address couldn't be read, or an app
     /// with no bundle ID: it can't be told from the browser's other pages,
     /// or from the app's next launch, so what is learned there lasts only
@@ -25,6 +27,7 @@ public struct DraftPlace: Hashable, Sendable {
         let host = isBrowser ? page.flatMap(Self.host(of:)) : nil
         self.bundleID = bundleID
         site = host ?? ""
+        self.kind = kind ?? "?"
         persists = bundleID != nil && (!isBrowser || host != nil)
         key = [app, isBrowser ? host ?? "?" : "", kind ?? "?"].joined(separator: "|")
     }
@@ -74,12 +77,12 @@ public final class DraftPlaces {
     }
 
     /// Sites and apps whose field changes the draft, or never shows it, on
-    /// the first dictation, measured on the Mac mini (2026-12-01): Google
-    /// Docs, Sheets and Slides draw their own text, so a paste shows in the
-    /// document but never in the field; Slack's composer turns the draft's
-    /// ' into ’, which reads as the user's edit. Slack's desktop app runs
-    /// the same composer. A subdomain counts as its site.
-    static let knownSites = PasteCheck.sitesWithoutFieldText.union(["app.slack.com"])
+    /// the first dictation, measured on the Mac mini (2026-12-01): Slack's
+    /// composer turns the draft's ' into ’, which reads as the user's edit;
+    /// its desktop app runs the same composer. A subdomain counts as its
+    /// site. Google's editors, which never show a paste in the field, are
+    /// `PasteCheck.drawsOwnText`, skipped by `FieldDraft.begin`.
+    static let knownSites: Set<String> = ["app.slack.com"]
     static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap"]
 
     /// Whether `place` gets no draft.
@@ -104,7 +107,8 @@ public final class DraftPlaces {
         } else {
             skippedThisRun.insert(place)
         }
-        Log.insertion.info("draft: no more drafts in \(place.key, privacy: .private)")
+        let what = place.bundleID == nil ? "an app" : place.site.isEmpty ? (place.persists ? "an app" : "a page") : "a site"
+        Log.insertion.info("draft: no more drafts in \(what, privacy: .public)'s \(place.kind, privacy: .public) fields, \(place.persists ? "for 30 days" : "until quit", privacy: .public): \(place.key, privacy: .private)")
     }
 
     /// The draft went in but didn't read back as one exact insert. Counted

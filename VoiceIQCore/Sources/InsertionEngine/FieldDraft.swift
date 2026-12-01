@@ -114,7 +114,7 @@ public final class FieldDraft: TextDraft {
         let place = DraftPlace(bundleID: bundleID, pid: context.targetPID, isBrowser: BrowserPageURL.isBrowser(bundleID),
                                page: context.focusedField?.pageURL,
                                kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
-        if DraftPlaces.shared.skips(place) { return nil }
+        if DraftPlaces.shared.skips(place) || PasteCheck.drawsOwnText(page: context.focusedField?.pageURL) { return nil }
         // Monaco (VS Code for the web) in Safari ignores a selection set by
         // Accessibility, so the swap's ⌘V lands at Monaco's own cursor and
         // the field holds both texts (measured 2026-12-01; Chrome's Monaco
@@ -198,8 +198,8 @@ public final class FieldDraft: TextDraft {
             if changed {
                 // A field whose value doesn't read as the draft at the caret
                 // (Chromium counts line breaks one way in its value and
-                // another in its offsets) does it every time: a second time
-                // in a row in a place, it gets no more drafts.
+                // another in its offsets) does it every time: at its second
+                // misread since launch, a place gets no more drafts.
                 if failureIsTheField { DraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")

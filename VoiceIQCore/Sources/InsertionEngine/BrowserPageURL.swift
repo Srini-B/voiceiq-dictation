@@ -15,7 +15,9 @@ public enum BrowserPageURL {
         "com.google.Chrome", "com.google.Chrome.canary", "org.chromium.Chromium",
         "com.microsoft.edgemac", "com.brave.Browser", "com.vivaldi.Vivaldi",
         "company.thebrowser.Browser", "company.thebrowser.dia", "com.operasoftware.Opera",
-        "org.mozilla.firefox", "app.zen-browser.zen",
+        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
+        "app.zen-browser.zen", "com.operasoftware.OperaGX", "com.duckduckgo.macos.browser",
+        "com.kagi.kagimacOS",
     ]
 
     /// Whether `bundleID` is one of `browsers`, or one of their channels
