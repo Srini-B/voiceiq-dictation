@@ -643,11 +643,13 @@ def suite(spec, groups):
     import round3
     import round4
     import round5
+    import round6
     import swap
     GROUPS.update(swap.GROUPS)
     GROUPS.update(round3.GROUPS)
     GROUPS.update(round4.GROUPS)
     GROUPS.update(round5.GROUPS)
+    GROUPS.update(round6.GROUPS)
     host = Host(spec)
     for name in groups:
         print(f"## {name} in {spec}")
