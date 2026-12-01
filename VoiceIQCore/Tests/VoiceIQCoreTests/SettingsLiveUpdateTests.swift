@@ -64,6 +64,25 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(store.entries().map(\.term), ["Gemini", "Veo"])
     }
 
+    /// One entry a build can't read (a newer build's source, a malformed
+    /// object) must not empty the list, or the next save wipes it.
+    func testUnreadableEntryDoesNotWipeTheList() {
+        let json = """
+        [
+          {"id":"11111111-1111-1111-1111-111111111111","term":"Kubernetes","starred":false,"createdAt":0,"source":"manual"},
+          {"id":"22222222-2222-2222-2222-222222222222","term":"Supabase","starred":false,"createdAt":0,"source":"future"},
+          {"id":"not a uuid","starred":"yes"}
+        ]
+        """
+        UserDefaults.standard.set(Data(json.utf8), forKey: "dictionaryEntries")
+
+        XCTAssertEqual(store.entries().map(\.term), ["Kubernetes", "Supabase"])
+        XCTAssertEqual(store.entries().last?.source, .manual)
+
+        XCTAssertTrue(store.add(term: "Gemini"))
+        XCTAssertEqual(store.entries().map(\.term), ["Kubernetes", "Supabase", "Gemini"])
+    }
+
     func testSpellingsPrioritizeStarred() {
         for i in 0..<12 {
             _ = store.add(term: "term\(i)", misspelling: "wrong\(i)")

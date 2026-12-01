@@ -1081,6 +1081,12 @@ Every local edit and every change from iCloud merges the two copies with
 - the same word added on two devices becomes one entry (the older one,
   starred if either was).
 
+**Unreadable entries.** An entry this build can't read is skipped, locally
+and in the iCloud copy, and the rest of the dictionary is kept; a `source`
+from a newer build reads as `manual`. If the stored dictionary isn't a list
+at all, `DictionaryStore` copies it once to the `dictionaryEntries.unreadable`
+default before the next save replaces it.
+
 ### Writing rules sync
 
 The built-in writing rules (`PromptV1.rules`) ship with the app and are

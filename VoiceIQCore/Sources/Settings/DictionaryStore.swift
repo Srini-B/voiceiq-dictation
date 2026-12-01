@@ -53,7 +53,9 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         learnedFrom = try container.decodeIfPresent(String.self, forKey: .learnedFrom)
         starred = try container.decode(Bool.self, forKey: .starred)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
-        source = try container.decodeIfPresent(DictionarySource.self, forKey: .source) ?? .manual
+        // A source written by a newer build reads as manual rather than
+        // failing the entry.
+        source = try container.decodeIfPresent(String.self, forKey: .source).flatMap(DictionarySource.init) ?? .manual
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         // Auto-learned entries used to be stored as wrong→right rules. Demote
         // them to plain words so an old edit cannot rewrite unrelated text.
@@ -71,19 +73,36 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// One element of a stored entry list: nil when it doesn't decode, so one
+/// bad entry costs only itself.
+struct LossyDictionaryEntry: Decodable {
+    let entry: DictionaryEntry?
+
+    init(from decoder: Decoder) {
+        entry = try? DictionaryEntry(from: decoder)
+    }
+}
+
 public struct DictionaryStore: Sendable {
     private static let key = "dictionaryEntries"
     private static let tombstonesKey = "dictionaryTombstones"
+    static let backupKey = "dictionaryEntries.unreadable"
     private static var defaults: UserDefaults { .standard }
 
     public init() {}
 
+    /// Entries that don't decode are skipped, not the whole list. Data that
+    /// isn't a list at all is copied to `backupKey` before the next save
+    /// replaces it; a backup already there is never overwritten.
     public func entries() -> [DictionaryEntry] {
-        guard let data = Self.defaults.data(forKey: Self.key),
-              let entries = try? JSONDecoder().decode([DictionaryEntry].self, from: data) else {
+        guard let data = Self.defaults.data(forKey: Self.key) else { return [] }
+        guard let entries = try? JSONDecoder().decode([LossyDictionaryEntry].self, from: data) else {
+            if Self.defaults.data(forKey: Self.backupKey) == nil {
+                Self.defaults.set(data, forKey: Self.backupKey)
+            }
             return []
         }
-        return entries
+        return entries.compactMap(\.entry)
     }
 
     /// Saves an edit made on this device. Changed entries get a new
