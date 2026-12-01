@@ -51,8 +51,9 @@ CASES = {
     # Mid-text: a nudge whose -1 a native field ignores after an emoji would
     # leave the cursor one ahead.
     "emoji-middle": ("Hi there", 3, dictation("d1", EMOJI_RAW, EMOJI_WRITTEN), [EMOJI_WRITTEN]),
-    "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=800),
-                           step(op("written", id="d1", text=WRITTEN), then=1500)],
+    # The keyboard is gone after the dismiss, so the probe sends nothing
+    # more; the written text would go to Paste last.
+    "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=1500)],
                 [RAW]),
     # The written text never comes: the draft stays as heard (`unmarkText`
     # and the check's nudge right after it), then a key goes in after it.
@@ -80,7 +81,13 @@ def run_case(host, name):
         for session in ("s1", "s2"):
             run(dictation(session, RAW, WRITTEN) + [step(op("idle"), then=800)], timeout=120)
             host.open(text, cursor)
-    log = run(steps + [step(op("idle"), then=800), step(op("sample", label="end"))], timeout=120)
+    if name == "dismiss":
+        try:
+            log = run(steps, timeout=20)
+        except RuntimeError:
+            log = []
+    else:
+        log = run(steps + [step(op("idle"), then=800), step(op("sample", label="end"))], timeout=120)
     time.sleep(0.5)
     final = host.truth(time.time())
     got = final["text"] if final else None

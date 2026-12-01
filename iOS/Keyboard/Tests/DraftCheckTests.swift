@@ -108,6 +108,15 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi there, See you at noon.!", "the cursor is back at the end")
     }
 
+    /// A text view reports the text before the cursor from the current
+    /// sentence's start only: the check still finds the swap clean.
+    func testAHostThatReportsOnlyTheSentenceIsClean() throws {
+        let field = nativeField("Hi there. Noted.")
+        field.reportsSentence = true
+        XCTAssertEqual(try dictate("so this is it", written: "So this is it.", into: field), .clean)
+        XCTAssertEqual(field.string, "Hi there. Noted. So this is it.")
+    }
+
     // MARK: - A script that rewrites the field
 
     /// The draft turned plain and the written text went in beside it: the

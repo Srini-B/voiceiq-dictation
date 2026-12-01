@@ -358,13 +358,23 @@ struct DraftCheck {
     }
 
     /// Whether the host's text before the cursor is `expected`'s end, case
-    /// aside. A report this long may be cut from a longer text, and the
-    /// expected text may itself be such a window.
+    /// aside. A report this long, or one that starts a sentence, may be cut
+    /// from a longer text, and the expected text may itself be such a window.
     static func endsLike(_ reported: String, _ expected: String) -> Bool {
         let reported = reported.lowercased(), expected = expected.lowercased()
         return reported == expected
-            || (reported.count >= window && expected.hasSuffix(reported))
+            || (expected.hasSuffix(reported) && (reported.count >= window || startsSentence(expected.dropLast(reported.count))))
             || (expected.count >= window && reported.hasSuffix(expected))
+    }
+
+    /// Whether text after `head` starts a sentence or a line. A native
+    /// text view reports the text before the cursor from the current
+    /// sentence's start only (Simulator, 2026-12-01).
+    private static func startsSentence(_ head: Substring) -> Bool {
+        guard let last = head.last else { return false }
+        if last.isNewline { return true }
+        guard last.isWhitespace, let mark = head.last(where: { !$0.isWhitespace }) else { return false }
+        return ".!?".contains(mark)
     }
 
     /// The same for the text after the cursor.

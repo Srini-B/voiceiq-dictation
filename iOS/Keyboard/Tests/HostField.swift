@@ -115,6 +115,9 @@ final class HostField: NSObject, UITextDocumentProxy {
     var refusesInsertsOverMarkedText = false
     /// How many characters around the cursor the host reports (Safari 100).
     var window: Int?
+    /// A native text view: the text before the cursor from the start of
+    /// the current sentence only.
+    var reportsSentence = false
     /// A host that reports its text after every cursor move of the
     /// keyboard's, as every measured host did. Off, the keyboard learns
     /// nothing after a move, as in the tests written before the check.
@@ -251,7 +254,13 @@ final class HostField: NSObject, UITextDocumentProxy {
 
     // MARK: - UITextDocumentProxy, answered from the copy
 
-    var documentContextBeforeInput: String? { window.map { String(copy.before.suffix($0)) } ?? copy.before }
+    var documentContextBeforeInput: String? {
+        var before = window.map { String(copy.before.suffix($0)) } ?? copy.before
+        if reportsSentence, let end = before.dropLast().lastIndex(where: { ".!?".contains($0) }) {
+            before = String(before[before.index(after: end)...].drop { $0.isWhitespace })
+        }
+        return before
+    }
     var documentContextAfterInput: String? {
         let after = String(copy.characters[(copy.cursor + copy.selected)...])
         return window.map { String(after.prefix($0)) } ?? after
