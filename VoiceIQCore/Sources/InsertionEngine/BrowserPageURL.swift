@@ -18,6 +18,14 @@ public enum BrowserPageURL {
         "org.mozilla.firefox", "app.zen-browser.zen",
     ]
 
+    /// Whether `bundleID` is one of `browsers`, or one of their channels
+    /// and web apps ("com.google.Chrome.beta", "com.google.Chrome.app.x",
+    /// "com.apple.Safari.WebApp.x").
+    public nonisolated static func isBrowser(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return browsers.contains { bundleID == $0 || bundleID.hasPrefix($0 + ".") }
+    }
+
     /// Host and path of the focused window's page, or nil when the app is
     /// not a browser, the page is not http(s), or the tree does not say.
     /// The address bar is read first: it is a plain text field in the
@@ -28,7 +36,7 @@ public enum BrowserPageURL {
     /// Each call has a 0.25 s timeout, so a stalled app costs at most a few
     /// seconds on the background thread this runs on.
     public nonisolated static func capture(pid: pid_t, bundleID: String?) -> String? {
-        guard let bundleID, browsers.contains(bundleID) else { return nil }
+        guard isBrowser(bundleID) else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         var windowRef: CFTypeRef?

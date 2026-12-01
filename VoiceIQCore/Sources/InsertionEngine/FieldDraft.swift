@@ -111,7 +111,7 @@ public final class FieldDraft: TextDraft {
         }
         // A place where a swap failed for the field's own reason takes the
         // written text alone (`DraftPlaces`).
-        let place = DraftPlace(bundleID: bundleID, isBrowser: bundleID.map(BrowserPageURL.browsers.contains) == true,
+        let place = DraftPlace(bundleID: bundleID, pid: context.targetPID, isBrowser: BrowserPageURL.isBrowser(bundleID),
                                page: context.focusedField?.pageURL,
                                kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
         if DraftPlaces.shared.skips(place) { return nil }
@@ -155,6 +155,7 @@ public final class FieldDraft: TextDraft {
             return .notInserted
         }
         // A withdraw while Accessibility was tried stops the paste after it.
+        let insertedAt = Date()
         let insert = await inserter.insertReportingTier(fitted, context: context, announcesMiss: false,
                                                         stillWanted: { [weak self] in
                                                             self.map { !$0.stopped && !$0.ended } ?? false
@@ -199,7 +200,8 @@ public final class FieldDraft: TextDraft {
                 // (Chromium counts line breaks one way in its value and
                 // another in its offsets) does it every time: a second time
                 // in a row in a place, it gets no more drafts.
-                if failureIsTheField { DraftPlaces.shared.misread(place) }
+                // A key or click meanwhile may be what changed it.
+                if failureIsTheField, !PasteCheck.userActed(since: insertedAt) { DraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 keptReason = "the draft couldn't be followed in the field"
@@ -314,7 +316,6 @@ public final class FieldDraft: TextDraft {
                     && (following.isEmpty ? now.value.utf16.count == end
                                           : DraftSpan(location: end, text: following).held(in: now.value) != nil)
             if placed, let held {
-                DraftPlaces.shared.swapped(place)
                 field.ledger.replace(id, with: held, landedIn: now.value)
                 landed = held
                 // Only over what the write left (a caret after the written
@@ -332,7 +333,6 @@ public final class FieldDraft: TextDraft {
             if span.isIntact(in: now.value) { return nil }
             // The field wrote the text its own way: only its whitespace differs.
             if !written.isEmpty, let loose = span.replacement(from: reading.value, to: now.value, loosely: written) {
-                DraftPlaces.shared.swapped(place)
                 field.ledger.replace(id, with: loose, landedIn: now.value)
                 landed = loose
                 // As above, over what the write left only, with the field's

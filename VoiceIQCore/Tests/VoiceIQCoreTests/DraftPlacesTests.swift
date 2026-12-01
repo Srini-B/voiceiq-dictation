@@ -36,17 +36,40 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0", kind: "singleLine")))
     }
 
-    /// A page whose address couldn't be read is no place: nothing is
-    /// learned from it, and a learned site doesn't spread to it.
-    func testAnUnknownPageLearnsNothing() {
-        XCTAssertNil(web(nil))
-        XCTAssertNil(web("/"))
+    /// A page whose address couldn't be read is skipped only until quit,
+    /// and is not saved; a learned site doesn't spread to it, nor it to a
+    /// site.
+    func testAnUnknownPageIsSkippedOnlyThisRun() {
         let places = places()
-        places.refused(web(nil))
         places.refused(web("example.com"))
         XCTAssertFalse(places.skips(web(nil)))
+        places.refused(web(nil))
+        XCTAssertTrue(places.skips(web("/")))
+        XCTAssertFalse(places.skips(web("chatgpt.com")))
         XCTAssertEqual(defaults.dictionary(forKey: DraftPlaces.defaultsKey)?.count, 1)
+        XCTAssertFalse(self.places().skips(web(nil)), "a new run starts over")
+        XCTAssertTrue(self.places().skips(web("example.com")))
     }
+
+    /// No visited host is written to disk, only a hash of the place.
+    func testSavedPlacesHoldNoHost() throws {
+        places().refused(web("mail.google.com/mail/u/0"))
+        let saved = try XCTUnwrap(defaults.dictionary(forKey: DraftPlaces.defaultsKey))
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertFalse(saved.keys.contains { $0.contains("google") || $0.contains("Chrome") })
+    }
+
+    #if os(macOS)
+    /// A browser's other channels and web apps are browsers too, so a page
+    /// in them is a site, not the whole app.
+    func testBrowserChannelsAndWebAppsAreBrowsers() {
+        XCTAssertTrue(BrowserPageURL.isBrowser("com.google.Chrome.beta"))
+        XCTAssertTrue(BrowserPageURL.isBrowser("com.google.Chrome.app.abcdef"))
+        XCTAssertTrue(BrowserPageURL.isBrowser("com.apple.Safari.WebApp.1234"))
+        XCTAssertFalse(BrowserPageURL.isBrowser("com.google.Chromecast"))
+        XCTAssertFalse(BrowserPageURL.isBrowser(nil))
+    }
+    #endif
 
     /// An app is a place per kind of field, whatever page it shows.
     func testAnAppIsAPlacePerFieldKind() {
@@ -58,15 +81,14 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertFalse(places.skips(editor))
     }
 
-    /// One misread is one odd edit; a second in a row skips the place, and
-    /// a swap that lands between them starts the count again.
-    func testTwoMisreadsInARowSkipThePlace() {
+    /// One misread is one odd edit; a second in the same run skips the
+    /// place, however many swaps landed between them.
+    func testTwoMisreadsInARunSkipThePlace() {
         let places = places()
         let gmail = web("mail.google.com/mail/u/0")
         places.misread(gmail)
         XCTAssertFalse(places.skips(gmail))
-        places.swapped(gmail)
-        places.misread(gmail)
+        places.misread(web("chatgpt.com"))
         XCTAssertFalse(places.skips(gmail))
         places.misread(gmail)
         XCTAssertTrue(places.skips(gmail))

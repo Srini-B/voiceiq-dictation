@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One place a Mac draft goes: a kind of field on one website in one
@@ -7,24 +8,25 @@ import Foundation
 /// different places, and so are Gmail's mail and its chat.
 public struct DraftPlace: Hashable, Sendable {
     public let key: String
-    let bundleID: String
+    let bundleID: String?
     /// The page's host in a browser, else empty.
     let site: String
+    /// False for a browser page whose address couldn't be read, or an app
+    /// with no bundle ID: it can't be told from the browser's other pages,
+    /// or from the app's next launch, so what is learned there lasts only
+    /// until VoiceiQ quits, as it did for every app before places.
+    let persists: Bool
 
-    /// Nil for a browser page whose address couldn't be read: it can't be
-    /// told from any other page in that browser, so nothing is learned there.
-    /// `page` is the host and path as `BrowserPageURL` reads them; `kind` is
-    /// the field's kind (`FieldKind`), else its Accessibility role.
-    public init?(bundleID: String?, isBrowser: Bool, page: String?, kind: String?) {
-        guard let bundleID else { return nil }
-        var site = ""
-        if isBrowser {
-            guard let host = page.flatMap(Self.host(of:)) else { return nil }
-            site = host
-        }
+    /// Nil only without an app to name. `page` is the host and path as
+    /// `BrowserPageURL` reads them; `kind` is the field's kind
+    /// (`FieldKind`), else its Accessibility role.
+    public init?(bundleID: String?, pid: pid_t? = nil, isBrowser: Bool, page: String?, kind: String?) {
+        guard let app = bundleID ?? pid.map({ "pid \($0)" }) else { return nil }
+        let host = isBrowser ? page.flatMap(Self.host(of:)) : nil
         self.bundleID = bundleID
-        self.site = site
-        key = [bundleID, site, kind ?? "?"].joined(separator: "|")
+        site = host ?? ""
+        persists = bundleID != nil && (!isBrowser || host != nil)
+        key = [app, isBrowser ? host ?? "?" : "", kind ?? "?"].joined(separator: "|")
     }
 
     /// The host of "host/path" (or of a URL with an http(s) scheme),
@@ -42,13 +44,14 @@ public struct DraftPlace: Hashable, Sendable {
 
 /// The places where the draft is skipped and the written text goes in
 /// alone, with no "kept as heard" note: learned from the swaps that failed
-/// there for the field's own reasons (never the user's typing or a change
-/// of focus) and kept across restarts. A field that never showed the draft
-/// is skipped from its first failure; one that took it but couldn't be
-/// followed (a misread) from its second in a row, since a single misread
-/// can come from one odd edit (Gmail after Return). A swap that lands
-/// clears the count. A learned place is retried after `relearnAfter`, so
-/// a site or app that fixed its field gets drafts again.
+/// there for the field's own reasons (never the user's typing, an Esc or a
+/// change of focus) and kept across restarts. A field that never showed
+/// the draft is skipped from its first failure; one that took it but
+/// couldn't be followed (a misread) from its second since VoiceiQ started,
+/// since a single misread can come from one odd edit. A learned place is
+/// retried after `relearnAfter`, so a site or app that fixed its field
+/// gets drafts again. Only a hash of each place is saved, so no visited
+/// host is written to disk.
 @MainActor
 public final class DraftPlaces {
     public static let shared = DraftPlaces(defaults: .standard)
@@ -60,10 +63,14 @@ public final class DraftPlaces {
     private let defaults: UserDefaults
     private let now: () -> Date
     private var misreads: [DraftPlace: Int] = [:]
+    /// Places that can't be saved (`DraftPlace.persists`), skipped until quit.
+    private var skippedThisRun: Set<DraftPlace> = []
 
     init(defaults: UserDefaults, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.now = now
+        // Expired entries go at launch.
+        save(learned)
     }
 
     /// Sites and apps whose field changes the draft, or never shows it, on
@@ -78,12 +85,11 @@ public final class DraftPlaces {
     /// Whether `place` gets no draft.
     public func skips(_ place: DraftPlace?) -> Bool {
         guard let place else { return false }
-        if Self.knownApps.contains(place.bundleID)
+        if place.bundleID.map(Self.knownApps.contains) == true
             || Self.knownSites.contains(where: { place.site == $0 || place.site.hasSuffix("." + $0) }) {
             return true
         }
-        guard let learned = learned[place.key] else { return false }
-        return now().timeIntervalSince(learned) < Self.relearnAfter
+        return skippedThisRun.contains(place) || learned[Self.hash(place)] != nil
     }
 
     /// The field never showed the draft, refused the swap's selection, or
@@ -91,15 +97,20 @@ public final class DraftPlaces {
     public func refused(_ place: DraftPlace?) {
         guard let place else { return }
         misreads[place] = nil
-        var all = learned
-        all[place.key] = now()
-        // Expired entries go when the list is written.
-        all = all.filter { now().timeIntervalSince($0.value) < Self.relearnAfter }
-        defaults.set(all, forKey: Self.defaultsKey)
-        Log.insertion.info("draft: no more drafts in \(place.key)")
+        if place.persists {
+            var all = learned
+            all[Self.hash(place)] = now()
+            save(all)
+        } else {
+            skippedThisRun.insert(place)
+        }
+        Log.insertion.info("draft: no more drafts in \(place.key, privacy: .private)")
     }
 
-    /// The draft went in but didn't read back as one exact insert.
+    /// The draft went in but didn't read back as one exact insert. Counted
+    /// per run, not reset by a swap that lands: a field that misreads one
+    /// kind of dictation (Gmail after Return) between good ones still gets
+    /// no more drafts after the second.
     public func misread(_ place: DraftPlace?) {
         guard let place else { return }
         let count = (misreads[place] ?? 0) + 1
@@ -107,13 +118,17 @@ public final class DraftPlaces {
         if count >= Self.misreadsToSkip { refused(place) }
     }
 
-    /// The written text replaced the draft.
-    public func swapped(_ place: DraftPlace?) {
-        guard let place else { return }
-        misreads[place] = nil
+    /// Learned places still within `relearnAfter`, by hash.
+    private var learned: [String: Date] {
+        (defaults.dictionary(forKey: Self.defaultsKey)?.compactMapValues { $0 as? Date } ?? [:])
+            .filter { now().timeIntervalSince($0.value) < Self.relearnAfter }
     }
 
-    private var learned: [String: Date] {
-        defaults.dictionary(forKey: Self.defaultsKey)?.compactMapValues { $0 as? Date } ?? [:]
+    private func save(_ all: [String: Date]) {
+        if all.isEmpty { defaults.removeObject(forKey: Self.defaultsKey) } else { defaults.set(all, forKey: Self.defaultsKey) }
+    }
+
+    static func hash(_ place: DraftPlace) -> String {
+        SHA256.hash(data: Data(place.key.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }

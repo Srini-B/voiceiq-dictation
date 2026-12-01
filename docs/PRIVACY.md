@@ -212,6 +212,11 @@ provider's terms. It is off by default; details in
   meeting's notes and transcript are also written to the folder you chose,
   as plain Markdown. Deleting a meeting in VoiceiQ leaves that file; it is
   yours to keep or delete ([MEETINGS.md](MEETINGS.md#save-each-meeting-as-markdown)).
+- Places where the Mac's draft can't be swapped (`draftSkippedPlaces` in
+  VoiceiQ's preferences, this Mac only, never synced): a SHA-256 hash of
+  the app, the site's host and the kind of field, with the date it was
+  learned. No host or address is written; entries older than 30 days are
+  dropped at launch.
 - Logs. See [DEBUG_LOG.md](DEBUG_LOG.md). The opt-in debug log (Settings ›
   Advanced) stays on the device until you export or share it. It never holds
   API keys, tokens or text the app marks private, and keeps 7 days. The

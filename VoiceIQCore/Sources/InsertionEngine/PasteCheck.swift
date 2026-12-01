@@ -30,7 +30,9 @@ public enum PasteCheck {
     /// Sites that draw their own text: a paste shows in the document but
     /// never in the hidden field Accessibility reads, so a read-back there
     /// would call every paste a miss (Google Docs, Sheets and Slides,
-    /// measured 2026-12-01).
+    /// measured 2026-12-01). This covers every field on those pages,
+    /// though the title and comment boxes are readable: they only lose the
+    /// copy after a missed paste.
     public static let sitesWithoutFieldText: Set<String> = ["docs.google.com"]
 
     /// Whether `page` (host and path, as `BrowserPageURL` reads it) is on
@@ -125,7 +127,8 @@ extension PasteCheck {
         return .missed
     }
 
-    private static func userActed(since date: Date) -> Bool {
+    /// A hardware key or click since `date`.
+    static func userActed(since date: Date) -> Bool {
         let elapsed = Date().timeIntervalSince(date)
         let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown]
         return types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed }
