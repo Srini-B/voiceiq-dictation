@@ -222,8 +222,10 @@ public enum ValidationGate {
     }
 
     /// The field's unfinished sentence when the transcript opens with it again, else none.
+    /// A greeting the field ends with ("Hi Priya,") counts too: said again,
+    /// it is a restart, and the written text rightly leaves it out.
     private static func restartFragment(before: String, transcript: String) -> [String] {
-        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))
         guard let last = field.last, last.isLetter || last.isNumber else { return [] }
         let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
         let said = Array(words(transcript).drop { fillers.contains($0) })

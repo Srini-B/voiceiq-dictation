@@ -57,6 +57,8 @@ final class ValidationGateTests: XCTestCase {
                                                               before: "Thanks. Devika, one thing I'd change is", transcript: notice))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed before that.", before: "Deploy to staging.",
                                                              transcript: "Staging needs a new API key before that."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("the deck looks good.", before: "Hi Priya,",
+                                                              transcript: "so um hi Priya the deck looks good"))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Wait for me, I've got the keys.", before: "On my way.",
                                                              transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
     }
