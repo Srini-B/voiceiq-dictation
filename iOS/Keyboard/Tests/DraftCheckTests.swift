@@ -109,6 +109,18 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi there, See you at noon.!", "the cursor is back at the end")
     }
 
+    /// A native text view's -1 from after an emoji splits its UTF-16 pair:
+    /// the check still finds the swap clean, and its +1 puts the cursor
+    /// back after the emoji, so the next key goes after it.
+    func testANudgeThatSplitsAnEmojiStillEndsAfterIt() throws {
+        let field = nativeField("Hi")
+        field.splitsPairs = true
+        XCTAssertEqual(try dictate("see you waving", written: "See you 👋", into: field), .clean)
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string, "Hi See you 👋!")
+    }
+
     /// A text view reports the text before the cursor from the current
     /// sentence's start only: the check still finds the swap clean.
     func testAHostThatReportsOnlyTheSentenceIsClean() throws {

@@ -410,6 +410,9 @@ final class KeyboardModel: ObservableObject {
         let shown = Notice(text: text, isProblem: isProblem)
         appNotice = shown
         UIAccessibility.post(notification: .announcement, argument: text)
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.record(["event": "notice", "text": text])
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             if self?.appNotice == shown { self?.appNotice = nil }
         }

@@ -285,33 +285,44 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      says "This field didn't take it. Paste last has it", and History has
      the written text.
    - Otherwise a nudge: the cursor one back, then one forward, each alone in
-     a turn, then the last push after the forward move once no push came
-     for 50 ms (Safari's first push of a move is stale). A push that shows
-     the cursor one cluster or scalar back (the back step's push arriving
-     late) is not the answer: the check waits up to 300 ms more for the
-     forward step's push. If the written text
+     a turn. Quiet time is never evidence: a host may push back only the
+     keyboard's own copy (Safari's first push after a move; after 100
+     Deletes in a page field whose script rewrites its value, an empty
+     push, with the page's true state about 100 ms later). So the forward
+     step waits for a push that shows the cursor one cluster or one scalar
+     back (up to 300 ms), and the verdict comes from that push, or from a
+     later push with the cursor back in the same state. A push that shows a
+     state the keyboard's copy cannot show (the stray draft after the
+     cursor) also counts. Pushes the copy explains, empty ones where the
+     field must hold text, a one-back push after the forward step, and a
+     late push of the state before the last move or before a batch of
+     Deletes all landed are passed over. If the written text
      ends before the cursor and the field's own text after it, the swap was
      clean. If the draft's text (compared case aside, for fields that
      upper-case) sits right after the cursor, the host had made the draft
      plain and the insert landed beside it: the keyboard moves past it by
-     its grapheme clusters, checks the new position (a move past the end is
-     ignored silently), and deletes it in batches of at most 100 Deletes and
-     at most one per remaining cluster, each followed by a nudge whose push
-     says how much is left, since one Delete removes what the host chooses
-     (Safari: one scalar of a Tamil cluster) and hosts report 100 to 300
-     characters around the cursor (`repaired`). A draft kept with
-     `unmarkText` in such a field leaves the cursor before it; the keyboard
-     moves past it.
-   - No push within 300 ms of a move (`unconfirmed`): nothing more is
-     written, nothing is learned about the place, and Undo and learning are
-     recorded as before the check, since every measured host did push.
+     its grapheme clusters, checks the new position with a nudge (a move
+     past the end is ignored silently), and deletes it in batches of at
+     most 100 Deletes and at most one per remaining cluster, each followed
+     by a nudge whose push says how much is left, since one Delete removes
+     what the host chooses (Safari: one scalar of a Tamil cluster) and
+     hosts report 100 to 300 characters around the cursor (`repaired`). A
+     draft kept with `unmarkText` in such a field leaves the cursor before
+     it; the keyboard moves past it.
+   - No push that answers within 300 ms of the forward step
+     (`unconfirmed`, never `clean`): nothing more is written, nothing is
+     learned about the place, and Undo and learning are recorded as before
+     the check. If Deletes had already gone in, part of the transcript may
+     be left: no more drafts in that input session, and the notice line
+     says "Part of what you said may still be in the field".
    - Anything else (the user moved the cursor, text changed around it, the
      field is gone): the keyboard writes nothing more, and the field keeps
      what it has (`stopped`). Undo and learning of the dictation are not
      recorded: Undo would delete other text, and learning would read the
      difference as the user's edit.
 
-   A repaired or recovered swap shows no notice. Keys held during a check
+   A repaired or recovered swap shows no notice. A check that stops after
+   its Deletes began shows the same notice as above. Keys held during a check
    that ends because the keyboard was dismissed or left the field are
    dropped, not typed into the next field.
 
@@ -331,6 +342,12 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    stopped records nothing. Known gap: a browser whose first two dictation
    sessions both fail before any clean swap types no draft on any page for
    up to 7 days, since every page field of a browser is one place.
+
+   Known limit, dismissing the keyboard while a draft is up: the field
+   keeps the transcript marked until the next input session in that app
+   unmarks it (`settleLeftDraft`, as on main). In a page field whose script
+   rewrites its value (Safari), the cursor is then left before the
+   transcript, not after it (Simulator, 2026-12-02).
 
    Whenever a draft stays as heard (the field changed, the keyboard moved
    or was dismissed, a key was typed, Start was tapped, or no written text

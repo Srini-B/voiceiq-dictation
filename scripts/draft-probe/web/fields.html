@@ -35,8 +35,13 @@ let composing = false;
 let last = '';
 let editable;
 
+// log=off: only the final report and the page's own events, so the field
+// runs without a fetch per input event.
+const quiet = params.get('log') === 'off';
 function send(entry) {
+  if (quiet && entry.reason !== 'report' && !['loaded', 'act'].includes(entry.event)) return;
   entry.page = which;
+  entry.r = params.get('r');
   entry.t = Date.now();
   entry.source = 'page';
   const body = JSON.stringify(entry);
@@ -144,7 +149,7 @@ function caret(offset) {
 function currentText() { return editable.tagName === 'DIV' ? editable.textContent : editable.value; }
 async function pollActions() {
   try {
-    const response = await fetch('/act?page=' + which);
+    const response = await fetch('/act?page=' + encodeURIComponent(params.get('r') || which));
     const body = await response.text();
     if (body) {
       const action = JSON.parse(body);

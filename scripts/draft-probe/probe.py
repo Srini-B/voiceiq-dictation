@@ -190,8 +190,11 @@ class Host:
                "-field", self.field, "-text", text, "-cursor", str(cursor))
         else:
             server()
+            # One page instance per open: older tabs poll for their own edits.
+            self.instance = f"{self.field}-{int(time.time() * 1000)}"
             url = (f"http://{os.environ.get('DRAFT_PROBE_ORIGIN', '127.0.0.1')}:{PORT}/fields.html?field={self.field}&text={quote(text)}"
-                   f"&cursor={cursor}&r={int(time.time())}")
+                   f"&cursor={cursor}&r={self.instance}"
+                   + ("&log=off" if os.environ.get("DRAFT_PAGE_LOG") == "off" else ""))
             if self.kind == "zooweb":
                 sh("xcrun", "simctl", "launch", "--terminate-running-process", device, ZOO_ID,
                    "-field", "web", "-url", url)
@@ -222,7 +225,7 @@ class Host:
             os.replace(path + ".tmp", path)
         elif self.kind in ("zooweb", "safari"):
             urllib.request.urlopen(urllib.request.Request(
-                f"http://127.0.0.1:{PORT}/act?page={self.field}", data=body, method="POST"), timeout=2).read()
+                f"http://127.0.0.1:{PORT}/act?page={self.instance}", data=body, method="POST"), timeout=2).read()
         else:
             raise RuntimeError(f"{self.kind} hosts take no scripted edits")
 
@@ -269,7 +272,8 @@ class Host:
         path = zoo_log() if self.kind == "zoo" else self.page_log
         page = "rn" if self.kind == "rn" else self.field
         entries = [e for e in read_jsonl(path, self.opened) if "text" in e and "event" not in e
-                   and (self.kind == "zoo" or e.get("page") == page)]
+                   and (self.kind == "zoo" or e.get("page") == page)
+                   and (self.kind not in ("safari", "zooweb") or e.get("r") == self.instance)]
         if at is None:
             return entries
         before = [e for e in entries if e["_at"] <= at]

@@ -67,7 +67,7 @@ final class DraftProbe {
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             Task { @MainActor in DraftProbe.shared.poll() }
         }
-        log(["event": "attached", "documentIdentifier": controller.textDocumentProxy.documentIdentifier.uuidString])
+        log(["event": "attached", "documentIdentifier": TypingLogTraits.documentIdentifier(of: controller.textDocumentProxy)?.uuidString ?? "none"])
     }
 
     /// An event of the keyboard's own (a draft check, a declined draft).
@@ -273,7 +273,7 @@ final class DraftProbe {
 
     private func publishDraft(_ name: String, raw: String, proxy: UITextDocumentProxy) {
         keepAppAlive()
-        let field = FieldIdentity(hostBundleID: nil, documentID: proxy.documentIdentifier)
+        let field = FieldIdentity(hostBundleID: nil, documentID: TypingLogTraits.documentIdentifier(of: proxy) ?? UUID())
         destination = field
         var snapshot = store.snapshot
         snapshot.phase = .processing
@@ -311,7 +311,7 @@ final class DraftProbe {
             "after": proxy.documentContextAfterInput as Any? ?? NSNull(),
             "selectedText": proxy.selectedText as Any? ?? NSNull(),
             "hasText": proxy.hasText,
-            "documentIdentifier": proxy.documentIdentifier.uuidString,
+            "documentIdentifier": TypingLogTraits.documentIdentifier(of: proxy)?.uuidString ?? "none",
             "keyboardType": proxy.keyboardType.map { $0.rawValue } as Any? ?? NSNull(),
             "returnKeyType": proxy.returnKeyType.map { $0.rawValue } as Any? ?? NSNull(),
             "isSecureTextEntry": proxy.isSecureTextEntry.map { $0 } as Any? ?? NSNull(),

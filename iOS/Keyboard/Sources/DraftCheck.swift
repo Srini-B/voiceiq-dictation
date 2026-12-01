@@ -125,6 +125,8 @@ struct DraftCheck {
         case forth(Purpose)
         /// A move past a draft, then its own nudge.
         case moving(Purpose)
+        /// The +1 owed before the check stops.
+        case undoing(Purpose, String)
         case deleting(Int)
         case done
     }
@@ -206,7 +208,7 @@ struct DraftCheck {
         if (reading.before == copy.before && reading.after == copy.after) || (states.isEmpty && empty) || late {
             return .listen
         }
-        guard !states.isEmpty else { return finish(.stopped("the field holds something else")) }
+        guard !states.isEmpty else { return stop("the field holds something else") }
         guard !states.isSubset(of: matching(copy, for: purpose)) else { return .listen }
         if afterPlus { return settled(reading, for: purpose) }
         news = reading
@@ -255,6 +257,8 @@ struct DraftCheck {
             return .wait(timing.move)
         case .moving(let purpose):
             return nudge(purpose)
+        case .undoing(_, let reason):
+            return finish(.stopped(reason))
         case .deleting(let count):
             deleted = true
             return nudge(.deleted(count: count, from: strayLeft))
@@ -277,6 +281,14 @@ struct DraftCheck {
     private mutating func finish(_ outcome: Outcome) -> Step {
         phase = .done
         return .done(outcome)
+    }
+
+    /// Stops the check; a -1 written and not yet undone gets its +1 first,
+    /// so the cursor is left where the write put it.
+    private mutating func stop(_ reason: String) -> Step {
+        guard case .back(let purpose) = phase else { return finish(.stopped(reason)) }
+        phase = .undoing(purpose, reason)
+        return write(.move(1))
     }
 
     private mutating func recover() -> Step {
@@ -405,6 +417,15 @@ struct DraftCheck {
         for (step, after) in steps {
             let restored = Reading(before: reading.before + step, after: after, marked: reading.marked)
             if !matching(restored, for: purpose).isEmpty { return restored }
+        }
+        // A native text view moves one UTF-16 unit back from after an emoji
+        // and reports the halves of the split pair as two characters, one
+        // each side (Simulator, 2026-12-02).
+        for state in states(for: purpose) {
+            guard let pair = state.before.last, pair.utf16.count > 1 else { continue }
+            let restored = Reading(before: String(reading.before.dropLast()) + String(pair),
+                                   after: String(reading.after.dropFirst()), marked: reading.marked)
+            if fits(restored, state.before, state.after) { return restored }
         }
         return nil
     }
