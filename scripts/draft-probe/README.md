@@ -134,6 +134,14 @@ marked, the notices it showed, and each check's outcome, duration and
 trace. `DRAFT_EVERYWHERE_OUT=<file>` also writes the rows as JSON lines;
 `DRAFT_PAGE_LOG=off` turns off the page's per-event log.
 
+`realpath.py HOST [RUNS]` runs whole dictations through the app instead
+of the probe's stand-in: the keyboard's mic key, the app's coordinator with
+a simulated transcript (`VOICEIQ_SIMULATED_TRANSCRIPT`, Debug Simulator
+builds only, no API key), the app's draft offer and delivery, and the
+keyboard's swap and check. `realpath.py zoo:refusing 3` shows the third
+dictation's draft declined in a learned place; the app's session log then
+reads "draft declined by the keyboard after N ms".
+
 If taps stop reaching the device (no tap moves the cursor), reboot it with
 `xcrun simctl shutdown` and `boot`; it happened after reinstalling the app
 over a running keyboard.

@@ -315,6 +315,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      the check. If Deletes had already gone in, part of the transcript may
      be left: no more drafts in that input session, and the notice line
      says "Part of what you said may still be in the field".
+     Known cost: in a Safari textarea about 3 of 26 checks ended this way,
+     each after about 660 ms. In each, Safari sent only the stale echo
+     after the back step; the push showing the cursor one back arrived only
+     6 to 16 ms after the forward step was sent, so it could not answer.
+     The 300 ms wait is kept: those swaps were exact, but nothing proved it.
    - Anything else (the user moved the cursor, text changed around it, the
      field is gone): the keyboard writes nothing more, and the field keeps
      what it has (`stopped`). Undo and learning of the dictation are not

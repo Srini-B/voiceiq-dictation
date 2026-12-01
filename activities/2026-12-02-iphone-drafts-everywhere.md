@@ -133,13 +133,13 @@ with trailing spaces as `·`.
 | zoo:limited | end | `Hi there.·` | `Hi there.·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
 | zoo:limited | middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 35 | right |
 | zoo:limited | twice | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 32, declined in 3 | right |
-| zoo:limited | key | `Hi k` | `Hi k` | pass | 1 | This field didn't take it. Paste last has it; This field didn't take it. Paste last has it | refused 74 | displaced |
+| zoo:limited | key | `Hi k` | `Hi k` | pass | 1 | This field didn't take it. Paste last has it; This field didn't take it. Paste last has it | refused 74 | right |
 | zoo:limited | long | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 48 | right |
 | zoo:limited | emoji | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 41 | right |
 | zoo:limited | emoji-middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 40 | right |
-| zoo:limited | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 36 | displaced |
+| zoo:limited | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 36 | right |
 | zoo:limited | learned | `Hi·` | `Hi·` | pass | 0 |  | declined in 4 | right |
-| zoo:limited | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| zoo:limited | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | right |
 | zoo:refusing | empty | `` | `` | pass | 1 | This field didn't take it. Paste last has it | refused 340 | right |
 | zoo:refusing | end | `Hi there.·` | `Hi there.·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
 | zoo:refusing | middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 38 | right |
@@ -148,9 +148,9 @@ with trailing spaces as `·`.
 | zoo:refusing | long | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 27 | right |
 | zoo:refusing | emoji | `Hi·` | `Hi·` | pass | 1 | This field didn't take it. Paste last has it | refused 34 | right |
 | zoo:refusing | emoji-middle | `Hi there` | `Hi there` | pass | 1 | This field didn't take it. Paste last has it | refused 32 | right |
-| zoo:refusing | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 23 | displaced |
+| zoo:refusing | kept | `Hi so this is what i said there` | `Hi so this is what i said there` | pass | 1 | Kept as heard. It's in History | clean 23 | right |
 | zoo:refusing | learned | `Hi·` | `Hi·` | pass | 0 |  | declined in 1 | right |
-| zoo:refusing | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | displaced |
+| zoo:refusing | dismiss | `Hi so this is what i said` | `Hi so this is what i said` | text right; left marked (accepted limit) | 1 | Kept as heard. It's in History |  | right |
 | zoo:textField | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 82 | right |
 | zoo:textField | end | `Hi there. So this is what I wrote.` | `Hi there. So this is what I wrote.` | pass | 1 |  | clean 71 | right |
 | zoo:textField | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 80 | right |
@@ -179,6 +179,37 @@ neither the swap nor the plain insert and is exactly as before the
 dictation; the written text is in Paste last. `zoo:limited` takes 12
 UTF-16 units, so the key in the `key` case goes in. Dismiss rows keep the
 transcript marked until the next session (accepted, as on main).
+
+The Caret column of the refusing and limited rows is judged against the
+expected text as these fields take it (`pieces_taken`). An earlier judge
+expected the caret where the field started and marked five rows
+"displaced"; the carets read were after the text the field kept (26 after
+the kept transcript and its space, 4 after `Hi k`, 25 after a dismissed
+draft). The two refusal notices in the `key` rows came from the check and
+again from the written text's arrival; since `232c8ce1` only the second
+one shows, once Paste last has the text.
+
+### Real path through the app
+
+Whole dictations through the keyboard's mic key, the app's coordinator with
+a simulated transcript (heard "so this is what i said", written "So this is
+what I wrote." after 900 ms, no API key), the app's draft offer and
+delivery, and the keyboard's swap and check (`scripts/draft-probe/realpath.py`).
+Each field starts as "Hi ".
+
+| Host | Runs | Field text (read from outside) | Draft shown | Check |
+|---|---|---|---|---|
+| zoo:textView | 2, back to back | `Hi so this is what I wrote. So this is what I wrote.` | 1 each | clean, clean 120 |
+| Messages compose | 1 | `Hi so this is what I wrote.` | 1 | clean 77 |
+| zoo:refusing | 1 and 2, new sessions | `Hi·` each | 1 each | refused 54, refused 31 |
+| zoo:refusing | 3, learned place | `Hi·` | 0 | declined |
+
+The declined run, from the keyboard's probe log (seconds): mic stop
+287.870, draft declined 287.890, written text typed 288.818. The app's
+session log reads "draft declined by the keyboard after 30 ms". The 0.93 s
+from stop to written text is the simulated writing time; the 0.6 s draft
+wait is not spent. A refusing field takes the written text neither, so it
+ends as it started, with one refusal notice per dictation.
 
 ### Place memory
 
