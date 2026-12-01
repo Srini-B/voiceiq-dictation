@@ -56,8 +56,8 @@ public struct DraftPlace: Hashable, Sendable {
 /// gets drafts again. Only a hash of each place is saved, so no visited
 /// host is written to disk.
 @MainActor
-public final class DraftPlaces {
-    public static let shared = DraftPlaces(defaults: .standard)
+public final class MacDraftPlaces {
+    public static let shared = MacDraftPlaces(defaults: .standard)
 
     static let defaultsKey = "draftSkippedPlaces"
     static let relearnAfter: TimeInterval = 30 * 24 * 3600

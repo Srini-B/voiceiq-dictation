@@ -46,7 +46,7 @@ public final class FieldDraft: TextDraft {
     /// verified selection plus ⌘V. So is the swap in any field the draft
     /// itself went into by paste.
     private var usesPasteOnly: Bool
-    /// Where this draft is, for learning where drafts fail (`DraftPlaces`).
+    /// Where this draft is, for learning where drafts fail (`MacDraftPlaces`).
     private let place: DraftPlace?
     private let id = UUID()
     private var field: DraftField?
@@ -110,11 +110,11 @@ public final class FieldDraft: TextDraft {
             return nil
         }
         // A place where a swap failed for the field's own reason takes the
-        // written text alone (`DraftPlaces`).
+        // written text alone (`MacDraftPlaces`).
         let place = DraftPlace(bundleID: bundleID, pid: context.targetPID, isBrowser: BrowserPageURL.isBrowser(bundleID),
                                page: context.focusedField?.pageURL,
                                kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
-        if DraftPlaces.shared.skips(place) || PasteCheck.drawsOwnText(page: context.focusedField?.pageURL) { return nil }
+        if MacDraftPlaces.shared.skips(place) || PasteCheck.drawsOwnText(page: context.focusedField?.pageURL) { return nil }
         // Monaco (VS Code for the web) in Safari ignores a selection set by
         // Accessibility, so the swap's ⌘V lands at Monaco's own cursor and
         // the field holds both texts (measured 2026-12-01; Chrome's Monaco
@@ -200,7 +200,7 @@ public final class FieldDraft: TextDraft {
                 // (Chromium counts line breaks one way in its value and
                 // another in its offsets) does it every time: at its second
                 // misread since launch, a place gets no more drafts.
-                if failureIsTheField { DraftPlaces.shared.misread(place) }
+                if failureIsTheField { MacDraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 keptReason = "the draft couldn't be followed in the field"
@@ -544,10 +544,10 @@ public final class FieldDraft: TextDraft {
     }
 
     /// The field refused a swap for a reason that isn't the user's: its
-    /// place gets no more drafts (`DraftPlaces`), so the cost is one
+    /// place gets no more drafts (`MacDraftPlaces`), so the cost is one
     /// dictation kept as heard.
     private func refusedByApp() {
-        if failureIsTheField { DraftPlaces.shared.refused(place) }
+        if failureIsTheField { MacDraftPlaces.shared.refused(place) }
     }
 
     /// Whether a failure just now says something about the field: the

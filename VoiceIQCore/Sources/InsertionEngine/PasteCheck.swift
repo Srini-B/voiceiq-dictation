@@ -30,12 +30,12 @@ public enum PasteCheck {
     /// Sites that draw their own text: a paste shows in the document but
     /// never in the hidden field Accessibility reads, so a read-back there
     /// would call every paste a miss (Google Docs, Sheets and Slides,
-    /// measured 2026-12-01). Only the editors count: Forms on the same host
+    /// measured 2026-12-01; Drawings shares the Slides editor). Only the editors count: Forms on the same host
     /// has plain fields. In an editor the title, find and comment boxes are
     /// readable too, but get the editor's rules (no read-back, no Return
     /// after paste, no draft).
     public static let sitesWithoutFieldText: Set<String> = ["docs.google.com"]
-    static let editorPaths = ["/document", "/spreadsheets", "/presentation"]
+    static let editorPaths = ["/document", "/spreadsheets", "/presentation", "/drawings"]
 
     /// Whether `page` (host and path, as `BrowserPageURL` reads it) is on
     /// one of `sitesWithoutFieldText`; a subdomain counts as its site.

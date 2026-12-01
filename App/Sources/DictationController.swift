@@ -336,7 +336,7 @@ final class DictationController {
             // lookup otherwise lands between transcript-ready and ⌘V.
             Task { @MainActor in PasteInserter.warmKeyboardLayout() }
             // Drops draft places past their 30 days now, not at the first draft.
-            _ = DraftPlaces.shared
+            _ = MacDraftPlaces.shared
         } else {
             onStatusChange?("Grant Accessibility to enable the dictation key")
             onStatusItemState?(.attention)

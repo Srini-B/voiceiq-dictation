@@ -2,11 +2,11 @@ import XCTest
 @testable import VoiceIQCore
 
 @MainActor
-final class DraftPlacesTests: XCTestCase {
+final class MacDraftPlacesTests: XCTestCase {
     private var defaults: UserDefaults!
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private let suite = "DraftPlacesTests-\(UUID().uuidString)"
+    private let suite = "MacDraftPlacesTests-\(UUID().uuidString)"
 
     override func setUp() async throws {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -16,7 +16,7 @@ final class DraftPlacesTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func places() -> DraftPlaces { DraftPlaces(defaults: defaults, now: { [unowned self] in clock }) }
+    private func places() -> MacDraftPlaces { MacDraftPlaces(defaults: defaults, now: { [unowned self] in clock }) }
 
     private func web(_ page: String?, in browser: String = "com.google.Chrome", kind: String = "document") -> DraftPlace? {
         DraftPlace(bundleID: browser, isBrowser: true, page: page, kind: kind)
@@ -46,7 +46,7 @@ final class DraftPlacesTests: XCTestCase {
         places.refused(web(nil))
         XCTAssertTrue(places.skips(web("/")))
         XCTAssertFalse(places.skips(web("chatgpt.com")))
-        XCTAssertEqual(defaults.dictionary(forKey: DraftPlaces.defaultsKey)?.count, 1)
+        XCTAssertEqual(defaults.dictionary(forKey: MacDraftPlaces.defaultsKey)?.count, 1)
         XCTAssertFalse(self.places().skips(web(nil)), "a new run starts over")
         XCTAssertTrue(self.places().skips(web("example.com")))
     }
@@ -54,7 +54,7 @@ final class DraftPlacesTests: XCTestCase {
     /// No visited host is written to disk, only a hash of the place.
     func testSavedPlacesHoldNoHost() throws {
         places().refused(web("mail.google.com/mail/u/0"))
-        let saved = try XCTUnwrap(defaults.dictionary(forKey: DraftPlaces.defaultsKey))
+        let saved = try XCTUnwrap(defaults.dictionary(forKey: MacDraftPlaces.defaultsKey))
         XCTAssertEqual(saved.count, 1)
         XCTAssertFalse(saved.keys.contains { $0.contains("google") || $0.contains("Chrome") })
     }
@@ -127,6 +127,6 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places().skips(gmail))
         clock += 2 * 24 * 3600
         XCTAssertFalse(places().skips(gmail))
-        XCTAssertNil(defaults.dictionary(forKey: DraftPlaces.defaultsKey), "dropped when the app starts")
+        XCTAssertNil(defaults.dictionary(forKey: MacDraftPlaces.defaultsKey), "dropped when the app starts")
     }
 }
