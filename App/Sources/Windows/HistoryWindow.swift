@@ -349,6 +349,10 @@ struct HistoryPane: View {
         let quiet = selected ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted)
         let accent = selected ? AnyShapeStyle(.primary) : AnyShapeStyle(VoiceIQUI.Colors.primary)
         switch SessionMeta.Status(rawValue: record.status) {
+        case .inserted where record.keptDraft != nil:
+            // The field has the transcript as heard, or may hold neither text
+            // (no transcript recorded); Copy has the written text.
+            chip(record.keptDraft?.heard == nil ? "Not seen in the field" : "Kept as heard", color: quiet)
         case .awaitingChip:
             // Only trustworthy for a few minutes — the clipboard moves on.
             if Date().timeIntervalSince(record.startedAt) < 300 {
@@ -370,6 +374,10 @@ struct HistoryPane: View {
     /// Human words, never raw enum values, in the detail sheet.
     static func statusDisplayName(_ record: DictationRecord) -> String {
         if let origin = record.origin { return "Dictated on \(origin)" }
+        // History and Paste last have the written text; the field has the transcript.
+        if let kept = record.keptDraft {
+            return kept.heard == nil ? "Couldn't see the text land: \(kept.reason)" : "Kept as heard: \(kept.reason)"
+        }
         switch SessionMeta.Status(rawValue: record.status) {
         case .inserted: return "Inserted at the cursor"
         case .copiedToClipboard: return "Copied to the clipboard"

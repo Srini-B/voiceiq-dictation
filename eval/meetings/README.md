@@ -32,6 +32,8 @@ ASSEMBLYAI_API_KEY=… swift run -c release MeetingsEval ~/evaldata ~/evalout
 
 `MeetingsEval DATA OUT [meeting-id …]` runs only the meetings named.
 `EVAL_NO_SPEAKER_MODEL=1` runs without the on-device speaker model.
+`EVAL_FORCE_RETRY=1` sends the first notes request with the no-action retry
+already appended, to test the retry text on meetings whose drafts never trigger it.
 An account without an LLM Gateway balance gets transcripts but no notes,
 so M2–M4 score and M1 counts only names from the call window.
 MeetingsEval keeps its own files in `~/Library/Application Support/VoiceiQ-MeetingsEval`,

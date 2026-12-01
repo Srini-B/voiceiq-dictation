@@ -265,6 +265,32 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A keyboard left a draft in the field as heard: the written text did not
+/// replace it (`SharedStore.keptDrafts`). The app marks that dictation's
+/// History row.
+public struct KeptDraftReport: Codable, Equatable, Sendable {
+    /// The draft (`SessionSnapshot.draft`), one per dictation.
+    public let draftID: UUID
+    /// Why, in a few words, for History.
+    public let reason: String
+    public let at: Date
+    /// False when the field was cleared or changed around the draft, or the
+    /// keyboard left it: the transcript may no longer be there. Nil from a
+    /// keyboard before this was reported (`isDraftInField`).
+    public let draftInField: Bool?
+
+    public init(draftID: UUID, reason: String, at: Date = Date(), draftInField: Bool = true) {
+        self.draftID = draftID
+        self.reason = reason
+        self.at = at
+        self.draftInField = draftInField
+    }
+
+    /// Whether the transcript is known to be in the field; true from an
+    /// older keyboard, which reported only drafts it kept.
+    public var isDraftInField: Bool { draftInField ?? true }
+}
+
 /// A short message the keyboard shows instead of a result.
 public struct Notice: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
