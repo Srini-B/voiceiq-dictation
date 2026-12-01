@@ -120,6 +120,10 @@ public final class FieldDraft: TextDraft {
         // the field holds both texts (measured 2026-12-01; Chrome's Monaco
         // swaps).
         if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
+        // A browser page's rich field with more than one paragraph, or the
+        // caret at a line's edge, can't be swapped exactly: the written
+        // text goes in once (#245).
+        if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) { return nil }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
                                    || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),

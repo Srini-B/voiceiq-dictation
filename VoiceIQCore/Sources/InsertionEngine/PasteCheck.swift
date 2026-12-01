@@ -69,6 +69,40 @@ public enum PasteCheck {
         return after == before ? .missed : .unknown
     }
 
+    /// The field's text in the space its selection offsets use. Chromium
+    /// counts a block break (a new paragraph or div) as nothing there and a
+    /// <br> as one "\n", a blank line's placeholder <br> included, while its
+    /// AXValue writes every block break as "\n" and drops a blank paragraph
+    /// between two others (measured in Gmail, Quill, Tiptap and a
+    /// contenteditable in Chrome, 2026-12-02). AXStringForRange shares the
+    /// offsets' space and fails past its end, so the text is the longest
+    /// prefix it returns. `string(n)` is AXStringForRange(0, n). Only a
+    /// value with a line break can differ; a field that doesn't answer, or
+    /// answers past any end, gives its value.
+    static func selectionText(value: String, string: (Int) -> String?) -> String {
+        guard value.contains("\n") else { return value }
+        let length = value.utf16.count
+        guard string(1) != nil else { return value }
+        if let whole = string(length), string(length + 1) == nil { return whole }
+        // The offsets may count more units than the value (blank lines) or
+        // fewer (block breaks): search up to a page of blank lines past it.
+        var good = 0, bad = length + 64
+        guard string(bad) == nil else { return value }
+        while bad - good > 1 {
+            let middle = (good + bad) / 2
+            if string(middle) != nil { good = middle } else { bad = middle }
+        }
+        return string(good) ?? value
+    }
+
+    /// The caret sits right before a line break, in a field that holds more
+    /// than an empty line's lone "\n" (an empty Gmail or Quill body, which a
+    /// draft replaces whole).
+    static func isBeforeALineBreak(_ reading: Reading) -> Bool {
+        let units = Array(reading.value.utf16)
+        return units != [0x0A] && reading.caret >= 0 && reading.caret < units.count && units[reading.caret] == 0x0A
+    }
+
     private static func holds(_ text: String, at offset: Int, in value: String) -> Bool {
         let units = Array(value.utf16), inserted = Array(text.utf16)
         guard offset >= 0, offset + inserted.count <= units.count else { return false }
@@ -111,6 +145,26 @@ extension PasteCheck {
         var range = CFRange()
         guard AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) else { return nil }
         return Reading(value: value, caret: range.location, selectionLength: range.length)
+    }
+
+    /// Whether a browser page's field can't place a draft exactly: its
+    /// offsets don't index its value (`selectionText`), or the caret sits
+    /// before a line break, which in Chromium is a paragraph's edge or an
+    /// empty line's placeholder. There, one offset names both the end of a
+    /// paragraph and the start of the next, so a swap's selection can take
+    /// the paragraph break with it (measured in Gmail, 2026-12-02: the swap
+    /// added blank lines, or joined the draft to the next line).
+    static func offsetsAreAmbiguous(_ element: AXUIElement, _ reading: Reading) -> Bool {
+        if isBeforeALineBreak(reading) { return true }
+        let text = selectionText(value: reading.value) { length in
+            var whole = CFRange(location: 0, length: length)
+            var out: CFTypeRef?
+            guard let parameter = AXValueCreate(.cfRange, &whole),
+                  AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
+                                                             parameter, &out) == .success else { return nil }
+            return out as? String
+        }
+        return text != reading.value
     }
 
     /// Reads the field back after the paste, returning as soon as the text is

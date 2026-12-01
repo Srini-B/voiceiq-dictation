@@ -1,0 +1,9 @@
+# 2026-12-02 — Mac draft in a Gmail body with line breaks (#245)
+
+**What:** A Gmail body in Chrome that held a line break misread every dictation, so after #244 Gmail's body lost drafts after two dictations. Such a field now gets no draft from the start: the written text goes in once, with no "Kept as heard" and nothing learned.
+
+**Why it misread (probe, Mac mini, thread T-01a23398, 03:22–03:42 IST):** Chromium's selection offsets, `AXSelectedText` and `AXStringForRange` share one space where a block break (new paragraph or div) counts 0 and a `<br>` counts 1, a blank line's placeholder included; `AXValue` and `AXNumberOfCharacters` write every block break as "\n" and drop a blank paragraph between two others. "Hi Priya," Return Return "Thanks," Return "Sam" reads as value "Hi Priya,\nThanks,\nSam" (21) with the caret at 20 at the end, and `AXStringForRange(0, 20)` = "Hi Priya,\nThanks,Sam". Quill, Tiptap and a contenteditable in Chrome do the same; a textarea and Safari's contenteditable don't. Safari's Quill differs the other way.
+
+**First attempt, rejected:** reading such fields in the offsets' space (24cecfcf, not pushed). On a signed build the draft landed, but one offset is both the end of a paragraph and the start of the next, so the swap's selection took the paragraph break with it: after "Hi Priya," Return the swap added two blank lines; on a blank line it joined the draft to "Thanks,"; at the end of a four-line body a trailing space Gmail dropped still misread. One-line Gmail, two-line Quill and Tiptap, a textarea and TextEdit swapped.
+
+**Change:** in a browser, a field whose selection text differs from its value, or whose caret sits before a line break (an empty body's lone "\n" aside), gets no draft (`PasteCheck.offsetsAreAmbiguous`). Single-paragraph fields, empty bodies, textareas and native apps keep it. Multi-paragraph Quill and Tiptap in Chrome lose the draft too, which they kept only by luck of the caret's place.

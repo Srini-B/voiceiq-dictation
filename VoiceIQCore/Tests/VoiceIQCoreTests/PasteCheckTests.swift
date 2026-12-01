@@ -44,4 +44,37 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertFalse(ReturnAfterPaste.applies(to: nil, apps: ["com.tinyspeck.slackmacgap"]))
     }
     #endif
+
+    /// Chromium's offsets skip block breaks and count a blank line's <br>;
+    /// AXStringForRange shares their space and fails past its end. Modelled
+    /// on Gmail, measured 2026-12-02: "Hi Priya," Return Return "Thanks,"
+    /// Return "Sam".
+    func testAFieldsSelectionTextIsReadInItsOffsetsSpace() {
+        func field(_ text: String, clamps: Bool = false) -> (Int) -> String? {
+            { length in
+                let units = Array(text.utf16)
+                guard length <= units.count || clamps else { return nil }
+                return String(decoding: units.prefix(length), as: UTF16.self)
+            }
+        }
+        XCTAssertEqual(PasteCheck.selectionText(value: "Hi Priya,\nThanks,\nSam",
+                                                string: field("Hi Priya,\nThanks,Sam")), "Hi Priya,\nThanks,Sam")
+        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: field("A\n\n\nB")), "A\n\n\nB")
+        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB\nC", string: field("A\nBC\n")), "A\nBC\n")
+        XCTAssertEqual(PasteCheck.selectionText(value: "Line one\nLine two", string: field("Line one\nLine two")),
+                       "Line one\nLine two")
+        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: field("A\nB", clamps: true)), "A\nB")
+        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: { _ in nil }), "A\nB")
+        XCTAssertEqual(PasteCheck.selectionText(value: "AB", string: { _ in XCTFail("not read"); return nil }), "AB")
+    }
+
+    /// "Hi Priya," then Return reads "Hi Priya,\n" with the caret at 9; an
+    /// empty body's lone "\n" is not a line's edge.
+    func testACaretBeforeALineBreakIsALinesEdge() {
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("Hi Priya,\n", caret: 9)))
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("\n", caret: 0)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 2)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 3)))
+    }
 }
