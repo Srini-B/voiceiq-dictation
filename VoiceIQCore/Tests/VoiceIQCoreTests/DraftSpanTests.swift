@@ -210,4 +210,19 @@ final class DraftSpanTests: XCTestCase {
         XCTAssertEqual(around?.before, "Hello")
         XCTAssertEqual(around?.after, ". Bye")
     }
+
+    /// Safari's rich fields write a pasted "\n\n" as paragraphs and read an
+    /// extra line break back: that is the written text. A changed word, or
+    /// a change outside the draft (a key typed after it), is not.
+    func testAWrittenTextOnlyItsWhitespaceChangedIsTheSwap() {
+        let old = "Hi Priya,\u{00A0}can you send it by Monday, sorry, I mean Wednesday."
+        let span = DraftSpan(location: 9, text: "\u{00A0}can you send it by Monday, sorry, I mean Wednesday.")
+        let written = "\n\nCan you send it by Wednesday?"
+        XCTAssertEqual(span.replacement(from: old, to: "Hi Priya,\n\n\nCan you send it by Wednesday?", loosely: written),
+                       "\n\n\nCan you send it by Wednesday?")
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\n\nCan you send it by Friday?", loosely: written))
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\n\nCan you send it by Wednesday?x", loosely: written))
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya!\n\nCan you send it by Wednesday?", loosely: written))
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya,", loosely: written))
+    }
 }

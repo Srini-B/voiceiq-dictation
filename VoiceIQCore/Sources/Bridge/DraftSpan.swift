@@ -38,6 +38,25 @@ public struct DraftSpan: Equatable, Sendable {
         return a.count == b.count && zip(a, b).allSatisfy { $0 == $1 || (isSpace($0) && isSpace($1)) }
     }
 
+    /// What took the draft's place when `new` is `old` changed only inside
+    /// the draft, and that text is `written` but for its whitespace. Safari's
+    /// rich page fields write a pasted "\n\n" as paragraphs and read back
+    /// an extra line break (measured 2026-12-01), so the written text landed
+    /// though it doesn't read as itself. Nil otherwise.
+    public func replacement(from old: String, to new: String, loosely written: String) -> String? {
+        let before = Array(old.utf16), after = Array(new.utf16)
+        let tail = before.count - end
+        guard isIntact(in: old), after.count >= location + tail,
+              after[..<location].elementsEqual(before[..<location]),
+              after[(after.count - tail)...].elementsEqual(before[end...]) else { return nil }
+        let found = String(decoding: after[location..<(after.count - tail)], as: UTF16.self)
+        func words(_ text: String) -> [Substring] {
+            text.split(whereSeparator: { $0.isWhitespace })
+        }
+        let foundWords = words(found)
+        return !foundWords.isEmpty && foundWords == words(written) ? found : nil
+    }
+
     /// `value` with the draft replaced by `replacement`. Nil when the draft
     /// does not fit `value` at its location.
     public func replacing(in value: String, with replacement: String) -> String? {

@@ -330,6 +330,14 @@ public final class FieldDraft: TextDraft {
             }
             // Still the draft, selected: the write has not shown yet.
             if span.isIntact(in: now.value) { return nil }
+            // The field wrote the text its own way: only its whitespace differs.
+            if !written.isEmpty, let loose = span.replacement(from: reading.value, to: now.value, loosely: written) {
+                DraftPlaces.shared.swapped(place)
+                field.ledger.replace(id, with: loose, landedIn: now.value)
+                landed = loose
+                await ScrollToCaret.ensureVisible(element, context: context)
+                return true
+            }
             field.ledger.observe(now.value)
             landed = nil
             Log.insertion.info("draft: the field changed otherwise after the write — left as it is")

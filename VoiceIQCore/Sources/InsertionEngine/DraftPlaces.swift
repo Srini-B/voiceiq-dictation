@@ -68,7 +68,7 @@ public final class DraftPlaces {
     /// document but never in the field; Slack's composer turns the draft's
     /// ' into ’, which reads as the user's edit. Slack's desktop app runs
     /// the same composer. A subdomain counts as its site.
-    static let knownSites: Set<String> = ["docs.google.com", "app.slack.com"]
+    static let knownSites = PasteCheck.sitesWithoutFieldText.union(["app.slack.com"])
     static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap"]
 
     /// Whether `place` gets no draft.

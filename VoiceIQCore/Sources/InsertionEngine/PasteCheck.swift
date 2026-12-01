@@ -27,6 +27,19 @@ public enum PasteCheck {
 
     public enum Verdict: Equatable, Sendable { case landed, missed, unknown }
 
+    /// Sites that draw their own text: a paste shows in the document but
+    /// never in the hidden field Accessibility reads, so a read-back there
+    /// would call every paste a miss (Google Docs, Sheets and Slides,
+    /// measured 2026-12-01).
+    public static let sitesWithoutFieldText: Set<String> = ["docs.google.com"]
+
+    /// Whether `page` (host and path, as `BrowserPageURL` reads it) is on
+    /// one of `sitesWithoutFieldText`; a subdomain counts as its site.
+    public static func drawsOwnText(page: String?) -> Bool {
+        guard let host = page.flatMap(DraftPlace.host(of:)) else { return false }
+        return sitesWithoutFieldText.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     /// Delays after the paste for each read.
     static let readDelays: [TimeInterval] = [0.15, 0.5, 1.5]
     /// Above this the field is not read at all: comparing it costs too much.
