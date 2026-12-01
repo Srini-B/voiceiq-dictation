@@ -33,7 +33,6 @@ final class DictationController {
     private var previousFrontmostApp: NSRunningApplication?
     private var cancellables: Set<AnyCancellable> = []
 
-    private var previousState: DictationState = .idle
     private var sessionStartedAt: Date?
     private var cancelConfirmation = CancelConfirmation()
     private var elapsedTimer: Timer?
@@ -44,16 +43,12 @@ final class DictationController {
     /// for a shortcut arrive within it. The idea and the 40 ms come from Hex
     /// (MIT, Copyright (c) 2026 Christopher Langton, src/feedback.rs).
     private static let chordGrace: TimeInterval = 0.04
-    /// When the key went down, while the start tone waits for the microphone's
-    /// first audio: the tone says "speak" only once capture runs, and its
-    /// output never opens alongside a Bluetooth mic still starting. Nil when
-    /// no tone waits. The idea comes from Hex (anomalyco/hex a270d1a3).
-    private var startTonePressedAt: Date?
-    /// `.recording` came while the start tone waited, with output muting due:
-    /// the `$audioFlowing` sink mutes once the tone has finished, because
-    /// `outputMute` silences the earcons too.
-    private var muteAfterStartTone = false
-    /// The output mute waiting out the start tone. Leaving `.recording`
+    /// The start tone waits for the microphone's first audio: it says "speak"
+    /// only once capture runs, and its output never opens alongside a
+    /// Bluetooth mic still starting. The idea comes from Hex (anomalyco/hex
+    /// a270d1a3). Other audio is muted only after the tone.
+    private var startTone = StartToneMute()
+    /// Waits out the start tone, then mutes if still due. Leaving `.recording`
     /// cancels it, so it never mutes after the session ended.
     private var deferredMute: Task<Void, Never>?
 
@@ -794,25 +789,19 @@ final class DictationController {
         coordinator.$audioFlowing
             .receive(on: DispatchQueue.main)
             .sink { [weak self] flowing in
-                // Fires before the property changes, so the value is passed on.
-                guard let self, flowing, let pressedAt = self.startTonePressedAt else { return }
-                self.startTonePressedAt = nil
-                let elapsed = Date().timeIntervalSince(pressedAt)
+                guard let self, flowing, self.coordinator.audioFlowing,
+                      case .recording = self.coordinator.state,
+                      let pressedAt = self.startTone.firstAudio() else { return }
+                let session = self.startTone.session
+                let elapsed = ProcessInfo.processInfo.systemUptime - pressedAt
                 let grace = max(0, Self.chordGrace - elapsed)
-                let toneDuration = self.earcons.playStart(after: grace)
-                Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
-                guard self.muteAfterStartTone else { return }
-                self.muteAfterStartTone = false
-                guard let toneDuration else {
-                    self.outputMute.mute() // no tone after all: sounds off or not loaded
-                    return
+                let scheduled = self.earcons.playStart(after: grace) { [weak self] length in
+                    self?.muteAfterStartTone(session: session, length: length)
                 }
-                let wait = grace + toneDuration + 0.05
-                self.deferredMute = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-                    guard let self, !Task.isCancelled else { return }
-                    self.deferredMute = nil
-                    self.outputMute.mute()
+                if scheduled {
+                    Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
+                } else {
+                    self.muteAfterStartTone(session: session, length: nil)
                 }
             }
             .store(in: &cancellables)
@@ -826,6 +815,26 @@ final class DictationController {
             .store(in: &cancellables)
     }
 
+    /// Mutes other audio once the start tone of `session` has sounded for
+    /// `length` (+50 ms), or at once when it did not play, if the mute is
+    /// still due then.
+    private func muteAfterStartTone(session: Int, length: TimeInterval?) {
+        // A late callback from an earlier session must not replace this one's.
+        guard session == startTone.session else { return }
+        deferredMute?.cancel()
+        deferredMute = Task { @MainActor [weak self] in
+            if let length {
+                try? await Task.sleep(nanoseconds: UInt64((length + 0.05) * 1_000_000_000))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.deferredMute = nil
+            guard self.startTone.toneEnded(session: session),
+                  case .recording = self.coordinator.state,
+                  SettingsStore().muteOtherAudioWhileDictating, !self.meetingIsRecording else { return }
+            self.outputMute.mute()
+        }
+    }
+
     private func transition(to state: DictationState) {
         switch state {
         case .warming, .recording: hud.dictationMicIsOpen = true
@@ -833,21 +842,16 @@ final class DictationController {
         }
         if case .recording = state {
             let settings = SettingsStore()
-            if settings.muteOtherAudioWhileDictating, !meetingIsRecording {
-                // The mute silences the earcons too. With the start tone still
-                // waiting, the $audioFlowing sink mutes once it has finished;
-                // a later .recording (the lock) leaves that deferred mute be.
-                if startTonePressedAt != nil {
-                    muteAfterStartTone = true
-                } else if deferredMute == nil {
-                    outputMute.mute()
-                }
+            // The mute silences the earcons too: with the start tone to come
+            // or sounding, muteAfterStartTone mutes once it has finished.
+            if startTone.recording(muteDue: settings.muteOtherAudioWhileDictating && !meetingIsRecording) {
+                outputMute.mute()
             }
             if settings.pauseMediaWhileDictating, !meetingIsRecording {
                 mediaPause.pause()
             }
         } else {
-            muteAfterStartTone = false
+            startTone.leftRecording()
             deferredMute?.cancel()
             deferredMute = nil
             outputMute.unmute()
@@ -859,14 +863,12 @@ final class DictationController {
         if state.isTerminal {
             engine.resetGrammar()
         }
-        defer { previousState = state }
         dismissTask?.cancel()
         switch state {
         case .warming, .recording: break
         default:
             // Never after the stop, cancel or error sound. Covers .cancelled,
             // which also retracts a tone already sounding.
-            startTonePressedAt = nil
             earcons.cancelPendingStart()
         }
 
@@ -895,18 +897,14 @@ final class DictationController {
         case .warming:
             sessionStartedAt = Date()
             // The tone plays on the first audio ($audioFlowing), still no
-            // sooner than chordGrace after the press. With sounds off none
-            // waits, so .recording mutes other audio at once.
-            startTonePressedAt = earcons.enabled ? sessionStartedAt : nil
+            // sooner than chordGrace after the press.
+            startTone.warming(pressedAt: ProcessInfo.processInfo.systemUptime, soundsOn: earcons.enabled)
             hud.repositionToActiveScreen() // follow the dictation display (audit L14)
             setPill(.listening(locked: false))
             startElapsedTimer()
             onStatusItemState?(.listening)
 
         case .recording(let locked):
-            if case .recording(false) = previousState, locked {
-                earcons.play(.lock)
-            }
             setPill(.listening(locked: locked))
             onStatusItemState?(.listening)
 
