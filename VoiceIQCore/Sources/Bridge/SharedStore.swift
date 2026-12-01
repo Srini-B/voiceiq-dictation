@@ -42,6 +42,7 @@ public final class SharedStore: @unchecked Sendable {
         static let typedDraftID = "bridge.typedDraftID"
         static let keptDrafts = "bridge.keptDrafts"
         static let declinedDraftID = "bridge.declinedDraftID"
+        static let draftPlaces = "bridge.draftPlaces"
         static let fieldVisits = "bridge.fieldVisits"
         static let keyboardSeenAt = "bridge.keyboardSeenAt"
         static let activityRequest = "bridge.activityRequest"
@@ -116,6 +117,12 @@ public final class SharedStore: @unchecked Sendable {
     public var declinedDraftID: UUID? {
         get { defaults.string(forKey: Key.declinedDraftID).flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: Key.declinedDraftID) }
+    }
+
+    /// What drafts did per place (`DraftPlaces`). Writer: keyboard.
+    public var draftPlaces: DraftPlaces {
+        get { decode(DraftPlaces.self, forKey: Key.draftPlaces) ?? DraftPlaces() }
+        set { encode(newValue, forKey: Key.draftPlaces) }
     }
 
     /// Drafts a keyboard left in the field as heard, oldest first, so the

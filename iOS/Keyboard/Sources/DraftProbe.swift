@@ -29,7 +29,7 @@ import VoiceIQBridge
 /// - `idle`: the app's dictations are over (no draft, nothing writing).
 /// - `pReset` forgets the dictation names. `dismiss`: the keyboard's dismiss
 ///   key. `checkTiming n`: the check's gap between the nudge's -1 and +1, in
-///   ms (`DraftCheck.Timing`).
+///   ms (`DraftCheck.Timing`). `forgetPlaces`: empties `SharedStore.draftPlaces`.
 ///
 /// Every `textWillChange`, `textDidChange`, `selectionWillChange` and
 /// `selectionDidChange` is logged with the readings inside it.
@@ -199,7 +199,8 @@ final class DraftProbe {
         case "checkTiming":
             // The nudge's gap between -1 and +1, in ms (`DraftCheck.Timing`).
             DraftChecker.timing.nudgeGap = Double(op.n ?? 0) / 1000
-
+        case "forgetPlaces":
+            SharedStore.shared.draftPlaces = DraftPlaces()
         case "sample":
             entry = readings()
             entry["event"] = "sample"

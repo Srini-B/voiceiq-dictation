@@ -83,6 +83,13 @@ final class KeyboardModel: ObservableObject {
     /// (`EditController.holdsEdits`), and so do results and new drafts.
     private var checker: DraftChecker?
     var checksDraft: Bool { checker != nil }
+    /// Input sessions where a draft was refused or left a stray copy: no
+    /// more drafts there. In memory only; `documentIdentifier` names one
+    /// focus of one field.
+    private var failedSessions: Set<UUID> = []
+    /// The place the held draft was typed in (`DraftPlaces.key`), nil when
+    /// the app could not be named.
+    private var draftPlace: String?
     /// Shown when a field refused the written text and its plain insert,
     /// and is as it was before the dictation.
     static let refusedNotice = "This field didn't take it. Paste last has it"
@@ -597,7 +604,8 @@ final class KeyboardModel: ObservableObject {
     /// (`SharedStore.typedDraftID`). A draft still held from an earlier
     /// dictation takes it as its next part (`KeyboardDraft.add`). The written
     /// text then replaces it (`finishDraft`). Where it types none (not a
-    /// prose field, a selection, a line break) it says so at once
+    /// prose field, a selection, a line break, an input session or a kind of
+    /// field where drafts failed) it says so at once
     /// (`SharedStore.declinedDraftID`), and the written text comes alone.
     private func typeDraftIfNeeded() {
         guard let offered = snapshot.draft, offered.id != store.typedDraftID,
@@ -608,7 +616,11 @@ final class KeyboardModel: ObservableObject {
         else { return }
         resolveHostIfMissing(now: true)
         let host = session?.host
-        let skip: String? = fieldTakesProse ? nil : "not a prose field"
+        let place = draft == nil ? host.map { DraftPlaces.key(host: $0, traits: FieldTraits.signature(of: proxy)) } : draftPlace
+        let skip: String? = if !fieldTakesProse { "not a prose field" }
+            else if failedSessions.contains(documentID) { "a draft failed in this field" }
+            else if let place, store.draftPlaces.skipsDrafts(place) { "drafts failed in this kind of field lately" }
+            else { nil }
         // Before the draft goes in, as for a delivery typed in.
         if skip == nil { onWillInsertDictation?() }
         guard skip == nil, let typed = typeOrAdd(offered, documentID: documentID, into: proxy) else {
@@ -623,6 +635,7 @@ final class KeyboardModel: ObservableObject {
         }
         let joined = draft != nil
         draft = typed
+        draftPlace = place
         noteMarkedTextCall()
         Self.lastDraftPlace = (host ?? "", documentID)
         // Undo replays edits before the cursor, which the draft has moved.
@@ -696,20 +709,31 @@ final class KeyboardModel: ObservableObject {
     /// takes out once the field is known to hold it.
     private func startCheck(_ held: KeyboardDraft, typed: String, ending: DraftCheck.Ending, written: String?) {
         guard let controller else { return }
+        let place = draftPlace
         let check = DraftCheck(before: held.before, after: held.after, typed: typed, draft: held.text,
                                ending: ending, timing: DraftChecker.timing)
         let checker = DraftChecker(check, in: controller, documentID: held.documentID) { [weak self] outcome in
-            self?.checkEnded(outcome, held: held, written: written)
+            self?.checkEnded(outcome, held: held, place: place, written: written)
         }
         self.checker = checker
         checker.start()
     }
 
     /// Acts on what the check found, then lets the held keys in.
-    private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, written: String?) {
+    private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, place: String?, written: String?) {
         let trace = checker?.trace.joined(separator: ", ") ?? ""
         let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
         checker = nil
+        // A check that stopped records nothing: the user changed the field, not the field itself.
+        switch outcome {
+        case .clean:
+            if let place { store.draftPlaces.noteClean(place) }
+        case .repaired, .refusedAndRecovered, .refused:
+            failedSessions.insert(held.documentID)
+            if let place { store.draftPlaces.noteFailure(place, session: held.documentID) }
+        case .stopped:
+            break
+        }
         switch outcome {
         case .clean, .repaired, .refusedAndRecovered:
             // The cursor is right after the written text: Undo takes it
