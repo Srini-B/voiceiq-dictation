@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- A page shaped like Google Meet's call grid (2026 public DOM, as read by
+     Vexa's gmeet-speakers.ts and the Greasy Fork "Gmeet Standup Roster"):
+     tiles carry data-participant-id, the name is span.notranslate, and each
+     tile's audio equalizer [jsname="QgSmzd"] changes class every ~100 ms while
+     that person speaks and is static otherwise. The schedule is the ground
+     truth; window.truth logs who spoke when (ms since load). -->
+<html lang="en"><head><meta charset="utf-8"><title>Meet - abc-defg-hij</title>
+<style>
+body{font-family:sans-serif;background:#202124;color:#fff;margin:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px}
+[data-participant-id]{background:#3c4043;height:200px;position:relative;border-radius:8px}
+.notranslate{position:absolute;left:12px;bottom:10px}
+[jsname=QgSmzd]{position:absolute;right:12px;top:12px;width:24px;height:24px}
+.aXz1{background:#1a73e8}.bQy2{background:#8ab4f8}.cRw3{background:#4285f4}.idleE{background:#5f6368}
+</style></head><body>
+<div class="grid" role="main" aria-label="Meeting tiles">
+  <div data-participant-id="spaces/x/devices/1" data-self-name="Owner"><span class="notranslate">Owner</span><div jsname="QgSmzd" class="idleE"></div></div>
+  <div data-participant-id="spaces/x/devices/2"><span class="notranslate">Maya Patel</span><div jsname="QgSmzd" class="idleE"></div></div>
+  <div data-participant-id="spaces/x/devices/3"><span class="notranslate">Daniel Okafor</span><div jsname="QgSmzd" class="idleE"></div></div>
+  <div data-participant-id="spaces/x/devices/4"><span class="notranslate">Lena Fischer</span><div jsname="QgSmzd" class="idleE"></div></div>
+</div>
+<script>
+// Who speaks, in seconds from load; null is silence. Repeats.
+const schedule = [["Maya Patel",6],[null,2],["Daniel Okafor",5],["Lena Fischer",7],[null,1],["Maya Patel",3],["Daniel Okafor",4]];
+const total = schedule.reduce((a, s) => a + s[1], 0);
+const churn = ["aXz1", "bQy2", "cRw3"];
+const t0 = performance.now();
+window.truth = [];
+let last;
+function speakerAt(sec) {
+  let t = sec % total;
+  for (const [who, d] of schedule) { if (t < d) return who; t -= d; }
+  return null;
+}
+setInterval(() => {
+  const now = (performance.now() - t0) / 1000;
+  const who = speakerAt(now);
+  if (who !== last) { window.truth.push([Math.round(now * 1000), who]); last = who; document.title = "Meet - abc-defg-hij"; }
+  for (const tile of document.querySelectorAll("[data-participant-id]")) {
+    const name = tile.querySelector(".notranslate").textContent;
+    const eq = tile.querySelector("[jsname=QgSmzd]");
+    eq.className = name === who ? churn[Math.floor(now * 10) % 3] : "idleE";
+  }
+}, 100);
+</script></body></html>
