@@ -7,6 +7,9 @@ import Foundation
 /// different places, and so are Gmail's mail and its chat.
 public struct DraftPlace: Hashable, Sendable {
     public let key: String
+    let bundleID: String
+    /// The page's host in a browser, else empty.
+    let site: String
 
     /// Nil for a browser page whose address couldn't be read: it can't be
     /// told from any other page in that browser, so nothing is learned there.
@@ -19,6 +22,8 @@ public struct DraftPlace: Hashable, Sendable {
             guard let host = page.flatMap(Self.host(of:)) else { return nil }
             site = host
         }
+        self.bundleID = bundleID
+        self.site = site
         key = [bundleID, site, kind ?? "?"].joined(separator: "|")
     }
 
@@ -57,9 +62,23 @@ public final class DraftPlaces {
         self.now = now
     }
 
+    /// Sites and apps whose field changes the draft, or never shows it, on
+    /// the first dictation, measured on the Mac mini (2026-12-01): Google
+    /// Docs, Sheets and Slides draw their own text, so a paste shows in the
+    /// document but never in the field; Slack's composer turns the draft's
+    /// ' into ’, which reads as the user's edit. Slack's desktop app runs
+    /// the same composer. A subdomain counts as its site.
+    static let knownSites: Set<String> = ["docs.google.com", "app.slack.com"]
+    static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap"]
+
     /// Whether `place` gets no draft.
     public func skips(_ place: DraftPlace?) -> Bool {
-        guard let place, let learned = learned[place.key] else { return false }
+        guard let place else { return false }
+        if Self.knownApps.contains(place.bundleID)
+            || Self.knownSites.contains(where: { place.site == $0 || place.site.hasSuffix("." + $0) }) {
+            return true
+        }
+        guard let learned = learned[place.key] else { return false }
         return now().timeIntervalSince(learned) < Self.relearnAfter
     }
 

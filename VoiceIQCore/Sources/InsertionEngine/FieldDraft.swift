@@ -115,6 +115,11 @@ public final class FieldDraft: TextDraft {
                                page: context.focusedField?.pageURL,
                                kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
         if DraftPlaces.shared.skips(place) { return nil }
+        // Monaco (VS Code for the web) in Safari ignores a selection set by
+        // Accessibility, so the swap's ⌘V lands at Monaco's own cursor and
+        // the field holds both texts (measured 2026-12-01; Chrome's Monaco
+        // swaps).
+        if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
                                    || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
@@ -608,6 +613,15 @@ public final class FieldDraft: TextDraft {
         let x = min(max(caret.minX, visible.minX), visible.maxX - room)
         guard x >= visible.minX else { return nil }
         return CGRect(x: x, y: caret.minY, width: 0, height: caret.height)
+    }
+
+    /// Monaco's hidden input: a textarea of class `inputarea`, or the
+    /// `native-edit-context` div that replaces it in newer Monaco.
+    static func isMonaco(_ element: AXUIElement) -> Bool {
+        var classes: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXDOMClassList" as CFString, &classes) == .success,
+              let list = classes as? [String] else { return false }
+        return list.contains("inputarea") || list.contains("native-edit-context")
     }
 
     /// WebKit and Chromium page fields report a selected-text write as

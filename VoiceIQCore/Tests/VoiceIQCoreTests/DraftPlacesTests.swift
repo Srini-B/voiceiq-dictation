@@ -66,6 +66,17 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places.skips(gmail))
     }
 
+    /// Google Docs and Slack are skipped before any failure, in every
+    /// browser and in Slack's app; a site that only ends like them isn't.
+    func testKnownSitesAreSkippedFromTheStart() {
+        let places = places()
+        XCTAssertTrue(places.skips(web("docs.google.com/document/d/abc/edit")))
+        XCTAssertTrue(places.skips(web("com.apple.Safari", "app.slack.com/client/T0", "chat")))
+        XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
+        XCTAssertFalse(places.skips(web("notdocs.google.com/x")))
+        XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
+    }
+
     /// What was learned holds across restarts, and is retried after 30 days.
     func testALearnedPlaceOutlivesARestartAndIsRetriedLater() {
         let gmail = web("mail.google.com/mail/u/0")
