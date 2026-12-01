@@ -94,6 +94,9 @@ def run_case(host, name):
     else:
         log = run(steps + [step(op("idle"), then=800), step(op("sample", label="end"))], timeout=120)
     time.sleep(0.5)
+    if host.kind in ("safari", "zooweb"):
+        host.act("report")
+        time.sleep(0.6)
     final = host.truth(time.time())
     got = final["text"] if final else None
     expected = text[:cursor] + " ".join(p.strip() for p in pieces) + " " + text[cursor:]

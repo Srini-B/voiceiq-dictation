@@ -154,6 +154,9 @@ async function pollActions() {
       if (action.do === 'refocus') editable.blur();
       if (action.do === 'clear') setText('');
       if (action.do === 'append') setText(currentText() + action.text);
+      // A fresh entry, logged after every earlier one has arrived: with one
+      // fetch per input event, the last to arrive may be stale.
+      if (action.do === 'report') record('report');
       send({ event: 'act', do: action.do });
     }
   } catch (e) {}
