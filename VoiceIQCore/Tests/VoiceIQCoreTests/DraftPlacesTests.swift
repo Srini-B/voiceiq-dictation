@@ -12,7 +12,7 @@ final class DraftPlacesTests: XCTestCase {
 
     private func places() -> DraftPlaces { DraftPlaces(defaults: defaults, now: { [unowned self] in clock }) }
 
-    private func web(_ browser: String = "com.google.Chrome", _ page: String?, _ kind: String = "document") -> DraftPlace? {
+    private func web(_ page: String?, in browser: String = "com.google.Chrome", kind: String = "document") -> DraftPlace? {
         DraftPlace(bundleID: browser, isBrowser: true, page: page, kind: kind)
     }
 
@@ -25,9 +25,9 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places.skips(web("mail.google.com/mail/u/1")))
         XCTAssertTrue(places.skips(web("https://MAIL.google.com/mail/u/0#inbox")))
         XCTAssertFalse(places.skips(web("chatgpt.com")))
-        XCTAssertFalse(places.skips(web("com.apple.Safari", "mail.google.com/mail/u/0")))
-        XCTAssertFalse(places.skips(web("mail.google.com/chat/u/0", "chat")))
-        XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0", "singleLine")))
+        XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0", in: "com.apple.Safari")))
+        XCTAssertFalse(places.skips(web("mail.google.com/chat/u/0", kind: "chat")))
+        XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0", kind: "singleLine")))
     }
 
     /// A page whose address couldn't be read is no place: nothing is
@@ -71,7 +71,7 @@ final class DraftPlacesTests: XCTestCase {
     func testKnownSitesAreSkippedFromTheStart() {
         let places = places()
         XCTAssertTrue(places.skips(web("docs.google.com/document/d/abc/edit")))
-        XCTAssertTrue(places.skips(web("com.apple.Safari", "app.slack.com/client/T0", "chat")))
+        XCTAssertTrue(places.skips(web("app.slack.com/client/T0", in: "com.apple.Safari", kind: "chat")))
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
         XCTAssertFalse(places.skips(web("notdocs.google.com/x")))
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
