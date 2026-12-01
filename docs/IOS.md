@@ -1039,7 +1039,7 @@ Dictionary's Auto-learned section, where swiping it away undoes it.
 Auto-learned words are spelling hints only, never replacement rules: later
 dictations get them in the writing model's vocabulary
 (`AssemblyAITranscriptionService.dictationPrompt`, through
-`DictionaryStore.sanitizedVocabulary`, the first 100 by `ranked()`, with
+`DictionaryStore.sanitizedVocabulary`, up to 400 by `ranked()`, with
 words the user added before auto-learned ones), in the sound-alike spelling
 pass when the transcript is tidied on the device
 (`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in

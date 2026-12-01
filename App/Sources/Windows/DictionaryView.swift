@@ -199,7 +199,7 @@ struct DictionaryView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
             if DictionaryStore.prioritizingMatters(entries) {
-                Text("Use a word's ⋯ menu to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                Text("Use a word's ⋯ menu to prioritize it. Each dictation uses up to \(DictionaryStore.vocabularyCap) of your words, prioritized ones first.")
                     .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
                     .foregroundStyle(VQ.Colors.muted)
             }
