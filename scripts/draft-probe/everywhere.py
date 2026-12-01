@@ -54,6 +54,11 @@ CASES = {
     "dismiss": ("Hi ", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("dismiss"), then=800),
                            step(op("written", id="d1", text=WRITTEN), then=1500)],
                 [RAW]),
+    # The written text never comes: the draft stays as heard (`unmarkText`
+    # and the check's nudge right after it), then a key goes in after it.
+    # Judged with whitespace removed, since the key joins the fitted gap.
+    "kept": ("Hi there", 3, [step(op("draft", id="d1", text=RAW), then=800), step(op("idle"), then=1500),
+                             step(op("key", text="k"), then=800)], [RAW + "k"]),
     # A dictation in a third input session, after one in each of two
     # earlier sessions (`run_learned`): where both failed, no draft.
     "learned": ("Hi ", 3, dictation("d3", RAW, WRITTEN), [WRITTEN]),
@@ -92,9 +97,15 @@ def run_case(host, name):
             notes.append(f"{piece[:20]!r} twice")
         if found == 0:
             notes.append(f"{piece[:20]!r} lost")
-    if RAW in got and RAW not in pieces:
+    if RAW in got and not any(RAW in p for p in pieces):
         notes.append("transcript left in")
     ok = squash(got) == squash(expected)
+    if name == "kept":
+        ok = "".join(got.split()).lower() == "".join(expected.split()).lower()
+        notes = [n for n in notes if "lost" not in n] if ok else notes
+    if final.get("marked") not in (None, "not readable") and final.get("composing") is not True:
+        notes.append(f"marked {final.get('marked')}")
+        ok = False
     # The cursor belongs right before the start text's tail (UTF-16, as the
     # zoo's selected range and the page's selectionStart count).
     caret = (final.get("selected") or [None])[0]

@@ -28,13 +28,21 @@ enum FieldTraits {
     static func auxMask(of proxy: UITextDocumentProxy) -> UInt32? {
         guard let state = object(named: "_controllerState", in: proxy as AnyObject),
               let traits = object(named: "_textInputTraits", in: state),
-              let ivar = class_getInstanceVariable(type(of: traits), "_auxMask"),
-              let encoding = ivar_getTypeEncoding(ivar) else { return nil }
-        var size = 0, alignment = 0
-        NSGetSizeAndAlignment(encoding, &size, &alignment)
-        guard size >= MemoryLayout<UInt32>.size else { return nil }
+              let ivar = class_getInstanceVariable(type(of: traits), "_auxMask") else { return nil }
+        // Its size from the layout, not the encoding: `NSGetSizeAndAlignment`
+        // throws on this union of bit fields (iOS 27 Simulator).
+        let offset = ivar_getOffset(ivar)
+        var end = class_getInstanceSize(type(of: traits))
+        var count: UInt32 = 0
+        if let ivars = class_copyIvarList(type(of: traits), &count) {
+            for index in 0..<Int(count) where ivar_getOffset(ivars[index]) > offset {
+                end = min(end, ivar_getOffset(ivars[index]))
+            }
+            free(ivars)
+        }
+        guard end - offset >= MemoryLayout<UInt32>.size else { return nil }
         let base = Unmanaged.passUnretained(traits).toOpaque()
-        return base.advanced(by: ivar_getOffset(ivar)).loadUnaligned(as: UInt32.self)
+        return base.advanced(by: offset).loadUnaligned(as: UInt32.self)
     }
 
     private static func object(named name: String, in object: AnyObject) -> AnyObject? {
