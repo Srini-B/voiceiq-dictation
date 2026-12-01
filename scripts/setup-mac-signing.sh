@@ -79,7 +79,7 @@ done
 if [[ $installed == 1 ]]; then
   echo "  installed"
 else
-  command -v asc >/dev/null || fail "asc is missing: brew install asc, then scripts/setup-asc.sh"
+  command -v asc >/dev/null || fail "asc is missing: run scripts/setup-asc.sh"
   id=$(asc --profile "$ASC_PROFILE" profiles list --profile-type MAC_APP_DIRECT --output json \
     | python3 -c 'import json,sys; print(next((p["id"] for p in json.load(sys.stdin)["data"] if p["attributes"]["name"] == sys.argv[1]), ""))' "$PROFILE_NAME")
   [[ -n "$id" ]] || fail "no profile named \"$PROFILE_NAME\" in the account (docs/RELEASING.md)"

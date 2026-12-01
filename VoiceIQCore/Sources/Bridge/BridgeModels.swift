@@ -152,6 +152,34 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     public static let draftWindow: TimeInterval = 0.45
     public static let draftWait: TimeInterval = 0.6
 
+    /// Apps whose text fields were seen to take a keyboard's draft and its
+    /// swap (`KeyboardDraft`) with earlier text, typed text and back-to-back
+    /// dictations intact. A keyboard types drafts only in these, and the app
+    /// offers one, and waits `draftWait` for it, only for a destination in
+    /// one of them. In any other app the written text goes in alone: one
+    /// that makes marked text plain on its own would show every dictation
+    /// twice, which a Safari page field whose script rewrites its value on
+    /// every change did (iOS 27 Simulator, 2026-11-28;
+    /// `activities/2026-11-28-iphone-draft-hosts.md`). A keyboard can't tell
+    /// one page field from another, so no browser is in this list.
+    public static let draftHosts: Set<String> = [
+        "com.apple.MobileSMS", "com.apple.reminders", "com.apple.MobileAddressBook", "com.apple.mobilecal",
+    ]
+
+    /// Apps that can't run in the Simulator, so their fields were never
+    /// measured: Notes, Mail and WhatsApp. They get drafts only while
+    /// Settings › Advanced › Try drafts in Notes, Mail and WhatsApp is on
+    /// (`SharedStore.triesMoreDraftHosts`), for a run on a device.
+    public static let trialDraftHosts: Set<String> = [
+        "com.apple.mobilenotes", "com.apple.mobilemail", "net.whatsapp.WhatsApp",
+    ]
+
+    /// Whether drafts go into `host`'s fields: `draftHosts`, and
+    /// `trialDraftHosts` while `trying`.
+    public static func takesDrafts(_ host: String, trying: Bool) -> Bool {
+        draftHosts.contains(host) || (trying && trialDraftHosts.contains(host))
+    }
+
     /// Whether a keyboard may still type this draft.
     public func isFreshDraft(now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(createdAt)
@@ -237,6 +265,32 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A keyboard left a draft in the field as heard: the written text did not
+/// replace it (`SharedStore.keptDrafts`). The app marks that dictation's
+/// History row.
+public struct KeptDraftReport: Codable, Equatable, Sendable {
+    /// The draft (`SessionSnapshot.draft`), one per dictation.
+    public let draftID: UUID
+    /// Why, in a few words, for History.
+    public let reason: String
+    public let at: Date
+    /// False when the field was cleared or changed around the draft, or the
+    /// keyboard left it: the transcript may no longer be there. Nil from a
+    /// keyboard before this was reported (`isDraftInField`).
+    public let draftInField: Bool?
+
+    public init(draftID: UUID, reason: String, at: Date = Date(), draftInField: Bool = true) {
+        self.draftID = draftID
+        self.reason = reason
+        self.at = at
+        self.draftInField = draftInField
+    }
+
+    /// Whether the transcript is known to be in the field; true from an
+    /// older keyboard, which reported only drafts it kept.
+    public var isDraftInField: Bool { draftInField ?? true }
+}
+
 /// A short message the keyboard shows instead of a result.
 public struct Notice: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
@@ -288,6 +342,12 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     /// that names it (`Delivery.replacesDraft`). The app withdraws it once
     /// a keyboard took it or `Delivery.draftWait` passed.
     public var draft: Delivery?
+    /// Drafts a keyboard typed (or may have) whose written text has not
+    /// been sent yet: their dictations' jobs still run, in the foreground or
+    /// in the background behind a later dictation. A keyboard keeps a draft
+    /// marked while one of its parts is here or its written text waits.
+    /// Nil reads as none.
+    public var writingDrafts: [UUID]?
 
     public init(
         phase: Phase = .off,
@@ -296,7 +356,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
         notice: Notice? = nil,
         meetingActive: Bool = false,
         field: FieldIdentity? = nil,
-        draft: Delivery? = nil
+        draft: Delivery? = nil,
+        writingDrafts: [UUID]? = nil
     ) {
         self.phase = phase
         self.recordingStartedAt = recordingStartedAt
@@ -305,28 +366,27 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
         self.meetingActive = meetingActive
         self.field = field
         self.draft = draft
+        self.writingDrafts = writingDrafts
     }
 }
 
-/// The keyboard's recording glow: one height per microphone level the app
-/// samples, newest last. The app keeps it, so a keyboard that appears in the
-/// middle of a dictation shows what came before instead of starting empty.
+/// The keyboard's recording waveform: one bar height (0 to 1, the meeting
+/// scale of the mic's window RMS) per 100 ms window the app samples, newest
+/// last, as the meeting waveform keeps its bars. The
+/// app keeps it, so a keyboard that appears in the middle of a dictation shows
+/// what came before instead of starting empty.
 public struct LevelBars: Sendable {
     public static let capacity = 256
     public private(set) var heights: [Float] = []
-    private var smoothed: Float = 0
 
     public init() {}
 
-    public mutating func append(_ level: Float) {
-        // A NaN would stick in `smoothed`, and `SharedStore.levelBars` traps converting it.
-        guard level.isFinite else { return }
-        let target = min(max(level, 0), 1)
-        // Fast attack, slow release: syllables jump up and fall back gently.
-        smoothed += (target - smoothed) * (target > smoothed ? 0.7 : 0.3)
-        // The level as is: `AudioLevelCurve` already puts ordinary speech in
-        // the upper half. Raising it to 1.4 here kept speech under 40%.
-        heights.append(smoothed)
+    /// Each height as is, unsmoothed, as the meeting waveform draws its own:
+    /// smoothing held the bars up between words.
+    public mutating func append(_ height: Float) {
+        // `SharedStore.levelBars` traps converting a NaN.
+        guard height.isFinite else { return }
+        heights.append(min(max(height, 0), 1))
         if heights.count > Self.capacity { heights.removeFirst(heights.count - Self.capacity) }
     }
 }
@@ -358,11 +418,21 @@ public struct DictionaryAddition: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let term: String
     public let createdAt: Date
+    /// Set when the keyboard learned `term` from a fix to dictated text: the
+    /// dictated wording it replaced. The app then learns it as the Mac does
+    /// (`DictionaryStore.learn`). Nil for a word the user chose to add.
+    public let learnedFrom: String?
+    /// With `learnedFrom`: the fixed word began a sentence in the field, so its
+    /// capital may not mark a name (`LearnedCorrection.startsSentence`).
+    public let startsSentence: Bool?
 
-    public init(id: UUID = UUID(), term: String, createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), term: String, createdAt: Date = Date(), learnedFrom: String? = nil,
+                startsSentence: Bool? = nil) {
         self.id = id
         self.term = term
         self.createdAt = createdAt
+        self.learnedFrom = learnedFrom
+        self.startsSentence = startsSentence
     }
 
     /// What the keyboard offers to add: one line, 1–60 characters after

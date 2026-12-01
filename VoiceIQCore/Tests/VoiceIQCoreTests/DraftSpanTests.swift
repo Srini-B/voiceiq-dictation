@@ -122,6 +122,59 @@ final class DraftLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.draft(a), DraftSpan(location: 0, text: "Hello "))
     }
 
+    /// Gmail in Chrome reads a pasted leading space back as U+00A0, for the
+    /// draft and again for the written text pasted over it. Both still count
+    /// as this dictation's text, as the field holds it.
+    func testASpaceReadBackAsNoBreakSpaceStillCountsAsTheDraft() throws {
+        var ledger = DraftLedger(value: "Hi Priya,")
+        let draft = " I wanted to follow up on the budget review from last week."
+        let field = "Hi Priya,\u{00A0}I wanted to follow up on the budget review from last week."
+        XCTAssertNotNil(ledger.add(a, text: draft, at: 9, over: 0, landedIn: field))
+        let span = try XCTUnwrap(ledger.draft(a))
+        XCTAssertEqual(span.text, "\u{00A0}I wanted to follow up on the budget review from last week.")
+        XCTAssertTrue(DraftSpan.matches(draft.utf16, span.text.utf16), "unchanged written text: nothing to swap")
+
+        let written = " I wanted to follow up on last week's budget review."
+        let swapped = "Hi Priya,\u{00A0}I wanted to follow up on last week's budget review."
+        let held = try XCTUnwrap(DraftSpan(location: 9, text: written).held(in: swapped))
+        XCTAssertEqual(held, "\u{00A0}I wanted to follow up on last week's budget review.")
+        XCTAssertEqual(span.replacing(in: ledger.value, with: held), swapped, "the swap covers exactly the draft")
+        ledger.replace(a, with: held, landedIn: swapped)
+        XCTAssertEqual(ledger.value, swapped)
+        XCTAssertNil(DraftSpan(location: 9, text: written).held(in: field), "the draft is not the written text")
+
+        var other = DraftLedger(value: "Hi")
+        XCTAssertNil(other.add(b, text: " there", at: 2, over: 0, landedIn: "Hi\u{00A0}where"),
+                     "only the space may read back differently")
+    }
+
+    /// An empty Gmail body reads as "\n", and the draft's paste replaces it
+    /// (seen on the Mac). The other empty-line shapes are Chromium on Linux.
+    func testADraftThatReplacesAnEmptyLinesLineBreakStillCountsAsTheDraft() {
+        let draft = "Let's meet at 1 PM. Actually, no, make it 2 PM."
+        let cases: [(before: String, at: Int, after: String)] = [
+            ("\n", 0, draft),
+            ("Hi Priya,\n\n", 10, "Hi Priya,\n" + draft),
+            ("Hi Priya,\n\n\nThanks, Sam", 10, "Hi Priya,\n" + draft + "\nThanks, Sam"),
+            ("\n\n-- Sam", 0, draft + "\n-- Sam"),
+        ]
+        for (before, at, after) in cases {
+            var ledger = DraftLedger(value: before)
+            XCTAssertEqual(ledger.add(a, text: draft, at: at, over: 0, landedIn: after),
+                           DraftSpan(location: at, text: draft), before.debugDescription)
+            let written = "Let's meet at 2 PM."
+            let expected = after.replacingOccurrences(of: draft, with: written)
+            XCTAssertEqual(ledger.draft(a)?.replacing(in: ledger.value, with: written), expected)
+        }
+
+        var kept = DraftLedger(value: "\n")
+        XCTAssertNotNil(kept.add(b, text: draft, at: 0, over: 0, landedIn: draft + "\n"), "a body that keeps it")
+        var other = DraftLedger(value: "\n")
+        XCTAssertNil(other.add(b, text: draft, at: 0, over: 0, landedIn: "Let's meet at 1 PM. Actually, no, make it 3 PM."))
+        var notEmpty = DraftLedger(value: "Hi\nyou")
+        XCTAssertNil(notEmpty.add(b, text: "x", at: 2, over: 0, landedIn: "Hixyou"), "a line break that isn't an empty line")
+    }
+
     /// A change that is not exactly this dictation's insert records nothing.
     func testAddRejectsAChangeThatIsNotItsInsert() {
         var ledger = DraftLedger(value: "Hi")

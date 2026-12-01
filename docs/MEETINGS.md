@@ -67,7 +67,7 @@ in Settings as Speaker Separation) runs over the whole system track and
 decides which far-side person said each word (`MeetingTranscriber.splitFarSide`,
 cached as `transcribe-far-speakers-v1.json`). AssemblyAI's own far-side labels are
 kept only when the model is unavailable or heard nobody. In an outside test
-Gemini, the provider before 0.7.19, got the speaker count right in 16 of 36
+Gemini, the provider before 0.8.0, got the speaker count right in 16 of 36
 runs; the model got 31 of 33 in ours
 ([activities/2026-11-06-offline-speaker-diarizer.md](../activities/2026-11-06-offline-speaker-diarizer.md)).
 When the model is missing, the first meeting that needs it downloads it
@@ -306,14 +306,14 @@ rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
 **Mute my mic.** While a meeting records, the Meetings window shows **Mute
-my mic** under Stop recording, and the pill has a mic button beside the
-trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
+my mic** under Stop recording, and the pill, when the pointer is on it, has a
+mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the pill reads "Mic muted". **Unmute my mic** records your voice again.
+the pill reads "Mic muted" on hover, and its waveform draws your side as dots. **Unmute my mic** records your voice again.
 Every recording starts unmuted. Hex has the same switch (`6118eb82`).
 
 **Discard.** A recording you don't want can be thrown away instead of
-stopped. The pill has a trash can beside its red Stop; it asks "Discard this
+stopped. Hovered, the pill shows a trash can beside its red Stop; it asks "Discard this
 recording?" with a red Discard and a grey Keep in the pill itself (Keep
 where the trash can was, so a double click keeps; the question lies over the
 recording row, so the pill doesn't shrink under the pointer), and moving the pointer
@@ -537,18 +537,46 @@ Rules added 2026-11-26 after a Fable judge scored the notes
 
 - Every task with an owner goes in `actions`, one entry per task, even when a
   section covers its topic. A decision someone will make later is their
-  action; a next step the whole group agreed to is an action with no owner.
+  action; a next step the whole group took on ("we'll all…", "each of us")
+  is one action owned by "Everyone", in the notes' language (changed
+  2026-11-29; it had no owner and often read "Complete individual work").
+  A "we" meaning the team, or a step one person then takes, is not a group
+  step.
 - The speaker who says "I'll" owns the task, by name, never by role. A task
   keeps only its own spoken deadline.
 - `notes` keeps every problem or concern someone raised and nothing nobody
   said. A call of a few minutes gets a short summary and only the sections
   that add something.
 - When the notes come back with no action items but the transcript has a
-  line with "I'll", "I will", "I can" or "I'm going to", the request is sent
-  once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
+  line with "I'll", "I will", "I can" or "I'm going to", or a group line
+  ("we're all", "we'll each", "each of us", "everyone will", added 2026-11-29), the request is
+  sent once more with those lines quoted (`MeetingNotesPrompt.missingActions`).
 - When `byElimination` names a far-side voice the notes left unnamed, the
   notes are written once more with that name (`MeetingEngine.writeNotes`), so
   the voice's tasks carry it.
+
+Rules added 2026-11-29 after the AMI baseline
+([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
+
+- A risk is only something that might go wrong. A price, cost, budget or
+  target that was only stated sits with its goal or scope, or in `notes`,
+  not under "Risks"; a doubt or problem someone stated about it ("we are over
+  budget") stays a risk.
+- A question or concern is credited only to the person whose own line
+  raises it, never to someone who only answered it.
+
+Rules added 2026-11-30 after the 0.9.0 cut's AMI runs
+([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)):
+
+- When the no-action retry quotes a group line, it also says that the group
+  step's text names the work when the meeting said it (else keeps the
+  speaker's words, never invented), and that agreeing to meet again adds no
+  action, while arranging that meeting or work to finish before it still
+  does, and a remark that commits nobody adds none. A
+  retry that quotes only "I'll" lines is unchanged.
+- A detail confirmed only by a guessed answer ("I'd guess so") stays a guess
+  unless someone confirms it plainly; the rest of the statement stays as
+  said, and a hedged yes to a request is still an action.
 
 Fixes from 2026-10-29:
 
@@ -586,15 +614,18 @@ Fixes from 2026-10-29:
   transcript, the notes and the chat all read the corrected words. Speakers
   and timestamps are unchanged.
 - **No delete while busy.** A meeting that is recording, transcribing or
-  writing notes can't be deleted, on the Mac (the More menu is disabled)
+  writing notes can't be deleted, on the Mac (the More menu and the row's ⋯
+  menu disable Delete…)
   or on iPhone (no swipe to delete), so its AssemblyAI calls never run on with
   nowhere to save.
 
 ## Renaming a meeting
 
 A meeting's title comes from its notes (the notes model writes one), else
-the calendar event, else its start time. **Rename…** in the Mac's `…` menu,
-or in the long-press menu of a note's row on iPhone, sets the user's own
+the calendar event, else its start time. **Rename…** in the Mac's `…` menu or a row's ⋯ menu (disabled while the
+meeting is busy),
+or Rename on a swipe right on a note's row or Rename… in an open note's
+More menu on iPhone and iPad, sets the user's own
 title (`MeetingStore.renameMeeting(id:title:)`, kept in
 `MeetingMeta.userTitle`). It wins over the notes' title everywhere
 (`MeetingMeta.shownTitle(notes:)`): the list, the detail, Export, and
@@ -645,7 +676,7 @@ own. On the Mac, right-click a line in the transcript column:
 or Save keeps them, Escape or Cancel leaves them), and **Delete…** asks
 first, as deleting a meeting does. On iPhone, touch and hold a line in the
 note's Transcript card, which also shows one heading per turn: **Edit** opens a sheet with the words, and
-**Delete** removes the line at once, as a swipe deletes a note. Neither is
+**Delete** removes the line at once. Neither is
 offered while the meeting is recording, transcribing or writing notes,
 since a redo then would write over the change.
 
@@ -680,6 +711,17 @@ since a redo then would write over the change.
   A Retry after a notes-only failure rewrites only the notes (`MeetingMeta.failedStep`). `mic.caf` and
   `system.caf` stay until the meeting is deleted; the audio retention setting
   applies to dictations only.
+- A meeting still recording, transcribing or writing notes when VoiceiQ quit
+  or crashed fails at the next launch with a reason that names the cut-off
+  step and a **Retry** button in its banner (also in the `…` menu). A cut-off
+  recording takes its length from the longer of `mic.caf` and `system.caf`,
+  since only Stop records it. A failed meeting that builds before 0.8.0
+  recovered with a length of 0 ("0 s") gets the same repair at the next
+  launch. A done one is repaired after meeting sync's first fetch of the
+  launch, once its iCloud copy has been read by id and applied, and the new
+  length syncs. Repaired before that, it would count as an edit here and win
+  over another device's newer edit. A failed read leaves it for the next
+  fetch; with sync off or signed out of iCloud it is not repaired.
 - `MeetingEngine.processing` maps each meeting being processed to its step
   (`.transcribing` or `.summarizing`). The Mac header shows a spinner with
   "Transcribing" or "Making notes" while old notes stay on screen; iOS shows
@@ -687,18 +729,22 @@ since a redo then would write over the change.
 
 ## Play and Download
 
-Every meeting and dictation detail has Play and Download for its audio.
-A dictation has a Play icon in the Mac header and a Play button on iPhone. A
-meeting plays from its playback bar (below): on the Mac it sits under the header,
-above both the notes and the transcript, so it keeps playing in any layout. On
-iPhone it is in the Audio card. Download is in the Mac header and under the bar
-on iPhone. Both are unavailable when the audio is not on the device: a dictation
-synced from the other device or removed by audio retention, or a meeting still
-recording. Redo transcript and notes is disabled the same way.
+Every meeting and dictation detail plays from the same playback bar
+(`MeetingPlaybackBar`, [below](#meeting-waveforms)) and has Download. On the
+Mac the bar sits under the header; on a meeting it is above both the notes and
+the transcript, so it keeps playing in any layout. On iPhone it is in the
+dictation's Recording section and the note's Audio section
+(`RecordingAudioControls.swift`). Download is in the Mac header
+(`RecordingAudioButtons.swift`) and under the bar on iPhone. Both are
+unavailable when the audio is not on the device: a dictation synced from the
+other device or removed by audio retention, or a meeting still recording. On
+the Mac the bar is hidden and Download is disabled. On iPhone both are hidden
+and a line says the audio isn't on this device. Redo transcript and notes is
+disabled the same way.
 
 `RecordedAudio` (VoiceIQCore, `Support/RecordedAudio.swift`) makes one AAC
-`.m4a` per recording in its folder's `playback/` folder and both buttons use
-it. Deleting the recording, or its audio by retention or "never keep audio",
+`.m4a` per recording in its folder's `playback/` folder, and the playback bar
+and Download both use it. Deleting the recording, or its audio by retention or "never keep audio",
 removes the copy too; copies 0.7.1 (75) left in the temporary folder are
 deleted at launch. A
 dictation is its `audio.caf`. A meeting is `mic.caf` and `system.caf` mixed
@@ -712,37 +758,55 @@ is a share sheet, so Save to Files keeps it.
 
 ## Meeting waveforms
 
-`MeetingWaveform.swift` (VoiceIQCore) draws both waveforms. Each app passes a
-`WaveformStyle` for its own colours and type: `.voiceIQ` on the Mac
+`MeetingWaveform.swift` (VoiceIQCore) draws both waveforms in the shared
+design tokens (`VQ.Colors`, [redesign spec](design/redesign-2026-11.md)). Each
+app passes a `WaveformStyle` with only its type scale: `.voiceIQ` on the Mac
 (`MeetingRecordingStatus.swift`) and `.theme` on iPhone (`MeetingsView.swift`).
-Bars above the centre line are you and bars below are the call, in the same
-colours on both platforms: ink for you, grey for the call.
+Bars above the centre line are you and bars below are the call. Live, your side
+is `accent` and the call `ink2`; no live waveform draws red. In
+playback, played bars are `ink` (you) and `ink2` (the call), unplayed bars are
+`faint`, and the centre line is `faint` at half strength. The player is a
+capsule: `surface` (raised in dark mode) with a `hairline` ring and the one floating shadow, times at meta size in tabular
+figures.
 
 - **While recording**, `LiveMeetingWaveform` reads `MeetingEngine.liveLevels`
   (each track's last buffer RMS, from `SoundClock`) ten times a second. It keeps
-  the last 400 readings, with the newest at the right edge next to a red dot,
-  and older ones scroll off to the left. RMS maps from −60 dBFS (flat) to
+  the last 400 readings, with the newest at the right edge, and older ones
+  scroll off to the left. It sits in the player's capsule, so the waveform
+  keeps its shape when the recording ends (no red dot, 2026-11-29). RMS maps from −60 dBFS (flat) to
   −15 dBFS (full). On the Mac, Mute my mic draws your side as dots on the line,
   and the legend reads Muted. iPhone records the room on its mic alone, so its
-  waveform has no call side and draws the room both ways from the line.
+  waveform has no call side and draws the room the way dictation draws one
+  track (`LiveDictationWaveform`): centred both ways, no line and no red dot,
+  silence a small faint dot across the width from the start, fading out at the
+  old end and to 35% at the newest. A line divides two
+  tracks only.
 - **After recording**, `MeetingPlaybackBar` shows, in order: play and pause,
   back 15 seconds, the time, the waveform, the length, and the speed (1×, 1.5×,
-  2×, kept across meetings and launches; dictations always play at 1×). Click or drag on the waveform to seek. Bars to
-  the left of the playhead are solid and the rest are faded. The waveform comes
+  2×, kept across recordings and launches). A dictation uses the same bar with
+  its single track drawn as one: bars centred on the middle, both ways, with no
+  line (cyron: "Waveform needs to be centred vertically with no underline"),
+  read from `audio.caf` the way a meeting's mic track is read. A short
+  dictation has fewer 100 ms levels than bars, so each bar blends its two
+  nearest levels. Click or drag on the waveform to seek. Bars to
+  the left of the playhead are ink and the rest faint. The waveform comes
   from `MeetingLoudness.read`, which takes each track's 100 ms levels
   (`TrackAudio`) with its transcription gain, so a quiet call side draws as tall
   as the mic, and maps them from −50 dBFS (flat) to −10 dBFS (full). Each bar is
   the root mean square of its stretch, so steady talk keeps its shape and a short turn in a long call still shows. An empty `system.caf`, as on iPhone, means
-  no call side. The last eight waveforms read are kept, so reopening a meeting
-  doesn't read its tracks again, and choosing another meeting stops a read in
-  progress. Seeking waits until the length is known. On iPhone, a drag scrubs
+  no call side. The last eight meeting waveforms read are kept, so reopening a
+  meeting doesn't read its tracks again; dictations read in milliseconds and
+  are not kept. Choosing another recording stops a read in progress. With
+  VoiceOver, swiping up or down on the waveform moves 15 seconds, or a tenth
+  of a recording shorter than 150 seconds, and never less than a second. Seeking waits until the length is known. On iPhone, a drag scrubs
   only once it has moved sideways, so a vertical swipe over the waveform still
   scrolls the note. `RecordingPlayer` pauses, resumes, seeks and sets the rate. On iPhone, an audio interruption (a call, Siri) leaves it paused, so Play resumes from the same place; pressed while the call still holds the audio, it stays paused.
-  Dictations still use its `toggle` (play or stop).
 
 ## The pill in screen shares
 
-The pill shows the recording clock while a meeting records. When you share
+The pill shows the meeting's live waveform (you above the line, the call below)
+while a meeting records, and the recording clock when
+the pointer is on it. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,
 key `hidePillFromScreenSharing`, default on) keeps it out of other apps'
@@ -763,7 +827,7 @@ mirrored or AirPlay display, still shows the pill.
 
 | File | Shows |
 | --- | --- |
-| `MeetingsView.swift` | Record button (with Mute my mic and Discard under it while recording) and folder menu above the list, the list with a heading row per day (Today, Yesterday, then the date; rows, not Sections, because macOS pins the top Section's header with a rule under it) with each row's start time, length and call app (or the app it was imported from), the empty pane's Record button, each row's folders, the detail header (the folder menu ([Folders](#folders)), or the title while the transcript fills the pane, since the notes open with it; progress while transcribing or making notes, Update notes after a speaker is renamed, Download audio (`RecordingAudioButtons.swift`), Export menu with Copy prompt for an AI agent, `…` menu with Rename / Redo notes / Redo transcript and notes / Retry / Delete, transcript toggle), the playback bar under it ([Meeting waveforms](#meeting-waveforms)), the warning on a call whose other side was not heard, the export message |
+| `MeetingsView.swift` | Record button (with Mute my mic and Discard under it while recording) and folder menu above the list, the list with a heading row per day (Today, Yesterday, then the date; rows, not Sections, because macOS pins the top Section's header with a rule under it) with each row's start time, length and call app (or the app it was imported from), the empty pane's Record button, each row's folders, the detail header (the folder menu ([Folders](#folders)), or the title while the transcript fills the pane, since the notes open with it; progress while transcribing or making notes, Update notes after a speaker is renamed, Download audio (`RecordingAudioButtons.swift`), Export menu with Copy prompt for an AI agent, `…` menu with Rename / Redo notes / Redo transcript and notes / Retry / Delete, transcript toggle), a failed meeting's banner with its reason and Retry, the playback bar under it ([Meeting waveforms](#meeting-waveforms)), the warning on a call whose other side was not heard, the export message |
 | `MeetingNotesColumn.swift` | Title, then the day, start time and length (`MeetingMeta.whenText`; the iPhone shows the same line), and everyone heard (the note owner first, each with a dot in their transcript colour), the live waveform card while it records (`MeetingRecordingStatus.swift`), Summary, the meeting type's sections, Decisions, Action items as open circles ("Owner: task"), Notes, then the meeting's questions and answers (`MeetingChatView.swift`, which also has the question box `MeetingsView.swift` puts under both columns) |
 | `MeetingTranscriptColumn.swift` | The transcript in one `NSTextView`: one heading per turn (`MeetingSpeaker.turns`: lines in a row by the same speaker) with the name in its own colour (`SpeakerPalette`) and the turn's start time beside it, search that filters and highlights, Edit and Delete… on each line's right-click menu and the edit field above the transcript ([Editing the transcript](#editing-the-transcript)) |
 | `AssignSpeakersView.swift` | One card per speaker: name, a sample line, shuffle (next line), play (that line's audio) |
@@ -789,9 +853,8 @@ and `meetingFolderEditing` in `VoiceIQCore/Sources/MeetingEngine/MeetingFolderVi
   renames, or deletes the folder shown. Deleting asks first and says the
   meetings stay.
 - **File a meeting.** The folder line under the meeting's title (Mac), the
-  folder button on an open note (iPhone and iPad), the folder button that
-  appears on the row under the pointer (Mac), or a right-click or long press
-  on a row lists every folder with a check mark, then New Folder…, which
+  folder button on an open note (iPhone and iPad), or the row's ⋯ menu (Mac;
+  a right-click shows the same menu) lists every folder with a check mark, then New Folder…, which
   makes the folder and files the meeting in it. On iPhone and iPad a swipe
   right on a row offers Folders, which opens the same list as a sheet
   (`MeetingFolderPicker`). Filing works while a meeting is still being

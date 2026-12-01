@@ -15,7 +15,7 @@ where installed copies update themselves with [Sparkle 2](https://sparkle-projec
 That is all. `.github/workflows/release.yml` then runs:
 
 ```text
-plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, set What to Test
+plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, What to Test, public group
                └▶ macos  test, build, notarize, DMG and ZIP ─┐
                                                              ▼
                   publish  GitHub release v<version> (tag, notes, ZIP, DMG, appcast.xml)
@@ -33,7 +33,9 @@ plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, set What to Te
   A notice covers only what that release needs; never carry one over from an
   earlier release. The update alert already shows every missed version's notes.
 - **ios** runs `scripts/release-ios.sh`. The build number must be new on
-  TestFlight; the "VoiceiQ Internal" group gets the build automatically.
+  TestFlight; the "VoiceiQ Internal" group gets the build automatically, and
+  "VoiceiQ Public" (the public link) gets it after Beta App Review, which the
+  job submits it for (RELEASING.md, Public TestFlight group).
 - **macos** runs `scripts/release.sh`, notarizing with the App Store Connect key.
 - **publish** runs `scripts/publish-github-release.sh` once both apps built, so
   the two never ship different versions. It creates the tag; nobody tags by hand.
@@ -45,7 +47,9 @@ GitHub release each refuse to repeat a build that already went out.
 To rehearse, run the workflow by hand (Actions › Release › Run workflow). It
 defaults to a dry run that builds, notarizes and checks everything and uploads
 nothing. A dry run also works on a branch and on a version that is already
-tagged: `gh workflow run release.yml --ref <branch> -f dry_run=true`.
+tagged: `gh workflow run release.yml --ref <branch> -f dry_run=true`. A real
+run from `main` (`-f dry_run=false`) also sends the iPhone build to "VoiceiQ
+Public" unless `-f testflight_public=false`; runs from other branches never do.
 
 ### How the previous version is found
 

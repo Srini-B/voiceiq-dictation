@@ -23,12 +23,16 @@ public struct InsertionCoordinator: TextInserting {
     }
 
     /// The result as it should land next to the text already in the target
-    /// field: spaced, capitalized and punctuated for where the cursor is. Unchanged when the field cannot be
-    /// read. Run it before `insert`, so whoever tracks the insert sees the
-    /// text that landed.
+    /// field: spaced, capitalized and punctuated for where the cursor is, on
+    /// a new line or paragraph when the writing model asked for one and the
+    /// field takes it. Unchanged, without such a line break, when the field
+    /// cannot be read. Run it before `insert`, so whoever tracks the insert
+    /// sees the text that landed.
     @MainActor
     public static func fitted(_ text: String, context: DictationContext) -> String {
-        guard let surrounding = AXInserter.surroundingText(targetPID: context.targetPID) else { return text }
+        guard let element = AXInserter.focusedElement(targetPID: context.targetPID),
+              var surrounding = AXInserter.surroundingText(of: element) else { return LineStart.dropped(from: text) }
+        surrounding.kind = AXInserter.fieldKind(of: element, context: context)
         return surrounding.fitted(text)
     }
 

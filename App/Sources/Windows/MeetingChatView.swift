@@ -43,14 +43,16 @@ struct MeetingChatTurns: View {
                     question(text)
                     HStack(spacing: VoiceIQUI.Spacing.xs) {
                         ProgressView().controlSize(.small)
-                        Text("Thinking").foregroundStyle(.secondary)
+                        Text("Thinking").foregroundStyle(VQ.Colors.muted)
                     }
                 case .failed(let text, let message):
                     question(text)
                     HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VoiceIQUI.Colors.error)
                         Text(message).foregroundStyle(VoiceIQUI.Colors.error).fixedSize(horizontal: false, vertical: true)
-                        Button("Try again") { chat.ask(text) }.buttonStyle(.link)
+                        Button("Try again") { chat.ask(text) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(VQ.Colors.accent)
                     }
                 }
             }
@@ -87,7 +89,7 @@ struct MeetingChatInput: View {
                 .padding(.vertical, VoiceIQUI.Spacing.xs)
                 .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large).fill(VoiceIQUI.Colors.surfaceContainer))
                 .overlay(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.large)
-                    .strokeBorder(focused ? VoiceIQUI.Colors.primary : VoiceIQUI.Colors.outlineVariant))
+                    .strokeBorder(focused ? VoiceIQUI.Colors.primary : VoiceIQUI.Colors.outlineVariant, lineWidth: focused ? 2 : 1))
             Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
             }
@@ -97,9 +99,9 @@ struct MeetingChatInput: View {
             .help("Ask")
         }
         .font(VoiceIQUI.TypeScale.body())
-        .padding(.horizontal, VoiceIQUI.Spacing.xxl)
+        .padding(.horizontal, VQ.Spacing.page)
         .padding(.vertical, VoiceIQUI.Spacing.s)
-        .background(.bar)
+        .background(VQ.Colors.canvas)
         .overlay(alignment: .top) { Divider() }
     }
 

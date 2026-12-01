@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LegacyMigration.runIfNeeded()
         FormattingSettingsMigration.removeLiveTranscriptionSettings()
         FormattingSettingsMigration.splitWritingRulesOnce()
+        // Settings shared with the iPhone and other Macs through iCloud, before
+        // onboarding or anything else reads them; always on.
+        SettingsSync.shared.start()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -72,7 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onOpenAbout: { [weak controller] in controller?.openSettings(section: "about") },
             onCheckForUpdates: { AppUpdater.shared.checkForUpdates() },
             onJoinMeeting: { [weak controller] meeting in controller?.joinMeeting(meeting) },
-            nextMeetingButton: { [weak controller] meeting in controller?.nextMeetingButton(for: meeting) }
+            nextMeetingButton: { [weak controller] meeting in controller?.nextMeetingButton(for: meeting) },
+            recentDictations: { [weak controller] in controller?.recentDictations() ?? [] }
         )
         AppUpdater.shared.start()
         availableUpdateObservation = AppUpdater.shared.$availableUpdate.sink { [weak self] update in
@@ -99,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             dictationController?.prepareForTermination()
+            SettingsSync.shared.flush()
         }
         return .terminateNow
     }

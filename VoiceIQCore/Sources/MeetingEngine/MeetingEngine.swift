@@ -213,18 +213,39 @@ import VoiceIQSpeech
     /// that says which step was cut off; one that was writing its notes keeps
     /// its transcript and Retry writes only the notes. A waiting meeting also
     /// keeps waiting (`waitsForService`) and goes again on its own.
+    ///
+    /// Only Stop records a meeting's length, so a cut-off recording takes its
+    /// tracks' length. So does a failed one that builds before 0.8.0
+    /// recovered with a length of 0, listed as "0 s". A done one waits for
+    /// `MeetingStore.measureDoneMeetings`: saved here before sync's first
+    /// fetch, the repair would count as an edit and win over another
+    /// device's newer edit to that meeting.
     private func failInterruptedRecordings() {
         for var meta in store.list() {
-            guard meta.status == .recording || meta.status == .transcribing || meta.status == .summarizing else { continue }
-            // Retry resumes the step that was cut off, not one an earlier failure left marked.
-            let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
-            meta.failedStep = step
-            if meta.waitsForService != nil { meta.waitsForService = step }
-            meta.status = .failed(Self.interruptedReason(meta.status))
+            let interrupted = meta.status == .recording || meta.status == .transcribing || meta.status == .summarizing
+            var measured = false
+            if meta.durationSeconds == 0, meta.importedFrom == nil, meta.status != .done, let length = store.trackLength(id: meta.id), length > 0 {
+                meta.durationSeconds = length
+                // The old recovery set the end from a length of 0.
+                if meta.endedAt == meta.startedAt { meta.endedAt = nil }
+                measured = true
+            }
+            guard interrupted || measured else { continue }
+            if interrupted {
+                // Retry resumes the step that was cut off, not one an earlier failure left marked.
+                let step: ServiceStep = meta.status == .summarizing ? .notes : .transcript
+                meta.failedStep = step
+                if meta.waitsForService != nil { meta.waitsForService = step }
+                meta.status = .failed(Self.interruptedReason(meta.status))
+            }
             meta.endedAt = meta.endedAt ?? meta.startedAt.addingTimeInterval(meta.durationSeconds)
             try? store.save(meta: meta)
         }
     }
+
+    /// A discarded recording whose files stayed. Its banner has no Retry:
+    /// beside this, Retry reads as retrying the delete.
+    nonisolated public static let undeletedReason = "This recording was discarded, but its files could not be deleted. Delete it from the list."
 
     /// What the meeting shows after the app closed on it, by the step it was on.
     static func interruptedReason(_ status: MeetingStatus) -> String {
@@ -370,7 +391,7 @@ import VoiceIQSpeech
             // The audio stays and the meeting is listed, so nothing goes without the user knowing.
             Log.meeting.error("discarded meeting could not be deleted: \(String(describing: error), privacy: .public)")
             meta.endedAt = Date(); meta.durationSeconds = max(micDuration, systemDuration)
-            meta.status = .failed("This recording was discarded, but its files could not be deleted. Delete it from the list.")
+            meta.status = .failed(Self.undeletedReason)
             try? store.save(meta: meta)
             onNotice?("Couldn't delete the recording — see \(MeetingFailure.listName)")
         }
@@ -628,7 +649,7 @@ public enum MeetingFailure: Error, Equatable {
     static let keysPlace = "Settings → Advanced"
     static let listName = "Meetings", noun = "Meeting"
     #else
-    static let keysPlace = "API Key"
+    static let keysPlace = "Settings › Speech model"
     static let listName = "Notes", noun = "Note"
     #endif
 
@@ -657,7 +678,7 @@ public enum MeetingFailure: Error, Equatable {
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
         case MeetingFailure.noKey:
-            return "Add your AssemblyAI API key in \(keysPlace) to \(notes ? "write notes" : "transcribe meetings"). \(saved) once a key is added."
+            return "\(listName) use your own AssemblyAI account. Add your AssemblyAI key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is added."
         case let error as TranscriptionError:
             switch error {
             case .auth:

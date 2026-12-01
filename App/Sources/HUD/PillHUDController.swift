@@ -36,6 +36,12 @@ final class PillHUDController {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.acceptsMouseMovedEvents = true
+        // VoiceiQ is inactive while someone dictates into another app; Cancel's
+        // tooltip is the only place the pill names ⌘Esc.
+        panel.allowsToolTipsWhenApplicationIsInactive = true
+        // The pill is a dark capsule in both appearances, so it reads over any
+        // app (docs/design/redesign-2026-11.md); its colors resolve as dark.
+        panel.appearance = NSAppearance(named: .darkAqua)
         applyScreenSharingPrivacy()
         panel.contentView = NSHostingView(
             rootView: PillRootView(model: model)

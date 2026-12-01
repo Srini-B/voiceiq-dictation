@@ -6,7 +6,7 @@ public struct AudioCaptureResult: Equatable, Sendable {
     public var durationSeconds: Double
     /// Seconds-from-start positions where a device change may have left a seam.
     public var gapMarkers: [Double]
-    /// Peak metered level (same 0…1 scale as `onLevel`). Distinguishes "held the
+    /// Peak metered level (`AudioLevelCurve` of `onRMS`). Distinguishes "held the
     /// key in silence" from "spoke but transcription came back empty" (F9a vs F9b).
     public var peakLevel: Float
     /// The same peak, computed from the bytes actually written to disk rather
@@ -37,8 +37,10 @@ public struct AudioCaptureResult: Equatable, Sendable {
 
 /// Seam for the coordinator so it can be tested headless with a fake recorder.
 public protocol AudioCapturing: AnyObject, Sendable {
-    /// ~30Hz RMS level in 0…1, delivered on an arbitrary queue.
-    var onLevel: (@Sendable (Float) -> Void)? { get set }
+    /// Each metering window's RMS (about 100 ms), linear 0…1 and unsaturated,
+    /// delivered on an arbitrary queue. Listeners apply `AudioLevelCurve` for
+    /// the 0…1 level; the dictation waveform draws the RMS on the meeting scale.
+    var onRMS: (@Sendable (Float) -> Void)? { get set }
     /// Fired once per start, when the first buffer of audio arrives. `start`
     /// returning is not that moment: on a Bluetooth route it can be seconds earlier.
     var onFirstAudio: (@Sendable () -> Void)? { get set }

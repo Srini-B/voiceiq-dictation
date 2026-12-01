@@ -12,7 +12,7 @@ struct NextMeetingCard: View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xxs) {
             Text("Next meeting · \(CalendarMeetings.when(meeting.start, now: now))")
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
             Text(meeting.title).font(VoiceIQUI.TypeScale.body()).lineLimit(2)
             if let button = engine.nextMeetingButton(for: meeting) {
                 Button { engine.join(meeting) } label: {

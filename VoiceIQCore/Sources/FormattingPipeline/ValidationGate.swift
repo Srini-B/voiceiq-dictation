@@ -1,4 +1,5 @@
 import Foundation
+import VoiceIQBridge
 
 /// Strips the wrappers a model sometimes puts around its answer.
 public enum ValidationGate {
@@ -48,6 +49,90 @@ public enum ValidationGate {
         }
         return text
     }
+
+    /// The start the writing model asked for (`LineStart`), held to what
+    /// was said. A spoken "new line" or "new paragraph" that opens the
+    /// transcript, followed by a pause mark, decides it. Unless the user's
+    /// writing rules speak of layout, the shape of the field decides next
+    /// (`FieldLayout.expectedStart`: a mail's body, sign-off and name, a
+    /// list's next entry), whatever the writer wrote. After a finished
+    /// sentence, a break stays only for a sign-off ("Thanks, Arun") or the
+    /// next of a run of labelled lines ("Wednesday: ..." under
+    /// "Tuesday: ..."), or a new subject the speaker marks ("Separately,");
+    /// anything else said there goes on the same line. MEASURED 2026-11-29
+    /// (eval/dictation/linebreak.py, 55 cases × 3): without this, GPT-6 Luna
+    /// asked for a new paragraph after a finished sentence that the
+    /// dictation went on from in 8 of 165 calls; with it, 0.
+    public static func checkedStart(_ start: LineStart, text: String, before: String, transcript: String,
+                                    customRules: String = "") -> LineStart {
+        let range = NSRange(transcript.startIndex..., in: transcript)
+        if let match = spokenBreak.firstMatch(in: transcript, range: range),
+           let kind = Range(match.range(at: 1), in: transcript) {
+            return transcript[kind].lowercased() == "line" ? .newLine : .newParagraph
+        }
+        // The user's own writing rules decide layout when they speak of it.
+        if EmailLayout.rulesDecideLayout(customRules) { return start }
+        if let expected = FieldLayout.expectedStart(before: before, text: text) { return expected }
+        guard start != .sameLine else { return start }
+        let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
+        let closing: Set<Character> = ["\"", "'", "”", "’", ")", "]"]
+        guard let last = line.last(where: { !$0.isWhitespace && !closing.contains($0) }), ".!?…".contains(last)
+        else { return start }
+        let labelled = { (text: Substring) in text.range(of: #"^\s*[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,2}: \S"#, options: .regularExpression) != nil }
+        if FieldLayout.isSignOff(text)
+            || text.range(of: newSubject, options: [.regularExpression, .caseInsensitive]) != nil
+            || labelled(line) && labelled(Substring(text)) { return start }
+        return .sameLine
+    }
+
+    nonisolated(unsafe) private static let spokenBreak = try! NSRegularExpression(
+        pattern: #"^\W*(?:(?:um|uh|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
+
+    /// A new subject the speaker marks as one: "Separately, ...".
+    private static let newSubject = #"^(?:separately|on (?:another|a different|a separate|an unrelated) note|moving on|unrelated|next steps)\b"#
+
+    /// The written text without a sentence end the writer put before it
+    /// when the text before the cursor stops on a word that needs more
+    /// after it (`needsMore`): after "I think we should", ". Push the
+    /// launch" is "Push the launch". The first word is lowercased only
+    /// when it is never a name (`SurroundingText`'s rule).
+    public static func continuingSentence(_ text: String, before: String) -> String {
+        let last = before.trimmingCharacters(in: .whitespaces).split(separator: " ").last.map { $0.lowercased() } ?? ""
+        guard needsMore.contains(last), let mark = text.first, ".!?".contains(mark) else { return text }
+        let rest = String(text.dropFirst().drop { $0 == " " })
+        return rest.isEmpty ? text : SurroundingText.lowercasingFirstWord(rest)
+    }
+
+    /// The words that need more after them. `PromptV1.fieldSection` gives
+    /// the writer this list, so the prompt and `continuingSentence` name
+    /// the same words. "To", "that", "will" and "with" are not in it: each
+    /// can end a sentence ("I agree with that", "She's the one I spoke
+    /// with"), and after one the writer decides. MEASURED 2026-11-29
+    /// (eval/dictation/sentence.py, 48 fields × 5 on GPT-6 Luna): with
+    /// "with" in the list this check dropped 17 sentence ends, every one
+    /// after a whole sentence. "Should" can end a sentence too ("Yes, we
+    /// should"). It stays because the writer has put a stop between "I
+    /// think we should" and "Push the launch".
+    static let needsMore = ["should", "the", "a", "an", "and"]
+
+    /// The number of a list's next item that the writer left out: after
+    /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
+    /// is "3. Rent a car.", which the layout then puts on its own line. Only
+    /// when RAW opens with that number and a pause mark.
+    public static func restoringListNumber(_ text: String, before: String, transcript: String) -> String {
+        let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
+        guard let item = line.firstMatch(of: #/^\s*(\d{1,3})([.)]) \S/#), let number = Int(item.1),
+              let first = text.first, !first.isNumber,
+              let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;]/#),
+              (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
+        // The writer kept the number as a word ("Three, rent a car."): it becomes the marker.
+        var rest = Substring(text)
+        if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
+            rest = text[kept.range.upperBound...]
+        }
+        return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
+    }
+
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number

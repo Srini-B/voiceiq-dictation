@@ -5,10 +5,13 @@ import Foundation
 public struct SurroundingText: Codable, Equatable, Sendable {
     public var before: String
     public var after: String
+    /// What a line break does in the field, when known (`FieldKind`).
+    public var kind: FieldKind?
 
-    public init(before: String, after: String) {
+    public init(before: String, after: String, kind: FieldKind? = nil) {
         self.before = before
         self.after = after
+        self.kind = kind
     }
 
     /// What an iPhone keyboard reads around the cursor
@@ -18,16 +21,16 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     /// reads. Nil when the field has text the host shows none of (a web
     /// view, a secure field): its text could need anything, so the text
     /// goes in as written.
-    public init?(keyboardBefore before: String?, after: String?, fieldHasText: Bool) {
+    public init?(keyboardBefore before: String?, after: String?, fieldHasText: Bool, kind: FieldKind? = nil) {
         let before = before ?? "", after = after ?? ""
         guard !(before.isEmpty && after.isEmpty && fieldHasText) else { return nil }
-        self.init(before: before, after: after)
+        self.init(before: before, after: after, kind: kind)
     }
 
     /// The part the writing model reads (`PromptV1.fieldContext`), and all
     /// a keyboard hands the app: the App Group keeps no more of the field.
     public var excerpt: SurroundingText {
-        SurroundingText(before: String(before.suffix(300)), after: String(after.prefix(100)))
+        SurroundingText(before: String(before.suffix(300)), after: String(after.prefix(100)), kind: kind)
     }
 
     /// Splits a field's value at a UTF-16 selection, the unit Accessibility
@@ -49,7 +52,9 @@ public struct SurroundingText: Codable, Equatable, Sendable {
 
     /// The gap before the result (a space when it would otherwise run into
     /// the previous word, "button.Please", or a line break when its layout
-    /// needs one, such as the next item of a list; `FieldLayout`), plus: a
+    /// needs one, such as the next item of a list, or when the result starts
+    /// with the line break the writing model asked for and the field takes
+    /// it; `FieldLayout`), plus: a
     /// capital first letter at the start of a sentence,
     /// punctuation the field already has dropped from the front of the
     /// result, and the gap after it that the text after the cursor needs.
@@ -57,7 +62,8 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     /// "The", `midSentenceWords`) is lowercased, as the writing model is
     /// asked to; any other capital (a name, "I", "iPhone") stays.
     public func fitted(_ text: String) -> String {
-        var text = text
+        let asked = LineStart(of: text)
+        var text = LineStart.dropped(from: text)
         let lastMark = before.last { !$0.isWhitespace }
         // A result written to follow unpunctuated text (". Next") can be
         // pasted again later at the start of a sentence.
@@ -68,7 +74,7 @@ public struct SurroundingText: Codable, Equatable, Sendable {
         guard !text.isEmpty else { return text }
         // The gap reads the writing model's casing: a capital it wrote can
         // start a new paragraph, one added here only starts a sentence.
-        let gap = FieldLayout.leadingGap(before: before, text: text)
+        let gap = FieldLayout.leadingGap(before: before, after: after, text: text, asked: asked, kind: kind)
         if startsSentence {
             text = Self.capitalizingFirstWord(text)
         } else if before.contains(where: { !$0.isWhitespace }), !gap.contains(where: \.isNewline) {
@@ -115,7 +121,7 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     /// "And I'll" → "and I'll" after "Noted". Only a word from
     /// `midSentenceWords` written with one capital: a name, an acronym
     /// ("IT") or "I" is left as it is.
-    static func lowercasingFirstWord(_ text: String) -> String {
+    public static func lowercasingFirstWord(_ text: String) -> String {
         let word = text.prefix { $0.isLetter || $0 == "'" || $0 == "’" }
         // The whole word only: "A/B", "A4" and "In-N-Out" are spellings.
         let next = text.dropFirst(word.count).first

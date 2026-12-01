@@ -13,7 +13,7 @@ final class AppModel: ObservableObject {
     let coordinator: DictationCoordinator
     let meetings: MeetingEngine
     let session = VoiceSession()
-    let hostReturn = HostReturn()
+    private let hostReturn = HostReturn()
     let setup = SetupMonitor()
     let historyStore: HistoryStore?
     let transcription: AssemblyAITranscriptionService
@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var commandObserver: UUID?
     private var insertedObserver: UUID?
+    private var keptDraftObserver: UUID?
     /// Commands acted on in this process. Guards against acting twice when a
     /// command arrives both by Darwin ping and by URL.
     private var processed: Set<UUID> = []
@@ -49,6 +50,7 @@ final class AppModel: ObservableObject {
         FormattingSettingsMigration.removeLiveTranscriptionSettings()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
+        KeychainStore.followSyncedKey()
         let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
         transcription = AssemblyAITranscriptionService(client: client)
         historyStore = try? HistoryStore.standard()
@@ -86,6 +88,7 @@ final class AppModel: ObservableObject {
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
         inserter.onDeliver = { [weak self] text, draftID in self?.deliver(text, replacing: draftID) }
         inserter.onDraft = { [weak self] draft in self?.session.showDraft(draft) }
+        inserter.onWriting = { [weak self] id, writing in self?.session.setWriting(id, writing) }
         inserter.destination = { [target] in target.destination }
         // The load overlaps the recording; a load longer than the recording
         // is what the user waits for in "processing".
@@ -129,16 +132,31 @@ final class AppModel: ObservableObject {
         insertedObserver = DarwinNotifier.observe(.inserted) { [weak self] in
             Task { @MainActor in self?.session.resultSettled() }
         }
+        keptDraftObserver = DarwinNotifier.observe(.keptDraft) { [weak self] in
+            Task { @MainActor in self?.recordKeptDrafts() }
+        }
     }
 
     // MARK: - Wiring
 
     private func bind() {
+        // The session settings changed on another device (SettingsSync): an
+        // idle session takes the new window, and the Live Activity follows.
+        NotificationCenter.default.publisher(for: .gtSettingDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] note in
+                switch note.object as? String {
+                case "warmWindowSeconds": self?.session.warmWindowChanged()
+                case "showsSessionActivity": self?.session.refreshActivity()
+                default: break
+                }
+            }
+            .store(in: &cancellables)
         coordinator.$state
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &cancellables)
-        coordinator.$micLevel
-            .sink { [weak self] level in self?.levelChanged(level) }
+        coordinator.$micRMS
+            .sink { [weak self] rms in self?.micRMSChanged(rms) }
             .store(in: &cancellables)
         coordinator.$audioFlowing
             .sink { [weak self] flowing in
@@ -224,7 +242,7 @@ final class AppModel: ObservableObject {
         case .alreadyDone: return "Couldn't find this recording"
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
-        case .blocked: return "Check your API key and AssemblyAI credit in Settings"
+        case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
         }
@@ -233,6 +251,8 @@ final class AppModel: ObservableObject {
     // MARK: - Commands from the keyboard
 
     private func drainCommands() {
+        // A Start tapped over a draft keeps it first; its ping may be lost.
+        recordKeptDrafts()
         let commands = store.commands
         let start = commands.lastIndex { $0.id == store.handledCommandID }.map { $0 + 1 } ?? 0
         for command in commands[start...] where command.isFresh() && !processed.contains(command.id) {
@@ -250,14 +270,28 @@ final class AppModel: ObservableObject {
             }
             accept(command)
             handle(command)
-            if command.action == .start, let host = command.hostBundleID {
-                hostReturn.note(host: host, outcome: .inPlace)
-            }
         }
         if let request = store.activityRequest, request.id != lastActivityRequestID,
            Date().timeIntervalSince(request.issuedAt) < KeyboardCommand.maximumAge {
             lastActivityRequestID = request.id
             handle(request)
+        }
+    }
+
+    /// Drafts a keyboard left in the field as heard: their dictations'
+    /// History rows say so, with the reason (`KeptDraft`). Each draft this
+    /// process offered is recorded once; reports for others are ignored.
+    private func recordKeptDrafts() {
+        store.reloadFromDisk()
+        for report in store.keptDrafts {
+            guard let draft = inserter.takeOfferedDraft(report.draftID) else { continue }
+            // As on the Mac: no transcript is claimed in a field that was
+            // cleared or changed around it, or that the keyboard left.
+            let kept = KeptDraft(reason: report.reason, heard: report.isDraftInField ? draft.heard : nil)
+            if !coordinator.recordKeptDraft(kept, sessionID: draft.sessionID) {
+                historyStore?.markKept(id: draft.sessionID.uuidString, kept)
+            }
+            SessionDiagnostics.note("draft stayed as heard: \(report.reason)")
         }
     }
 
@@ -354,9 +388,18 @@ final class AppModel: ObservableObject {
     /// onboarding: the key deleted, or the microphone switched off in Settings
     /// (iOS then ends the app, so this is read fresh on the next launch).
     private func setupBlocker() -> String? {
-        if !DictationRoute.isAvailable { return "Add an API key in VoiceiQ" }
+        if !DictationRoute.isAvailable { return Self.speechModelMissing(in: "VoiceiQ") }
         if AVAudioApplication.shared.recordPermission != .granted { return "Allow the microphone in VoiceiQ" }
         return nil
+    }
+
+    /// No key and the on-device model not ready: dictation waits for the
+    /// free model, which `place` offers.
+    private static func speechModelMissing(in place: String) -> String {
+        if case .downloading = LocalModelStore.store(for: SettingsStore().localSpeechModel).state {
+            return "The speech model is still downloading"
+        }
+        return "Set up the speech model in \(place) to dictate"
     }
 
     /// Keeps the user in the app, on the screen that fixes the problem,
@@ -364,9 +407,9 @@ final class AppModel: ObservableObject {
     private func showSetupProblem() {
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
-            banner = "Add an API key to dictate"
+            banner = Self.speechModelMissing(in: "Settings › Speech model")
         case .undetermined:
-            banner = "Allow the microphone to dictate"
+            banner = "VoiceiQ needs the microphone to dictate"
             setup.requestMicrophone()
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         default:
@@ -390,7 +433,7 @@ final class AppModel: ObservableObject {
             banner = nil
             NotificationCenter.default.post(name: .voiceIQShowKeyboardSetup, object: nil)
         case .settings:
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            openAppSettings()
         case nil:
             break
         }
@@ -521,11 +564,22 @@ final class AppModel: ObservableObject {
             SessionDiagnostics.note(String(format: "app opened %.0fs into processing", Date().timeIntervalSince(since)))
         }
         needsForeground = false
+        // Again here: at launch the Keychain may not have been readable yet.
+        #if DEBUG
+        // Where the build lacks the keychain group, the seeded key is device-only,
+        // and keeping consent for it would undo the seed.
+        if !ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
+            KeychainStore.keepConsentForDeviceOnlyKey()
+        }
+        #else
+        KeychainStore.keepConsentForDeviceOnlyKey()
+        #endif
         setup.refresh()
         session.refreshActivity()
         drainCommands()
         DictionaryBridge.appBecameActive()
         WritingRulesSync.shared.refresh()
+        SettingsSync.shared.refresh()
         Task { await HistorySync.shared.refresh() }
         Task { await MeetingSync.shared.refresh() }
         MeetingFolderSync.shared.refresh()
@@ -535,6 +589,7 @@ final class AppModel: ObservableObject {
     func appEnteredBackground() {
         showSwipeBack = false
         ModelWarmer.schedule()
+        SettingsSync.shared.flush()
     }
 
     func prepareForTermination() {
@@ -542,6 +597,7 @@ final class AppModel: ObservableObject {
         if case .recording = coordinator.state { coordinator.handle(.finalize) }
         if meetings.isRecording { meetings.stopRecording() }
         session.end()
+        SettingsSync.shared.flush()
     }
 
     // MARK: - Pipeline → keyboard
@@ -599,11 +655,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func levelChanged(_ level: Float) {
+    private func micRMSChanged(_ rms: Float) {
         let now = Date()
         guard now.timeIntervalSince(lastLevelWrite) > 0.06 else { return }
         lastLevelWrite = now
-        session.setLevel(level)
+        session.addBar(VQWave.height(rms: rms))
     }
 
     /// A result with a destination waits for the keyboard in that field
@@ -647,7 +703,7 @@ final class AppModel: ObservableObject {
     private func copyWaitingResult() {
         guard let delivery = store.snapshot.delivery, delivery.isPending(handledID: store.insertedDeliveryID) else { return }
         store.insertedDeliveryID = delivery.id
-        UIPasteboard.general.string = delivery.text
+        UIPasteboard.general.string = LineStart.dropped(from: delivery.text)
         DispatchQueue.main.async { [store, session] in
             store.appPasteboardChangeCount = UIPasteboard.general.changeCount
             session.resultSettled()
@@ -674,7 +730,7 @@ final class AppModel: ObservableObject {
             // Handled: a keyboard opened later must not type it as well.
             store.insertedDeliveryID = delivery.id
             let before = UIPasteboard.general.changeCount
-            UIPasteboard.general.string = delivery.text
+            UIPasteboard.general.string = LineStart.dropped(from: delivery.text)
             // UIPasteboard bumps changeCount at the end of the current event
             // loop, so read it on the next pass.
             DispatchQueue.main.async {
@@ -706,7 +762,7 @@ final class AppModel: ObservableObject {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return "API key rejected. Check it in VoiceiQ."
+            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."

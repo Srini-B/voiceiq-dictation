@@ -79,6 +79,10 @@ public final class AgentServer: @unchecked Sendable {
     /// Sets up every installed agent the user hasn't removed VoiceiQ from with
     /// `key`, or with nil takes VoiceiQ out of all of them.
     private static func syncClients(key: String?) {
+        guard writesAgentConfigs else {
+            Log.session.notice("agent access: test mode, Claude Code, Codex and Amp configs left unchanged")
+            return
+        }
         let home = FileManager.default.homeDirectoryForCurrentUser
         let removed = SettingsStore().agentAccessRemovedClients
         for client in AgentClient.allCases {
@@ -93,6 +97,15 @@ public final class AgentServer: @unchecked Sendable {
             }
         }
         DispatchQueue.main.async { NotificationCenter.default.post(name: .gtAgentServerStateDidChange, object: nil) }
+    }
+
+    /// False in test mode (`DebugDataFolder` or `DebugDisableCloudSync`): the
+    /// agents' configs are in the real home folder, outside the test data
+    /// folder. MEASURED 2026-11-29: a test copy turned agent access on and
+    /// wrote VoiceiQ into the Mac mini's real ~/.claude.json, Codex and Amp
+    /// configs.
+    public static var writesAgentConfigs: Bool {
+        FileLayout.testDataFolder == nil && !CloudSync.isDisabledForTests
     }
 
     /// Runs the sync on the server's queue, so it never writes a config at

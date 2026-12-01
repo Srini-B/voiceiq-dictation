@@ -3,7 +3,7 @@ name: Release
 # Releases the Mac and iPhone apps together when a push to main changes
 # MARKETING_VERSION in project.yml (scripts/ci-plan-release.sh):
 #
-#   plan ─▶ notes ─┬▶ ios   (archive, TestFlight upload, What to Test)
+#   plan ─▶ notes ─┬▶ ios   (archive, TestFlight internal and public groups)
 #                  └▶ macos (build, notarize, DMG and ZIP) ─┐
 #                                                           ▼
 #                     publish (GitHub release v<version>, Sparkle appcast, tag)
@@ -22,6 +22,10 @@ on:
     inputs:
       dry_run:
         description: Build and verify only; upload and publish nothing
+        type: boolean
+        default: true
+      testflight_public:
+        description: Also send the iPhone build to "VoiceiQ Public" and Beta App Review (main only)
         type: boolean
         default: true
 
@@ -84,7 +88,10 @@ jobs:
           name: release-notes
           path: build/release-notes
       - name: Install tools
-        run: brew install xcodegen asc
+        run: |
+          brew install xcodegen
+          scripts/install-asc.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: App Store Connect key
         env:
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
@@ -104,6 +111,10 @@ jobs:
           UPLOAD: ${{ env.DRY_RUN && 'none' || 'asc' }}
           TEST_NOTES_FILE: build/release-notes/ios.txt
           SKIP_TESTS: "1" # the macos job runs them
+          # Only main's releases go public.
+          TESTFLIGHT_PUBLIC: >-
+            ${{ (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch'
+            && !inputs.testflight_public)) && '0' || '1' }}
         run: scripts/release-ios.sh
 
   macos:
@@ -113,7 +124,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install tools
-        run: brew install xcodegen asc
+        run: |
+          brew install xcodegen
+          scripts/install-asc.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: App Store Connect key
         env:
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}

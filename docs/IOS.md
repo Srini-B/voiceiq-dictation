@@ -2,9 +2,10 @@
 
 A full QWERTY keyboard with VoiceiQ dictation on one tap and a cursor control
 panel. The keyboard never records or calls a model. It sends
-commands to the VoiceiQ app, which records, transcribes with your own API key,
-and hands the text back.
-Like the Mac, it runs on AssemblyAI with your own AssemblyAI API key.
+commands to the VoiceiQ app, which records, transcribes, and hands the text
+back. With no key it transcribes on the device (Fluid Speech, a free
+download); with your own AssemblyAI key, AssemblyAI does, as on the Mac. Notes
+need the key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
 
 ## Targets
 
@@ -213,7 +214,7 @@ the same "Keep dictations" picker as the Mac (`transcriptRetentionDays`);
 
 #### The transcript as a draft
 
-**On in Messages' prose fields only (`KeyboardDraft.verifiedHosts`, 2026-11-28).** In every other app the keyboard types the written text once, as before drafts. The first swap committed the draft, deleted it key by key and typed the written text. In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The swap is now one insert over the marked draft, described below. It was tried in the Simulator, not on a device (`activities/2026-11-28-iphone-draft-swap-by-insert.md`).
+**On in the prose fields of Messages, Reminders, Contacts and Calendar (`Delivery.draftHosts`, 2026-11-28; `activities/2026-11-28-iphone-draft-hosts.md`).** In every other app, including Safari and every other browser, the keyboard types the written text once, as before drafts. The first swap committed the draft, deleted it key by key and typed the written text. In Messages, after one dictation and typed text, the second dictation's swap left the field holding only the written text, while the keyboard's `documentContextBeforeInput` read exactly the text it expected (52 characters against the field's 27). The swap is now one insert over the marked draft, described below. It was tried in the Simulator, not on a device (`activities/2026-11-28-iphone-draft-swap-by-insert.md`).
 
 What a keyboard can rely on, measured in the iOS 27.0 Simulator in Messages, its search field, the app's Try it field and a Safari textarea:
 
@@ -238,7 +239,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    selection, and never into a field that reports text (`hasText`) but
    shows none around the cursor, since an edit there could not be noticed.
    Undo history is cleared when a draft goes in.
-3. The app waits up to 0.6 s (`Delivery.draftWait`) for that ID, then
+3. The app offers a draft only for a destination in `Delivery.takesDrafts`,
+   so the written text is never held back elsewhere. A destination whose app
+   the keyboard could not name at Stop (at Dictate, for a dictation stopped
+   outside a keyboard) gets no draft. It waits up to 0.6 s
+   (`Delivery.draftWait`) for that ID, then
    withdraws the draft from the snapshot. Without the ID, the written text
    comes as a plain result that still names the draft, in the dictation's
    insert turn (`DraftShown.pending`): a keyboard whose report was late
@@ -253,16 +258,72 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    stays as heard, and the session log says why. The keyboard never presses
    Delete on a draft and never reads the field to check a write.
 
+   Whenever a draft stays as heard (the field changed, the keyboard moved
+   or was dismissed, a key was typed, Start was tapped, or no written text
+   came within 60 s), the keyboard's notice line says so: "Kept as heard.
+   Paste last has it written" once the written text has come, "Kept as
+   heard. It's in History" before. The note lasts 4 s, and the recording
+   strip covers the notice line while a dictation records or is written,
+   so a draft kept by Start shows only what is left of the 4 s after
+   that dictation (often nothing); History still records it. The keyboard lists the draft with the reason
+   in `SharedStore.keptDrafts` (writer: keyboard, pinged with
+   `DarwinNotifier.Name.keptDraft`); the app, which remembers which
+   dictation offered each draft in this process, marks that dictation's
+   History row (`KeptDraft`, as on the Mac). History then shows "Kept as
+   heard" with the reason, and Copy still has the written text. When the
+   field was cleared or changed around the draft (Send empties a Messages
+   field) or the keyboard left it, the report says the transcript may be
+   gone (`KeptDraftReport.draftInField`, read as true from an older
+   keyboard), and History says "Went in as heard" instead: the keyboard
+   typed it, but can no longer see it (the Mac says "Couldn't see the
+   text land", because there the draft may never have landed).
+
    Where a host made the draft plain text without telling the keyboard,
    the insert lands beside it: the dictation is there twice, and no text is
    lost. So the keyboard types drafts only in apps this was tried in
-   (`KeyboardDraft.verifiedHosts`: Messages; VoiceiQ's own Try it field waits for a run of the keyboard's draft code there), and never a
-   transcript with a line break (`KeyboardDraft.canType`). Elsewhere the
+   (`Delivery.draftHosts`: Messages, Reminders, Contacts, Calendar). Safari stays off: a page field whose script rewrites its value on every change makes the draft plain text without telling the keyboard, and every dictation went in twice, while a plain textarea and a contenteditable passed; a keyboard can't tell these fields apart. Notes, Mail and third-party apps (WhatsApp, Slack, Chrome, Gmail) can't run in the Simulator and wait for a device run. For that run, Settings › Advanced › Try drafts in Notes, Mail and WhatsApp (off by default; `SharedStore.triesMoreDraftHosts`, writer: app) adds `Delivery.trialDraftHosts` for both the app's offer and the keyboard (`Delivery.takesDrafts`). The session log names the app each draft was typed in. No transcript with a line break is drafted
+   (`KeyboardDraft.canType`). Elsewhere the
    written text goes in once, as before.
-5. A written text whose draft this keyboard no longer holds (the keyboard
+5. The app refuses a new dictation until the last one is delivered
+   (`AppModel.startBlocker`: "Still working on the last one", from the
+   keyboard, the Action button and Control Center alike), so today one draft
+   is held at a time. The keyboard still handles a second draft offered while
+   one is marked, which a later change allowing overlapping dictations on
+   iPhone would produce (the Mac allows them): it joins that draft
+   (`KeyboardDraft.add`): the
+   marked text becomes both transcripts, each fitted to the text before
+   it, since new marked text replaces the old and a second, separate draft
+   would take the first one's place. Each written text takes its own part's
+   place in the marked text as it comes, in either order
+   (`KeyboardDraft.Swap.waiting`; a written text with a line break is not
+   marked, and the field keeps that part's transcript until then), and the
+   whole goes in with one `insertText` once every part has its written
+   text. A field that changed around the draft takes no new part, and that
+   dictation's written text comes alone. Whether a draft still waits is not
+   read from the phase, which shows only the foreground dictation: the app
+   lists the drafts whose written text is still to come
+   (`SessionSnapshot.writingDrafts`, from the moment a draft is confirmed
+   or given up on, before the offer is withdrawn, until its job ends), and
+   the keyboard makes a draft plain as heard once none of its unwritten
+   parts is listed or offered and no written text for it waits. The
+   snapshot holds one result, so the app holds a written text that names a
+   draft until the keyboard has handled the one before it that names
+   another draft (up to `Delivery.draftWait`). The keyboard remembers the
+   last eight drafts it typed (`KeyboardModel.typedDraftIDs`, in its own
+   `UserDefaults`), so a written text for a part of a draft that ended
+   early is marked handled, never typed beside its transcript.
+
+   Before overlapping dictations are allowed on iPhone, four gaps must be
+   fixed: a keyboard start makes a held draft plain while its writer still
+   runs, so its written text is marked handled and never typed
+   (`KeyboardModel.start`); Stop sends the text around the cursor without the
+   marked draft (`textForWriter`); the strip shows no "Writing…" outside
+   `.processing` (`KeyboardView.isLive`); and a plain result does not wait,
+   so it overwrites a pending draft-naming result (`KeyboardInserter.insert`).
+6. A written text whose draft this keyboard no longer holds (the keyboard
    was dismissed or moved to another field) is marked handled and never
    typed beside the draft.
-6. A dictation that ends without written text (Cancel, no speech, a
+7. A dictation that ends without written text (Cancel, no speech, a
    failure) leaves its draft in the field as heard: the keyboard does not
    take text back out of a field. The Mac does (`DraftStage.withdraw`).
 
@@ -276,7 +337,8 @@ ends in one of three ways, each one kind of call (`KeyboardDraft`):
 | A key, Delete, a cursor move, Paste last or Undo on this keyboard (`EditController.willEdit`) | `insertText(draft)`, then the edit in the same turn | plain text, as heard, with the edit after it |
 | The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), another dictation starts, or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
 
-A new draft is marked only in a poll that began with none, and the poll
+A new draft is marked only in a poll that began with none, or that began
+with a held draft no call of that turn has changed (step 5), and the poll
 that ends a draft with `unmarkText` types no result: either would reach
 the host before the `unmarkText` and replace the draft. Paste last and
 History always have the written text.
@@ -294,7 +356,7 @@ plain text, as heard. Where nothing is marked the call changes nothing. A
 session in an app the keyboard cannot name gets one `unmarkText` too, since
 it may be that app (a new keyboard process can name none), and the place is
 kept until that app is named. This is the one call the keyboard makes for a
-draft outside `verifiedHosts`.
+draft outside `Delivery.draftHosts`.
 
 The keys plan an edit from the text before the cursor before they make it:
 autocorrect counts its Deletes from the word it read, and a word-wise move
@@ -302,12 +364,26 @@ its offset. The proxy leaves a marked draft out of that text. So while a
 draft is held, the keys read the proxy's text with the draft added
 (`KeyboardDraft.textBefore`, through `TypingBridge.documentContextBeforeInput`),
 and the keyboard's own cursor moves and Paste last make the draft plain
-before they read. Planned from the proxy's text alone, a space after a draft
+before they read. Shift reads the same text: the host tells a keyboard
+only of changes made elsewhere, so after marking or changing a draft the
+keyboard refreshes the keys itself (`KeyboardModel.onDraftChange`). Without
+that, Shift stayed as it was before the draft, and after "Earlier line. "
+the first letter typed during a draft that ends mid-sentence came out a
+capital. Planned from the proxy's text alone, a space after a draft
 would have corrected the word before the draft and deleted into both.
 
 After any `unmarkText` the keyboard types no result and marks no draft for
 0.05 s (`KeyboardModel.unmarkQuiet`): two polls can run in one turn of the
-run loop. A key tapped in that same turn is not covered.
+run loop. A key, Delete, cursor move, Paste last or Undo tapped in the turn
+of a `setMarkedText` or `unmarkText` runs on the next turn instead
+(`KeyboardModel.markedTextThisTurn`, `EditController.runsNow`): the host
+would apply it first, so it would land before a new draft, which then went
+in twice, or replace a draft just made plain. Paste last waits the same way, and a result waits for the next poll. The keys read the text before the cursor with
+the edits still waiting in it (`EditController.projected`), so a word-wise
+Delete reads each next word after the last one it took. That counts inserts
+and Deletes before the cursor only, not a waiting cursor move or a Delete
+over a selection. The deferral was checked against the fake host
+(`HostField`); no Simulator tap landed in such a turn.
 
 The keyboard does not show a spinner in the field before the draft
 lands. It would be marked text too, and a host commits marked text as
@@ -335,15 +411,14 @@ point at the wrong app. iOS offers no list of installed apps.
    switcher. It works for any app and resumes it where it was, including
    Safari. The app confirms it left the foreground a second later; if not,
    it falls through.
-2. The app's return URL: a user override from Settings, or the
-   `KnownAppSchemes` table. An `https` URL opens only as a universal link
+2. The app's return URL from the `KnownAppSchemes` table. An `https` URL opens only as a universal link
    (`universalLinksOnly`), so it never lands in Safari.
 3. The swipe-back screen.
 
 System UI hosts (SpringBoard, Spotlight, SafariViewService, Shortcuts UI and
-compose extensions) skip step 1. Each bounce is recorded per bundle ID and
-shown in Settings › Return to Apps; the session log has a
-`return to <bundle id>: launched | url opened | launch refused` line.
+compose extensions) skip step 1. Nothing about it is in Settings: it works
+without setup. The session log has a
+`return to <bundle id>: launched | launch did not leave the app | launch refused | url opened | url failed | no return link` line.
 
 History and Home show the target app's name from its bundle ID
 (`AppNames`): the built-in table first, then a name looked up once on the App
@@ -521,7 +596,7 @@ in the foreground or the background at that moment.
 On an iPad, which has no Dynamic Island, iPadOS shows the Live Activity as a
 banner for a few seconds when it starts and then hides it. It stays on the
 Lock Screen only. An app cannot keep the banner on screen, so the Control
-Center toggle is the in-session indicator and the way to stop. On iPad, Home, onboarding's Try it page and
+Center toggle is the in-session indicator and the way to stop. On iPad, Home, onboarding's switch page and
 Settings › Dictation show these steps in a "Hardware keyboard" card in place
 of the Action button section.
 
@@ -535,8 +610,8 @@ posted each time the keyboard appears), and on `activityEnablementUpdates`.
 Returning from Settings with Full Access turned on shows it as granted without
 restarting the app, once the keyboard has opened: iOS gives the app no way to
 read the Full Access switch, so until the VoiceiQ keyboard has run with it,
-the setup card shows "Open it once" and "Not confirmed", and the Try it card
-lists how to switch to the VoiceiQ keyboard with the globe key.
+the "Dictation from the keyboard" row shows "Waiting…", and the Try it card
+shows how to switch to the VoiceiQ keyboard with the globe key.
 
 Permissions can be taken back after onboarding (2026-09-30):
 
@@ -544,7 +619,8 @@ Permissions can be taken back after onboarding (2026-09-30):
   shows the Microphone line unchecked in Finish setup and "Set up" on
   Settings. A keyboard tap that opens the app (`startFromKeyboard`) no longer
   opens a session that cannot record and sends the user back to the host
-  app: with no API key or no microphone it stays in VoiceiQ with a banner and,
+  app: with no speech model (no key and the on-device model not downloaded) or
+no microphone it stays in VoiceiQ with a banner and,
   for the microphone, the Keyboard & Permissions sheet (Settings button when
   denied; when not yet asked it asks). Start meeting does the same. The
   Action button's intent throws `ActionButtonRefusal` with the reason
@@ -552,19 +628,81 @@ Permissions can be taken back after onboarding (2026-09-30):
   show it. A tap in the keyboard while a warm session runs still gets the
   keyboard notice, as before.
 - Keyboard removed from Settings › Keyboards: `SetupStatus.current()` clears
-  `keyboardSeenAt`, so a keyboard added back reads "Open it once" until it
-  runs with Full Access again, instead of "Ready".
+  `keyboardSeenAt`, so for a keyboard added back the Full Access row reads
+  "Waiting…" until it runs with Full Access again, instead of "Allowed".
 - Full Access switched off: the keyboard shows "Allow Full Access", which
   opens `voiceiq://keyboard/setup`. That link is sent only by a keyboard
   without Full Access, so the app clears `keyboardSeenAt` on it before showing
   the setup sheet. The keyboard cannot report this through the App Group,
   which needs Full Access.
 
-Onboarding saves its page in `MobileSettings.onboardingStep`,
+Onboarding saves its page in `MobileSettings.onboardingPage`,
 so a trip to Settings resumes on the same page.
 
-Onboarding has four pages: welcome, the AssemblyAI API key, permissions
-(microphone and keyboard together), and a Try it field.
+Onboarding (`OnboardingView`, 0.8.0) has four pages, each one benefit and
+what it needs, with no separate intro slides: the microphone ("Talk.
+VoiceiQ types.", over `DictationScene`, VoiceiQ's keyboard dictating a
+reply), the free on-device speech model ("Dictate for free",
+`OnDeviceCard` with its download), adding the keyboard in Settings, and
+switching to it with the globe key. It asks for no API key: an AssemblyAI
+key goes in Settings › Speech model, or arrives from the Mac through iCloud
+Keychain; a synced key ticks the model page only once this device has
+agreed to it (`SetupStatus.hasKey` reads `DictationRoute.isAvailable`, and
+`KeychainStore.hasModelKey` needs this device's consent). The page attaches
+`.cellularDownloadAlert()`, which the download waits on over cellular. The model page offers Continue once the
+download has started and Set up later before. Page titles stay on one line, shrinking
+to fit except at the accessibility text sizes. Each page's
+`Step.isDone(_:)` reads `SetupStatus`: microphone granted (and Live
+Activities on, so the card about them on that page can be read), keyboard added
+(`AppleKeyboards`), and Full Access, which the keyboard proves by running
+(`keyboardSeenAt`). When a page's step becomes done while it shows, or is
+already done when the user moves forward onto it, the page shows its check,
+plays the success haptic and moves on after about a second and a half,
+with no Continue on screen meanwhile; the footer then ignores taps for 0.6 s
+so a late tap can't press the next page's button. Back onto a page that is
+already done stays there and offers Continue; Back onto one that is not done
+moves on once it is. With VoiceOver on, pages announce the check and wait
+for Continue instead of moving on.
+
+A button shown before a system permission prompt says Continue, never Allow
+or Grant (App Review guideline 5.1.1(iv)), here and in Settings › Keyboard &
+Permissions, and onboarding's microphone page has no Not now: the only way on
+is through the system prompt. With the microphone denied, the row says it is off and the page
+offers Open Settings instead.
+
+The switch page is the last. Its field takes focus as the page opens, so
+the keyboard is up with the globe key in view (with VoiceOver, after the
+title has been read). Above the field is the VoiceiQ keyboard's suggestion
+row to look for (`VoiceIQKeyboardDrawing(showsKeys: false)`), short enough
+that title, row, field and status fit above the keyboard on an iPhone SE.
+The page has no Done bar over the keyboard; its footer stays above it: Skip for
+now, then Start using VoiceiQ once the keyboard reports in; it doesn't move
+on by itself, so the field can be used to try dictating; with VoiceOver it
+announces "VoiceiQ keyboard is on". Until Full Access
+is confirmed, its status line points to Allow Full Access: iOS gives the
+app no reliable sign of which keyboard is up, so it is not timed.
+
+The keyboard guides live in `KeyboardGuides.swift`.
+`VoiceIQKeyboardDrawing` draws the VoiceiQ keyboard after the keyboard's own
+colours and proportions (`KeyboardView`, `FullKeyboardPalette`,
+`KeyboardMetrics`), scaled to the page: the suggestion
+row with cursor control, Paste last and the blue Dictate pill (`TalkMark`),
+and while recording, Cancel, the timer and Stop in one capsule over the red
+glow. `KeyboardSettingsWalkthrough` animates VoiceiQ's page in Settings
+(Keyboards, the VoiceiQ switch, Allow Full Access and its alert) in the
+app's own tokens. Open VoiceiQ Settings (`openAppSettings()`) opens
+`UIApplication.openSettingsURLString`. In the iOS 27 Simulator that lands on
+Settings' home page, not VoiceiQ's page; an empty `Settings.bundle` was added
+as an attempt to fix it and made no difference there (2026-11-29). A real
+iPhone is unchecked; if a TestFlight device shows no difference either, the
+bundle goes. Settings' private addresses don't help: `settings-navigation://`
+has no handler for third-party apps, and `app-prefs:<bundle ID>` shows the
+home page. Page 3 names the path, Apps › VoiceiQ › Keyboards. The keyboard's `voiceiq://keyboard/settings` link opens the same way. `GlobeSwitchDemo` animates holding the globe key and picking VoiceiQ
+for the Try it card. The guides loop while on screen and hold one frame
+with Reduce Motion, with every caption shown as current. The drawings cap
+Dynamic Type at xLarge. Settings › Keyboard & Permissions and the Try it
+card reuse them, and the Keyboard & Permissions page uses the same
+`SetupCheckRow` checklist as onboarding.
 
 ### Design system
 
@@ -572,7 +710,7 @@ Onboarding has four pages: welcome, the AssemblyAI API key, permissions
 (Google Sans Flex, bundled in `Resources/Fonts`, registered through
 `UIAppFonts`). `Components.swift` holds the shared pieces: `PillButtonStyle`
 (`.primaryPill`, `.secondaryPill`, compact variants), `Card`, `GroupLabel`,
-`BrandMark`, `Wordmark`, `StatusChip`, `CheckLine`, and
+`BrandMark`, `StatusChip`, `CheckLine`, and
 `.keyboardDismissable()` (a Done button above the keyboard plus interactive
 scroll dismissal). Every CTA uses a pill style. The launch screen shows the
 app mark (`LaunchMark`, `LaunchBackground`). The brand image sets are
@@ -596,10 +734,14 @@ while notes record. Notes are transcribed by AssemblyAI after you stop, as on th
 Mac; there is no live transcript while they record.
 Folders work as on the Mac (MEETINGS.md, Folders): the folder button in the
 list's toolbar shows one folder and makes, renames, or deletes folders; the
-folder button on an open note, a long press on a row, or a swipe right on a
-row (Folders, which opens a sheet) files it.
-A long press on a note's row also offers Rename… (a title of your own that
-Redo notes keeps; MEETINGS.md, Renaming a meeting). A long press on a line
+folder button on an open note, or a swipe right on a row (Folders, which
+opens a sheet) files it.
+A swipe right on a note's row also offers Rename (a title of your own that
+Redo notes keeps; MEETINGS.md, Renaming a meeting), and a swipe left offers
+Delete, which asks first; the note page's More menu offers Rename… and
+Delete… too. A dictation's page has a Delete button beside the row's swipe.
+Rows have no ⋯ button or long-press menu: on iPhone and iPad every
+row action, in Notes, Home and Dictionary, is a swipe. A long press on a line
 of a note's transcript offers Edit (a sheet with the line's words) and
 Delete (MEETINGS.md, Editing the transcript).
 
@@ -634,9 +776,10 @@ VoiceiQ adds no row.
   own notices stay red. In the middle,
   VoiceiQ's own items replace the suggestions while they show: "Open VoiceiQ
   to finish", a notice from the app, or the Dictionary offer. While a
-  dictation runs, the recording strip (Cancel, time over the LevelGlow
-  waveform, Done) takes the whole row until the text is delivered; Cancel
-  and Done are the same size as the row's buttons.
+  dictation runs, the recording strip (Cancel, the live LevelWave
+  waveform and the time, Done) takes the whole row until the text is
+  delivered; Cancel and Done are the same size as the row's buttons and sit
+  at its ends, where the shortcuts are.
 - Hex's keyboard (`FullKeyboardView`, hosted by `TypingBridge`): the
   suggestion bar (predictions and the pending auto-correction), letters,
   123 and #+= layers, emoji with search, slide to type, the space-bar
@@ -668,7 +811,13 @@ VoiceiQ adds no row.
 - VoiceiQ's look: the return, go and send keys, the slide-to-type trail and
   the trackpad selection use VoiceiQ's accent (the Dictate pill's blue), and
   the keys have the 1 pt under-shadow of VoiceiQ's keycaps
-  (`0002-voiceiq-style.patch`).
+  (`0002-voiceiq-style.patch`). That accent is `VQ.Colors.accent`, the app's
+  and the waveform's blue (`KeyboardPalette.accentUIColor` reads
+  `VQ.Colors.accentUIColor`). Its dark value is light, so the return key's
+  glyph and the accent picker's chosen letter use `onAccent` (#0B1430 in
+  dark, 6.5:1) instead of white, which read 2.8:1; key colour themes keep
+  white (`0012-voiceiq-accent-ink.patch`). The Dictate pill's mark and an
+  active row button use `onAccent` too.
 - With Learn how I type off, keeping a suggestion holds the word for the
   session only; Hex would otherwise save it to its learned words
   (`0004-voiceiq-learning-opt-out.patch`).
@@ -731,24 +880,44 @@ under `iOS/Keyboard/Hex` by hand: change the glue, or add a patch made with
 Spanish and Norwegian emoji indexes and every typing model but English
 (`es.hextm` is MPL 1.1; the others add about 24 MB).
 
-**Recording strip** (`RecordingStrip`, `LevelGlow`), modelled on Gboard's
-Rambler. In place of the shortcut row: Cancel (x) on the left, a red stop button on the
-right, the elapsed time in the middle. Behind them a red glow rises from the bottom edge as loud
-as the voice was: silence keeps 8% of the strip's height, and the height grows
-linearly with the mic level up to the full strip for the loudest speech. It is
-blurred, spans the strip's full width behind the buttons and fades out over
-its bottom few points; its top edge is a smooth curve through
-the recent levels, newest on the right. The app keeps the levels (`LevelBars`:
-one per mic level it writes, at most every 0.06 s, smoothed with a fast attack
-and slow release, newest 256 kept) and publishes them as
-`SharedStore.levelBars`; the keyboard redraws every 0.06 s. A keyboard that
-appears mid-dictation, after an app switch or after being hidden, shows the
-dictation so far instead of starting empty. There is no live text: the words
-arrive once the dictation is written. While the text is written the strip shows only a spinner
-with "Writing…". Reduce Motion holds the glow flat at the
-latest level. The glow is a plain `Shape` on a 0.06 s timer: a `Canvas`
-inside `TimelineView(.animation)` drew in the Simulator but nothing on an
-iPhone (0.6.23).
+**Recording strip** (`RecordingStrip`, `LevelWave`). In place of the
+shortcut row, at the row's height (the keyboard does not grow): Cancel (x)
+at the left end and a red Stop at the right end, where the row's shortcuts
+sit otherwise, and between them VoiceiQ's live waveform followed by the
+elapsed time. The waveform takes all the room between the buttons, so
+nothing covers it, and it does not depend on the time showing. It is the
+meeting waveform's own side with no line (`LiveDictationWaveform` in
+`VoiceIQCore/Sources/DesignSystem/VQWaveform.swift`, shared with the Mac
+pill): 3 pt bars on a 5 pt pitch (`VQWave`) in `VQ.Colors.accent`, each
+growing both ways from the middle on the live meeting waveform's scale
+(`VQWave.height(rms:)`: −60 dBFS and quieter flat, −15 dBFS full
+height, so steady speech stands at about two thirds and louder speech keeps
+its shape). A window under a fifth of the height, about −51 dBFS
+(`VQWave.silence`), is silence: a small faint 2 pt dot in the middle, the dot row fading
+out at the old end and to 35% at the newest, as is a
+slot with no bar yet, so the waveform spans its width from the first frame.
+The newest bar is at the right edge with no now-dot (cyron removed it from
+every waveform, 2026-11-29), older ones scrolling off to the left. The
+heights come from each 100 ms metering window's RMS
+(`AudioCapturing.onRMS`, published as `DictationCoordinator.micRMS`), not
+from the mic level: `AudioLevelCurve` saturates near −21 dBFS and drew
+loud speech as a row of equal bars. The DesignSystem folder (VQ tokens and
+the waveform) and `AudioLevelCurve.swift` are compiled into the keyboard,
+which links only VoiceIQBridge. The waveform has 5 pt above and below it in
+the row (4 pt in landscape). The app keeps the heights (`LevelBars`: one
+per 100 ms window, unsmoothed as the meeting waveform's, newest 256 kept)
+and publishes them as `SharedStore.levelBars`; the keyboard checks for new
+ones 30 times a second and redraws when one arrives (under Reduce Motion,
+when every bar stands at the latest height, at most twice a second). The
+strip keeps Cancel left and Stop right in right-to-left languages too. A
+keyboard that appears mid-dictation, after an app switch or after being
+hidden, shows the dictation so far instead of starting empty. There is no
+live text: the words arrive once the dictation is written. While the text
+is written the strip shows only a spinner with "Writing…". The time counts
+on its own 0.5 s timer. The keyboard's accent is `VQ.Colors.accent` throughout.
+The bars are plain shapes redrawn on a timer: a `Canvas` inside
+`TimelineView(.animation)` drew in the Simulator but nothing on an iPhone
+(0.6.23).
 
 **Edits and undo.** Every edit the keyboard makes goes through
 `EditController`: space, return, delete, paste, cut, and a dictation typed
@@ -783,21 +952,108 @@ layer, cursor control, rotation and the recording strip on the iPhone SE and
 17 Pro, peaking at 44 MB with the emoji panel and a slide-to-type word. iOS ends keyboards near 60 to 70 MB.
 
 **Learning.** Hex's "Learn how I type" is on, as in Hex: per-key tap offsets
-(`AdaptiveTouch`) and word-level fixes (`TypingJournal`) stay on the iPhone,
+and word-level fixes (`TypingJournal`) stay on the iPhone,
 in the App Group and the keyboard's own container. Nothing is sent anywhere.
-Settings › Keyboard & Permissions › Typing turns it off and erases what it
-learned (`TypingSettingsCard`), beside Auto-correction, Auto-capitalization,
+Settings › Keyboard & Permissions › Typing turns it off (Adaptive touch stays
+on with it off) and erases what it learned (`TypingSettingsCard`), beside Auto-correction, Auto-capitalization,
 Slide to type, Key haptics and Number row. The card writes Hex's own keys in
 the App Group, which the keyboard reads each time it appears; Hex's other
-switches (key colours, emoji shortcodes and its Labs experiments) keep Hex's
-defaults.
+switches (key colours, emoji shortcodes and its other Labs experiments) keep
+Hex's defaults.
+
+**Adaptive touch** (Hex's Labs › Adaptive touch, off by default in Hex) is
+always on in VoiceiQ, with no switch (`0011-voiceiq-adaptive-touch-on.patch`).
+The keyboard reads your taps against where you actually land on each letter
+key, per key size, for auto-correction and suggestions; the keys and their
+touch areas don't move. A profile takes 400 labelled taps over 3 sessions;
+until then Learn how I type's own per-key offsets keep moving the centres, as
+before (`FullKeyboardEngine+Keys.swift`, same patch). It learns nowhere a
+secure field or one Learn how I type skips would be. Without Full Access it
+keeps the averages in memory until the keyboard closes; with Full Access the
+keyboard writes them to its own container each time it goes off screen
+(`TypingBridge.disappeared`). Erase what it learned also writes Hex's
+`adaptiveTouch.resetAt`, so a running keyboard drops older averages the next
+time it reads them.
+
+**Learning from fixes to dictations.** Always on, with no switch, and also
+with Learn how I type off (cyron's call, 2026-11-28). The keyboard follows
+each dictation it types in with Hex's `DictationEditTracker`, as Hex's
+keyboard does (`DictationLearning`, owned by `TypingBridge`): from the text
+around the cursor when it goes in, through every edit by the keys, the edit
+panel or the app, for 60 s. A selection counts as text in place, not
+deleted (`DictationLearning.context` puts `selectedText` back between the
+text before and after the cursor, which both leave it out; Hex's keyboard
+doesn't). `KeyboardModel`'s 0.1 s poll ends that window (`onPoll` →
+`DictationLearning.tick`) on the text as it was, once typing has paused for
+3 s (at most 10 s past the window), so a word being retyped at 60 s settles
+whole and a later keystroke belongs to no dictation; a fix made inside the window stands
+even if the dictation is deleted later, as in Hex. It also ends when the
+keyboard hides or reappears, Send is tapped, the next dictation, its draft or Paste last
+goes in (`KeyboardModel.onWillInsertDictation`, before `EditController`
+reports the new text as an edit), focus moves to another field (another
+`documentIdentifier`; a dictation whose input session UIKit didn't name is
+not followed at all), or the field stops being one it may read. A result
+typed over a selection, or with Paste last, is not followed: over a selection
+there is no clean span to compare with, and Paste last re-types a result that
+may already have been followed where it first went in. It needs
+Full Access, like everything the keyboard hands the app, and runs only in
+fields Hex's journal may learn from (`TypingJournal.allows`: text and web
+search fields that allow autocorrect, never a secure field, a password,
+code, username, email, URL, card or phone field).
+
+Hex's `DictationEditClassifier` then says what became of it. Each word or
+phrase of up to three words you replaced in a dictation you kept, by a
+respelling of it (`isPlausibleFix`, the bound the Mac's `EditDiff` uses),
+goes to the app as a Dictionary word (`DictationLearning.fix`):
+
+- Read back from the dictation's place in the field (located by Hex's
+  anchors, never from the same words elsewhere), from the fix's first word to
+  its last, so hyphens and dots inside it stay ("GPT4" → "GPT-4", not
+  "GPT 4"). `DictionaryAddition.learnedFrom` is the dictated wording, read
+  back from the dictation the same way. A fix that can't be found there, is
+  there more than once with the same words around it, or has a symbol right
+  against it on either side ("Notepad++", "C#", "@Saran", whose symbols fall
+  outside its words), is skipped, and so is one with a comma, a sentence or clause mark or a line
+  break between its words on either side, which the Mac splits into separate
+  edits (`EditDiff.pieces`).
+- `DictionaryAddition.startsSentence` says whether it begins a sentence, as
+  the Mac judges it: after `.`, `!`, `?`, `…`, `:` or a line break, after a
+  list marker that starts a line, in a quotation opened after a comma. Hex
+  drops a capital that starts a sentence; the capital the user left comes
+  back. Known difference from the Mac, on the safe side: Hex takes any
+  capitalized first word of a dictation for a sentence start, so a fixed
+  first word that continues a sentence is marked as one too. That can only
+  keep a capital from counting as a name, never learn an ordinary word. At a
+  sentence start an ordinary word ("Sory" → "Sorry", but also "Sharon" →
+  "Saran", since the spell checker knows "saran") is not learned.
+
+A dictation rewritten (more than half changed), deleted, undone with Undo
+dictation or dictated again teaches nothing. The app keeps a word by the
+Mac's rules (`DictionaryStore.learn`): not a word the Dictionary has or
+already learned from that wording, and not ordinary English (`CommonWords`,
+`UITextChecker` on the iPhone; with no English dictionary every word counts
+as ordinary, so nothing is learned) unless it is a name replacing wording
+that was not ordinary either. It becomes an auto-learned entry
+(`source == .auto`, Heard as …), syncs through iCloud and shows in the
+Dictionary's Auto-learned section, where swiping it away undoes it.
+Auto-learned words are spelling hints only, never replacement rules: later
+dictations get them in the writing model's vocabulary
+(`AssemblyAITranscriptionService.dictationPrompt`, through
+`DictionaryStore.sanitizedVocabulary`, the first 100 by `ranked()`, with
+words the user added before auto-learned ones), in the sound-alike spelling
+pass when the transcript is tidied on the device
+(`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in
+the on-device model's vocabulary (`LocalTranscriber.sessionOptions`, first
+256). The keyboard's own suggestions and autocorrect take them too
+(`SharedStore.dictionaryWords`). See [PRIVACY.md](PRIVACY.md).
 
 **Tests.** `KeyboardTests` (in the `VoiceIQiOS` scheme, hosted by the app so
 the embedded keyboard's typing model loads) compiles the keyboard's sources
 and Hex's against fake text fields: undo and redo of a dictation and deletes,
 typing over a selection, word and line steps, an edit by the app dropping
 undo, and spellings with inner capitals at a sentence's start, typed and
-swiped through the real keys (`SpellingCaseTests`).
+swiped through the real keys (`SpellingCaseTests`), and which fixes to a
+dictation are handed over to learn (`DictationLearningTests`).
 
 The earlier typing keyboard and the keyboard's Ask and Translate modes were
 removed on 2026-11-22 (`activities/2026-11-22-mini-keyboard.md`); Hex's
@@ -808,9 +1064,9 @@ keyboard came back in its place on 2026-11-26
 
 Settings › Dictionary matches the Mac: search, add with "Write it as" and
 "Heard as" labels that stay beside the fields, separate
-Dictionary and Auto-learned sections (auto-learned words come from the Mac's
-edits),
-stars, swipe to delete, and CSV import and export from the ⋯ menu.
+Dictionary and Auto-learned sections (auto-learned words come from edits to
+dictations on the Mac and in the keyboard),
+a Prioritized label, swipe right on a word to prioritize it and left to delete it, and CSV import and export from the ⋯ menu.
 
 **iCloud sync.** The dictionary is the same on the Mac and the iPhone, with no
 setting. `DictionarySync` (VoiceIQCore) keeps the whole dictionary as one iCloud
@@ -852,6 +1108,78 @@ into custom rules: it drops every line of any earlier default and keeps the
 rest. The edit time moves to the new key even when nothing is left, so a
 reset still counts as the newest edit.
 The value is capped at 64 KB so the dictionary keeps most of the 1 MB store.
+
+### Settings sync
+
+The user's settings are the same on their Macs and iPhones, and a reinstall
+gets them back, with no setting. `SettingsSync` (VoiceIQCore) keeps each
+shared setting as its own value in the same key-value store,
+`settings.v1.<key>`: its value (absent when it is back to the default) and
+when it changed. The later change wins per setting, so edits to two
+different settings on two devices both survive.
+
+Shared (`SharedSetting`):
+- both apps: tidy style, dictation language and voice isolation;
+- Mac only, between the user's Macs: the resting dot, hiding the pill from
+  screen sharing, sounds and their volume, muting other audio, Press Return
+  after paste and its apps, copying recovered text, meeting detection and the
+  meeting owner's name;
+- iPhone only, between the user's iPhones and iPads: how long the mic stays
+  ready, the Live Activity, and the keyboard's switches (auto-correction,
+  auto-capitalization, slide to type, haptics, number row, learning how you
+  type), which live in the App Group.
+
+Writing rules and the Dictionary, prioritized words included, have their own
+values (above). Everything else stays on each device. That includes where a
+dictation goes (dictation source, cleanup source, the on-device model and its
+language, the writing model): the same choice means something else on a
+device that has not consented to AssemblyAI (#184), lacks the model, or has
+no key, and syncing it could send audio from a device the user meant to keep
+on device. Retention (how long audio and dictations are kept) is per device
+too, so a change on one device never deletes History or audio on another.
+Also per device: the microphone, the dictation key and shortcuts,
+the pill's place, settings that need a permission on that device (calendar,
+screen text, pausing media), the Markdown folder, agent access, onboarding
+progress, AssemblyAI consent (in the Keychain) and debug switches.
+
+`SettingsSync` keeps a record of the last reconcile in the app's defaults
+(`settingsSync.ledger`). A shared setting whose stored value differs from the
+record changed on this device and is stamped with the time, or just after the
+time of the value it replaces when this device's clock is behind. A defaults
+write counts only when a shared setting changed, so no setter has to call the
+sync; the change goes up once nothing has changed for a second
+(`settleDelay`), so a slider drag or typing a name is one iCloud write. The
+iPhone also reconciles when it comes to the front.
+
+A change is stamped with the time it was last seen, kept in
+`settingsSync.changedAt` until the reconcile that uses it, so a change from
+another device during the wait still wins if it is later, and a quit during
+the wait keeps the real time. Quitting or going to the background syncs a
+waiting change at once (`SettingsSync.flush`).
+
+Until iCloud's first download is known to have finished, only edits made
+since this launch go up. That proof is a change from iCloud whose value is
+readable here (not a quota violation), or a VoiceiQ value (Dictionary, writing rules or
+settings) already in the store when the sync starts, before this launch's
+syncs write anything. It is proved again on every launch and never stored,
+because a restore from a backup brings the defaults back but not iCloud's
+store. A record restored from a backup, or an update's settings, waits for
+it, so it never replaces a newer value iCloud has not shown yet. Known gap:
+values this install wrote in an earlier launch that ended before its
+download (offline, or quit within seconds) also count as proof.
+
+- First launch after a reinstall, or on a new device: the sync starts before
+  onboarding. Settings nothing has set are not written, so iCloud's values
+  fill them in and defaults never overwrite a restored value; a choice made
+  in onboarding is newer and stays. A write before iCloud's first download
+  replaces only the settings this device changed, which are the newest.
+- Updating an install that finished onboarding to the first build with
+  settings sync: every setting, set or not, counts as the oldest change, and
+  where both devices have one each keeps its own. Updating changes nothing,
+  and the next edit of a setting on either device syncs it. Settings that
+  were unset never go up: absent already means the default.
+- iCloud off: the settings stay on the device and sync once iCloud is on.
+- Test mode (`DebugDisableCloudSync` or `DebugDataFolder`) never starts it.
 
 ### History sync
 
@@ -925,19 +1253,19 @@ runs. Everything needs Full Access.
 | Pill | Keyboard status plus Dynamic Island |
 | AX and paste insertion | `textDocumentProxy.insertText` |
 | Paste last | Paste last |
-| AssemblyAI API key | Same, in Settings › API Key and the iOS Keychain. The key card shows an SF Symbol tile (`BrandTile`) |
+| AssemblyAI API key | Optional, in Settings › Speech model, under the on-device card while no key is stored; saving one shows the AssemblyAI consent sheet first. The key syncs with the Mac through iCloud Keychain (`KeychainStore`, access group `G8K3545FJ2.io.blue.voiceiq.keys`) and shows on the other device within about 15 seconds of arriving; a synced key is used only after consent on this device, a device-only Keychain marker. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
-| Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard |
+| Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |
 | `[transcription] timing:` and `[session] timing` debug log lines | Same lines, in the app's debug log file |
 | Microphone picker | Microphone: Automatic, iPhone or Bluetooth (see the voice session section) |
 | History, retry, crash recovery, retention | Same. The detail shows Pipeline, the seconds from Stop to the text being ready (`DictationRecord.pipelineSeconds`, as on the Mac; absent for dictations synced from the Mac), the cost and one row per stage and model (stage, model, call count when above one, summed cost; `UsageLine.lines` over `UsageStore.records(forSession:)`), and Copy turns into "Copied" with a checkmark and a success haptic for 1.5 s |
-| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same |
+| Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same, hidden from Settings while no AssemblyAI key is stored |
 | Advanced: Writing model | Same, plus the session log |
 | Language picker in Settings › Dictation | Same, in Settings › Dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |
 | Text around the cursor sent with each dictation | Same, from prose fields: the keyboard sends it with Dictate and Stop (`KeyboardCommand.surroundingText`) |
-| Learning from your edits | Not yet: needs the keyboard to read the field again after the text lands |
+| Learning from your edits | Same rules, from the keyboard: a misheard word you fix in a dictation becomes an auto-learned Dictionary word (`DictationLearning`), always on |
 | Call detection, names read from the call screen | Not on iOS: an app cannot see other apps' microphone use, screen or windows |
 | Mute other audio, pause Music and Spotify, sounds, resting indicator, hide pill from screen sharing, copy recovered dictations | Not on iOS |
 | Shortcuts (Paste last transcript, Meeting recording) | Paste last in the keyboard; Record in Notes |
@@ -967,6 +1295,7 @@ regenerated in the portal under the same names.
 
 ```bash
 ./scripts/release-ios.sh                # test, archive, verify, upload with asc
+                                        # (on main, also the public group)
 UPLOAD=none ./scripts/release-ios.sh    # stop before the upload
 ```
 

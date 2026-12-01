@@ -39,30 +39,57 @@ final class KeyboardInserter: TextInserting {
     /// Publishes a draft for the keyboard (`SessionSnapshot.draft`), or
     /// withdraws it with nil.
     var onDraft: ((Delivery?) -> Void)?
+    /// Says a typed draft's written text is still to come, or no longer is
+    /// (`SessionSnapshot.writingDrafts`).
+    var onWriting: ((UUID, Bool) -> Void)?
     /// Where the dictation in progress goes (`DictationTarget.destination`).
     var destination: (() -> FieldIdentity?)?
+
+    /// A draft offered to a keyboard: its dictation's History row and the
+    /// transcript it held, for when the keyboard reports it kept as heard
+    /// (`SharedStore.keptDrafts`).
+    struct OfferedDraft {
+        let sessionID: UUID
+        let heard: String
+    }
+    /// In this process only, the newest few.
+    private var offeredDrafts: [UUID: OfferedDraft] = [:]
+    private var offeredOrder: [UUID] = []
+
+    fileprivate func noteOffered(_ draftID: UUID, _ draft: OfferedDraft) {
+        offeredDrafts[draftID] = draft
+        offeredOrder.append(draftID)
+        while offeredOrder.count > 16 { offeredDrafts[offeredOrder.removeFirst()] = nil }
+    }
+
+    /// The offered draft `draftID`, once: a second report of it is ignored.
+    func takeOfferedDraft(_ draftID: UUID) -> OfferedDraft? {
+        offeredDrafts.removeValue(forKey: draftID)
+    }
 
     func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
         onDeliver?(text, nil)
         return .inserted
     }
 
-    /// On. The keyboard types a draft only in apps the swap was tried in
-    /// (`KeyboardDraft.verifiedHosts`); in every other app it says nothing
-    /// and the written text is typed once, as before drafts. The swap is one
-    /// insert over the marked draft (`KeyboardDraft`), tried in the iOS 27
-    /// Simulator, not yet on a device. The first swap deleted the draft key
-    /// by key and, in Messages, took the earlier dictation and typed text
-    /// with it (2026-11-28).
+    /// On. The swap is one insert over the marked draft (`KeyboardDraft`),
+    /// tried in the iOS 27 Simulator, not yet on a device. The first swap
+    /// deleted the draft key by key and, in Messages, took the earlier
+    /// dictation and typed text with it (2026-11-28).
     static let offersDrafts = true
 
-    /// A draft when the dictation goes back to a keyboard's input session.
-    /// Whether a keyboard is still there to type it is the keyboard's call
+    /// A draft when the dictation goes back to a keyboard's input session in
+    /// an app the swap was tried in (`Delivery.takesDrafts`). Elsewhere no
+    /// draft is offered, so the written text is not held back by the wait
+    /// for one, and is typed once, as before drafts. Whether a keyboard is
+    /// still there to type it is the keyboard's call
     /// (`KeyboardModel.typeDraftIfNeeded`); when none does, the written text
     /// is typed as a plain result, as before.
     func draft(context: DictationContext) async -> TextDraft? {
-        guard Self.offersDrafts, destination?()?.documentID != nil else { return nil }
-        return KeyboardTextDraft(inserter: self)
+        guard Self.offersDrafts, let destination = destination?(), destination.documentID != nil,
+              let host = destination.hostBundleID,
+              Delivery.takesDrafts(host, trying: SharedStore.shared.triesMoreDraftHosts) else { return nil }
+        return KeyboardTextDraft(inserter: self, sessionID: context.sessionID)
     }
 }
 
@@ -79,9 +106,12 @@ private final class KeyboardTextDraft: TextDraft {
     /// The draft this dictation offered, which its written text names.
     private var draftID: UUID?
     private var ended = false
+    /// The dictation's History row (`DictationContext.sessionID`).
+    private let sessionID: UUID?
 
-    init(inserter: KeyboardInserter) {
+    init(inserter: KeyboardInserter, sessionID: UUID?) {
         self.inserter = inserter
+        self.sessionID = sessionID
     }
 
     func show(_ text: String) async -> DraftShown {
@@ -90,12 +120,17 @@ private final class KeyboardTextDraft: TextDraft {
         }
         let draft = Delivery(text: text, destination: destination)
         offered = draft
+        // Before the offer: a keyboard may keep the draft at once.
+        if let sessionID { inserter.noteOffered(draft.id, .init(sessionID: sessionID, heard: text)) }
         inserter.onDraft?(draft)
         let deadline = draft.createdAt.addingTimeInterval(Delivery.draftWait)
         while !ended, Date() < deadline, store.typedDraftID != draft.id {
             try? await Task.sleep(for: .milliseconds(50))
             store.reloadFromDisk()
         }
+        // Before the offer goes, so a keyboard that typed it never sees the
+        // draft as neither offered nor being written.
+        if !ended { inserter.onWriting?(draft.id, true) }
         withdraw()
         guard !ended else { return .notInserted }
         // Whether or not a keyboard said it typed the draft, the written
@@ -114,6 +149,19 @@ private final class KeyboardTextDraft: TextDraft {
     func replace(with text: String) async -> Bool {
         // The keyboard can't take a draft back out; it stays as heard.
         guard let draftID, !text.isEmpty else { return false }
+        // The snapshot holds one result. One naming another draft that no
+        // keyboard has handled yet would be lost under this one, and that
+        // draft would stay as heard: a keyboard takes it first.
+        let deadline = Date().addingTimeInterval(Delivery.draftWait)
+        store.reloadFromDisk()
+        // Only for one just sent: an older one only offered in another
+        // field stays pending for an hour.
+        while Date() < deadline, let waiting = store.snapshot.delivery, waiting.replacesDraft != nil,
+              waiting.replacesDraft != draftID, waiting.isPending(handledID: store.insertedDeliveryID),
+              Date().timeIntervalSince(waiting.createdAt) < Delivery.draftWait {
+            try? await Task.sleep(for: .milliseconds(50))
+            store.reloadFromDisk()
+        }
         // The keyboard does the swap, leaves the draft as heard, or types
         // the text as a plain result where no draft went in.
         inserter.onDeliver?(text, draftID)
@@ -126,6 +174,7 @@ private final class KeyboardTextDraft: TextDraft {
     func end() {
         ended = true
         withdraw()
+        if let draftID { inserter.onWriting?(draftID, false) }
     }
 
     private func withdraw() {

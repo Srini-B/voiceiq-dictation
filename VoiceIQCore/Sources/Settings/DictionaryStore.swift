@@ -199,9 +199,18 @@ public struct DictionaryStore: Sendable {
         }
     }
 
-    /// Vocabulary for the cleanup prompt, cap 100.
+    /// Vocabulary for the cleanup prompt, cap `vocabularyCap`.
     public func vocabulary() -> [String] {
-        ranked().prefix(100).map(\.term)
+        ranked().prefix(Self.vocabularyCap).map(\.term)
+    }
+
+    public static let vocabularyCap = 100
+
+    /// Whether prioritizing a word can change what is sent: only once the
+    /// list outgrows the cap (user-added words already rank above learned
+    /// ones), or when some word is prioritized already, to explain its label.
+    public static func prioritizingMatters(_ entries: [DictionaryEntry]) -> Bool {
+        entries.count > vocabularyCap || entries.contains(where: \.starred)
     }
 
     /// Vocabulary as it goes over the wire — the SHARED sanitizer for both the
@@ -233,7 +242,7 @@ public struct DictionaryStore: Sendable {
     }
 
     /// Spelling hints for the prompt (top 10 with misspellings) — starred first,
-    /// matching vocabulary(): "Starred words are prioritized" must be true for
+    /// matching vocabulary(): "Prioritize" in the Dictionary must be true for
     /// both prompt inputs, not just one.
     public func spellings() -> [(wrong: String, right: String)] {
         entries()

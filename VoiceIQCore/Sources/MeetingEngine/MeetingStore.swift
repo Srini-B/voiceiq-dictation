@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 public extension Notification.Name {
@@ -37,6 +38,19 @@ public final class MeetingStore: @unchecked Sendable {
     /// As on disk, for sync: `loadTranscript`'s ids for repeated turns are not saved until an edit.
     func loadStoredTranscript(id: MeetingID) throws -> [TranscriptSegment] { try load([TranscriptSegment].self, from: requiredFolder(id).appendingPathComponent("transcript.json")) }
     public func loadNotes(id: MeetingID) throws -> MeetingNotes { try load(MeetingNotes.self, from: requiredFolder(id).appendingPathComponent("notes.json")) }
+    /// Every meeting's notes in one pass over the folder, which `loadNotes` lists
+    /// again for each meeting. Stops early, with what it has, once its task is cancelled.
+    public func allNotes() -> [MeetingID: MeetingNotes] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        var notes: [MeetingID: MeetingNotes] = [:]
+        for url in urls {
+            if Task.isCancelled { break }
+            guard let uuid = UUID(uuidString: String(url.lastPathComponent.suffix(36))),
+                  let note = try? load(MeetingNotes.self, from: url.appendingPathComponent("notes.json")) else { continue }
+            notes[MeetingID(uuid: uuid)] = note
+        }
+        return notes
+    }
     public func save(meta: MeetingMeta) throws { try save(meta, id: meta.id, name: "meta.json") }
     public func save(transcript: [TranscriptSegment], id: MeetingID) throws { try save(transcript, id: id, name: "transcript.json") }
     public func save(notes: MeetingNotes, id: MeetingID) throws { try save(notes, id: id, name: "notes.json") }
@@ -146,8 +160,35 @@ public final class MeetingStore: @unchecked Sendable {
         Self.notifyChanged(id, fromSync: fromSync)
     }
 
+    /// The longer saved track's length, from the files' headers.
+    func trackLength(id: MeetingID) -> Double? {
+        guard let folder = folder(for: id) else { return nil }
+        return ["mic.caf", "system.caf"].compactMap { name in
+            (try? AVAudioFile(forReading: folder.appendingPathComponent(name))).map { Double($0.length) / $0.fileFormat.sampleRate }
+        }.max()
+    }
+
+    /// Finished meetings that builds before 0.8.0 recovered with a length of
+    /// 0 ("0 s") and that have tracks to measure.
+    func unmeasuredDoneMeetings() -> [MeetingID] {
+        list().filter { $0.status == .done && $0.durationSeconds == 0 && $0.importedFrom == nil && (trackLength(id: $0.id) ?? 0) > 0 }.map(\.id)
+    }
+
+    /// Gives each of `unmeasuredDoneMeetings` its tracks' length. The repair
+    /// uploads like any edit here, so `MeetingSync` runs it only after it has
+    /// read those meetings' iCloud copies.
+    func measureDoneMeetings() {
+        for var meta in list() where meta.status == .done && meta.durationSeconds == 0 && meta.importedFrom == nil {
+            guard let length = trackLength(id: meta.id), length > 0 else { continue }
+            meta.durationSeconds = length
+            if meta.endedAt == nil || meta.endedAt == meta.startedAt { meta.endedAt = meta.startedAt.addingTimeInterval(length) }
+            try? save(meta: meta)
+        }
+    }
+
     public static let idKey = "meetingID"
-    /// In `userInfo`: true when the deleted meeting may be in iCloud.
+    /// In `userInfo`: true when the deleted meeting may be in iCloud. Every local delete
+    /// posts it, and the iPhone note page closes on it.
     public static let deletedFromCloudKey = "deletedFromCloud"
 
     static func notifyChanged(_ id: MeetingID, fromSync: Bool = false, deletedFromCloud: Bool = false) {

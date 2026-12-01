@@ -53,6 +53,11 @@ public final class FieldDraft: TextDraft {
     private static var misreadApps: Set<String> = []
     private let id = UUID()
     private var field: DraftField?
+    /// Why the draft stayed (`TextDraft.keptReason`).
+    public private(set) var keptReason: String?
+    /// False once the field may hold something other than the transcript
+    /// (`TextDraft.keptDraftInField`).
+    public private(set) var keptDraftInField = true
     /// The text this dictation left in the field, once shown.
     private var landed: String?
     /// The selected text the draft went in over, put back if the draft is
@@ -136,7 +141,7 @@ public final class FieldDraft: TextDraft {
         // Nothing to show (a lone mark fitted away), or a selection of the
         // same text, which a paste would leave as it is and so can't be told
         // from a miss: the written text goes in alone.
-        guard !fitted.isEmpty, replaced != fitted else {
+        guard !fitted.isEmpty, !DraftSpan.matches(replaced.utf16, fitted.utf16) else {
             marks.clear()
             return .notInserted
         }
@@ -164,9 +169,11 @@ public final class FieldDraft: TextDraft {
         // after that. Only exactly this insert counts as the draft.
         let deadline = Date().addingTimeInterval(Self.landingWait)
         var changed = false
+        var readBack = 0
         while true {
             if let now = PasteCheck.reading(of: element), now.value != field.ledger.value {
                 changed = true
+                readBack = now.value.utf16.count - before.value.utf16.count
                 if let span = field.ledger.add(id, text: fitted, at: before.caret, over: before.selectionLength,
                                                landedIn: now.value) {
                     landed = span.text
@@ -186,7 +193,9 @@ public final class FieldDraft: TextDraft {
                 if let app = Self.appKey(context), !Self.misreadApps.insert(app).inserted {
                     Self.noDraftApps.insert(app)
                 }
+                Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
+                keptReason = "the draft couldn't be followed in the field"
                 return .lost
             }
             // Nothing showed. Let the paste's own read-back finish (quiet for
@@ -203,12 +212,14 @@ public final class FieldDraft: TextDraft {
                 // after a ⌘V the written text never goes in beside it.
                 guard insert.byAccessibility else {
                     Log.insertion.info("draft: the field never showed the paste — it may be there; no more drafts in this app")
-                    return .lost
+                    return .unseen
                 }
                 Log.insertion.info("draft: the field never showed the write — no more drafts in this app")
                 return .notInserted
             }
             Log.insertion.info("draft: not seen in the field in time — the written text is in Paste last")
+            keptReason = "the draft didn't show in time"
+            keptDraftInField = false
             return .lost
         }
         guard !ended else {
@@ -232,7 +243,10 @@ public final class FieldDraft: TextDraft {
     public func replace(with text: String) async -> Bool {
         tracking?.cancel()
         defer { marks.clear() }
-        guard let field, landed != nil else { return false }
+        guard let field, landed != nil else {
+            keptReason = "the draft wasn't found"
+            return false
+        }
         await field.acquire()
         defer { field.release() }
         // The draft's own paste may still be restoring the clipboard. Wait it
@@ -243,24 +257,34 @@ public final class FieldDraft: TextDraft {
         // as it is; through steady typing the draft stays as heard.
         guard await Self.typingPaused() else {
             Log.insertion.info("draft: the user is typing — kept as it was")
+            keptReason = "you were typing"
             return false
         }
         guard let reading = field.sync(), let span = field.ledger.draft(id) else {
             Log.insertion.info("draft: edited or gone — kept as it was")
+            keptReason = "the draft was edited or deleted before the swap"
+            keptDraftInField = false
             return false
         }
         // An empty text takes the draft out (`DraftStage.withdraw`): the
         // text it went in over comes back, selected as it was.
         let withdrawing = text.isEmpty
-        let written = withdrawing ? replaced : span.surrounding(in: reading.value)?.fitted(text) ?? text
-        guard written != span.text else { return true }
+        var around = span.surrounding(in: reading.value)
+        around?.kind = AXInserter.fieldKind(of: element, context: context)
+        let written = withdrawing ? replaced : around?.fitted(text) ?? LineStart.dropped(from: text)
+        // The same text but for a space the field reads back as U+00A0: a
+        // paste of it would change nothing.
+        guard !DraftSpan.matches(written.utf16, span.text.utf16) else { return true }
         // A field written only by ⌘V can't take the draft out: a Delete
         // posted over it would also delete a key the user typed meanwhile.
         if written.isEmpty, usesPasteOnly {
             Log.insertion.info("draft: no Accessibility write to take it out — kept as it was")
             return false
         }
-        guard let expected = span.replacing(in: reading.value, with: written) else { return false }
+        guard let expected = span.replacing(in: reading.value, with: written) else {
+            keptReason = "the draft wasn't found"
+            return false
+        }
         let following = Self.slice(reading.value, span.location + span.length,
                                    min(20, reading.value.utf16.count - span.location - span.length))
         let selection = withdrawing && !replaced.isEmpty
@@ -275,20 +299,22 @@ public final class FieldDraft: TextDraft {
             // The written text, followed by what followed the draft: a key
             // typed over a draft the written text begins, or a host that
             // inserted beside it, reads otherwise.
+            // Read as the field holds them: its space may come back as U+00A0.
             let end = written.utf16.count + span.location
+            let held = written.isEmpty ? "" : DraftSpan(location: span.location, text: written).held(in: now.value)
             let placed = written.isEmpty ? now.value == expected
-                : DraftSpan(location: span.location, text: written).isIntact(in: now.value)
+                : held != nil
                     && (following.isEmpty ? now.value.utf16.count == end
-                                          : DraftSpan(location: end, text: following).isIntact(in: now.value))
-            if placed {
-                field.ledger.replace(id, with: written, landedIn: now.value)
-                landed = written
+                                          : DraftSpan(location: end, text: following).held(in: now.value) != nil)
+            if placed, let held {
+                field.ledger.replace(id, with: held, landedIn: now.value)
+                landed = held
                 // Only over what the write left (a caret after the written
                 // text, or the written text selected): a caret the user moved
                 // since then stays where they put it.
                 let leftByWrite = (now.caret == end && now.selectionLength == 0)
                     || (now.caret == span.location && now.selectionLength == written.utf16.count)
-                if now.value == expected, leftByWrite {
+                if now.value == span.replacing(in: reading.value, with: held), leftByWrite {
                     _ = await select(selection.location, selection.length)
                 }
                 await ScrollToCaret.ensureVisible(element, context: context)
@@ -299,12 +325,15 @@ public final class FieldDraft: TextDraft {
             field.ledger.observe(now.value)
             landed = nil
             Log.insertion.info("draft: the field changed otherwise after the write — left as it is")
+            keptReason = "the field changed as the written text went in"
+            keptDraftInField = false
             return false
         }
         // The draft is selected and written only while its field is the
         // focused one; an unfocused field's refusal says nothing of the app.
         guard Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true else {
             Log.insertion.info("draft: its field is no longer focused — kept as it was")
+            keptReason = "the field lost focus"
             return false
         }
         /// Puts the user's selection back only while the field still shows
@@ -319,13 +348,19 @@ public final class FieldDraft: TextDraft {
         // written while secure input is on.
         guard !SecureInput.isActive else {
             Log.insertion.info("draft: secure input is on — kept as it was")
+            keptReason = "secure input was on"
             return false
         }
         guard await select(span.location, span.length, holding: reading.value) else {
             await restoreIfStillSelected()
             // Focused and unchanged, the field itself refused the selection.
             if Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
-               PasteCheck.reading(of: element)?.value == reading.value { refusedByApp() }
+               PasteCheck.reading(of: element)?.value == reading.value {
+                refusedByApp()
+                keptReason = "the field refused the selection"
+            } else {
+                keptReason = "the field changed before the swap"
+            }
             Log.insertion.info("draft: the field didn't take the selection — kept as it was")
             return false
         }
@@ -342,6 +377,7 @@ public final class FieldDraft: TextDraft {
             await restoreIfStillSelected()
             if PasteCheck.reading(of: element)?.value == reading.value { refusedByApp() }
             Log.insertion.info("draft: the field took the write but never showed it — kept as it was")
+            keptReason = "the field never showed the written text"
             return false
         }
         // Another dictation's paste may have started meanwhile: wait it out
@@ -352,13 +388,15 @@ public final class FieldDraft: TextDraft {
         guard !SecureInput.isActive, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let selected = PasteCheck.reading(of: element), selected.value == reading.value,
               selected.caret == span.location, selected.selectionLength == span.length,
-              Self.selectedText(of: element).map({ $0 == span.text }) ?? true else {
+              Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
             await restoreIfStillSelected()
             Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
+            keptReason = SecureInput.isActive ? "secure input was on" : "the field lost focus or changed before the swap"
             return false
         }
         guard await inserter.paste(written) else {
             await restoreIfStillSelected()
+            keptReason = "the paste failed"
             return false
         }
         let deadline = Date().addingTimeInterval(Self.landingWait)
@@ -370,6 +408,7 @@ public final class FieldDraft: TextDraft {
         await restoreIfStillSelected()
         if PasteCheck.reading(of: element)?.value == reading.value { refusedByApp() }
         Log.insertion.info("draft: the paste over it never showed — kept as it was")
+        keptReason = "the field never showed the written text"
         return false
     }
 

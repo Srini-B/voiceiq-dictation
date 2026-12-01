@@ -59,6 +59,8 @@ def post(text: str, promptdump: str, before: str = "", transcript: str = "") -> 
 
 
 def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, float, dict]:
+    """The writer's text, the call's seconds, and its usage with its cost and
+    the whole reply ("content")."""
     body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 4000,
             "response_format": {"type": "json_schema", "json_schema": {"name": "dictation", "strict": True,
                                                                         "schema": SCHEMA}}}
@@ -102,7 +104,7 @@ def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, fl
             + usage.get("completion_tokens", 0) * price_out) / 1e6
     if "cost" in usage:
         cost = usage["cost"]
-    return ("" if "<<NO_SPEECH>>" in text else text.strip()), seconds, dict(usage, writer_usd=cost)
+    return ("" if "<<NO_SPEECH>>" in text else text.strip()), seconds, dict(usage, writer_usd=cost, content=content)
 
 
 def main() -> None:

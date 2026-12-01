@@ -66,8 +66,6 @@ struct KeyboardView: View {
         if isLive {
             RecordingStrip(model: model, compact: compact, buttonHeight: buttonHeight)
                 .frame(height: buttonHeight)
-                .background(Capsule().fill(Color(.secondarySystemFill)))
-                .clipShape(Capsule())
                 .frame(maxHeight: .infinity)
         } else {
             HStack(spacing: 0) {
@@ -171,7 +169,7 @@ private struct ShortcutIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(active ? Color.white : Color.primary)
+                .foregroundStyle(active ? KeyboardPalette.onAccent : Color.primary)
                 .frame(width: TypingBridge.buttonWidth, height: height)
                 .background(Capsule().fill(active ? KeyboardPalette.accent : KeyboardPalette.key))
                 .shadow(color: .black.opacity(active ? 0 : 0.28), radius: 0, y: 1)
@@ -199,7 +197,7 @@ private struct DictateButton: View {
                 if writing || starting {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(writing ? KeyboardPalette.accent : .white)
+                        .tint(writing ? KeyboardPalette.accent : KeyboardPalette.onAccent)
                 } else {
                     // VoiceiQ's mark listens; the waveform in front of its face says "speak".
                     // Four 2 pt bars: SF's waveform has 1 pt strokes that blur on the pill.
@@ -219,7 +217,7 @@ private struct DictateButton: View {
                     .environment(\.layoutDirection, .leftToRight)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(KeyboardPalette.onAccent)
             .frame(width: TypingBridge.buttonWidth, height: height)
             .background(Capsule().fill(writing ? Color(.secondarySystemFill) : KeyboardPalette.accent))
         }
@@ -228,8 +226,9 @@ private struct DictateButton: View {
     }
 }
 
-/// Stands in for the suggestion row while a dictation runs: Cancel, elapsed
-/// time over VoiceiQ's LevelGlow waveform that rises with the voice, Done.
+/// Stands in for the suggestion row while a dictation runs: Cancel at the
+/// left end, VoiceiQ's live waveform (`LevelWave`) and the elapsed time
+/// between, Stop at the right end, where the row's shortcuts sit otherwise.
 /// While the text is written: a spinner and "Writing…", or the writing crest
 /// when the transcript is already in the field as a draft.
 private struct RecordingStrip: View {
@@ -237,11 +236,9 @@ private struct RecordingStrip: View {
     let compact: Bool
     let buttonHeight: CGFloat
 
-    private var recording: Bool { model.phase == .recording }
-
     var body: some View {
-        HStack(spacing: 8) {
-            if recording {
+        if model.phase == .recording {
+            HStack(spacing: VQ.Spacing.xs) {
                 PillButton(
                     systemImage: "xmark",
                     label: "Cancel",
@@ -250,49 +247,65 @@ private struct RecordingStrip: View {
                     height: buttonHeight,
                     action: model.cancelTapped
                 )
-            }
-            Group {
-                if !recording {
-                    HStack(spacing: 8) {
-                        if model.holdsDraft {
-                            WritingCrest()
-                        } else {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text("Writing…")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                } else if let started = model.snapshot.recordingStartedAt {
-                    Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                        .font(.system(size: compact ? 14 : 15, weight: .semibold).monospacedDigit())
+                // The key's edge, as on the cursor-control key Cancel stands in for.
+                .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
+                // The waveform takes the row whether or not the time shows, with
+                // even room above and below it between the buttons.
+                LevelWave()
+                    .padding(.vertical, compact ? 4 : 5)
+                    .frame(maxWidth: .infinity)
+                if let started = model.snapshot.recordingStartedAt {
+                    ElapsedTime(since: started)
+                        .font(.system(size: compact ? 14 : 15, weight: .medium).monospacedDigit())
+                        .foregroundStyle(VQ.Colors.ink2)
                 }
-            }
-            .frame(maxWidth: .infinity)
-            if recording {
                 PillButton(
                     systemImage: "stop.fill",
                     label: "Done",
-                    fill: KeyboardPalette.recording,
+                    // recordFill: a white glyph on record red read 3:1 in dark.
+                    fill: VQ.Colors.recordFill,
                     foreground: .white,
                     height: buttonHeight,
                     action: model.micTapped
                 )
             }
-        }
-        .background {
-            if recording {
-                LevelGlow(color: KeyboardPalette.recording)
+            // Cancel at the left end and Stop at the right in every language.
+            .environment(\.layoutDirection, .leftToRight)
+        } else {
+            HStack(spacing: VQ.Spacing.xs) {
+                if model.holdsDraft {
+                    WritingCrest()
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text("Writing…")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// Minutes and seconds since the dictation began, counted on a timer, as the
+/// strip's other live views are.
+private struct ElapsedTime: View {
+    let since: Date
+    @State private var now = Date()
+    private let clock = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        Text(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
+            .onReceive(clock) { now = $0 }
     }
 }
 
 /// The transcript is in the field as a draft and the writing model rewrites
 /// it: one crest sweeps across five bars, left to right, like a pen passing
 /// over the line (the Mac pill's writing state), in the keyboard's accent.
-/// A timer, not a `TimelineView`, for the reason `LevelGlow` gives.
+/// A timer, not a `TimelineView`, for the reason `LevelWave` gives.
 private struct WritingCrest: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var started = Date()

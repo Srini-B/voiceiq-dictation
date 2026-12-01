@@ -10,7 +10,7 @@ public final class FileAudioCapture: AudioCapturing, @unchecked Sendable {
     public static let defaultsKey = "DebugDictationAudioFiles"
     @MainActor private static var nextFile = 0
 
-    public var onLevel: (@Sendable (Float) -> Void)?
+    public var onRMS: (@Sendable (Float) -> Void)?
     public var onFirstAudio: (@Sendable () -> Void)?
     public var onDeviceChange: (@Sendable (String) -> Void)?
     public var onWriteFailure: (@Sendable () -> Void)?
@@ -122,9 +122,10 @@ public final class FileAudioCapture: AudioCapturing, @unchecked Sendable {
         if first { onFirstAudio?() }
         onSamples?(chunk)
         let meanSquare = chunk.reduce(Float(0)) { $0 + Float($1) * Float($1) } / Float(Self.chunk)
-        let level = AudioLevelCurve.level(fromRMS: meanSquare.squareRoot() / 32_768)
+        let rms = meanSquare.squareRoot() / 32_768
+        let level = AudioLevelCurve.level(fromRMS: rms)
         lock.withLock { peakLevel = max(peakLevel, level) }
-        onLevel?(level)
+        onRMS?(rms)
     }
 
     public func stop() async -> AudioCaptureResult {

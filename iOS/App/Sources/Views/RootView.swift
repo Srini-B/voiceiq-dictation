@@ -6,23 +6,20 @@ struct RootView: View {
     @State private var tab = Tab.home
     @State private var showKeyboardSetup = false
 
-    enum Tab { case home, history, meetings, settings }
+    enum Tab { case home, meetings, settings }
 
     var body: some View {
         Group {
             if onboarded {
                 TabView(selection: $tab) {
                     HomeView(tab: $tab)
-                        .tabItem { Label("Home", systemImage: "waveform") }
+                        .tabItem { Label("Home", systemImage: "list.bullet").environment(\.symbolVariants, .none) }
                         .tag(Tab.home)
-                    HistoryView()
-                        .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                        .tag(Tab.history)
                     MeetingsView()
-                        .tabItem { Label("Notes", systemImage: "record.circle") }
+                        .tabItem { Label("Notes", systemImage: "record.circle").environment(\.symbolVariants, .none) }
                         .tag(Tab.meetings)
                     SettingsView()
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
                         .tag(Tab.settings)
                 }
                 .modifier(MinimizeTabBarOnScroll())
@@ -124,7 +121,7 @@ struct BannerView: View {
         }
         .padding(Theme.Spacing.m)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.surface)
-            .shadow(color: .black.opacity(0.12), radius: 16, y: 6))
+            .vqFloatingShadow())
         // Keyed by the text, so a new banner restarts the timer instead of
         // inheriting an earlier banner's.
         .task(id: text) {

@@ -11,15 +11,47 @@ final class MeetingNotesPromptTests: XCTestCase {
         XCTAssertEqual(notes.summary, "Moved to \"Wednesday\".")
     }
 
+    /// MEASURED 2026-11-28, AMI ES2004a: "Speaker 4 noted that…" in 1 of 6
+    /// runs, and "Speaker B" (the eval's owner) in another.
+    func testSpeakerLabelsNeverReachTheNotes() throws {
+        let reply = #"{"title":"Kickoff","summary":"Speaker 4 noted the website. The team agreed with Speaker 2.","decisions":["Speaker 1 picks the colour.","Speaker Q&A and the Speaker 7 slot stay."],"actions":[{"text":"Ask Speaker 1 for costs","owner":"Speaker 2"},{"text":"Draw","owner":"Speaker 1"}],"notes":[],"speakers":[{"label":"Speaker 1","name":"Sarah","evidence":"Thanks, Sarah"},{"label":"Speaker 2","name":"Speaker 2"}]}"#
+
+        let notes = try MeetingNotesPrompt.parse(reply, labels: ["Speaker 1", "Speaker 2", "Speaker 4"])
+
+        XCTAssertEqual(notes.summary, "Another participant noted the website. The team agreed with another participant.")
+        // Only this meeting's labels: other "Speaker …" text is content.
+        XCTAssertEqual(notes.decisions, ["Sarah picks the colour.", "Speaker Q&A and the Speaker 7 slot stay."])
+        XCTAssertEqual(notes.actions.map(\.text), ["Ask Sarah for costs", "Draw"])
+        XCTAssertEqual(notes.actions.map(\.owner), [nil, "Sarah"])
+
+        // Spanish notes keep an unnamed label rather than get English words; a name still goes in.
+        let spanish = try MeetingNotesPrompt.parse(#"{"title":"Presupuesto","summary":"Speaker 2 confirmó el presupuesto con Speaker 1 para el próximo trimestre.","decisions":[],"actions":[],"notes":[],"speakers":[{"label":"Speaker 1","name":"Sarah"}]}"#,
+                                                   labels: ["Speaker 1", "Speaker 2"])
+        XCTAssertEqual(spanish.summary, "Speaker 2 confirmó el presupuesto con Sarah para el próximo trimestre.")
+
+        let prompt = MeetingNotesPrompt.build(transcript: [TranscriptSegment(speaker: "you", text: "Hi.", chunkIndex: 0, start: 1)],
+                                              context: .init(startedAt: Date(), durationSeconds: 60, app: nil, names: [:], ownerName: "Speaker B"))
+        XCTAssertFalse(prompt.contains("Speaker B"))
+    }
+
     func testNotesWithoutActionsForACommitmentAreAskedForAgain() {
         let call = [TranscriptSegment(speaker: "you", text: "Can I ask where the screenshots are?", chunkIndex: 0, start: 2, end: 4),
                     TranscriptSegment(speaker: "s1", text: "I think they're nearly done.", chunkIndex: 0, start: 5, end: 7),
-                    TranscriptSegment(speaker: "s2", text: "Then I will upload them in the evening.", chunkIndex: 0, start: 65, end: 68)]
+                    TranscriptSegment(speaker: "s2", text: "Then I will upload them in the evening.", chunkIndex: 0, start: 65, end: 68),
+                    TranscriptSegment(speaker: "you", text: "So we're all gonna go off and do our individual things.", chunkIndex: 0, start: 70, end: 73),
+                    TranscriptSegment(speaker: "s1", text: "We'll each send our part by Friday.", chunkIndex: 0, start: 75, end: 77),
+                    TranscriptSegment(speaker: "s2", text: "Everyone will send their slides by Monday.", chunkIndex: 0, start: 80, end: 82)]
         let empty = MeetingNotes(title: "Release", summary: "", decisions: [], actions: [], notes: [])
 
         let ask = MeetingNotesPrompt.missingActions(empty, transcript: call)
         XCTAssertTrue(ask?.contains("[01:05] Then I will upload them in the evening.") == true)
         XCTAssertFalse(ask?.contains("screenshots are") == true)
+        XCTAssertTrue(ask?.contains("[01:10] So we're all gonna go off") == true)
+        XCTAssertTrue(ask?.contains("[01:15] We'll each send our part") == true)
+        XCTAssertTrue(ask?.contains("[01:20] Everyone will send their slides") == true)
+        // A group line brings the group-step check; an "I'll"-only retry is asked as before.
+        XCTAssertTrue(ask?.contains("Agreeing to meet again") == true)
+        XCTAssertFalse(MeetingNotesPrompt.missingActions(empty, transcript: Array(call.prefix(3)))?.contains("Agreeing to meet again") ?? true)
 
         var listed = empty
         listed.actions = [ActionItem(text: "Upload the screenshots", owner: nil, deadline: "in the evening")]

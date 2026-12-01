@@ -16,5 +16,10 @@
 	<array>
 		<string>group.io.blue.voiceiq</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>G8K3545FJ2.io.blue.voiceiq.ios</string>
+		<string>G8K3545FJ2.io.blue.voiceiq.keys</string>
+	</array>
 </dict>
 </plist>

@@ -4,8 +4,11 @@
 
 Your voice goes from your Mac directly to AssemblyAI
 (`streaming.assemblyai.com`, `api.assemblyai.com` and its LLM Gateway,
-`llm-gateway.assemblyai.com`), using your own API key. Dictation,
-meetings and screen context all use it by default, and VoiceiQ sends nothing
+`llm-gateway.assemblyai.com`), using your own API key, when you add one. With
+a key, dictation, meetings and screen context all use it by default; without
+one, dictation runs on the device and nothing goes to AssemblyAI. On the
+iPhone and iPad, VoiceiQ lists what AssemblyAI will receive and asks before
+it saves a key. VoiceiQ sends nothing
 to any other model service. You can instead transcribe dictations on your
 Mac, iPhone or iPad (Settings → Dictation → Speech, see
 [ON_DEVICE.md](ON_DEVICE.md)); meetings always go to AssemblyAI. For a dictation
@@ -108,10 +111,14 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    and answers. The questions and answers are kept in `chat.json` in the
    meeting's folder and deleted with the meeting.
 5. **Your API key**, only in the request header to AssemblyAI. It is stored in
-   the macOS Keychain, never in files or preferences. Requests to AssemblyAI
+   the Keychain, never in files or preferences. With iCloud Keychain on, the
+   key syncs between your Mac, iPhone and iPad through iCloud Keychain, which
+   Apple end-to-end encrypts; VoiceiQ has no server of its own. Removing it on
+   one device removes it on the others. The coding agent access key stays on
+   the Mac. Requests to AssemblyAI
    also carry a User-Agent naming the app version, the platform and its
-   version, and "dev" on development builds ("VoiceiQ/0.7.19 (macOS 27.0)",
-   "VoiceiQ/0.7.19 (iOS 27.1)"), nothing that identifies you or your device.
+   version, and "dev" on development builds ("VoiceiQ/0.8.0 (macOS 27.0)",
+   "VoiceiQ/0.8.0 (iOS 27.1)"), nothing that identifies you or your device.
 6. **Update checks.** Every six hours, and when you choose Check for Updates, the
    app downloads the update feed (`appcast.xml`) from the project's GitHub
    Releases (`github.com`, which redirects to GitHub's download host). The
@@ -120,7 +127,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    ZIP comes from the same place. GitHub sees your IP address, as with any
    download. Turn the checks off in Settings › About.
 
-Learning from your edits never sends anything. It
+Learning from your edits never sends anything. On the Mac it
 re-reads the field VoiceiQ typed into, through the Accessibility API, for up to ten
 minutes after an insertion, waits until you have stopped editing for a few
 seconds, and adds the short replacements you made (one to three words) to the
@@ -128,6 +135,19 @@ Dictionary as words, skipping ordinary words (anything in the macOS spelling
 dictionary, checked on the Mac). They are sent like any other
 dictionary term and are never applied as automatic text replacements.
 Everything it reads stays on this Mac.
+
+On the iPhone the VoiceiQ keyboard learns the same way from fixes to dictations,
+always on. For up to a minute after it types a dictation, while it is on
+screen and with Full Access, it reads the text around the cursor that iOS
+shows any keyboard, to see which words of that dictation you replaced. It
+skips secure fields and password, one-time code, username, email, URL, card
+and phone fields, and any field that turns autocorrect off. Only the replaced
+word and the dictated words it replaced leave the keyboard, to the VoiceiQ
+app on the iPhone, which skips ordinary words as the Mac does (the iOS
+spelling dictionary) and adds the rest to the Dictionary as auto-learned
+words. Like every Dictionary word, they sync through iCloud to your other
+devices and are sent in the writing request (item 2 above). Remove one in
+Settings › Dictionary › Auto-learned by swiping it away.
 
 ## Coding agents (only if you turn it on)
 
@@ -147,10 +167,13 @@ provider's terms. It is off by default; details in
 - Your dictionary as a file, to anyone but you. Individual terms and
   "heard as" spellings are sent as described above. The
   dictionary itself (words,
-  "heard as" spellings, stars, and when entries were added or deleted) is
+  "heard as" spellings, which words are prioritized, and when entries were added or deleted) is
   kept in your own iCloud account, in VoiceiQ's key-value storage, so the Mac
   and iPhone apps share it. Your custom writing rules are kept there too, for the
-  same reason. The final text of each finished dictation, with
+  same reason, and so are your settings (the dictation language and which options are on, including the meeting owner name and the apps Press
+  Return works in), so your devices match and a reinstall gets them back.
+  Consent to send audio to AssemblyAI, and where each device sends its
+  dictations, are not: each device keeps its own. The final text of each finished dictation, with
   its time, length, app name and device name, is kept in your own iCloud
   account too (VoiceiQ's private CloudKit database), so History is the same
   on both. Audio, the "as heard" transcript and errors never go to iCloud.
@@ -207,7 +230,7 @@ provider's terms. It is off by default; details in
   Settings. Core ML's prepared copies of them (on the Mac,
   `~/Library/Caches/io.blue.voiceiq.localspeech`) are deleted with any model,
   and at launch when no model is downloaded. See [ON_DEVICE.md](ON_DEVICE.md).
-- The first launch of 0.7.19 deletes the Gemini key that earlier versions
+- The first launch of 0.8.0 deletes the Gemini key that earlier versions
   stored in the Keychain and the Gemini endpoint and model overrides
   (`SettingsStore.removeRetiredSettingsOnce`). Nothing is sent to Google.
 - The first launch of 0.7.12 deletes the OpenAI, ElevenLabs, TinyFish and

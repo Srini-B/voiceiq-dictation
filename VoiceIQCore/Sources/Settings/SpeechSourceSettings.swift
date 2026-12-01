@@ -1,9 +1,9 @@
 import Foundation
 import VoiceIQSpeech
 
-/// Who turns dictation into text: AssemblyAI (the default) or a Fluid Speech
-/// model on this device. AssemblyAI's raw value is "gemini", the provider
-/// builds before 0.7.19 stored, so the choice carries over.
+/// Who turns dictation into text: AssemblyAI (the default with a key stored)
+/// or a Fluid Speech model on this device (the default without one). AssemblyAI's raw value is "gemini", the provider
+/// builds before 0.8.0 stored, so the choice carries over.
 public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
     case assemblyAI = "gemini"
     case onDevice
@@ -21,7 +21,7 @@ public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
 /// Who applies the writing rules to a dictation: the writing model on
 /// AssemblyAI's LLM Gateway, or nobody, so an on-device transcript never
 /// leaves the device. With Off, a dictation is tidied on the device
-/// (`TidyStyle`). The raw value "gemini" is what builds before 0.7.19 stored.
+/// (`TidyStyle`). The raw value "gemini" is what builds before 0.8.0 stored.
 public enum CleanupSource: String, CaseIterable, Sendable, Identifiable {
     case assemblyAI = "gemini"
     case none
@@ -47,14 +47,15 @@ public extension SettingsStore {
 
     var localTranscriptionEnabled: Bool { dictationSource == .onDevice }
 
-    /// Who applies the writing rules to a dictation. AssemblyAI unless the
-    /// user chose Off. "onDevice", stored by 0.7.15 and earlier for the
-    /// retired on-device writer, reads as Off, so a local-only choice never
-    /// turns into a cloud call.
+    /// Who applies the writing rules to a dictation. Unchosen, AssemblyAI
+    /// with a key in use and Off without one, as `dictationSource`, so a
+    /// no-key install never reads as sending text. "onDevice", stored by
+    /// 0.7.15 and earlier for the retired on-device writer, reads as Off, so
+    /// a local-only choice never turns into a cloud call.
     var cleanupSource: CleanupSource {
         switch Self.defaults.string(forKey: "cleanupSource") {
         case "onDevice": return .none
-        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? .assemblyAI
+        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
         }
     }
 
@@ -101,8 +102,11 @@ public extension SettingsStore {
         Self.set(code, forKey: "onDeviceSpeechLanguage")
     }
 
+    /// Unchosen, it is AssemblyAI with a key stored and on device without
+    /// one, so VoiceiQ dictates with no key. A choice the user made stays.
     private func source(forKey key: String) -> TranscriptionSource {
-        let stored = Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:)) ?? .assemblyAI
-        return LocalModelSupport.isAvailable ? stored : .assemblyAI
+        guard LocalModelSupport.isAvailable else { return .assemblyAI }
+        return Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:))
+            ?? (KeychainStore.hasModelKey ? .assemblyAI : .onDevice)
     }
 }

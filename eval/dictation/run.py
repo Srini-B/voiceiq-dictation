@@ -146,8 +146,8 @@ def prompt_for(case: dict, spec: dict, promptdump: str, screen_on: bool) -> str:
 def dictation_text(raw: str) -> str | None:
     body = raw.strip()
     body = re.sub(r"^```[a-z]*\s*|\s*```$", "", body)
-    # As PromptV1.dictationText: the joined stream can carry unflagged
-    # working before the answer, so the answer is the last {"text": ...}
+    # As PromptV1.dictationAnswer: the joined stream can carry unflagged
+    # working before the answer, so the answer is the last answer
     # object that ends the reply.
     for start in reversed([m.start() for m in re.finditer(r'\{\s*"text"\s*:', body)]):
         try:

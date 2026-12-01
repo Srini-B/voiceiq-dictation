@@ -255,6 +255,43 @@ final class DeliveryRouteTests: XCTestCase {
                        "\n\nThis is a separate paragraph.")
     }
 
+    /// In a document, a line break the written text asks for goes in at the
+    /// end of a finished line, a greeting, a sign-off line, a title or a
+    /// list's entry, and nowhere without one. In a chat, a code editor, a one-line field, mid-sentence or
+    /// mid-line the text goes on the same line, and without a readable field
+    /// it goes in without the break. A chat keeps the layout's own breaks.
+    func testAWrittenTextStartsANewLineOnlyWhereTheFieldTakesIt() {
+        func fit(_ before: String, _ text: String, after: String = "", _ kind: FieldKind? = .document) -> String {
+            SurroundingText(before: before, after: after, kind: kind).fitted(text)
+        }
+        XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck."), "\n\nThanks for the deck.")
+        XCTAssertEqual(fit("Hi Priya,", "Thanks for the deck."), " Thanks for the deck.")
+        XCTAssertEqual(fit("Hi Priya,\n\nThe venue is booked.", "\n\nThanks, Arun."), "\n\nThanks, Arun.")
+        XCTAssertEqual(fit("Hi Priya,\n\nThe venue is booked.\n\nThanks,", "\nArun"), "\nArun")
+        XCTAssertEqual(fit("Hi Priya,", "\n\nThanks for the deck.", nil), " Thanks for the deck.")
+        XCTAssertEqual(fit("Please call", "Alice tomorrow."), " Alice tomorrow.")
+        XCTAssertEqual(fit("Vendor call", "they can deliver by March."), " they can deliver by March.")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .chat), "\n- Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .code), " - Eggs")
+        XCTAssertEqual(fit("Groceries:\n- Milk", "- Eggs", .singleLine), " - Eggs")
+        XCTAssertEqual(fit("Agenda:", "\n\nBudget review"), "\n\nBudget review")
+        XCTAssertEqual(fit("Vendor call", "\nThey can deliver by March."), "\nThey can deliver by March.")
+        XCTAssertEqual(fit("Packing\nPassport\nCharger", "\n\nSunscreen"), "\nSunscreen")
+        XCTAssertEqual(fit("Monday: done.\nTuesday: done.", "\n\nWednesday: done."), "\nWednesday: done.")
+        XCTAssertEqual(fit("Hi Priya,", "\n\nThanks.", .chat), " Thanks.")
+        XCTAssertEqual(fit("// Retries the upload.", "\nThen it gives up.", .code), " Then it gives up.")
+        XCTAssertEqual(fit("Done.", "\nNext.", .singleLine), " Next.")
+        XCTAssertEqual(fit("Done.", "\nNext.", nil), " Next.")
+        XCTAssertEqual(fit("# Status", "Green.", .singleLine), " Green.")
+        XCTAssertEqual(fit("We need to", "\n\nCall the venue."), " Call the venue.")
+        XCTAssertEqual(fit("Meeting with", "\nRahul tomorrow."), " Rahul tomorrow.")
+        XCTAssertEqual(fit("I called him,", "\n\nHe agreed."), " he agreed.")
+        XCTAssertEqual(fit("Done.", "\nand then more."), " And then more.")
+        XCTAssertEqual(fit("First point.", "\n\nNew idea.", after: " Second point."), " New idea.")
+        XCTAssertEqual(fit("Hi Priya,\n", "\n\nThanks."), "Thanks.")
+        XCTAssertEqual(LineStart.dropped(from: "\n\nThanks."), "Thanks.")
+    }
+
     func testAHandledResultForgetsWhatItsFieldHeld() {
         let result = Delivery(text: "On my way", createdAt: made, destination: field(messages, draft: hello),
                               stoppedAt: made)
@@ -283,6 +320,12 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertNil(snapshot.field)
         XCTAssertNil(snapshot.draft)
         XCTAssertNil(snapshot.delivery?.replacesDraft)
+        XCTAssertNil(snapshot.writingDrafts)
+        // A kept-draft report from an older keyboard claims the draft stayed.
+        let report = try JSONDecoder().decode(KeptDraftReport.self, from: Data("""
+            {"draftID":"6F9619FF-8B86-D011-B42D-00C04FC964FF","reason":"no written text came","at":1000000}
+            """.utf8))
+        XCTAssertTrue(report.isDraftInField)
     }
 
     // MARK: - Drafts
@@ -294,11 +337,20 @@ final class DeliveryRouteTests: XCTestCase {
         let draft = Delivery(text: "see you at noon", createdAt: made, destination: destination)
         let written = Delivery(text: "See you at noon.", createdAt: made, destination: destination,
                                stoppedAt: made, replacesDraft: draft.id)
-        let sent = SessionSnapshot(phase: .processing, delivery: written, draft: draft)
+        let sent = SessionSnapshot(phase: .processing, delivery: written, draft: draft, writingDrafts: [draft.id])
         let read = try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(sent))
         XCTAssertEqual(read, sent)
         XCTAssertEqual(read.delivery?.replacesDraft, draft.id)
         XCTAssertEqual(written.forgettingDraft().replacesDraft, draft.id)
+    }
+
+    /// Drafts go into the measured apps always, and into the trial apps only
+    /// while the Advanced switch is on; never into a browser.
+    func testDraftsGoOnlyIntoMeasuredAppsAndTrialAppsWhenTried() {
+        XCTAssertTrue(Delivery.takesDrafts("com.apple.reminders", trying: false))
+        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilenotes", trying: false))
+        XCTAssertTrue(Delivery.takesDrafts("com.apple.mobilenotes", trying: true))
+        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilesafari", trying: true))
     }
 
     /// A keyboard types a draft only while it is fresh, so it never types

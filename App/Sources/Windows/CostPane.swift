@@ -47,43 +47,11 @@ struct CostPane: View {
     private var grad: CGFloat { scheme == .dark ? 25 : 0 }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.l) {
-                // Its own row: beside the totals, four sources squeezed them
-                // into "$0.01…". Hidden when AssemblyAI is the only one.
-                if sources.count > 1 { HStack {
-                    Picker("Source", selection: $source) {
-                        ForEach(sources) { Text($0.displayName).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .onChange(of: source) { _, _ in reload() }
-                    Spacer()
-                } }
-                summary
-                HStack(spacing: VoiceIQUI.Spacing.m) {
-                    Picker("Period", selection: $period) {
-                        ForEach(Period.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .onChange(of: period) { _, _ in reloadBreakdown() }
-                    Toggle("Detailed", isOn: $detailed)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .font(VoiceIQUI.TypeScale.body(grad: grad))
-                }
-                breakdown("By action", rows: byActivity.map { (UsageActivity(rawValue: $0.key)?.displayName ?? $0.key, $0.total) })
-                if detailed {
-                    breakdown("By model", rows: byModel.map { ($0.key, $0.total) })
-                    recentCalls
-                }
-                Text(footer)
-                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            PageHeader(title: "Cost Analysis", subtitle: "What the model calls behind each action cost, in dollars.")
+            ScrollView {
+                content
             }
-            .padding(VoiceIQUI.Spacing.l)
         }
         .onAppear {
             reload()
@@ -92,6 +60,39 @@ struct CostPane: View {
             NotificationCenter.default.publisher(for: .gtUsageDidChange)
                 .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
         ) { _ in reload() }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.l) {
+            // Its own row: beside the totals, four sources squeezed them
+            // into "$0.01…". Hidden when AssemblyAI is the only one.
+            if sources.count > 1 { HStack {
+                SegmentSwitch(label: "Provider", selection: $source, options: sources.map { (label: $0.displayName, value: $0) })
+                    .onChange(of: source) { _, _ in reload() }
+                Spacer()
+            } }
+            summary
+            HStack(spacing: VoiceIQUI.Spacing.m) {
+                SegmentSwitch(label: "Period", selection: $period, options: Period.allCases.map { (label: $0.title, value: $0) })
+                    .onChange(of: period) { _, _ in reloadBreakdown() }
+                Spacer(minLength: 0)
+                Toggle("Detailed", isOn: $detailed)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(VoiceIQUI.TypeScale.body(grad: grad))
+            }
+            breakdown("By action", rows: byActivity.map { (UsageActivity(rawValue: $0.key)?.displayName ?? $0.key, $0.total) })
+            if detailed {
+                breakdown("By model", rows: byModel.map { ($0.key, $0.total) })
+                recentCalls
+            }
+            Text(footer)
+                .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                .foregroundStyle(VQ.Colors.muted)
+        }
+        .padding(.horizontal, VQ.Spacing.page)
+        .padding(.top, VoiceIQUI.Spacing.s)
+        .padding(.bottom, VoiceIQUI.Spacing.l)
     }
 
     // MARK: - Sections
@@ -113,7 +114,7 @@ struct CostPane: View {
                         .minimumScaleFactor(0.7)
                     Text(p.title)
                         .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                 }
             }
             Spacer()
@@ -122,11 +123,11 @@ struct CostPane: View {
 
     private func breakdown(_ title: String, rows: [(String, UsageStore.Total)]) -> some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
-            Text(title).font(VoiceIQUI.TypeScale.title(grad: grad))
+            SectionCaption(text: title)
             if rows.isEmpty {
                 Text("No calls in this period")
                     .font(VoiceIQUI.TypeScale.body(grad: grad))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: VoiceIQUI.Spacing.l, verticalSpacing: 6) {
                     GridRow {
@@ -136,6 +137,8 @@ struct CostPane: View {
                         header("Cost")
                     }
                     ForEach(rows, id: \.0) { name, total in
+                        Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
+                            .gridCellUnsizedAxes(.horizontal)
                         GridRow {
                             Text(name).font(VoiceIQUI.TypeScale.body(grad: grad))
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,9 +154,7 @@ struct CostPane: View {
                 }
             }
         }
-        .padding(VoiceIQUI.Spacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(.quaternary.opacity(0.4)))
     }
 
     private var recentCalls: some View {
@@ -162,7 +163,7 @@ struct CostPane: View {
             if recent.isEmpty {
                 Text("Nothing recorded yet")
                     .font(VoiceIQUI.TypeScale.body(grad: grad))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VQ.Colors.muted)
             } else {
                 ForEach(recent) { record in
                     HStack(spacing: VoiceIQUI.Spacing.s) {
@@ -171,7 +172,7 @@ struct CostPane: View {
                                 .font(VoiceIQUI.TypeScale.body(grad: grad))
                             Text("\(record.model) · \(UsageFormat.measure(record)) · \(record.at.formatted(date: .abbreviated, time: .shortened))")
                                 .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VQ.Colors.muted)
                         }
                         Spacer()
                         Text(money(record))
@@ -186,7 +187,7 @@ struct CostPane: View {
     }
 
     private func header(_ text: String) -> some View {
-        Text(text).font(VoiceIQUI.TypeScale.labelSmall(grad: grad)).foregroundStyle(.secondary)
+        Text(text).font(VoiceIQUI.TypeScale.labelSmall(grad: grad)).foregroundStyle(VQ.Colors.muted)
             .gridColumnAlignment(.trailing)
     }
 

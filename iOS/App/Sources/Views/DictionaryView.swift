@@ -3,8 +3,9 @@ import UniformTypeIdentifiers
 import VoiceIQCore
 
 /// Settings › Dictionary, as on the Mac: search, add with "Heard as", the
-/// user's words and the auto-learned ones (learned on the Mac, synced through
-/// iCloud), stars, and CSV import and export.
+/// user's words and the auto-learned ones (learned from fixes to dictations on
+/// the Mac and in the iPhone keyboard, synced through iCloud), prioritized words, and CSV
+/// import and export.
 struct DictionaryView: View {
     private let store = DictionaryStore()
     @State private var entries: [DictionaryEntry] = []
@@ -37,16 +38,22 @@ struct DictionaryView: View {
                         .buttonStyle(.compactPrimary)
                         .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            } footer: {
+                if DictionaryStore.prioritizingMatters(entries) {
+                    Text("Swipe right on a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                }
             }
             if !manual.isEmpty {
                 Section {
-                    ForEach(manual) { row($0) }.onDelete { remove(manual, at: $0) }
+                    ForEach(manual) { row($0) }
                 } header: { SettingsSectionHeader("Dictionary") }
             }
             if !auto.isEmpty {
                 Section {
-                    ForEach(auto) { row($0) }.onDelete { remove(auto, at: $0) }
-                } header: { SettingsSectionHeader("Auto-learned") }
+                    ForEach(auto) { row($0) }
+                } header: { SettingsSectionHeader("Auto-learned") } footer: {
+                    Text("Learned from your fixes to dictations on the Mac and iPhone. Swipe left to remove one.")
+                }
             }
             Section {
                 Text("\(entries.count) \(entries.count == 1 ? "word" : "words")")
@@ -104,16 +111,28 @@ struct DictionaryView: View {
                 }
             }
             Spacer()
-            Button {
+            if entry.starred {
+                Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
+            }
+        }
+        // Every row action is a swipe (as Home and Notes): prioritizing on
+        // the leading edge, deleting on the trailing one.
+        .swipeActions(edge: .leading) {
+            // A prioritized word goes first in the list sent with each dictation.
+            Button(entry.starred ? "Don't Prioritize" : "Prioritize",
+                   systemImage: entry.starred ? "pin.slash" : "pin") {
                 store.toggleStar(id: entry.id)
                 reload()
-            } label: {
-                Image(systemName: entry.starred ? "star.fill" : "star")
-                    .foregroundStyle(Theme.Colors.accent)
-                    .frame(width: 44, height: 44)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
+            .tint(Theme.Colors.swipeAccent)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                store.remove(id: entry.id)
+                reload()
+            }
+            // The list's accent tint would turn it blue (#189).
+            .tint(.red)
         }
     }
 
@@ -126,11 +145,6 @@ struct DictionaryView: View {
         }
         newTerm = ""
         misspelling = ""
-        reload()
-    }
-
-    private func remove(_ list: [DictionaryEntry], at offsets: IndexSet) {
-        for index in offsets { store.remove(id: list[index].id) }
         reload()
     }
 

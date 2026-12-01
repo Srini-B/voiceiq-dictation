@@ -40,6 +40,8 @@ public final class SharedStore: @unchecked Sendable {
         static let levelBars = "bridge.levelBars"
         static let insertedDeliveryID = "bridge.insertedDeliveryID"
         static let typedDraftID = "bridge.typedDraftID"
+        static let keptDrafts = "bridge.keptDrafts"
+        static let triesMoreDraftHosts = "bridge.triesMoreDraftHosts"
         static let fieldVisits = "bridge.fieldVisits"
         static let keyboardSeenAt = "bridge.keyboardSeenAt"
         static let activityRequest = "bridge.activityRequest"
@@ -107,6 +109,21 @@ public final class SharedStore: @unchecked Sendable {
         set { defaults.set(newValue?.uuidString, forKey: Key.typedDraftID) }
     }
 
+    /// Drafts a keyboard left in the field as heard, oldest first, so the
+    /// app marks their dictations in History. No text. Writer: keyboard.
+    public var keptDrafts: [KeptDraftReport] {
+        decode([KeptDraftReport].self, forKey: Key.keptDrafts) ?? []
+    }
+
+    /// Called by the keyboard when drafts stay as heard; `inField` is false
+    /// when the transcript may no longer be in the field. Pings the app.
+    public func reportKeptDrafts(_ draftIDs: [UUID], reason: String, inField: Bool) {
+        guard !draftIDs.isEmpty else { return }
+        let reports = keptDrafts + draftIDs.map { KeptDraftReport(draftID: $0, reason: reason, draftInField: inField) }
+        encode(Array(reports.suffix(16)), forKey: Key.keptDrafts)
+        DarwinNotifier.post(.keptDraft)
+    }
+
     /// The input sessions the keyboard was last shown in, oldest first, so
     /// `Delivery.isFirstReturn` can tell whether another field of an app had
     /// the keyboard since a result was ready. No text. Writer: keyboard.
@@ -162,9 +179,9 @@ public final class SharedStore: @unchecked Sendable {
         decode([DictionaryAddition].self, forKey: Key.dictionaryAdditions) ?? []
     }
 
-    public func requestDictionaryAddition(_ term: String) {
+    public func requestDictionaryAddition(_ term: String, learnedFrom: String? = nil, startsSentence: Bool? = nil) {
         var list = dictionaryAdditions
-        list.append(DictionaryAddition(term: term))
+        list.append(DictionaryAddition(term: term, learnedFrom: learnedFrom, startsSentence: startsSentence))
         encode(Array(list.suffix(50)), forKey: Key.dictionaryAdditions)
         DarwinNotifier.post(.dictionary)
     }
@@ -205,6 +222,13 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     // MARK: - App writes
+
+    /// Settings › Advanced › Try drafts in Notes, Mail and WhatsApp
+    /// (`Delivery.trialDraftHosts`). Off by default. Writer: app.
+    public var triesMoreDraftHosts: Bool {
+        get { defaults.bool(forKey: Key.triesMoreDraftHosts) }
+        set { defaults.set(newValue, forKey: Key.triesMoreDraftHosts) }
+    }
 
     /// The newest command the app has acted on. Writer: app.
     public var handledCommandID: UUID? {

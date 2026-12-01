@@ -7,6 +7,7 @@ struct MeetingsPane: View {
     let store: MeetingStore
     @State private var meetings: [MeetingMeta] = []
     @State private var selection: MeetingID?
+    @FocusState private var listFocused: Bool
     @State private var notes: MeetingNotes?
     @State private var transcript: [TranscriptSegment] = []
     /// Side by side: the transcript column is shown. Narrow: the transcript replaces the notes.
@@ -17,13 +18,16 @@ struct MeetingsPane: View {
     @State private var confirmingDiscard = false
     @State private var confirmingSplit = false
     @State private var renaming = false
+    /// The window behind the call app is inactive; the Record button's label follows its grey bezel.
+    @Environment(\.controlActiveState) private var windowState
     @State private var titleDraft = ""
+    /// The meeting Rename and Delete act on: the selected one from the header's
+    /// More menu, or any row's from its ⋯ menu.
+    @State private var dialogID: MeetingID?
     /// The selected meeting is a call whose other side was never heard (`SilentSystemAudio`).
     @State private var unheardCall: (id: MeetingID, why: SilentSystemAudio.Unheard)?
     @State private var exported: ExportResult?
     @StateObject private var folders = MeetingFolderModel()
-    /// The row under the pointer, which shows its folder button.
-    @State private var hovered: MeetingID?
     @StateObject private var nextMeeting = NextMeetingModel()
 
     var body: some View {
@@ -75,8 +79,13 @@ struct MeetingsPane: View {
             if note.object as? String == "sync" { reload() }
         }
         .onChange(of: folders.filter) { _, _ in showFirstIfHidden() }
-        .confirmationDialog("Delete this meeting?", isPresented: $confirmingDelete) {
+        // Named: from a row's ⋯ menu the detail pane may show another meeting.
+        .confirmationDialog(meetings.first { $0.id == dialogID }.map { "Delete \u{201C}\(title($0))\u{201D}?" } ?? "Delete this meeting?",
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive, action: remove)
+        } message: {
+            // Its row's second line: recurring meetings share a title.
+            Text(meetings.first { $0.id == dialogID }.map(timeLine) ?? "")
         }
         .alert("Rename Meeting", isPresented: $renaming) {
             TextField("Title", text: $titleDraft)
@@ -91,6 +100,12 @@ struct MeetingsPane: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            Text("Meetings")
+                .font(VoiceIQUI.TypeScale.display())
+                .foregroundStyle(VQ.Colors.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, VQ.Spacing.page)
+                .padding(.top, VoiceIQUI.Spacing.l)
             if let next = nextMeeting.next {
                 NextMeetingCard(meeting: next, now: nextMeeting.now, engine: engine)
                     .padding(.horizontal, VoiceIQUI.Spacing.s)
@@ -101,12 +116,17 @@ struct MeetingsPane: View {
                 engine.toggleRecording()
             } label: {
                 Label(recording ? "Stop recording" : "Record", systemImage: recording ? "stop.fill" : "record.circle")
+                    // White on the pale dark-mode accent read at 2.8:1; Stop
+                    // sits on the record fill so white stays readable. In an
+                    // inactive window macOS drops the tint for a grey bezel, so
+                    // the label turns ink: navy on that grey read 1.2:1 in dark.
+                    .foregroundStyle(windowState == .inactive ? VQ.Colors.ink : recording ? Color.white : VQ.Colors.onAccent)
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
-            .tint(recording ? VoiceIQUI.Colors.gRed : nil)
+            .tint(recording ? VQ.Colors.recordFill : VQ.Colors.accent)
             .buttonStyle(.borderedProminent)
-            .padding(.horizontal, VoiceIQUI.Spacing.s)
+            .padding(.horizontal, VQ.Spacing.page)
             .padding(.top, nextMeeting.next == nil ? VoiceIQUI.Spacing.l : VoiceIQUI.Spacing.s)
             .padding(.bottom, VoiceIQUI.Spacing.xs)
             if recording {
@@ -118,13 +138,13 @@ struct MeetingsPane: View {
                               systemImage: engine.micMuted ? "mic.slash.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    // `error`, not gRed: red text on its own tint read at 4.1:1 (Fable, M6).
-                    .tint(engine.micMuted ? VoiceIQUI.Colors.error : nil)
+                    // recordText: record red on its own wash read near 3:1 in light.
+                    .tint(engine.micMuted ? VQ.Colors.recordText : nil)
                     .help(engine.micMuted ? "Record your voice again" : "Stop recording your voice; the other side keeps recording")
                 }
                 .controlSize(.large)
                 .buttonStyle(.bordered)
-                .padding(.horizontal, VoiceIQUI.Spacing.s)
+                .padding(.horizontal, VQ.Spacing.page)
                 .padding(.bottom, VoiceIQUI.Spacing.xs)
             }
             folderFilter
@@ -134,8 +154,8 @@ struct MeetingsPane: View {
                 // had one (Fable, M6), whatever `listSectionSeparator` said.
                 ForEach(Self.days(listed), id: \.start) { day in
                     Text(day.label)
-                        .font(GTFont.flex(11, weight: 600))
-                        .foregroundStyle(.secondary)
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .foregroundStyle(VQ.Colors.muted)
                         .padding(.top, VoiceIQUI.Spacing.xs)
                         .selectionDisabled()
                         .listRowSeparator(.hidden)
@@ -146,11 +166,15 @@ struct MeetingsPane: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .focused($listFocused)
+            // Row text lands on the page margin, under the title and Record.
+            .padding(.horizontal, 8)
             .overlay {
                 if meetings.isEmpty {
-                    Text("No meetings yet").foregroundStyle(.secondary)
+                    Text("No meetings yet").foregroundStyle(VQ.Colors.muted)
                 } else if listed.isEmpty {
-                    Text("No meetings in this folder").foregroundStyle(.secondary)
+                    Text("No meetings in this folder").foregroundStyle(VQ.Colors.muted)
                 }
             }
         }
@@ -163,16 +187,16 @@ struct MeetingsPane: View {
                 // The length ticks while it records; the stored one is written at Stop.
                 TimelineView(.periodic(from: since, by: 1)) { context in
                     // Only the dot is red; red text on the selected row read at 3:1 (Fable).
-                    (Text(Image(systemName: "circle.fill")).foregroundColor(VoiceIQUI.Colors.gRed)
+                    (Text(Image(systemName: "circle.fill")).foregroundColor(VQ.Colors.record)
                         + Text(" \(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(MeetingRecordingStatus.clock(context.date.timeIntervalSince(since))) · Recording"))
                         .font(VoiceIQUI.TypeScale.labelSmall().monospacedDigit())
                         // Secondary on the selection read at 4.2:1 (Fable, M6).
-                        .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                        .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                         .lineLimit(1)
                 }
             } else {
                 Text(timeLine(meeting)).font(VoiceIQUI.TypeScale.labelSmall())
-                    .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                    .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                     .lineLimit(1)
             }
             let names = folders.names(of: meeting.id)
@@ -180,32 +204,28 @@ struct MeetingsPane: View {
                 // Text, not a Label: a list row gives a Label's icon a column of its own.
                 Text("\(Image(systemName: "folder")) \(names.joined(separator: ", "))")
                     .font(VoiceIQUI.TypeScale.labelSmall())
-                    .foregroundStyle(selection == meeting.id ? HierarchicalShapeStyle.primary : .secondary)
+                    .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
                     .lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .trailing) {
-            if hovered == meeting.id {
-                Menu {
-                    MeetingFolderToggles(model: folders, meeting: meeting.id)
-                } label: {
-                    Image(systemName: "folder.badge.plus").accessibilityLabel("Folders")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .padding(6)
-                // Over the row's text, which runs to its edge.
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium))
-                .help("Put this meeting in folders")
+        .rowActions {
+            // As the header's More menu: the engine's later saves would drop a title set while it works.
+            Button("Rename…") { askRename(meeting) }.disabled(engine.isBusy(meeting.id))
+            if case .failed(let reason) = meeting.status {
+                // Not for a discarded recording whose files stayed behind, as the banner.
+                Button("Retry") { engine.retry(id: meeting.id) }
+                    .disabled(engine.isBusy(meeting.id) || reason == MeetingEngine.undeletedReason)
+            } else {
+                Button("Redo notes") { engine.regenerateNotes(id: meeting.id) }
+                    .disabled(meeting.status != .done || engine.isBusy(meeting.id))
             }
-        }
-        .onHover { inside in
-            if inside { hovered = meeting.id } else if hovered == meeting.id { hovered = nil }
+            Divider()
+            Section("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { askDelete(meeting) }.disabled(engine.isBusy(meeting.id))
         }
         .tag(meeting.id)
-        .contextMenu { Menu("Folders") { MeetingFolderToggles(model: folders, meeting: meeting.id) } }
+        .listRowBackground(ListSelectionBackground(selected: selection == meeting.id, focused: listFocused))
     }
 
     /// Which meetings the list shows: all, or one folder's.
@@ -219,7 +239,7 @@ struct MeetingsPane: View {
         .fixedSize()
         .frame(maxWidth: .infinity, alignment: .leading)
         .help("Show one folder's meetings, or make, rename and delete folders")
-        .padding(.horizontal, VoiceIQUI.Spacing.s)
+        .padding(.horizontal, VQ.Spacing.page)
         .padding(.vertical, VoiceIQUI.Spacing.xs)
     }
 
@@ -238,23 +258,33 @@ struct MeetingsPane: View {
             if case .failed(let reason) = meeting.status {
                 // Waiting for AssemblyAI is not an error: it goes again by itself.
                 let waiting = meeting.waitsForService != nil
-                let tint = waiting ? Color.secondary : VoiceIQUI.Colors.error
-                Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
-                    .font(VoiceIQUI.TypeScale.body())
-                    .foregroundStyle(tint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(VoiceIQUI.Spacing.m)
-                    .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(tint.opacity(0.1)))
-                    .padding([.horizontal, .top], VoiceIQUI.Spacing.l)
+                let tint = waiting ? VQ.Colors.muted : VoiceIQUI.Colors.error
+                HStack(spacing: VoiceIQUI.Spacing.s) {
+                    Label(reason, systemImage: waiting ? "clock" : "exclamationmark.triangle.fill")
+                        .font(VoiceIQUI.TypeScale.body())
+                        // `error` on its own 10% wash reads 3.44:1 in light; `recordText` reads 5.67:1 (5.09:1 dark).
+                        .foregroundStyle(waiting ? VQ.Colors.muted : VQ.Colors.recordText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The reasons say "Press Retry"; More (…) has it too.
+                    if reason != MeetingEngine.undeletedReason {
+                        Button("Retry") { engine.retry(id: meeting.id) }
+                            .disabled(engine.isBusy(meeting.id))
+                    }
+                }
+                .padding(VoiceIQUI.Spacing.m)
+                .background(RoundedRectangle(cornerRadius: VoiceIQUI.Radius.medium).fill(tint.opacity(0.1)))
+                .padding([.horizontal, .top], VoiceIQUI.Spacing.l)
             }
             if let unheardCall, unheardCall.id == meeting.id { unheardWarning(unheardCall.why) }
             if meeting.speakersUnsplit == true, meeting.status == .done, !engine.isBusy(meeting.id) { unsplitWarning(meeting) }
             // Above both columns, so it keeps playing whichever of notes and transcript is shown.
             if audio.isAvailable {
                 MeetingPlaybackBar(audio: audio, style: .voiceIQ)
-                    .padding(.horizontal, VoiceIQUI.Spacing.xxl)
+                    .padding(.horizontal, VQ.Spacing.page)
                     .padding(.top, VoiceIQUI.Spacing.m)
+                    // Room for the capsule's shadow above the columns.
+                    .padding(.bottom, VoiceIQUI.Spacing.s)
             }
             HStack(spacing: 0) {
                 if wide || !transcriptShown {
@@ -338,7 +368,7 @@ struct MeetingsPane: View {
             Spacer(minLength: VoiceIQUI.Spacing.s)
             if notes != nil, let step = step(meeting) {
                 ProgressView().controlSize(.small)
-                Text(step).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Text(step).foregroundStyle(VQ.Colors.muted).lineLimit(1).fixedSize()
                     .padding(.trailing, VoiceIQUI.Spacing.xs)
             }
             if notes != nil, meeting.status == .done, meeting.namesChangedSinceNotes {
@@ -348,26 +378,30 @@ struct MeetingsPane: View {
                     Label("Update notes", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(VoiceIQUI.Colors.primaryFill)
                 .fixedSize()
                 .disabled(busy)
                 .help("Write the notes again with the speaker names you set")
             }
             // Play is the bar under the header.
-            RecordingAudioButtons(audio: audio, play: false) { exported = $0 }
-            Menu {
-                Section("Save to Downloads") { exportItems { export(meeting, $0) } }
-                Section("Copy") { exportItems { copy(meeting, $0) } }
-                if SettingsStore().agentAccessEnabled {
-                    Divider()
-                    Button("Copy prompt for an AI agent") { copyAgentPrompt(meeting) }
-                }
-            } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
+            RecordingAudioButtons(audio: audio) { exported = $0 }
+                .buttonStyle(CircleButtonStyle())
+            // Icon-only when narrow, so the folder menu keeps its words.
+            if wide {
+                exportMenu(meeting)
+                    .fixedSize()
+                    .disabled(notes == nil && transcript.isEmpty)
+            } else {
+                exportMenu(meeting)
+                    .menuStyle(.button)
+                    .buttonStyle(CircleButtonStyle())
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Export")
+                    .disabled(notes == nil && transcript.isEmpty)
             }
-            .fixedSize()
-            .disabled(notes == nil && transcript.isEmpty)
             Menu {
-                Button("Rename…") { titleDraft = title(meeting); renaming = true }
+                Button("Rename…") { askRename(meeting) }
                 Divider()
                 if case .failed = meeting.status {
                     Button("Retry") { engine.retry(id: meeting.id) }
@@ -377,7 +411,7 @@ struct MeetingsPane: View {
                         .disabled(!audio.isAvailable)
                 }
                 Divider()
-                Button("Delete…", role: .destructive) { confirmingDelete = true }
+                Button("Delete…", role: .destructive) { askDelete(meeting) }
             } label: {
                 // MEASURED 2026-10-29. macOS 26 sizes a menu bezel from its
                 // label's text: as text the symbol gets Export's height, and
@@ -390,6 +424,8 @@ struct MeetingsPane: View {
                     Text(Image(systemName: "ellipsis")).accessibilityLabel("More")
                 }
             }
+            .menuStyle(.button)
+            .buttonStyle(CircleButtonStyle())
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(busy)
@@ -398,12 +434,26 @@ struct MeetingsPane: View {
             } label: {
                 Image(systemName: wide ? "sidebar.right" : transcriptShown ? "doc.text" : "text.bubble")
             }
+            .buttonStyle(CircleButtonStyle())
             .help(transcriptShown ? (wide ? "Hide transcript" : "Show notes") : "Show transcript")
             .disabled(transcript.isEmpty)
         }
-        .padding(.horizontal, VoiceIQUI.Spacing.l)
+        .padding(.horizontal, VQ.Spacing.page)
         .padding(.top, VoiceIQUI.Spacing.l)
         .padding(.bottom, VoiceIQUI.Spacing.s)
+    }
+
+    private func exportMenu(_ meeting: MeetingMeta) -> some View {
+        Menu {
+            Section("Save to Downloads") { exportItems { export(meeting, $0) } }
+            Section("Copy") { exportItems { copy(meeting, $0) } }
+            if SettingsStore().agentAccessEnabled {
+                Divider()
+                Button("Copy prompt for an AI agent") { copyAgentPrompt(meeting) }
+            }
+        } label: {
+            Label("Export", systemImage: "square.and.arrow.up")
+        }
     }
 
     /// What the meeting is doing in the background, in words; nil when idle.
@@ -447,12 +497,17 @@ struct MeetingsPane: View {
         guard let id = selection else { notes = nil; transcript = []; return }
         notes = try? store.loadNotes(id: id); transcript = (try? store.loadTranscript(id: id)) ?? []
     }
+    private func askRename(_ meeting: MeetingMeta) { dialogID = meeting.id; titleDraft = title(meeting); renaming = true }
+    private func askDelete(_ meeting: MeetingMeta) { dialogID = meeting.id; confirmingDelete = true }
     private func remove() {
-        guard let id = selection, !engine.isBusy(id) else { return }
-        try? store.delete(id: id); selection = nil; reload()
+        guard let id = dialogID, !engine.isBusy(id) else { return }
+        try? store.delete(id: id)
+        if selection == id { selection = nil }
+        reload()
     }
     private func renameMeeting() {
-        guard let meeting = selected,
+        // A waiting meeting can start processing while the alert is open; its next save would drop the title.
+        guard let meeting = meetings.first(where: { $0.id == dialogID }), !engine.isBusy(meeting.id),
               titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) != title(meeting) else { return }
         try? store.renameMeeting(id: meeting.id, title: titleDraft)
         meetings = store.list()
@@ -628,7 +683,8 @@ struct ExportToast: View {
                 Text("Saved to \(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
                     .lineLimit(1).truncationMode(.middle)
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]); dismiss() }
-                    .buttonStyle(.link)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(VQ.Colors.accent)
             case .copied(let what, _):
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(VoiceIQUI.Colors.success)
                 Text("Copied \(what)")
@@ -636,14 +692,14 @@ struct ExportToast: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VoiceIQUI.Colors.error)
                 Text("Couldn't export: \(reason)").lineLimit(2)
             }
-            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).foregroundStyle(.secondary)
+            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).foregroundStyle(VQ.Colors.muted)
         }
         .font(VoiceIQUI.TypeScale.body())
         .padding(.horizontal, VoiceIQUI.Spacing.m)
         .padding(.vertical, VoiceIQUI.Spacing.xs)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .vqFloatingShadow()
         .frame(maxWidth: 560)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: result) {

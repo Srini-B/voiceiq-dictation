@@ -29,6 +29,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.title = model.selection.title
+        // Each pane shows its own title, so the titlebar would only repeat it.
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.center()
         super.init(window: window)
@@ -92,27 +94,14 @@ enum MainSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .history: return "clock.arrow.circlepath"
-        case .meetings: return "person.2.wave.2.fill"
-        case .dictionary: return "character.book.closed.fill"
-        case .cost: return "dollarsign.circle.fill"
+        case .history: return "clock"
+        case .meetings: return "person.2"
+        case .dictionary: return "character.book.closed"
+        case .cost: return "chart.bar"
         case .dictation: return "waveform"
-        case .privacy: return "hand.raised.fill"
-        case .advanced: return "wrench.and.screwdriver.fill"
-        case .about: return "info.circle.fill"
-        }
-    }
-
-    var tileColor: Color {
-        switch self {
-        case .history: return VoiceIQUI.Colors.gBlue
-        case .meetings: return Color(nsColor: .systemPurple)
-        case .dictionary: return Color(nsColor: .systemOrange)
-        case .cost: return Color(nsColor: .systemMint)
-        case .dictation: return Color(nsColor: .systemTeal)
-        case .privacy: return Color(nsColor: .systemGreen)
-        case .advanced: return Color(nsColor: .systemIndigo)
-        case .about: return Color(nsColor: .systemPink)
+        case .privacy: return "hand.raised"
+        case .advanced: return "slider.horizontal.3"
+        case .about: return "info.circle"
         }
     }
 
@@ -167,7 +156,7 @@ private struct MainView: View {
             }
             Text("Settings")
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VQ.Colors.muted)
                 .padding(.horizontal, 14)
                 .padding(.top, 16)
                 .padding(.bottom, 4)
@@ -181,7 +170,7 @@ private struct MainView: View {
         .padding(.horizontal, 8)
         .frame(width: 210)
         .background {
-            Rectangle().fill(.thickMaterial)
+            VQ.Colors.grouped
                 .ignoresSafeArea(.container, edges: .top)
         }
     }
@@ -207,11 +196,11 @@ private struct MainView: View {
                     ContentUnavailableView("Cost tracking unavailable", systemImage: "dollarsign.circle")
                 }
             case .dictation:
-                DictationPane().formStyle(.grouped)
+                DictationPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .privacy:
-                PrivacyPane(onDeleteAllHistory: onDeleteAllHistory).formStyle(.grouped)
+                PrivacyPane(onDeleteAllHistory: onDeleteAllHistory).formStyle(.grouped).scrollContentBackground(.hidden)
             case .advanced:
-                AdvancedPane().formStyle(.grouped)
+                AdvancedPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .about:
                 AboutPane()
             }
@@ -220,8 +209,10 @@ private struct MainView: View {
         // top edge with its own padding instead of below an empty titlebar strip.
         .ignoresSafeArea(.container, edges: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Data panes read on the white canvas; settings sit on the grey
+        // grouped page under their white cards (docs/design/redesign-2026-11.md).
         .background {
-            Color(nsColor: .windowBackgroundColor)
+            (MainSection.settingsSections.contains(model.selection) ? VQ.Colors.grouped : VQ.Colors.canvas)
                 .ignoresSafeArea(.container, edges: .top)
         }
     }
@@ -237,21 +228,20 @@ private struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: section.icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(section.tileColor))
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(selected ? VQ.Colors.ink : VQ.Colors.ink2)
+                    .frame(width: 20)
                 Text(section.title)
-                    .font(VoiceIQUI.TypeScale.body())
-                    .foregroundStyle(selected ? VoiceIQUI.Colors.onSelection : .primary)
+                    .font(GTFont.flex(13, weight: selected ? 560 : 400))
+                    .foregroundStyle(selected ? VQ.Colors.ink : VQ.Colors.ink2)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: VoiceIQUI.Radius.small)
-                    .fill(selected ? VoiceIQUI.Colors.selection
-                          : hovering ? Color.primary.opacity(VoiceIQUI.StateLayer.hover)
+                RoundedRectangle(cornerRadius: VQ.Radius.control)
+                    .fill(selected ? VQ.Colors.fill
+                          : hovering ? VQ.Colors.fill.opacity(0.5)
                           : .clear)
             )
         }
@@ -272,95 +262,116 @@ struct PrivacyPane: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Start VoiceiQ at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        // The failure-path revert below re-enters onChange with the
-                        // inverted value — this guard stops the bounce from calling
-                        // into SMAppService a second time.
-                        guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
-                        do {
-                            if enabled {
-                                try SMAppService.mainApp.register()
-                            } else {
-                                try SMAppService.mainApp.unregister()
+        VStack(spacing: 0) {
+            PageHeader(title: "Privacy & Storage", subtitle: "What stays on this Mac, what leaves it, and how long it's kept.")
+            Form {
+                Section {
+                    Toggle("Start VoiceiQ at login", isOn: $launchAtLogin)
+                        .onChange(of: launchAtLogin) { _, enabled in
+                            // The failure-path revert below re-enters onChange with the
+                            // inverted value — this guard stops the bounce from calling
+                            // into SMAppService a second time.
+                            guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
+                            do {
+                                if enabled {
+                                    try SMAppService.mainApp.register()
+                                } else {
+                                    try SMAppService.mainApp.unregister()
+                                }
+                            } catch {
+                                Log.ui.error("launch-at-login toggle failed: \(error)")
+                                launchAtLogin = SMAppService.mainApp.status == .enabled
                             }
-                        } catch {
-                            Log.ui.error("launch-at-login toggle failed: \(error)")
-                            launchAtLogin = SMAppService.mainApp.status == .enabled
+                        }
+                }
+
+                Section {
+                    SearchablePicker("Keep audio recordings", selection: $retentionDays, options: [
+                        SearchOption(value: -1, name: "Never (disables Retry)"), SearchOption(value: 1, name: "24 hours"),
+                        SearchOption(value: 7, name: "7 days"), SearchOption(value: 30, name: "30 days"),
+                        SearchOption(value: 0, name: "Forever"),
+                    ])
+                    .onChange(of: retentionDays) { _, days in
+                        settings.setAudioRetentionDays(days)
+                        // Off the main thread — the purge walks every recording folder
+                        // and would hitch the pane with a large history (the 6h timer
+                        // path already detaches).
+                        Task.detached(priority: .utility) {
+                            RetentionPolicy(audioRetentionDays: days).purgeExpiredAudio()
                         }
                     }
-            }
+                    SearchablePicker("Keep dictations", selection: $transcriptRetentionDays, options: [
+                        SearchOption(value: -1, name: "Never (no History)"), SearchOption(value: 1, name: "24 hours"),
+                        SearchOption(value: 7, name: "7 days"), SearchOption(value: 30, name: "30 days"),
+                        SearchOption(value: 365, name: "1 year"), SearchOption(value: 0, name: "Forever"),
+                    ])
+                    .onChange(of: transcriptRetentionDays) { _, days in
+                        settings.setTranscriptRetentionDays(days)
+                        Task.detached(priority: .utility) {
+                            RetentionPolicy(transcriptRetentionDays: days).purgeExpiredTranscripts()
+                        }
+                    }
+                } footer: {
+                    Text("Dictations that still need you (a failed upload with Retry, text held for a secure field) stay until you deal with them.")
+                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
+                }
 
-            Section {
-                SearchablePicker("Keep audio recordings", selection: $retentionDays, options: [
-                    SearchOption(value: -1, name: "Never (disables Retry)"), SearchOption(value: 1, name: "24 hours"),
-                    SearchOption(value: 7, name: "7 days"), SearchOption(value: 30, name: "30 days"),
-                    SearchOption(value: 0, name: "Forever"),
-                ])
-                .onChange(of: retentionDays) { _, days in
-                    settings.setAudioRetentionDays(days)
-                    // Off the main thread — the purge walks every recording folder
-                    // and would hitch the pane with a large history (the 6h timer
-                    // path already detaches).
-                    Task.detached(priority: .utility) {
-                        RetentionPolicy(audioRetentionDays: days).purgeExpiredAudio()
+                Section {
+                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time") {
+                        leaves($0, $1)
+                    }
+                    leaves("Text around the cursor", "Sent with each dictation, so it fits the text already there")
+                    leaves("Where you are typing", "App name, window title and browser page address, with each dictation")
+                    leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by AssemblyAI")
+                    leaves("Dictionary terms", "Sent with each dictation and meeting notes, so names are spelled right")
+                    leaves("Dictionary", "Synced to your iPhone through your iCloud account")
+                    leaves("History", "Final text synced to your iPhone through your iCloud account")
+                    leaves("Meetings", "Notes, transcripts and questions synced to your iPhone through your iCloud account; recordings stay on this Mac")
+                    leaves("Coding agents", "Only if you let them read History and meetings; what they read goes to their AI provider")
+                    leaves("Screen snapshots", "Only if screen context is on; never stored")
+                    leaves("Names on a call screen", "Read on this Mac while a meeting records; only the names go to AssemblyAI for notes")
+                    leaves("Everything else", "Never leaves this Mac")
+                } header: {
+                    Text("What leaves your Mac")
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                } footer: {
+                    Text("No middleman server, no account, no analytics, no keystroke logging. Only AssemblyAI, plus the AI providers of any coding agents you let read History and meetings.")
+                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
+                }
+
+                GranolaImportSection { Text("Import meetings").font(VoiceIQUI.TypeScale.labelSmall()) }
+
+                Section {
+                    Button("Delete All History…", role: .destructive) {
+                        confirmingDelete = true
+                    }
+                    .confirmationDialog(
+                        "Delete all dictation history? Audio and transcripts will be removed from this Mac.",
+                        isPresented: $confirmingDelete
+                    ) {
+                        Button("Delete Everything", role: .destructive) { onDeleteAllHistory() }
                     }
                 }
-                SearchablePicker("Keep dictations", selection: $transcriptRetentionDays, options: [
-                    SearchOption(value: -1, name: "Never (no History)"), SearchOption(value: 1, name: "24 hours"),
-                    SearchOption(value: 7, name: "7 days"), SearchOption(value: 30, name: "30 days"),
-                    SearchOption(value: 365, name: "1 year"), SearchOption(value: 0, name: "Forever"),
-                ])
-                .onChange(of: transcriptRetentionDays) { _, days in
-                    settings.setTranscriptRetentionDays(days)
-                    Task.detached(priority: .utility) {
-                        RetentionPolicy(transcriptRetentionDays: days).purgeExpiredTranscripts()
-                    }
-                }
-            } footer: {
-                Text("Dictations that still need you (a failed upload with Retry, text held for a secure field) stay until you deal with them.")
             }
-
-            Section {
-                LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time")
-                LabeledContent("Text around the cursor") { Text("Sent with each dictation, so it fits the text already there") }
-                LabeledContent("Where you are typing") { Text("App name, window title and browser page address, with each dictation") }
-                LabeledContent("Meeting audio") { Text("Only if call recording is on; transcribed and turned into notes by AssemblyAI") }
-                LabeledContent("Dictionary terms") { Text("Sent with each dictation and meeting notes, so names are spelled right") }
-                LabeledContent("Dictionary") { Text("Synced to your iPhone through your iCloud account") }
-                LabeledContent("History") { Text("Final text synced to your iPhone through your iCloud account") }
-                LabeledContent("Meetings") { Text("Notes, transcripts and questions synced to your iPhone through your iCloud account; recordings stay on this Mac") }
-                LabeledContent("Coding agents") { Text("Only if you let them read History and meetings; what they read goes to their AI provider") }
-                LabeledContent("Screen snapshots") { Text("Only if screen context is on; never stored") }
-                LabeledContent("Names on a call screen") { Text("Read on this Mac while a meeting records; only the names go to AssemblyAI for notes") }
-                LabeledContent("Everything else") { Text("Never leaves this Mac") }
-            } header: {
-                Text("What leaves your Mac")
-            } footer: {
-                Text("No middleman server, no account, no analytics, no keystroke logging. Only AssemblyAI, plus the AI providers of any coding agents you let read History and meetings.")
-            }
-
-            GranolaImportSection { Text("Import meetings") }
-
-            Section {
-                Button("Delete All History…", role: .destructive) {
-                    confirmingDelete = true
-                }
-                .confirmationDialog(
-                    "Delete all dictation history? Audio and transcripts will be removed from this Mac.",
-                    isPresented: $confirmingDelete
-                ) {
-                    Button("Delete Everything", role: .destructive) { onDeleteAllHistory() }
-                }
-            }
+            .font(VoiceIQUI.TypeScale.body())
         }
         // Login-item state lives in macOS, not in our defaults, so it can change
         // with the app running — System Settings › General › Login Items turns it
         // off without telling us. Re-reading on appear covers reopening the window.
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    /// One "What leaves your Mac" row: the data, with where it goes under it.
+    private func leaves(_ label: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+            Text(detail)
+                .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                .foregroundStyle(VQ.Colors.muted)
         }
     }
 }
@@ -375,26 +386,35 @@ struct AdvancedPane: View {
     @State private var apiKey = ""
     @State private var keyStatus: KeyStatus = KeychainStore.loadAPIKey() == nil ? .missing : .stored
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""
+    @State private var confirmingRemove = false
 
     enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
 
     private var hasStoredKey: Bool { keyStatus == .stored || keyStatus == .valid || keyStatus == .savedOffline }
 
     var body: some View {
-        Form {
-            assemblyAIKeySection
+        VStack(spacing: 0) {
+            PageHeader(title: "Advanced", subtitle: "Your AssemblyAI key and model, coding agent access, and logs.")
+            Form {
+                assemblyAIKeySection
 
-            assemblyAIModelSection
+                assemblyAIModelSection
 
-            AgentAccessSection()
+                AgentAccessSection()
 
-            DebugLogSection()
+                DebugLogSection()
+            }
+            .font(VoiceIQUI.TypeScale.body())
         }
-        // Key saved elsewhere (onboarding, dev-file migration) while this pane is
-        // open: refresh the badge — but never clobber in-flight feedback.
+        // Key saved elsewhere (onboarding, dev-file migration, another device
+        // through iCloud Keychain) while this pane is open: refresh the badge,
+        // but never clobber in-flight feedback unless the key is gone.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "apiKey", keyStatus == .missing || keyStatus == .stored {
-                keyStatus = KeychainStore.loadAPIKey() == nil ? .missing : .stored
+            guard note.object as? String == "apiKey", keyStatus != .validating else { return }
+            let stored = KeychainStore.loadAPIKey() != nil
+            let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
+            if remote || keyStatus == .missing || keyStatus == .stored {
+                keyStatus = stored ? .stored : .missing
             }
         }
     }
@@ -423,22 +443,32 @@ struct AdvancedPane: View {
                 if keyStatus == .savedOffline {
                     Text("You look offline — key saved; it'll be checked on your first dictation.")
                         .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VQ.Colors.muted)
                 }
                 HStack {
                     Button("Save & Validate") { saveAndValidate() }
                         .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
                     if hasStoredKey {
-                        Button("Remove Key…", role: .destructive) { removeKey() }
+                        Button("Remove Key…", role: .destructive) { confirmingRemove = true }
+                            .confirmationDialog("Remove your AssemblyAI key?", isPresented: $confirmingRemove) {
+                                Button("Remove Key", role: .destructive) { removeKey() }
+                            } message: {
+                                Text("With iCloud Keychain on, it's removed from your iPhone and iPad too.")
+                            }
                     }
                     Spacer()
                     Link("Get a key from AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
+                        .foregroundStyle(VQ.Colors.accent)
+                        .tint(VQ.Colors.accent)
                 }
             } header: {
-                Text("AssemblyAI API key")
+                Text("AssemblyAI key (optional)")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
             } footer: {
-                Text("Stored in your Mac's Keychain and only ever sent to AssemblyAI. A new account gets $50 of free credit; the writing step needs a small balance on top, since the free credit doesn't cover the LLM Gateway.")
+                Text("Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). Stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too.")
+                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
             }
     }
 
@@ -456,8 +486,11 @@ struct AdvancedPane: View {
                 }
             } header: {
                 Text("AssemblyAI")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
             } footer: {
                 Text("The writing model on AssemblyAI's LLM Gateway writes each dictation's transcript by the writing rules; it also writes meeting notes and answers meeting questions. Models get renamed — override here if one stops answering. Leave blank for the default — every edit saves as you type.")
+                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
             }
     }
 
@@ -465,9 +498,9 @@ struct AdvancedPane: View {
     private var keyStatusBadge: some View {
         switch keyStatus {
         case .missing:
-            Image(systemName: "key.slash").foregroundStyle(.secondary)
+            Image(systemName: "key.slash").foregroundStyle(VQ.Colors.muted)
         case .stored, .savedOffline:
-            Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            Image(systemName: "checkmark.circle").foregroundStyle(VQ.Colors.muted)
         case .validating:
             ProgressView().controlSize(.small)
         case .valid:

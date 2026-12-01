@@ -60,7 +60,8 @@ struct AssignSpeakersView: View {
                 .lineLimit(1)
                 .fixedSize()
                 .font(VoiceIQUI.TypeScale.labelSmall())
-                .foregroundStyle(.secondary)
+                // ink2, not muted: the card is tinted with the speaker's colour.
+                .foregroundStyle(VQ.Colors.ink2)
                 .disabled(turns.count < 2)
                 .help("Hear another line from this speaker")
                 Button {
@@ -117,7 +118,7 @@ private struct SpeakerNamePicker: View {
         Button { open = true } label: {
             HStack(spacing: 3) {
                 Text(name).font(GTFont.flex(12, weight: 600)).foregroundStyle(color)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(VQ.Colors.muted)
             }
         }
         .popover(isPresented: $open, arrowEdge: .bottom) {
@@ -127,6 +128,8 @@ private struct SpeakerNamePicker: View {
                 if typed {
                     Button("Reset") { choose("") }
                         .buttonStyle(.link)
+                        .foregroundStyle(VQ.Colors.accent)
+                        .tint(VQ.Colors.accent)
                         .padding([.horizontal, .bottom], VoiceIQUI.Spacing.s)
                 }
             }

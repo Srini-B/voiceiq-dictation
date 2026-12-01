@@ -85,6 +85,10 @@ guard let key = ProcessInfo.processInfo.environment["ASSEMBLYAI_API_KEY"], !key.
 let data = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[2])
 let only = Set(args.dropFirst(3))
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+// The request log (transport.jsonl) and the speaker model go to a folder of the
+// evaluator's own, never the app's data folder, which syncs to iCloud.
+FileLayout.overrideRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("VoiceiQ-MeetingsEval", isDirectory: true)
 
 let config = AssemblyAIConfig()
 let client = AssemblyAIClient(apiKey: { key })
@@ -94,6 +98,10 @@ let client = AssemblyAIClient(apiKey: { key })
 // output in DIR and only writes the notes again, for notes changes when the
 // transcription quota is spent.
 let earlierTranscripts = ProcessInfo.processInfo.environment["EVAL_TRANSCRIPTS"].map { URL(fileURLWithPath: $0) }
+// EVAL_FORCE_RETRY=1 sends the first notes request with the no-action retry
+// (`MeetingNotesPrompt.missingActions`) already appended, as if the first draft
+// had no actions, to test the retry text on meetings whose drafts never trigger it.
+let forceRetry = ProcessInfo.processInfo.environment["EVAL_FORCE_RETRY"] != nil
 let useSpeakerModel = ProcessInfo.processInfo.environment["EVAL_NO_SPEAKER_MODEL"] == nil && earlierTranscripts == nil
 let diarizer = useSpeakerModel ? await diarizerDirectory() : nil
 var diarizeFarSide: MeetingTranscriber.FarSideDiarizer?
@@ -164,11 +172,13 @@ exit(failures == 0 ? 0 : 2)
 
     print("\(input.id): notes")
     clock = Date()
-    let write = { (meta: MeetingMeta) in
-        try await client.meetingNotes(prompt: MeetingNotesPrompt.build(transcript: transcript, context: .init(
+    let write = { (meta: MeetingMeta) async throws -> MeetingNotes in
+        let prompt = MeetingNotesPrompt.build(transcript: transcript, context: .init(
             startedAt: meta.startedAt, durationSeconds: meta.durationSeconds, app: input.app, names: [:],
-            screenNames: meta.screenNames, ownerName: input.owner, calendarEvent: meta.calendarEvent)),
-            transcript: transcript, model: config.writingModel, deadline: 900)
+            screenNames: meta.screenNames, ownerName: input.owner, calendarEvent: meta.calendarEvent))
+        let retry = forceRetry ? MeetingNotesPrompt.missingActions(
+            MeetingNotes(title: "", summary: "", decisions: [], actions: [], notes: []), transcript: transcript) ?? "" : ""
+        return try await client.meetingNotes(prompt: prompt + retry, transcript: transcript, model: config.writingModel, deadline: 900)
     }
     // As MeetingEngine.writeNotes does: a voice named by elimination gets the notes written again.
     // An account without a gateway balance still scores the transcript (M2–M4).

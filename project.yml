@@ -12,8 +12,8 @@ options:
 # CURRENT_PROJECT_VERSION is the build number: raise it with every release.
 settings:
   base:
-    MARKETING_VERSION: "0.7.17"
-    CURRENT_PROJECT_VERSION: "92"
+    MARKETING_VERSION: "0.8.0"
+    CURRENT_PROJECT_VERSION: "94"
 
 packages:
   VoiceIQCore:
@@ -37,6 +37,10 @@ targets:
         ENABLE_HARDENED_RUNTIME: NO # enabled for notarized release builds (M8)
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
+        # Brand blue for selection, switches, segmented controls and links
+        # (App/Resources/Assets.xcassets). The app icon stays VoiceIQ.icns.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         # Sparkle appcast. Every GitHub Release carries appcast.xml, and this URL
         # always resolves to the newest one. Override on the xcodebuild command
         # line to test against a local feed (docs/UPDATES.md).
@@ -63,6 +67,7 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources/VoiceIQ.icns
+      - path: App/Resources/Assets.xcassets
       - path: App/Resources/MenuBarIcon.png
       - path: App/Resources/MenuBarIcon@2x.png
       - path: App/Resources/SidebarLogo.png
@@ -195,6 +200,9 @@ targets:
         # History sync (final text), shared with the Mac app's container.
         com.apple.developer.icloud-services: [CloudKit]
         com.apple.developer.icloud-container-identifiers: [iCloud.io.blue.voiceiq]
+        # The AssemblyAI key, shared with the Mac app through iCloud Keychain
+        # (.keys). The app's own group stays first: the default for new items.
+        keychain-access-groups: [G8K3545FJ2.io.blue.voiceiq.ios, G8K3545FJ2.io.blue.voiceiq.keys]
     dependencies:
       - package: VoiceIQCore
         product: VoiceIQCore
@@ -266,6 +274,9 @@ targets:
     sources:
       - path: iOS/Keyboard/Sources
       - path: iOS/Keyboard/Resources
+      # The shared design system (VQ tokens, the dictation waveform), compiled in:
+      # the keyboard links only VoiceIQBridge.
+      - path: VoiceIQCore/Sources/DesignSystem
       # Hex's keyboard (MIT), synced by scripts/sync-hex-keyboard.sh.
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*"]
@@ -310,6 +321,7 @@ targets:
     sources:
       - iOS/Keyboard/Tests
       - path: iOS/Keyboard/Sources
+      - path: VoiceIQCore/Sources/DesignSystem
       - path: iOS/Keyboard/Hex
         excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "TypingModel/**"]
     dependencies:

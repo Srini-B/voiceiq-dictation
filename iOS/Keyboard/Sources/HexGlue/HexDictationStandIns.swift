@@ -4,7 +4,7 @@ import UIKit
 import VoiceIQBridge
 
 // Stand-ins for Hex types referenced by iOS/Keyboard/Hex outside FullKeyboard.
-// VoiceiQ owns dictation hand-off, its top shortcut row and its LevelGlow
+// VoiceiQ owns dictation hand-off, its top shortcut row and its LevelWave
 // recording strip, so Hex's in-keyboard recording, Metal DotScope, style menu,
 // translation and model notices stay permanently off here.
 
@@ -36,7 +36,7 @@ final class KeyboardViewModel: ObservableObject {
     /// only follows a tap on the Hex key, which VoiceiQ hides.
     var hasFullAccess = false
     @Published var needsGlobeKey = true
-    /// Always idle: VoiceiQ renders its own LevelGlow RecordingStrip above the keys,
+    /// Always idle: VoiceiQ renders its own LevelWave RecordingStrip above the keys,
     /// so Hex's recording panel and Metal DotScope never mount.
     let stagePhase: StagePhase = .idle
     let statusMessage: String? = nil

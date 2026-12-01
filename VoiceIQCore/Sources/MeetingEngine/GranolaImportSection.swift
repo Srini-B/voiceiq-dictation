@@ -30,6 +30,7 @@ public struct GranolaImportSection<Header: View>: View {
             header
         } footer: {
             Text("In Granola, open Settings › Profile and click Generate CSV. Granola emails you a link to a ZIP of every meeting; choose that ZIP here. Notes, summaries and transcripts come across; Granola keeps no audio, attendees or meeting length.")
+                .foregroundStyle(VQ.Colors.muted)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .commaSeparatedText]) { result in
             switch result {
@@ -45,19 +46,33 @@ public struct GranolaImportSection<Header: View>: View {
         case .idle:
             Button("Import from Granola…") { picking = true }
         case .reading:
-            HStack { ProgressView().controlSize(.small); Text("Reading the export…").foregroundStyle(.secondary) }
+            HStack { ProgressView().controlSize(.small); Text("Reading the export…").foregroundStyle(VQ.Colors.muted) }
         case .preview(let plan):
             preview(plan)
         case .importing(let done, let total):
-            ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                Text("Importing \(done) of \(total) meetings…")
+            if total == 0 {
+                ProgressView("Saving…")
+            } else {
+                ProgressView(value: Double(done), total: Double(total)) { Text("Importing \(done) of \(total) meetings…") }
             }
         case .finished(let report):
-            Label(report.imported == 1 ? "Imported 1 meeting" : "Imported \(report.imported) meetings", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-            if report.imported > 0 { Text("They are with your other meetings, with their notes and transcripts.").foregroundStyle(.secondary) }
-            if report.existing > 0 { LabeledContent("Already in VoiceiQ, left as they are", value: "\(report.existing)") }
-            skipped(report.skipped)
+            Label(headline(report), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            LabeledContent("New", value: "\(report.imported)")
+            LabeledContent("Updated", value: "\(report.updated)")
+            LabeledContent("Skipped", value: "\(report.unchanged + report.skipped.count)")
+            skipped(report.skipped, unchanged: report.unchanged)
+            if !report.failed.isEmpty {
+                Label("Couldn't import \(meetings(report.failed.count))", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                ForEach(report.failed) { failure in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(failure.title ?? failure.place)
+                        Text("\(failure.place) · \(failure.reason)").font(.footnote).foregroundStyle(VQ.Colors.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            if report.updated > 0 { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
             Button("Done") { step = .idle }
         case .failed(let reason):
             Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
@@ -73,36 +88,80 @@ public struct GranolaImportSection<Header: View>: View {
             LabeledContent("From", value: first.createdAt.formatted(date: .abbreviated, time: .omitted)
                            + " to " + last.createdAt.formatted(date: .abbreviated, time: .omitted))
         }
-        if !plan.existing.isEmpty { LabeledContent("Already in VoiceiQ, will be left as they are", value: "\(plan.existing.count)") }
-        if !plan.new.isEmpty {
-            DisclosureGroup("New meetings") {
-                // Newest first, as Meetings lists them.
-                ForEach(Array(plan.new.reversed().prefix(200).enumerated()), id: \.offset) { _, meeting in
-                    LabeledContent(meeting.title, value: meeting.createdAt.formatted(date: .abbreviated, time: .shortened))
-                }
-                if plan.new.count > 200 { Text("and \(plan.new.count - 200) more").foregroundStyle(.secondary) }
-            }
-        }
-        skipped(plan.skipped)
+        LabeledContent("Changed in Granola, to update", value: "\(plan.updated.count)")
+        LabeledContent("To skip", value: "\(plan.unchanged.count + plan.skipped.count)")
+        list("New meetings", plan.new)
+        list("Meetings to update", plan.updated)
+        skipped(plan.skipped, unchanged: plan.unchanged.count)
+        if !plan.updated.isEmpty { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
         HStack {
-            Button("Cancel") { step = .idle }
+            // With only baselines to save, the one way out saves them.
+            if !plan.new.isEmpty || !plan.updated.isEmpty || !plan.recordsBaselines {
+                Button("Cancel") { step = .idle }
+            }
             Spacer()
-            Button(plan.new.count == 1 ? "Import 1 meeting" : "Import \(plan.new.count) meetings") { run(plan) }
+            Button(action(plan)) { run(plan) }
                 .buttonStyle(.borderedProminent)
-                .disabled(plan.new.isEmpty)
+                .tint(VQ.Colors.accentFill)
+                .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
+        }
+    }
+
+    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything Granola removed is removed here too." }
+
+    private func meetings(_ count: Int) -> String { count == 1 ? "1 meeting" : "\(count) meetings" }
+
+    private func action(_ plan: GranolaImportPlan) -> String {
+        switch (plan.new.count, plan.updated.count) {
+        case (0, 0): return plan.recordsBaselines ? "Done" : "Nothing to import"
+        case (let new, 0): return "Import \(meetings(new))"
+        case (0, let updated): return "Update \(meetings(updated))"
+        case (let new, let updated): return "Import \(new), update \(updated)"
+        }
+    }
+
+    private func headline(_ report: GranolaImportReport) -> String {
+        switch (report.imported, report.updated) {
+        case (0, 0): return "Nothing new to import"
+        case (let new, 0): return "Imported \(meetings(new))"
+        case (0, let updated): return "Updated \(meetings(updated))"
+        case (let new, let updated): return "Imported \(meetings(new)), updated \(updated)"
         }
     }
 
     @ViewBuilder
-    private func skipped(_ skipped: [GranolaSkip]) -> some View {
-        if !skipped.isEmpty {
-            DisclosureGroup("Skipped: \(skipped.count)") {
+    private func list(_ title: String, _ meetings: [GranolaMeeting]) -> some View {
+        if !meetings.isEmpty {
+            DisclosureGroup(title) {
+                // Newest first, as Meetings lists them.
+                ForEach(Array(meetings.reversed().prefix(200).enumerated()), id: \.offset) { _, meeting in
+                    LabeledContent(meeting.title, value: meeting.createdAt.formatted(date: .abbreviated, time: .shortened))
+                }
+                if meetings.count > 200 { Text("and \(meetings.count - 200) more").foregroundStyle(VQ.Colors.muted) }
+            }
+        }
+    }
+
+    /// Why each was skipped: already here with nothing new, or a row's reason.
+    @ViewBuilder
+    private func skipped(_ skipped: [GranolaSkip], unchanged: Int) -> some View {
+        if unchanged > 0 || !skipped.isEmpty {
+            DisclosureGroup("Why some are skipped") {
+                if unchanged > 0 {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(meetings(unchanged)) already in VoiceiQ")
+                        Text("Unchanged in Granola, or changed only where you've edited them in VoiceiQ")
+                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 ForEach(skipped) { skip in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(skip.title ?? skip.place)
                         Text((skip.title == nil ? "" : "\(skip.place) · ") + skip.reason)
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -111,18 +170,22 @@ public struct GranolaImportSection<Header: View>: View {
     private func read(_ url: URL) {
         step = .reading
         Task {
-            let result = await Task.detached(priority: .userInitiated) { Result { try GranolaImport.read(url) } }.value
+            let store = store
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { GranolaImport.plan(try GranolaImport.read(url), store: store) }
+            }.value
             switch result {
-            case .success(let export): step = .preview(GranolaImport.plan(export, store: store))
+            case .success(let plan): step = .preview(plan)
             case .failure(let error): step = .failed(error.localizedDescription)
             }
         }
     }
 
     private func run(_ plan: GranolaImportPlan) {
-        step = .importing(done: 0, of: plan.new.count)
+        let total = plan.new.count + plan.updated.count
+        step = .importing(done: 0, of: total)
         Task {
-            let report = await GranolaImport.run(plan, store: store) { step = .importing(done: $0, of: plan.new.count) }
+            let report = await GranolaImport.run(plan, store: store) { step = .importing(done: $0, of: total) }
             step = .finished(report)
         }
     }

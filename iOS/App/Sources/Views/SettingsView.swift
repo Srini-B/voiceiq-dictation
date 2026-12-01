@@ -4,19 +4,18 @@ import VoiceIQCore
 
 /// The pages under Settings, in sidebar order.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case keys, keyboard, dictation, dictionary, returnApps, privacy, cost, advanced
+    case keys, keyboard, dictation, dictionary, privacy, cost, advanced
     var id: String { rawValue }
 
-    static let primary: [SettingsSection] = [.keys, .keyboard, .dictation, .dictionary, .returnApps]
+    static let primary: [SettingsSection] = [.keys, .keyboard, .dictation, .dictionary]
     static let secondary: [SettingsSection] = [.privacy, .cost, .advanced]
 
     var title: String {
         switch self {
-        case .keys: return "API Key"
+        case .keys: return "Speech model"
         case .keyboard: return "Keyboard & Permissions"
         case .dictation: return "Dictation"
         case .dictionary: return "Dictionary"
-        case .returnApps: return "Return to Apps"
         case .privacy: return "Privacy"
         case .cost: return "Cost"
         case .advanced: return "Advanced"
@@ -25,13 +24,12 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .keys: return "key.fill"
-        case .keyboard: return "keyboard.fill"
+        case .keys: return "cpu"
+        case .keyboard: return "keyboard"
         case .dictation: return "waveform"
-        case .dictionary: return "character.book.closed.fill"
-        case .returnApps: return "arrow.uturn.backward"
-        case .privacy: return "hand.raised.fill"
-        case .cost: return "chart.bar.fill"
+        case .dictionary: return "character.book.closed"
+        case .privacy: return "hand.raised"
+        case .cost: return "chart.bar"
         case .advanced: return "slider.horizontal.3"
         }
     }
@@ -42,7 +40,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .keyboard: KeyboardSetupView()
         case .dictation: DictationSettingsView()
         case .dictionary: DictionaryView()
-        case .returnApps: ReturnAppsView()
         case .privacy: PrivacyView()
         case .cost: UsageView()
         case .advanced: AdvancedView()
@@ -54,13 +51,17 @@ struct SettingsView: View {
     @EnvironmentObject private var setup: SetupMonitor
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: SettingsSection?
+    @State private var hasKey = KeychainStore.hasModelKey
 
     var body: some View {
         ListDetailNavigation {
             List(selection: $selection) {
+                Section { ForEach(SettingsSection.primary) { row($0) } }
                 Section {
-                    VStack(spacing: Theme.Spacing.s) {
-                        Wordmark(height: 36)
+                    // AssemblyAI's prices mean nothing without an AssemblyAI key.
+                    ForEach(SettingsSection.secondary.filter { $0 != .cost || hasKey }) { row($0) }
+                } footer: {
+                    VStack(spacing: Theme.Spacing.xs) {
                         Text(versionText)
                             .font(Theme.Fonts.caption())
                             .foregroundStyle(Theme.Colors.muted)
@@ -71,17 +72,17 @@ struct SettingsView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.Spacing.m)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    .padding(.top, Theme.Spacing.l)
                 }
-                Section { ForEach(SettingsSection.primary) { row($0) } }
-                Section { ForEach(SettingsSection.secondary) { row($0) } }
             }
             .listStyle(.insetGrouped)
-            .themedBackground()
+            .groupedBackground()
             .navigationTitle("Settings")
-            .onAppear { setup.refresh() }
+            // As on Notes: a tab not shown yet misses a key added before its first visit.
+            .onAppear { setup.refresh(); hasKey = KeychainStore.hasModelKey }
+            .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+            }
         } detail: {
             if let selection {
                 selection.page
@@ -103,20 +104,24 @@ struct SettingsView: View {
         let open = sizeClass == .regular && selection == section
         return NavigationLink(value: section) {
             HStack(spacing: Theme.Spacing.m) {
-                IconTile(systemImage: section.icon)
+                Image(systemName: section.icon)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(open ? Theme.Colors.accent : Theme.Colors.inkSecondary)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
                 Text(section.title).font(Theme.Fonts.body())
                     .foregroundStyle(open ? Theme.Colors.accent : Theme.Colors.ink)
                 Spacer(minLength: Theme.Spacing.s)
                 chip(for: section)
             }
         }
-        .listRowBackground(open ? Theme.Colors.accent.opacity(0.14) : Theme.Colors.surface)
+        .listRowBackground(open ? Theme.Colors.accentSoft : Theme.Colors.surface)
     }
 
     @ViewBuilder private func chip(for section: SettingsSection) -> some View {
         switch section {
         case .keys where !DictationRoute.isAvailable:
-            StatusChip(text: "Missing", tone: .pending)
+            StatusChip(text: "Set up", tone: .pending)
         case .keyboard where !setup.status.keyboardReady || !setup.status.micGranted:
             StatusChip(text: "Set up", tone: .pending)
         default:
@@ -136,7 +141,6 @@ struct DictationSettingsView: View {
     @State private var language = SettingsStore().dictationLanguage
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
-    @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
 
     var body: some View {
         Form {
@@ -191,7 +195,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it fixes grammar, applies spoken corrections and lays the text out. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
+                Text("With your AssemblyAI key, AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it fixes grammar, applies spoken corrections and lays the text out. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
             }
             if UIDevice.isPad {
                 Section {
@@ -208,21 +212,17 @@ struct DictationSettingsView: View {
             }
         }
         .settingsPage(title: "Dictation")
-        // A model download started on cellular data asks once, then runs on any network.
-        .alert("Download on cellular data?", isPresented: Binding(
-            get: { cellularDownloads.pending != nil },
-            set: { if !$0 { cellularDownloads.pending = nil } }
-        ), presenting: cellularDownloads.pending) { store in
-            Button("Download") { cellularDownloads.confirm(store) }
-            Button("Cancel", role: .cancel) {}
-        } message: { store in
-            Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
-        }
+        .cellularDownloadAlert()
         // A change made elsewhere (another screen, a migration) must not
         // leave a stale toggle here.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
+            // Settings from another device (SettingsSync).
+            case "voiceIsolation": voiceIsolation = settings.voiceIsolation
+            case "dictationLanguage": language = settings.dictationLanguage
+            case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
+            case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity
             default: break
             }
         }
@@ -261,76 +261,6 @@ private struct CustomRulesView: View {
     }
 }
 
-struct ReturnAppsView: View {
-    @EnvironmentObject private var hostReturn: HostReturn
-
-    var body: some View {
-        List {
-            if hostReturn.records.isEmpty {
-                Text("Apps you dictate in appear here")
-                    .font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.muted)
-                    .listRowBackground(Theme.Colors.surface)
-            }
-            ForEach(hostReturn.records) { record in
-                NavigationLink { ReturnAppDetail(record: record) } label: {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(AppNames.displayName(for: record.bundleID)).font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.ink)
-                        Text(statusText(record)).font(Theme.Fonts.caption())
-                            .foregroundStyle(record.lastReturn == .noScheme || record.lastReturn == .openFailed ? Theme.Colors.recording : Theme.Colors.muted)
-                    }
-                }
-                .listRowBackground(Theme.Colors.surface)
-            }
-        }
-        .settingsPage(title: "Return to Apps")
-    }
-
-    private func statusText(_ record: HostReturn.Record) -> String {
-        if hostReturn.returnURL(for: record.bundleID) != nil, record.lastReturn != .openFailed { return "Returns automatically" }
-        return (record.lastReturn ?? .noScheme).label
-    }
-}
-
-private struct ReturnAppDetail: View {
-    @EnvironmentObject private var hostReturn: HostReturn
-    let record: HostReturn.Record
-    @State private var custom = ""
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("Bundle ID") {
-                    Text(record.bundleID).font(Theme.Fonts.code).textSelection(.enabled)
-                }
-                LabeledContent("Dictations", value: record.uses.formatted())
-                if let url = KnownAppSchemes.returnURL(forHostId: record.bundleID) {
-                    LabeledContent("Built-in link", value: url.absoluteString)
-                }
-            }
-            Section {
-                TextField("app-scheme://", text: $custom)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .onSubmit(saveOverride)
-                HStack { Spacer(); Button("Save", action: saveOverride).buttonStyle(.compactPrimary) }
-            } header: { SettingsSectionHeader("Custom return link") }
-            Section {
-                HStack {
-                    Spacer()
-                    Button("Forget") {
-                        hostReturn.forget(record.bundleID)
-                    }
-                    .buttonStyle(.compactDestructive)
-                    Spacer()
-                }
-            }
-        }
-        .settingsPage(title: AppNames.displayName(for: record.bundleID), keyboard: true)
-        .onAppear { custom = hostReturn.overrides[record.bundleID] ?? "" }
-    }
-
-    private func saveOverride() { hostReturn.setOverride(custom, for: record.bundleID) }
-}
-
 struct PrivacyView: View {
     @State private var retentionDays = SettingsStore().audioRetentionDays
     @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
@@ -359,8 +289,8 @@ struct PrivacyView: View {
             }
             Section {
                 LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "AssemblyAI, with your key")
-                LabeledContent("Notes audio", value: "AssemblyAI, for the transcript and notes")
-                LabeledContent("Dictionary terms", value: "With each dictation and notes")
+                LabeledContent("Notes audio", value: "AssemblyAI, with your key, for the transcript and notes")
+                LabeledContent("Dictionary terms", value: "To AssemblyAI, with your key, with each dictation and notes")
                 LabeledContent("Dictionary", value: "Your iCloud, to sync")
                 LabeledContent("History", value: "Your iCloud, to sync final text")
                 LabeledContent("Notes", value: "Your iCloud, to sync; not the audio")
@@ -372,12 +302,34 @@ struct PrivacyView: View {
     }
 }
 
+/// A model download started on cellular data asks once, then runs on any network.
+private struct CellularDownloadAlert: ViewModifier {
+    @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
+
+    func body(content: Content) -> some View {
+        content.alert("Download on cellular data?", isPresented: Binding(
+            get: { cellularDownloads.pending != nil },
+            set: { if !$0 { cellularDownloads.pending = nil } }
+        ), presenting: cellularDownloads.pending) { store in
+            Button("Download") { cellularDownloads.confirm(store) }
+            Button("Cancel", role: .cancel) {}
+        } message: { store in
+            Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
+        }
+    }
+}
+
+extension View {
+    func cellularDownloadAlert() -> some View { modifier(CellularDownloadAlert()) }
+}
+
 /// Session log and the writing model, as in the Mac's Advanced pane. The
-/// key is under API Key.
+/// key is under Speech model.
 struct AdvancedView: View {
     private let settings = SettingsStore()
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""
     @State private var debugLog = DebugLog.isEnabled
+    @State private var moreDraftHosts = SharedStore.shared.triesMoreDraftHosts
 
     var body: some View {
         Form {
@@ -390,6 +342,12 @@ struct AdvancedView: View {
                 NavigationLink("Debug log") { DebugLogView() }
             } footer: {
                 Text("While this is on, VoiceiQ and its keyboard write down everything they do: dictation, transcription, meetings, settings changes, sync, network requests and errors. Share the file with a bug report. API keys and tokens are removed, and transcripts are never written. VoiceiQ keeps the last \(DebugLog.keepDays) days, up to \(DebugLog.maxTotalBytes / 1_000_000) MB, and deletes older entries on its own.")
+            }
+            Section {
+                Toggle("Try drafts in Notes, Mail and WhatsApp", isOn: $moreDraftHosts)
+                    .onChange(of: moreDraftHosts) { _, on in SharedStore.shared.triesMoreDraftHosts = on }
+            } footer: {
+                Text("In Messages, Reminders, Contacts and Calendar the keyboard types what you said, underlined, and swaps in the written text when it's ready. This also tries it in Notes, Mail and WhatsApp, which haven't been tested yet. If a dictation shows up more than once there, turn this off. History always has the written text.")
             }
             Section {
                 field("Writing model", text: $writingModel, prompt: AssemblyAIConfig.defaultWritingModel) { settings.setWritingModelOverride($0) }
@@ -427,7 +385,7 @@ extension View {
     func settingsPage(title: String, keyboard: Bool = false) -> some View {
         self
             .listStyle(.insetGrouped)
-            .themedBackground()
+            .groupedBackground()
             .listRowBackground(Theme.Colors.surface)
             .font(Theme.Fonts.body())
             .tint(Theme.Colors.accent)
