@@ -255,6 +255,19 @@ final class DeliveryRouteTests: XCTestCase {
                        "\n\nThis is a separate paragraph.")
     }
 
+    /// `#` opens a tag or number only at the start of a word; after a word
+    /// it ends the word ("C#"), and what follows gets its space.
+    func testAHashOpensOnlyAtTheStartOfAWord() {
+        func fit(_ before: String, _ text: String, after: String = "") -> String {
+            SurroundingText(before: before, after: after).fitted(text)
+        }
+        XCTAssertEqual(fit("I use C#", "daily"), " daily")
+        XCTAssertEqual(fit("issue #", "42"), "42")
+        XCTAssertEqual(fit("#", "daily"), "daily")
+        XCTAssertEqual(fit("(#", "daily"), "daily")
+        XCTAssertEqual(fit("I use ", "C#", after: "daily"), "C# ")
+    }
+
     /// In a document, a line break the written text asks for goes in at the
     /// end of a finished line, a greeting, a sign-off line, a title or a
     /// list's entry, and nowhere without one. In a chat, a code editor, a one-line field, mid-sentence or

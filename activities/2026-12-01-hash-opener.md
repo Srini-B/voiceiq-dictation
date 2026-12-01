@@ -1,0 +1,7 @@
+# `#` opens only at the start of a word (2026-12-01)
+
+**Why.** `SurroundingText.openers` held `#`, so the gap before a dictation never had a space after any `#`: "I use C#" followed by a dictated "daily" came out "C#daily". The gap after a dictation had the same fault, since `FieldLayout.trailingGap` asks the same `needsSpace` ("C#" dictated before "daily" gave "C#daily"). AssemblyAI's Blurt (MIT) treats `#` as an opener only at the start of a word (`InsertionSeparator.wordStartOpeners`, commit `a1a7b35`).
+
+**What.** `#` left `openers` and joined the straight quotes in `SurroundingText.wordStartOpeners`. `isOpening` treats it as a quote: it opens at the start of the text, after whitespace, or after another opener ("issue #", "#", "(#"), and after a word it ends the word ("C#"). Both `FieldLayout` gaps go through `needsSpace`, so both are fixed; `FieldLayout.kind(of:)` still reads "# " at a line start as a heading, unchanged. THIRD_PARTY_NOTICES.md (Blurt entry) and docs/design/architecture.md describe the rule.
+
+**Verification.** New test `testAHashOpensOnlyAtTheStartOfAWord` in `DeliveryRouteTests`: "I use C#" + "daily" → " daily"; "issue #" + "42" → "42"; "#" + "daily" → "daily"; "(#" + "daily" → "daily"; "C#" dictated before "daily" → "C# ". On Linux (Swift 6.2.1), `SurroundingText.swift` and `FieldLayout.swift` were compiled with a runner holding the three fitting tests of `DeliveryRouteTests` (45 checks): all pass with the change; without it, the two C# checks fail. The full `swift test` runs in CI.

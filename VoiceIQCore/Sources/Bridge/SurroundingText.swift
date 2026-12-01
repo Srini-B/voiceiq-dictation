@@ -103,9 +103,12 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     }
 
     /// A straight quote opens when nothing or whitespace comes before it, and
-    /// closes after a word: `said "stop."` ends a quotation.
+    /// closes after a word: `said "stop."` ends a quotation. `#` likewise
+    /// starts a tag or number ("issue #42") only at the start of a word;
+    /// after one it is part of the word ("C#"). As in Blurt's
+    /// `InsertionSeparator` (AssemblyAI/blurt, MIT).
     static func isOpening(_ character: Character, after previous: Character?) -> Bool {
-        guard straightQuotes.contains(character) else { return openers.contains(character) }
+        guard wordStartOpeners.contains(character) else { return openers.contains(character) }
         return previous.map { $0.isWhitespace || openers.contains($0) } ?? true
     }
 
@@ -148,8 +151,8 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     static let terminators: Set<Character> = [".", "!", "?", "…"]
     static let joiners: Set<Character> = [",", ";", ":"]
     static let closingQuotes: Set<Character> = ["\"", "'", "”", "’", "»", "›", ")", "]", "}"]
-    static let straightQuotes: Set<Character> = ["\"", "'"]
-    static let openers: Set<Character> = ["(", "[", "{", "<", "“", "‘", "«", "‹", "¿", "¡", "/", "@", "#"]
+    static let wordStartOpeners: Set<Character> = ["\"", "'", "#"]
+    static let openers: Set<Character> = ["(", "[", "{", "<", "“", "‘", "«", "‹", "¿", "¡", "/", "@"]
     static let closers: Set<Character> = [",", ".", ";", ":", "!", "?", ")", "]", "}", "…", "%", "”", "’", "»", "›"]
 
     /// Thai, and the Chinese and Japanese scripts and their punctuation, which
