@@ -228,6 +228,9 @@ final class KeyboardModel: ObservableObject {
         KeyboardLog.note("[\(instanceTag)] new session in \(host ?? "an unresolved host"): unmarkText sent, in case the draft typed in \(left.host) is still marked")
         return true
     }
+    /// Drafts kept as heard in a field that then refused them: their
+    /// written text, when it comes, gets no "Kept as heard".
+    private var refusedDrafts: Set<UUID> = []
     /// The input session `settleLeftDraft` has looked at, once each.
     private var settledSession: UUID?
     /// When this keyboard last called `unmarkText`. Polls can share a turn
@@ -291,7 +294,12 @@ final class KeyboardModel: ObservableObject {
             let unmarked = held.keep(proxy, commit)
             if unmarked { noteMarkedTextCall() }
             if inField, checks, !moved {
-                startCheck(held, typed: held.text, ending: unmarked ? .unmark : .insert, written: nil)
+                KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
+                // Said once the check knows the transcript is what stayed:
+                // a field that refused it holds nothing of it.
+                startCheck(held, typed: held.text, ending: unmarked ? .unmark : .insert, written: nil,
+                           kept: (reason, Self.keptForHistory))
+                return
             }
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
@@ -673,7 +681,10 @@ final class KeyboardModel: ObservableObject {
         guard let held = draft, let id = delivery.replacesDraft, held.holds(id) else {
             store.markInserted(delivery)
             KeyboardLog.note("[\(instanceTag)] written text not typed: its draft went in where this keyboard no longer is, and stays as heard")
-            if let id = delivery.replacesDraft {
+            if let id = delivery.replacesDraft, refusedDrafts.contains(id) {
+                // Its field refused the draft: nothing of it stayed.
+                flash(Self.refusedNotice, for: 4, isProblem: false)
+            } else if let id = delivery.replacesDraft {
                 store.reportKeptDrafts([id], reason: "the keyboard left its field", inField: false)
                 flash(Self.keptWithPasteLast, for: 4, isProblem: false)
             }
@@ -712,20 +723,22 @@ final class KeyboardModel: ObservableObject {
     /// Checks the write that just ended `held`'s draft, in the same turn
     /// (`DraftCheck`). `written`: the written text it put in, which Undo
     /// takes out once the field is known to hold it.
-    private func startCheck(_ held: KeyboardDraft, typed: String, ending: DraftCheck.Ending, written: String?) {
+    private func startCheck(_ held: KeyboardDraft, typed: String, ending: DraftCheck.Ending, written: String?,
+                            kept: (reason: String, note: String)? = nil) {
         guard let controller else { return }
         let place = draftPlace
         let check = DraftCheck(before: held.before, after: held.after, typed: typed, draft: held.text,
                                ending: ending, timing: DraftChecker.timing)
         let checker = DraftChecker(check, in: controller, documentID: held.documentID) { [weak self] outcome in
-            self?.checkEnded(outcome, held: held, place: place, written: written)
+            self?.checkEnded(outcome, held: held, place: place, written: written, kept: kept)
         }
         self.checker = checker
         checker.start()
     }
 
     /// Acts on what the check found, then lets the held keys in.
-    private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, place: String?, written: String?) {
+    private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, place: String?, written: String?,
+                            kept: (reason: String, note: String)?) {
         let trace = checker?.trace.joined(separator: ", ") ?? ""
         let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
         let left = checker?.abandoned == true || documentID != held.documentID
@@ -761,6 +774,10 @@ final class KeyboardModel: ObservableObject {
         }
         if deleted && outcome != .repaired {
             flash(Self.partLeftNotice, for: 4, isProblem: true)
+        } else if let kept, outcome != .refused {
+            reportKept(held, because: kept.reason, inField: true, note: kept.note)
+        } else if kept != nil {
+            refusedDrafts.formUnion(held.parts.map(\.id))
         }
         KeyboardLog.note("[\(instanceTag)] draft check: \(outcome) in \(took) ms (\(trace))")
         #if DEBUG && targetEnvironment(simulator)

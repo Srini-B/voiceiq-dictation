@@ -114,13 +114,25 @@ scripts/draft-probe/everywhere.py --cases empty,middle zoo:refusing
 ```
 
 Cases: `empty`, `end`, `middle`, `twice` (two dictations back to back),
-`key` (a key and Delete while the draft is up), `long` (600 characters),
-`emoji` (a written text ending in an emoji), `dismiss` (the keyboard
-dismissed while the draft is up), `learned` (a third input session after a
-dictation in each of two earlier ones). Each row has the expected and the
-field's text, pass or FAIL, how many drafts the keyboard marked, which
-piece was lost or doubled, and each check's outcome and duration.
-`DRAFT_EVERYWHERE_OUT=<file>` also writes the rows as JSON lines.
+`key` (the letter `k` typed while the draft is up), `long` (a 599-character
+draft of numbered words that never repeats), `emoji` and `emoji-middle` (a
+written text ending in an emoji, at the end and mid-text), `kept` (no
+written text comes, then `k`), `learned` (a third input session after a
+dictation in each of two earlier ones), `dismiss` (the keyboard dismissed
+while the draft is up). `--places` runs the place memory across input
+sessions in two orders (failures first, a clean swap first).
+
+The expected text is computed from the inputs only: each piece is fitted
+where the cursor is by the keyboard's own `SurroundingText` (`fit.swift`,
+built with `swiftc` on first use) and compared exactly, with the cursor
+position. Rows print texts in backticks with trailing spaces as `·`. A
+page field's text is one report the page sends on request after the check
+ends (`page_report`), from that page instance only: older Safari tabs keep
+polling, and the per-event log can arrive out of order. A refusing zoo
+field must end as it started. Each row also has the drafts the keyboard
+marked, the notices it showed, and each check's outcome, duration and
+trace. `DRAFT_EVERYWHERE_OUT=<file>` also writes the rows as JSON lines;
+`DRAFT_PAGE_LOG=off` turns off the page's per-event log.
 
 If taps stop reaching the device (no tap moves the cursor), reboot it with
 `xcrun simctl shutdown` and `boot`; it happened after reinstalling the app

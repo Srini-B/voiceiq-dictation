@@ -5,8 +5,9 @@ import Foundation
 /// names a site, a page or one field, only the field's traits, so one key
 /// can cover fields that behave differently (every page field of a browser
 /// has the same key; `activities/2026-12-01-iphone-draft-place.md`). So a
-/// key skips drafts only on repeated failure with no clean swap lately, and
-/// for a week at most; one clean swap ends it.
+/// key with a clean swap on record never skips drafts: failures there cost
+/// one repaired draft per input session. A key that failed in two input
+/// sessions before it ever worked skips drafts for a day.
 public struct DraftPlaces: Codable, Equatable, Sendable {
     public struct Record: Codable, Equatable, Sendable {
         public var lastClean: Date?
@@ -25,10 +26,8 @@ public struct DraftPlaces: Codable, Equatable, Sendable {
 
     /// Keys kept; the least recently changed goes first.
     public static let cap = 64
-    /// A clean swap this recent keeps drafts on.
-    public static let cleanLasts: TimeInterval = 30 * 24 * 3600
     /// A failure skips drafts this long; then one is tried again.
-    public static let failureLasts: TimeInterval = 7 * 24 * 3600
+    public static let failureLasts: TimeInterval = 24 * 3600
     /// Failures from this many input sessions are needed to skip.
     public static let failingSessions = 2
     private static let failuresKept = 4
@@ -40,12 +39,11 @@ public struct DraftPlaces: Codable, Equatable, Sendable {
         host + "|" + traits
     }
 
-    /// Whether the keyboard types no draft at `key`: failures from at least
-    /// two input sessions, no clean swap in the last 30 days, and the last
-    /// failure under 7 days old.
+    /// Whether the keyboard types no draft at `key`: no clean swap on
+    /// record, failures from at least two input sessions, and the last
+    /// failure under 24 hours old.
     public func skipsDrafts(_ key: String, now: Date = Date()) -> Bool {
-        guard let record = records[key], let last = record.failures.last else { return false }
-        if let clean = record.lastClean, now.timeIntervalSince(clean) < Self.cleanLasts { return false }
+        guard let record = records[key], record.lastClean == nil, let last = record.failures.last else { return false }
         return Set(record.failures.map(\.session)).count >= Self.failingSessions
             && now.timeIntervalSince(last.at) < Self.failureLasts
     }

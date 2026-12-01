@@ -121,6 +121,29 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi See you 👋!")
     }
 
+    /// The user dictates a phrase in front of an earlier copy of it, in a
+    /// field that takes the swap. However the host cuts its report, the
+    /// field's own text after the cursor also reads as a stray draft, so the
+    /// check may stop but must never delete the earlier copy.
+    func testAnEarlierCopyOfTheDraftAfterTheCursorIsNeverDeleted() throws {
+        let phrase = "so this is what i said"
+        let tails = [" " + phrase + " and more", " " + Array(repeating: phrase, count: 6).joined(separator: " ")]
+        for tail in tails {
+            for window in [nil, 100] as [Int?] {
+                for wordWindow in [nil, 30] as [Int?] {
+                    let field = nativeField("Hi")
+                    field.window = window
+                    field.wordWindow = wordWindow
+                    field.hostDid { $0.insertAfterCursor(tail) }
+                    let outcome = try dictate(phrase, written: "So this is what I wrote.", into: field)
+                    XCTAssertNotEqual(outcome, .repaired, "window \(String(describing: window)), tail \(tail.count)")
+                    XCTAssertEqual(field.string, "Hi So this is what I wrote." + tail,
+                                   "window \(String(describing: window)), word window \(String(describing: wordWindow))")
+                }
+            }
+        }
+    }
+
     /// A text view reports the text before the cursor from the current
     /// sentence's start only: the check still finds the swap clean.
     func testAHostThatReportsOnlyTheSentenceIsClean() throws {

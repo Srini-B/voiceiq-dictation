@@ -23,36 +23,35 @@ final class DraftPlacesTests: XCTestCase {
                        "another kind of field in the same app")
     }
 
-    func testAfterSevenDaysOneDraftIsTriedAgainAndAnotherFailureSkipsAgain() {
+    func testAfterADayOneDraftIsTriedAgainAndAnotherFailureSkipsAgain() {
         var places = DraftPlaces()
         places.noteFailure(key, session: UUID(), now: at(0))
         places.noteFailure(key, session: UUID(), now: at(1))
-        XCTAssertTrue(places.skipsDrafts(key, now: at(7.9)))
-        XCTAssertFalse(places.skipsDrafts(key, now: at(8.01)))
+        XCTAssertTrue(places.skipsDrafts(key, now: at(1.99)))
+        XCTAssertFalse(places.skipsDrafts(key, now: at(2.01)))
 
-        places.noteFailure(key, session: UUID(), now: at(8.02))
-        XCTAssertTrue(places.skipsDrafts(key, now: at(8.03)))
+        places.noteFailure(key, session: UUID(), now: at(2.02))
+        XCTAssertTrue(places.skipsDrafts(key, now: at(2.03)))
     }
 
     func testACleanSwapAfterFailuresEndsTheSkipping() {
         var places = DraftPlaces()
         places.noteFailure(key, session: UUID(), now: at(0))
-        places.noteFailure(key, session: UUID(), now: at(1))
-        places.noteClean(key, now: at(8.5))
-        places.noteFailure(key, session: UUID(), now: at(9))
-        XCTAssertFalse(places.skipsDrafts(key, now: at(9.01)), "the key covers fields that work")
+        places.noteFailure(key, session: UUID(), now: at(0.5))
+        places.noteClean(key, now: at(1.5))
+        places.noteFailure(key, session: UUID(), now: at(2))
+        XCTAssertFalse(places.skipsDrafts(key, now: at(2.01)), "the key covers fields that work")
     }
 
-    func testFailuresLongAfterACleanSwapSkipAgain() {
+    /// A browser's page fields share one key: a clean swap on record keeps
+    /// drafts on there however old it is and however many sessions fail.
+    func testFailuresAfterACleanSwapNeverSkipHoweverOld() {
         var places = DraftPlaces()
         places.noteClean(key, now: at(0))
-        places.noteFailure(key, session: UUID(), now: at(1))
-        places.noteFailure(key, session: UUID(), now: at(2))
-        XCTAssertFalse(places.skipsDrafts(key, now: at(2.01)))
-
-        places.noteFailure(key, session: UUID(), now: at(31))
-        places.noteFailure(key, session: UUID(), now: at(32))
-        XCTAssertTrue(places.skipsDrafts(key, now: at(32.01)), "the clean swap is over 30 days old")
+        for day in 100..<104 {
+            places.noteFailure(key, session: UUID(), now: at(Double(day)))
+        }
+        XCTAssertFalse(places.skipsDrafts(key, now: at(104)))
     }
 
     func testTheOldestPlaceGoesPastTheCapAndTheRestSurviveEncoding() throws {

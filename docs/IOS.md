@@ -335,13 +335,17 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    stray draft, no more drafts are typed in that input session (in memory).
    `SharedStore.draftPlaces` (writer: keyboard, 64 places at most, the
    least recently changed dropped first) keeps each place's last clean swap
-   and its failures with their input sessions. A place skips drafts only
-   while it has failures from at least two input sessions, no clean swap in
-   the last 30 days, and a failure under 7 days old; after 7 days one draft
-   is tried again, and one clean swap ends the skipping. A check that
-   stopped records nothing. Known gap: a browser whose first two dictation
-   sessions both fail before any clean swap types no draft on any page for
-   up to 7 days, since every page field of a browser is one place.
+   and its failures with their input sessions. A place with a clean swap
+   on record never skips drafts, however old the swap: it has shown that it
+   covers fields that work, and a failure there costs one repaired draft in
+   that input session. A place with no clean swap skips drafts while it has
+   failures from at least two input sessions and its last failure is under
+   24 hours old; then one draft is tried again. A check that stopped
+   records nothing. A keyboard cannot tell one page or one field from
+   another of the same kind, so on a page whose script rewrites its field,
+   each new focus shows one draft that is then repaired. Known gap: a kind
+   of field that failed in two input sessions before it ever worked gets
+   no drafts for a day (for a browser, on every page).
 
    Known limit, dismissing the keyboard while a draft is up: the field
    keeps the transcript marked until the next input session in that app

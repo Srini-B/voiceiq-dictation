@@ -208,19 +208,38 @@ def refusal_push(trace):
 # its page again, which starts a new input session. Every page field of a
 # browser is one place, so the plain textarea's clean swap ends the skipping
 # the script-rewritten field earned.
-PLACE_STEPS = [
-    ("safari:controlled", "session 1 fails and repairs", True),
-    ("safari:controlled", "session 2 gets a draft and fails again", True),
-    ("safari:controlled", "session 3 gets no draft", False),
-    ("safari:textarea", "a clean swap in the plain textarea", True),
-    ("safari:controlled", "the next session gets a draft again", True),
-]
+PLACE_RUNS = {
+    # Failures first. A skipped place types no draft, so the textarea cannot
+    # swap cleanly either: the gap in docs/IOS.md, for a day.
+    "failures first": [
+        ("safari:controlled", "session 1 fails and repairs", True),
+        ("safari:controlled", "session 2 gets a draft and fails again", True),
+        ("safari:controlled", "session 3 gets no draft", False),
+        ("safari:textarea", "the plain textarea, same place, gets no draft", False),
+        ("safari:controlled", "session 5 gets no draft", False),
+    ],
+    # A clean swap first: a place with a clean swap on record never skips,
+    # so each failing session gets one draft, repaired.
+    "clean first": [
+        ("safari:textarea", "a clean swap in the plain textarea", True),
+        ("safari:controlled", "session 2 fails and repairs", True),
+        ("safari:controlled", "session 3 gets a draft and fails again", True),
+        ("safari:controlled", "session 4 still gets a draft", True),
+    ],
+}
 
 
 def places():
+    rows = []
+    for name, steps in PLACE_RUNS.items():
+        rows += place_run(name, steps)
+    return rows
+
+
+def place_run(name, steps):
     run([step(op("forgetPlaces"), op("pReset"), then=200)])
     rows = []
-    for number, (spec, what, wants_draft) in enumerate(PLACE_STEPS, 1):
+    for number, (spec, what, wants_draft) in enumerate(steps, 1):
         host = probe.Host(spec)
         host.open("Hi ", 3)
         log = run(dictation(f"p{number}", RAW, WRITTEN) + [step(op("idle"), then=800)], timeout=120)
@@ -230,7 +249,7 @@ def places():
         drafts = drafts_shown(log)
         notices = [e for e in log if e.get("event") == "notice"]
         ok = got == expected and (drafts > 0) == wants_draft
-        rows.append(dict(host=spec, case=f"place {number}: {what}", expected=shown(expected), got=shown(got),
+        rows.append(dict(host=spec, case=f"places, {name}, {number}: {what}", expected=shown(expected), got=shown(got),
                          result="pass" if ok else "FAIL", draft=drafts,
                          checks=[(e.get("outcome"), e.get("tookMs")) for e in log if e.get("event") == "check"],
                          declined=[(e.get("reason"), e.get("afterOfferMs")) for e in log if e.get("event") == "declined"],
