@@ -84,8 +84,9 @@ final class EarconPlayer {
     /// Plays the start sound after `grace`, unless `retractStart` comes
     /// first. The wait runs off the main thread, which `engine.start()` can
     /// block for hundreds of ms on a Bluetooth mic right after the press.
-    func playStart(after grace: TimeInterval) {
-        guard enabled, let player = players[.start] else { return }
+    /// Returns the sound's duration, or nil when no sound will play.
+    func playStart(after grace: TimeInterval) -> TimeInterval? {
+        guard enabled, let player = players[.start] else { return nil }
         nonisolated(unsafe) let start = player
         let token = startGate.arm()
         DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + grace) { [startGate] in
@@ -97,6 +98,7 @@ final class EarconPlayer {
                 start.play()
             }
         }
+        return player.duration
     }
 
     /// Drops a start sound still waiting out its grace, and fades one that

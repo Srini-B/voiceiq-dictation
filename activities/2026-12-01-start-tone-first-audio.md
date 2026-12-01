@@ -13,11 +13,19 @@ What changed, all in `App/Sources/DictationController.swift`:
 
 Other sounds are unchanged.
 
+### Mute other audio after the tone (Codex review)
+
+With `muteOtherAudioWhileDictating` on (the default), `.recording` mutes the whole default output, earcons included. `.recording` arrives as soon as `capture.start` returns (`.engineStarted`, synchronous), and `audioFlowing` reaches the sink later through a main-actor task, so the mute came first and the tone was never heard.
+
+- `.recording` with a tone still waiting (`startTonePressedAt != nil`) sets `muteAfterStartTone` instead of muting. The `$audioFlowing` sink, after `playStart`, mutes in one deferred task after the grace plus the start sound's duration (`playStart(after:)` now returns it) plus 50 ms. If no sound plays after all (players not yet loaded), it mutes at once.
+- With no tone waiting, `.recording` mutes at once, as before. That covers sounds off (`.warming` now sets `startTonePressedAt` only when `earcons.enabled`) and a tone that already played. A second `.recording` (the lock) leaves a deferred mute be.
+- Leaving `.recording` (the branch that unmutes) clears `muteAfterStartTone` and cancels the deferred task; so does `prepareForTermination`. A chord or cancel before the tone finishes therefore takes the tone back (`retractStart`) and never mutes afterwards, so the output is not left muted. The meeting and settings checks are unchanged.
+
 ## Test
 
 No automated test. The decision lives in `DictationController`, which is AppKit app code (HUD, `EarconPlayer`, event tap) and is not in any test target; VoiceIQCore holds only the coordinator, whose `audioFlowing` already has tests (`DictationCoordinatorTests`). Moving the decision into VoiceIQCore only to test it would add an abstraction the change does not need.
 
-Checked in the orb: `swiftc -parse` on the changed file. CI builds the app.
+Checked in the orb: `swiftc -parse` on the changed files. CI builds the app.
 
 Manual check on the Mac mini with the signed, installed build (follow AGENTS.md: app lock, Sparkle off, debug log on):
 
@@ -25,3 +33,6 @@ Manual check on the Mac mini with the signed, installed build (follow AGENTS.md:
 2. AirPods as input: press and hold. The tone comes noticeably later, and `start tone:` follows `first buffer:` in the log, with a press-to-tone delay about equal to the first-buffer time. Speak on the tone; the first word is in the transcript.
 3. Chord: press the key together with another key (a shortcut) within 40 ms. No tone, as before.
 4. Quick tap or cancel (Esc) before the mic starts on AirPods: no tone, and no tone later.
+5. With "Mute other audio while dictating" on and music playing: press and hold, on the built-in mic and on AirPods. The tone is heard, and the music goes quiet right after it.
+6. Same, cancel (Esc) or release within the tone: the music keeps playing (or comes back) and stays audible after.
+7. Sounds off: the music goes quiet as soon as recording starts.

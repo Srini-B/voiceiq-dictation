@@ -49,6 +49,13 @@ final class DictationController {
     /// output never opens alongside a Bluetooth mic still starting. Nil when
     /// no tone waits. The idea comes from Hex (anomalyco/hex a270d1a3).
     private var startTonePressedAt: Date?
+    /// `.recording` came while the start tone waited, with output muting due:
+    /// the `$audioFlowing` sink mutes once the tone has finished, because
+    /// `outputMute` silences the earcons too.
+    private var muteAfterStartTone = false
+    /// The output mute waiting out the start tone. Leaving `.recording`
+    /// cancels it, so it never mutes after the session ended.
+    private var deferredMute: Task<Void, Never>?
 
     var onStatusChange: ((String) -> Void)?
     var onStatusItemState: ((StatusItemController.VisualState) -> Void)?
@@ -651,6 +658,7 @@ final class DictationController {
     /// .recorded; next launch's RecoveryScanner picks the transcript up.
     func prepareForTermination() {
         sleepGuard.stop()
+        deferredMute?.cancel()
         outputMute.unmute()
         if case .recording = coordinator.state {
             Log.session.info("terminating — finalizing active dictation")
@@ -791,8 +799,21 @@ final class DictationController {
                 self.startTonePressedAt = nil
                 let elapsed = Date().timeIntervalSince(pressedAt)
                 let grace = max(0, Self.chordGrace - elapsed)
-                self.earcons.playStart(after: grace)
+                let toneDuration = self.earcons.playStart(after: grace)
                 Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
+                guard self.muteAfterStartTone else { return }
+                self.muteAfterStartTone = false
+                guard let toneDuration else {
+                    self.outputMute.mute() // no tone after all: sounds off or not loaded
+                    return
+                }
+                let wait = grace + toneDuration + 0.05
+                self.deferredMute = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    guard let self, !Task.isCancelled else { return }
+                    self.deferredMute = nil
+                    self.outputMute.mute()
+                }
             }
             .store(in: &cancellables)
 
@@ -813,12 +834,22 @@ final class DictationController {
         if case .recording = state {
             let settings = SettingsStore()
             if settings.muteOtherAudioWhileDictating, !meetingIsRecording {
-                outputMute.mute()
+                // The mute silences the earcons too. With the start tone still
+                // waiting, the $audioFlowing sink mutes once it has finished;
+                // a later .recording (the lock) leaves that deferred mute be.
+                if startTonePressedAt != nil {
+                    muteAfterStartTone = true
+                } else if deferredMute == nil {
+                    outputMute.mute()
+                }
             }
             if settings.pauseMediaWhileDictating, !meetingIsRecording {
                 mediaPause.pause()
             }
         } else {
+            muteAfterStartTone = false
+            deferredMute?.cancel()
+            deferredMute = nil
             outputMute.unmute()
             mediaPause.resume()
         }
@@ -864,8 +895,9 @@ final class DictationController {
         case .warming:
             sessionStartedAt = Date()
             // The tone plays on the first audio ($audioFlowing), still no
-            // sooner than chordGrace after the press.
-            startTonePressedAt = sessionStartedAt
+            // sooner than chordGrace after the press. With sounds off none
+            // waits, so .recording mutes other audio at once.
+            startTonePressedAt = earcons.enabled ? sessionStartedAt : nil
             hud.repositionToActiveScreen() // follow the dictation display (audit L14)
             setPill(.listening(locked: false))
             startElapsedTimer()
