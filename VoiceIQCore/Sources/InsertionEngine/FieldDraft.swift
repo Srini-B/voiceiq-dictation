@@ -199,7 +199,7 @@ public final class FieldDraft: TextDraft {
                 // (Chromium counts line breaks one way in its value and
                 // another in its offsets) does it every time: a second time
                 // in a row in a place, it gets no more drafts.
-                DraftPlaces.shared.misread(place)
+                if failureIsTheField { DraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
                 keptReason = "the draft couldn't be followed in the field"
@@ -213,7 +213,7 @@ public final class FieldDraft: TextDraft {
             // paste may be there, so the written text never goes in beside it.
             await inserter.finishPendingPaste()
             if let now = PasteCheck.reading(of: element), now.value == before.value {
-                DraftPlaces.shared.refused(place)
+                refusedByApp()
                 // A field can take a paste and still read as before (a
                 // terminal clears its input box once it passes the text on):
                 // after a ⌘V the written text never goes in beside it.
@@ -335,6 +335,16 @@ public final class FieldDraft: TextDraft {
                 DraftPlaces.shared.swapped(place)
                 field.ledger.replace(id, with: loose, landedIn: now.value)
                 landed = loose
+                // As above, over what the write left only, with the field's
+                // own length for the written text.
+                let looseEnd = span.location + loose.utf16.count
+                let leftByWrite = (now.caret == looseEnd && now.selectionLength == 0)
+                    || (now.caret == span.location && now.selectionLength == loose.utf16.count)
+                if leftByWrite {
+                    let after = span.selection((reading.caret, reading.selectionLength),
+                                               afterReplacingWith: loose.utf16.count)
+                    _ = await select(after.location, after.length)
+                }
                 await ScrollToCaret.ensureVisible(element, context: context)
                 return true
             }
@@ -537,7 +547,15 @@ public final class FieldDraft: TextDraft {
     /// place gets no more drafts (`DraftPlaces`), so the cost is one
     /// dictation kept as heard.
     private func refusedByApp() {
-        DraftPlaces.shared.refused(place)
+        if failureIsTheField { DraftPlaces.shared.refused(place) }
+    }
+
+    /// Whether a failure just now says something about the field: the
+    /// dictation wasn't cancelled or ended meanwhile, and its field is still
+    /// the focused one. A learned place lasts 30 days, so an Esc or a click
+    /// elsewhere during a paste must not teach it.
+    private var failureIsTheField: Bool {
+        !ended && !stopped && Self.focusedTarget(context: context).map { CFEqual($0, element) } == true
     }
 
     static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {

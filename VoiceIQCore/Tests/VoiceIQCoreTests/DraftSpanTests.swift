@@ -224,5 +224,7 @@ final class DraftSpanTests: XCTestCase {
         XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\n\nCan you send it by Wednesday?x", loosely: written))
         XCTAssertNil(span.replacement(from: old, to: "Hi Priya!\n\nCan you send it by Wednesday?", loosely: written))
         XCTAssertNil(span.replacement(from: old, to: "Hi Priya,", loosely: written))
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\nCan yousend it by Wednesday?", loosely: written),
+                     "two words run together are a change")
     }
 }

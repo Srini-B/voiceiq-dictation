@@ -27,12 +27,16 @@ public struct DraftPlace: Hashable, Sendable {
         key = [bundleID, site, kind ?? "?"].joined(separator: "|")
     }
 
-    /// The host of "host/path", lowercased, without a leading "www.".
+    /// The host of "host/path" (or of a URL with an http(s) scheme),
+    /// lowercased, without a leading "www.". A "://" later in the path is
+    /// not a scheme: "example.com/open/https://docs.google.com" is on
+    /// example.com.
     static func host(of page: String) -> String? {
-        let withoutScheme = page.range(of: "://").map { String(page[$0.upperBound...]) } ?? page
-        let host = withoutScheme.prefix { $0 != "/" && $0 != "?" && $0 != "#" }.lowercased()
-        guard !host.isEmpty else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let start = page.prefix(8).lowercased()
+        let scheme = start.hasPrefix("https://") ? 8 : start.hasPrefix("http://") ? 7 : 0
+        var host = page.dropFirst(scheme).prefix { $0 != "/" && $0 != "?" && $0 != "#" }.lowercased()
+        if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+        return host.isEmpty ? nil : host
     }
 }
 

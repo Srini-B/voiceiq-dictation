@@ -6,8 +6,14 @@ final class DraftPlacesTests: XCTestCase {
     private var defaults: UserDefaults!
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
 
+    private let suite = "DraftPlacesTests-\(UUID().uuidString)"
+
     override func setUp() async throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: "DraftPlacesTests-\(UUID().uuidString)"))
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func places() -> DraftPlaces { DraftPlaces(defaults: defaults, now: { [unowned self] in clock }) }
@@ -75,6 +81,19 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
         XCTAssertFalse(places.skips(web("notdocs.google.com/x")))
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
+    }
+
+    /// A site is its host, without "www." and a scheme; a "://" in the path
+    /// is not a scheme, so a link to Docs on another site isn't Docs.
+    func testASiteIsThePagesOwnHost() {
+        XCTAssertEqual(DraftPlace.host(of: "www.Example.com/a"), "example.com")
+        XCTAssertEqual(DraftPlace.host(of: "HTTPS://www.example.com/a"), "example.com")
+        XCTAssertEqual(DraftPlace.host(of: "example.com/open/https://docs.google.com/d"), "example.com")
+        XCTAssertNil(DraftPlace.host(of: "www."))
+        XCTAssertFalse(places().skips(web("web.archive.org/web/2026/https://docs.google.com/document/d/x")))
+        XCTAssertFalse(PasteCheck.drawsOwnText(page: "example.com/open/https://docs.google.com/d"))
+        XCTAssertTrue(PasteCheck.drawsOwnText(page: "docs.google.com/spreadsheets/d/x"))
+        XCTAssertFalse(PasteCheck.drawsOwnText(page: nil))
     }
 
     /// What was learned holds across restarts, and is retried after 30 days.
