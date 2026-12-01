@@ -325,6 +325,16 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      what it has (`stopped`). Undo and learning of the dictation are not
      recorded: Undo would delete other text, and learning would read the
      difference as the user's edit.
+   - A host may report a stale caret: an in-app web view whose page moves
+     the caret by script on focus still tells the keyboard the caret is at
+     the end. The check then finds none of the states it expected. Where the
+     field shows what the write left with other text around it (the stray
+     draft right after the written text, a kept draft right after the
+     cursor, or the written text right before it), the check reads that
+     text from the field, once, and goes on: the stray draft is taken out.
+     Known limit: the spacing was fitted to the stale caret
+     (`Hi  so this is what I wrote.there`), as main's plain insert would be.
+     No text is lost or doubled.
 
    A repaired or recovered swap shows no notice. A check that stops after
    its Deletes began shows the same notice as above. Keys held during a check

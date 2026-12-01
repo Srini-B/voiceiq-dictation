@@ -211,6 +211,85 @@ from stop to written text is the simulated writing time; the 0.6 s draft
 wait is not spent. A refusing field takes the written text neither, so it
 ends as it started, with one refusal notice per dictation.
 
+### Second tier
+
+Cases `empty`, `middle`, `twice`, `long`, `emoji` and `kept` in ten more
+hosts. The zooweb rows ran again on `a4cee41f`; `zoo:controlled` `twice`
+and `long` ran again after a test run disturbed the Simulator.
+
+| Host | Case | Expected | Field text | Result | Draft shown | Notice | Check (ms) | Caret |
+|---|---|---|---|---|---|---|---|---|
+| Messages search | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 67 | right |
+| Messages search | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 70 | right |
+| Messages search | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 71, clean 79 | right |
+| Messages search | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 84 | right |
+| Messages search | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 69 | right |
+| Messages search | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 31 | right |
+| Settings search | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 69 | right |
+| Settings search | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 69 | right |
+| Settings search | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 68, clean 67 | right |
+| Settings search | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 63 | right |
+| Settings search | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 61 | right |
+| Settings search | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 26 | right |
+| safari:contenteditable | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | unconfirmed 658 | right |
+| safari:contenteditable | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 78 | right |
+| safari:contenteditable | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 75, clean 74 | right |
+| safari:contenteditable | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 89 | right |
+| safari:contenteditable | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 76 | right |
+| safari:contenteditable | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 42 | right |
+| zoo:controlled | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 83 | right |
+| zoo:controlled | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 72 | right |
+| zoo:controlled | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 81, clean 75 | right |
+| zoo:controlled | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 84 | right |
+| zoo:controlled | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 70 | right |
+| zoo:controlled | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 40 | right |
+| zoo:reformatting | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 80 | right |
+| zoo:reformatting | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 80 | right |
+| zoo:reformatting | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 72, clean 76 | right |
+| zoo:reformatting | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 86 | right |
+| zoo:reformatting | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 66 | right |
+| zoo:reformatting | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 17 | right |
+| zoo:search | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 84 | right |
+| zoo:search | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 81 | right |
+| zoo:search | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 74, clean 76 | right |
+| zoo:search | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 84 | right |
+| zoo:search | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 76 | right |
+| zoo:search | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 37 | right |
+| zoo:swiftUITextEditor | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 81 | right |
+| zoo:swiftUITextEditor | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 81 | right |
+| zoo:swiftUITextEditor | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 82, clean 74 | right |
+| zoo:swiftUITextEditor | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 82 | right |
+| zoo:swiftUITextEditor | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 63 | right |
+| zoo:swiftUITextEditor | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 34 | right |
+| zoo:swiftUITextField | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | clean 82 | right |
+| zoo:swiftUITextField | middle | `Hi so this is what I wrote. there` | `Hi so this is what I wrote. there` | pass | 1 |  | clean 78 | right |
+| zoo:swiftUITextField | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 81, clean 75 | right |
+| zoo:swiftUITextField | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 86 | right |
+| zoo:swiftUITextField | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | clean 77 | right |
+| zoo:swiftUITextField | kept | `Hi so this is what i said kthere` | `Hi so this is what i said kthere` | pass | 1 | Kept as heard. It's in History | clean 32 | right |
+| zooweb:controlled | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | repaired 171 | right |
+| zooweb:controlled | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing (stale caret from the host), no text lost or doubled | 1 |  | repaired 178 | right |
+| zooweb:controlled | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 1 |  | repaired 179, declined in 1 | right |
+| zooweb:controlled | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | repaired 1279 | right |
+| zooweb:controlled | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | repaired 180 | right |
+| zooweb:controlled | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing (stale caret from the host), no text lost or doubled | 1 | Kept as heard. It's in History | repaired 102 | right |
+| zooweb:textarea | empty | `So this is what I wrote.` | `So this is what I wrote.` | pass | 1 |  | unconfirmed 659 | right |
+| zooweb:textarea | middle | `Hi so this is what I wrote. there` | `Hi  so this is what I wrote.there` | spacing (stale caret from the host), no text lost or doubled | 1 |  | clean 127 | right |
+| zooweb:textarea | twice | `Hi so this is what I wrote. And again.` | `Hi so this is what I wrote. And again.` | pass | 2 |  | clean 70, clean 76 | right |
+| zooweb:textarea | long | `Hi we should move the launch to Thursday.` | `Hi we should move the launch to Thursday.` | pass | 1 |  | clean 70 | right |
+| zooweb:textarea | emoji | `Hi See you there 👋` | `Hi See you there 👋` | pass | 1 |  | unconfirmed 656 | right |
+| zooweb:textarea | kept | `Hi so this is what i said kthere` | `Hi  so this is what i saidkthere` | spacing (stale caret from the host), no text lost or doubled | 1 | Kept as heard. It's in History | clean 65 | right |
+
+The zoo's web view (`zooweb`) sets the caret mid-text by script when the
+field takes focus, and the host still tells the keyboard the caret is at
+the end (`'Hi there'|''` with the caret really at 3). Before `a4cee41f`
+the check stopped there, and in `zooweb:controlled` `middle` the stray
+draft stayed beside the written text (`Hi  so this is what I wrote. so
+this is what i saidthere`). Now the check reads the text around the swap
+from the field and repairs it. The spacing is fitted to the stale caret,
+as main's plain insert is, so those rows are marked as spacing only.
+Safari reports the same page's caret correctly.
+
 ### Place memory
 
 | Order and step | Field text | Result | Draft shown | Check or decline (ms) |
