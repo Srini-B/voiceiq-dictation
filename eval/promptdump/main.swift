@@ -14,6 +14,8 @@ import VoiceIQBridge
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
 // "before" and "after" in a field of "kind" (SurroundingText.fitted), and
 // "field", the field's text afterwards.
+// With {"again": "..."}, the model's whole reply, it prints "1" when the app
+// would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -30,6 +32,7 @@ struct Spec: Decodable {
     var output: String?
     var reply: String?
     var kind: String?
+    var again: String?
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
@@ -43,6 +46,13 @@ func postProcessed(_ output: String) -> String {
 }
 if let output = spec.output {
     print(postProcessed(output), terminator: "")
+    exit(0)
+}
+if let again = spec.again {
+    let text = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
+    let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
+                                                       transcript: spec.transcript ?? "")
+    print(retry ? "1" : "0", terminator: "")
     exit(0)
 }
 if let reply = spec.reply {

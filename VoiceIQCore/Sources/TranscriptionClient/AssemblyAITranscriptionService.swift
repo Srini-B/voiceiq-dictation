@@ -144,8 +144,17 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             let attempt: @Sendable () async throws -> (text: String, start: LineStart) = { [client] in
                 try await client.write(prompt: prompt, model: model, deadline: 15)
             }
-            let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
+            var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
+            // The field's text changed what was said: ask once more without it,
+            // and keep that answer only when it doesn't do the same.
+            if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before, transcript: raw),
+               let again = try? await client.write(prompt: dictationPrompt(context: context, transcript: raw, field: false),
+                                                   model: model, deadline: 8),
+               !ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(again.text), before: before, transcript: raw) {
+                Log.transcription.info("writer: written again without the field")
+                (written, start) = again
+            }
             let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
@@ -181,7 +190,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         }
     }
 
-    func dictationPrompt(context: DictationContext, transcript: String) -> String {
+    func dictationPrompt(context: DictationContext, transcript: String, field: Bool = true) -> String {
         let dictionary = DictionaryStore()
         let place = DictationPlace(appName: context.targetAppName,
                                    windowTitle: context.focusedField?.windowTitle,
@@ -190,7 +199,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             vocabulary: dictionary.sanitizedVocabulary(), spellings: dictionary.spellings(),
             customRules: settings.customWritingRules, spelling: SpellingVariant.system.promptLine,
             screenText: settings.screenContextEnabled ? context.screenText : [],
-            surroundingText: context.focusedField?.surroundingText,
+            surroundingText: field ? context.focusedField?.surroundingText : nil,
             place: place,
             transcript: transcript
         )

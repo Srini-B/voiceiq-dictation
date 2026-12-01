@@ -134,6 +134,102 @@ public enum ValidationGate {
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
+    /// The writer let the field's text change what was said, so the app asks
+    /// again without the field and joins that answer the same way. The signs:
+    /// words the speaker took back ("on the whole repo, scratch that, only on
+    /// the changed files") are still written; a name the speaker said is gone
+    /// while the field already holds it (the field's "Devika" made the writer
+    /// drop the spoken one, or turn it into "she"); most of what was said is
+    /// gone; or a new sentence lost a first word the field's last sentence
+    /// ends with. MEASURED 2026-12-01 (eval/dictation/fidelity.py, R9, R13,
+    /// C5, C12): with field text the writer did these in 5 to 10 of 10 calls;
+    /// without the field, 0 of 4 each.
+    public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
+        let field = Set(words(before))
+        guard !field.isEmpty else { return false }
+        let output = words(written)
+        let spoken = tokens(transcript)
+        let said = spoken.map(\.word)
+        var taken = Set<Int>()
+        for phrase in retractions {
+            var index = 0
+            while let at = said[index...].firstRange(of: phrase)?.lowerBound {
+                index = at + phrase.count
+                let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
+                let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
+                let after = Array(said[index...])
+                if span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                taken.formUnion(clauseStart..<index)
+            }
+        }
+        // Most of what was said is gone (the field made a reply look like a
+        // continuation), or a new sentence lost its first word because the
+        // field's finished sentence ends with it ("Deploy to staging." then
+        // "Staging needs a new key").
+        let restart = restartFragment(before: before, transcript: transcript)
+        let opening = said.firstIndex { !fillers.contains($0) } ?? 0
+        let kept = said.indices.filter {
+            !taken.contains($0) && !fillers.contains(said[$0]) && !($0 >= opening && $0 < opening + restart.count)
+        }
+        if kept.count >= 6, kept.filter({ output.contains(said[$0]) }).count * 2 < kept.count { return true }
+        // A finished sentence, or a line of its own, ends the field.
+        let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
+        if opening < said.count, ".!?".contains(trimmed.last ?? " ") || ending.last == "\n",
+           words(trimmed).last == said[opening], output.first != said[opening] { return true }
+        for token in spoken.dropFirst() where token.capitalized && !token.startsSentence && token.word != "i"
+            && field.contains(token.word) && !restart.contains(token.word) && !output.contains(token.word) {
+            return true
+        }
+        return false
+    }
+
+    private static let retractions = [["scratch", "that"], ["strike", "that"], ["on", "second", "thought"],
+                                      ["no", "wait"], ["wait", "no"]]
+
+    private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
+
+    /// The same words as `words`, each marked when it opens a clause (after
+    /// a comma, a sentence end or a line break), when it opens a sentence,
+    /// and when it is capitalized.
+    private static func tokens(_ text: String) -> [Token] {
+        var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
+        func flush() {
+            if !current.isEmpty {
+                out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
+                clause = false
+                sentence = false
+            }
+            current = ""
+        }
+        for c in text {
+            if c.isLetter || c.isNumber {
+                if current.isEmpty { capital = c.isUppercase }
+                current.append(c)
+            } else {
+                flush()
+                if ",.;:!?—\n".contains(c) { clause = true }
+                if ".!?\n".contains(c) { sentence = true }
+            }
+        }
+        flush()
+        return out
+    }
+
+    private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {
+        guard needle.count <= haystack.count else { return false }
+        return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
+    }
+
+    /// The field's unfinished sentence when the transcript opens with it again, else none.
+    private static func restartFragment(before: String, transcript: String) -> [String] {
+        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        guard let last = field.last, last.isLetter || last.isNumber else { return [] }
+        let fragment = words(String(field[(field.lastIndex { ".!?…\n:;".contains($0) }.map(field.index(after:)) ?? field.startIndex)...]))
+        let said = Array(words(transcript).drop { fillers.contains($0) })
+        return said.starts(with: fragment) ? fragment : []
+    }
+
     /// A restart: the field stops mid-sentence ("Can you send me") and the
     /// transcript opens with that unfinished sentence again, so its words
     /// are in the field already. A written text that starts with them, or

@@ -36,6 +36,31 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "Buy milk chocolate too."), "Buy milk chocolate too.")
     }
 
+    /// The field's text changed what was said: words taken back are still
+    /// written, a spoken name the field holds is gone, most of the dictation
+    /// is gone, or a new sentence lost the word the field ends with. A right
+    /// answer, or one with no field, isn't asked for again.
+    func testAnAnswerTheFieldChangedIsAskedForAgain() {
+        let linter = "Then run the linter on the whole repo, scratch that, only on the changed files."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Then run the linter on the whole repo, only on the changed files.",
+                                                             before: "Start with the API tests.", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Then run the linter only on the changed files.",
+                                                              before: "Start with the API tests.", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Then run the linter on the whole repo, only on the changed files.",
+                                                              before: "", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Priya and Arun.", before: "Draft ready.",
+                                                              transcript: "Send it to Priya, scratch that, send it to Priya and Arun."))
+        let notice = "The notice period, Devika, it should be thirty days not sixty."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("the notice period should be 30 days, not 60.",
+                                                             before: "Thanks. Devika, one thing I'd change is", transcript: notice))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("the notice period, Devika, should be 30 days, not 60.",
+                                                              before: "Thanks. Devika, one thing I'd change is", transcript: notice))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed before that.", before: "Deploy to staging.",
+                                                             transcript: "Staging needs a new API key before that."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Wait for me, I've got the keys.", before: "On my way.",
+                                                             transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
+    }
+
     /// The writer repeated the line's marker or greeting that the field
     /// already holds; the field would show it twice.
     func testDropsTextTheFieldAlreadyEndsWith() {

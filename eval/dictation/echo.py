@@ -19,7 +19,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from writer import call
+from writer import written
 
 HERE = Path(__file__).parent
 MARKER = re.compile(r"^(\[?\d+\]|\d+[.)]|[-•*]|\d{1,2}:\d{2})\s")
@@ -45,8 +45,7 @@ def echoed(case: dict, written: str) -> bool:
 def run(case: dict, model: str, promptdump: str) -> dict:
     request = {"app": case["app"], "window": case["window"], "before": case["before"],
                "screenText": ["\n".join([case["window"]] + case["lines"])], "transcript": case["transcript"]}
-    prompt = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True).stdout.decode()
-    raw, seconds, usage = call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
+    raw, seconds, usage = written(promptdump, request, model)
     post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
     written = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
     return {"id": case["id"], "raw": raw, "written": written, "echo_raw": echoed(case, raw),

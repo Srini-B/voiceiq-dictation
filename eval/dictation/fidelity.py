@@ -28,10 +28,9 @@ import concurrent.futures
 import json
 import re
 import subprocess
-import time
 from pathlib import Path
 
-from writer import call
+from writer import written
 
 HERE = Path(__file__).parent
 FILLERS = {"um", "uh", "uhm", "erm", "hmm", "like", "so", "you", "know", "okay", "yeah", "basically", "actually"}
@@ -132,22 +131,15 @@ def request(case: dict, spec: dict, terms: list[str]) -> dict:
 
 
 def run(case: dict, round_: int, req: dict, args) -> dict:
-    prompt = subprocess.run([args.promptdump], input=json.dumps(req).encode(), capture_output=True,
-                            check=True).stdout.decode()
-    for attempt in range(6):
-        try:
-            _, seconds, usage = call(prompt, args.model, "none" if args.model.startswith("gpt-6") else None, "gateway")
-            break
-        except RuntimeError as error:  # the gateway's per-minute limit, after writer.call's own retries
-            if not str(error).startswith("429") or attempt == 5:
-                raise
-            time.sleep(20)
+    _, seconds, usage = written(args.promptdump, req, args.model)
     post = {"reply": usage["content"], "before": req.get("before", ""), "after": "", "transcript": case["transcript"]}
     out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
                                     check=True).stdout.decode())
     return {"id": case["id"], "set": case["set"], "round": round_, "inserted": out["inserted"],
             "field": out["field"], "misses": misses(case, out["inserted"], out["field"]), "seconds": round(seconds, 3), "usd": usage["writer_usd"],
-            "prompt_chars": len(prompt)}
+            "asked_again": usage.get("asked_again", False),
+            "prompt_chars": len(subprocess.run([args.promptdump], input=json.dumps(req).encode(), capture_output=True,
+                                               check=True).stdout)}
 
 
 def report(results: list, judged: dict | None = None) -> None:
