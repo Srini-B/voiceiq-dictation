@@ -24,7 +24,7 @@ from probe import op, run, squash, step  # noqa: E402
 
 RAW = "so this is what i said"
 WRITTEN = "So this is what I wrote."
-LONG_RAW = ("we should move the launch to thursday because the build is not ready and the team needs two more days " * 6)[:600].strip()
+LONG_RAW = " ".join(f"word{n}" for n in range(1, 200))[:600].rsplit(" ", 1)[0]
 LONG_WRITTEN = "We should move the launch to Thursday."
 EMOJI_RAW = "see you there waving"
 EMOJI_WRITTEN = "See you there 👋"
