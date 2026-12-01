@@ -1,0 +1,78 @@
+import XCTest
+@testable import VoiceIQCore
+
+@MainActor
+final class DraftPlacesTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var clock = Date(timeIntervalSince1970: 1_800_000_000)
+
+    override func setUp() async throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: "DraftPlacesTests-\(UUID().uuidString)"))
+    }
+
+    private func places() -> DraftPlaces { DraftPlaces(defaults: defaults, now: { [unowned self] in clock }) }
+
+    private func web(_ browser: String = "com.google.Chrome", _ page: String?, _ kind: String = "document") -> DraftPlace? {
+        DraftPlace(bundleID: browser, isBrowser: true, page: page, kind: kind)
+    }
+
+    /// A failure on one site skips only that site's kind of field in that
+    /// browser: not other sites, not another browser, not the same host's
+    /// other kind of field.
+    func testAFailureOnOneSiteLeavesTheRestOfTheBrowser() {
+        let places = places()
+        places.refused(web("mail.google.com/mail/u/0"))
+        XCTAssertTrue(places.skips(web("mail.google.com/mail/u/1")))
+        XCTAssertTrue(places.skips(web("https://MAIL.google.com/mail/u/0#inbox")))
+        XCTAssertFalse(places.skips(web("chatgpt.com")))
+        XCTAssertFalse(places.skips(web("com.apple.Safari", "mail.google.com/mail/u/0")))
+        XCTAssertFalse(places.skips(web("mail.google.com/chat/u/0", "chat")))
+        XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0", "singleLine")))
+    }
+
+    /// A page whose address couldn't be read is no place: nothing is
+    /// learned from it, and a learned site doesn't spread to it.
+    func testAnUnknownPageLearnsNothing() {
+        XCTAssertNil(web(nil))
+        XCTAssertNil(web("/"))
+        let places = places()
+        places.refused(web(nil))
+        places.refused(web("example.com"))
+        XCTAssertFalse(places.skips(web(nil)))
+        XCTAssertEqual(defaults.dictionary(forKey: DraftPlaces.defaultsKey)?.count, 1)
+    }
+
+    /// An app is a place per kind of field, whatever page it shows.
+    func testAnAppIsAPlacePerFieldKind() {
+        let places = places()
+        let editor = DraftPlace(bundleID: "com.microsoft.VSCode", isBrowser: false, page: nil, kind: "code")
+        let search = DraftPlace(bundleID: "com.microsoft.VSCode", isBrowser: false, page: nil, kind: "singleLine")
+        places.refused(search)
+        XCTAssertTrue(places.skips(search))
+        XCTAssertFalse(places.skips(editor))
+    }
+
+    /// One misread is one odd edit; a second in a row skips the place, and
+    /// a swap that lands between them starts the count again.
+    func testTwoMisreadsInARowSkipThePlace() {
+        let places = places()
+        let gmail = web("mail.google.com/mail/u/0")
+        places.misread(gmail)
+        XCTAssertFalse(places.skips(gmail))
+        places.swapped(gmail)
+        places.misread(gmail)
+        XCTAssertFalse(places.skips(gmail))
+        places.misread(gmail)
+        XCTAssertTrue(places.skips(gmail))
+    }
+
+    /// What was learned holds across restarts, and is retried after 30 days.
+    func testALearnedPlaceOutlivesARestartAndIsRetriedLater() {
+        let gmail = web("mail.google.com/mail/u/0")
+        places().refused(gmail)
+        clock += 29 * 24 * 3600
+        XCTAssertTrue(places().skips(gmail))
+        clock += 2 * 24 * 3600
+        XCTAssertFalse(places().skips(gmail))
+    }
+}
