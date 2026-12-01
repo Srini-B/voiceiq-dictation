@@ -203,4 +203,59 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: ask, invited: ["Sara", "Sara Smith", "Lee Park"])?.speakers["s1"])
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: ask, invited: ["Sara Smith", "Sara", "Lee Park"])?.speakers["s1"])
     }
+
+    /// A gallery shows everyone all the time, so names on screen say nothing
+    /// about who talked; the page's own speaking marks do. Each voice gets the
+    /// name marked while only it talked, and a voice never marked gets none.
+    func testSpeakingMarksNameEachVoiceInAGalleryAndNoMarkNamesNobody() {
+        let gallery = ["Maya Patel", "Daniel Okafor", "Lena Fischer"]
+        let call = [TranscriptSegment(speaker: "you", text: "welcome all", chunkIndex: 0, start: 0, end: 5),
+                    TranscriptSegment(speaker: "s1", text: "thanks, the launch moved", chunkIndex: 0, start: 5, end: 25),
+                    TranscriptSegment(speaker: "s2", text: "the budget is fine", chunkIndex: 0, start: 25, end: 45),
+                    TranscriptSegment(speaker: "s1", text: "then we ship friday", chunkIndex: 0, start: 45, end: 60),
+                    // Lena's mic is off on the call; this voice is someone else in her room.
+                    TranscriptSegment(speaker: "s3", text: "sorry, wrong room", chunkIndex: 0, start: 60, end: 70)]
+        let marks = { (time: Double) -> [String] in
+            switch time {
+            case 5..<25, 45..<60: ["Maya Patel"]
+            case 25..<45: ["Daniel Okafor"]
+            default: []
+            }
+        }
+        let samples = stride(from: 0.0, to: 70, by: 1).map { ScreenNameSample(time: $0, names: gallery, speaking: marks($0)) }
+
+        let names = ScreenSpeakerNames.match(samples: samples, transcript: call)
+
+        XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
+        XCTAssertEqual(names?.speakers["s2"]?.name, "Daniel Okafor")
+        XCTAssertNil(names?.speakers["s3"])
+        // Without the marks the same gallery names nobody.
+        let unmarked = ScreenSpeakerNames.match(samples: samples.map { ScreenNameSample(time: $0.time, names: $0.names) }, transcript: call)
+        XCTAssertNil(unmarked?.speakers["s1"])
+        XCTAssertNil(unmarked?.speakers["s2"])
+    }
+
+    /// A Meet-like page: a grid of two tiles, each a name and an equalizer,
+    /// and a participants list naming both. Each name's tile is its whole
+    /// grid cell, not the list row; the grid holding both is no tile.
+    func testTilesAreTheLargestOneNameSubtreeAndSpeakingNeedsRepeatedChanges() {
+        typealias N = SpeakingTiles.Node
+        let nodes = [N(parent: nil, text: "", classes: "root"),
+                     N(parent: 0, text: "", classes: "grid"),
+                     N(parent: 1, text: "", classes: "tile"), N(parent: 2, text: "Maya Patel", classes: "name"), N(parent: 2, text: "", classes: "eq a"),
+                     N(parent: 1, text: "", classes: "tile"), N(parent: 5, text: "Daniel Okafor", classes: "name"), N(parent: 5, text: "", classes: "eq a"),
+                     N(parent: 0, text: "", classes: "list"),
+                     N(parent: 8, text: "Maya Patel", classes: "row"), N(parent: 8, text: "Daniel Okafor", classes: "row")]
+        let tiles = SpeakingTiles.tiles(nodes) { $0.contains(" ") }
+
+        XCTAssertEqual(tiles["Maya Patel"].map(Set.init), [2, 3, 4])
+        XCTAssertEqual(tiles["Daniel Okafor"].map(Set.init), [5, 6, 7])
+
+        // Maya's equalizer changes on every read; Daniel's tile changes once (a hover).
+        let reads = [["Maya Patel": "tile|name|eq a", "Daniel Okafor": "tile|name|eq a"],
+                     ["Maya Patel": "tile|name|eq b", "Daniel Okafor": "tile hover|name|eq a"],
+                     ["Maya Patel": "tile|name|eq a", "Daniel Okafor": "tile hover|name|eq a"],
+                     ["Maya Patel": "tile|name|eq c", "Daniel Okafor": "tile hover|name|eq a"]]
+        XCTAssertEqual(SpeakingTiles.speaking(reads), ["Maya Patel"])
+    }
 }

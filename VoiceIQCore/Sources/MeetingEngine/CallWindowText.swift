@@ -99,6 +99,51 @@ enum CallWindowText {
         return (joined, calls.isEmpty && allowChats ? chats : calls)
     }
 
+    /// The tiles of a joined Google Meet room in the browser, by name, each
+    /// with its elements, for `looks` to read again. Nil when no window shows
+    /// a joined Meet room. Needs the page's tree open (`ScreenNameSampler`).
+    static func meetTiles(pid: pid_t) -> [String: [AXUIElement]]? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard let room = (value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).first(where: isMeetRoom) else { return nil }
+        let deadline = Date().addingTimeInterval(timeBudget)
+        var elements: [AXUIElement] = [], nodes: [SpeakingTiles.Node] = []
+        var stack: [(AXUIElement, Int?, Int)] = [(room, nil, 0)]
+        while let (element, parent, depth) = stack.popLast(), nodes.count < elementBudget, Date() < deadline {
+            let role = value(element, kAXRoleAttribute) as? String ?? ""
+            var text = ""
+            if textRoles.contains(role) {
+                text = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].lazy
+                    .compactMap { value(element, $0) as? String }.first { !$0.isEmpty } ?? ""
+            }
+            elements.append(element)
+            nodes.append(SpeakingTiles.Node(parent: parent, text: text.count <= 80 ? text : "", classes: classes(element)))
+            let index = nodes.count - 1
+            guard depth < maxDepth, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+            stack += children.reversed().map { ($0, index, depth + 1) }
+        }
+        let tiles = SpeakingTiles.tiles(nodes) { text in
+            guard !ScreenSpeakerNames.isUIText(text) else { return false }
+            return !ScreenSpeakerNames.candidates(in: [text]).isEmpty || !ScreenSpeakerNames.singleNames(in: [text]).isEmpty
+        }
+        return tiles.mapValues { $0.map { elements[$0] } }
+    }
+
+    /// Each tile's look now: its elements' classes, in order.
+    static func looks(_ tiles: [String: [AXUIElement]]) -> [String: String] {
+        tiles.mapValues { $0.map(classes).joined(separator: "|") }
+    }
+
+    private static func classes(_ element: AXUIElement) -> String {
+        (value(element, "AXDOMClassList") as? [String])?.joined(separator: " ") ?? ""
+    }
+
+    private static func isMeetRoom(_ window: AXUIElement) -> Bool {
+        guard let address = value(window, kAXDocumentAttribute) as? String else { return false }
+        return address.lowercased().contains("meet.google.com/") && CallApps.isCallRoom(addresses: [address])
+    }
+
     private static func frame(_ window: AXUIElement) -> CGRect? {
         var origin = CGPoint.zero, size = CGSize.zero
         guard let position = value(window, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),

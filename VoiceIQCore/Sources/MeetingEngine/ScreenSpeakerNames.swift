@@ -13,8 +13,12 @@ public struct ScreenNameSample: Codable, Equatable, Sendable {
     /// People in the call, the owner included, from the call app's
     /// participants button ("People (3)").
     public var count: Int?
-    public init(time: Double, names: [String], me: [String]? = nil, single: [String]? = nil, count: Int? = nil) {
-        self.time = time; self.names = names; self.me = me; self.single = single; self.count = count
+    /// Names the call page itself marked as speaking at `time` (`SpeakingTiles`);
+    /// nil when the page was not read for it.
+    public var speaking: [String]?
+    public init(time: Double, names: [String], me: [String]? = nil, single: [String]? = nil, count: Int? = nil,
+                speaking: [String]? = nil) {
+        self.time = time; self.names = names; self.me = me; self.single = single; self.count = count; self.speaking = speaking
     }
 }
 
@@ -176,12 +180,23 @@ public enum ScreenSpeakerNames {
         var total: [String: Int] = [:]
         for sample in samples { for name in sample.names { total[name, default: 0] += 1 } }
 
+        // Where the page marked who was speaking, a voice is paired with the
+        // names marked while only it talked, not with every name on screen:
+        // a gallery shows everyone all the time. The marks follow the voice
+        // with almost no delay, so they take no `lag`.
+        let marked = samples.filter { $0.speaking != nil }
+        let evidence = marked.isEmpty ? samples : marked
+        let lag = marked.isEmpty ? Self.lag : 0
+        let evidenceNames = { (sample: ScreenNameSample) in sample.speaking.map { $0.filter { !isUIText($0) } } ?? sample.names }
+        var shown: [String: Int] = [:]
+        for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }
+
         var alone: [String: Int] = [:]
         var together: [String: [String: Int]] = [:]
-        for sample in samples {
-            guard let speaker = onlySpeaker(at: sample.time, in: transcript), speaker != MeetingSpeaker.you else { continue }
+        for sample in evidence {
+            guard let speaker = onlySpeaker(at: sample.time, in: transcript, lag: lag), speaker != MeetingSpeaker.you else { continue }
             alone[speaker, default: 0] += 1
-            for name in sample.names { together[speaker, default: [:]][name, default: 0] += 1 }
+            for name in Set(evidenceNames(sample)) { together[speaker, default: [:]][name, default: 0] += 1 }
         }
 
         struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double }
@@ -190,7 +205,7 @@ public enum ScreenSpeakerNames {
             let of = alone[speaker] ?? 0
             for (name, seen) in names {
                 let share = Double(seen) / Double(of)
-                let lift = share / (Double(total[name] ?? 0) / Double(samples.count))
+                let lift = share / (Double(shown[name] ?? 0) / Double(evidence.count))
                 guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
                 candidates.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen)))
             }
@@ -199,9 +214,9 @@ public enum ScreenSpeakerNames {
         // The owner's name only from the owner marker: active-speaker views never
         // show the owner their own tile, so a name on screen while they talk is
         // someone else's.
-        var marked: [String: Int] = [:]
-        for sample in samples { for name in Set(sample.me ?? []) { marked[name, default: 0] += 1 } }
-        if let (name, count) = marked.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
+        var mine: [String: Int] = [:]
+        for sample in samples { for name in Set(sample.me ?? []) { mine[name, default: 0] += 1 } }
+        if let (name, count) = mine.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
            count >= minimumSeen, transcript.contains(where: { $0.speaker == MeetingSpeaker.you }) {
             speakers[MeetingSpeaker.you] = .init(name: name, seen: count, of: samples.count)
             used.insert(name)
@@ -217,7 +232,7 @@ public enum ScreenSpeakerNames {
         // theirs.
         let far = Set(transcript.map(\.speaker)).subtracting([MeetingSpeaker.you])
         let remote = expectedRemote(samples: samples)
-        let owners = Set(marked.keys)
+        let owners = Set(mine.keys)
         let others = total.filter { $0.value * 2 >= samples.count && !owners.contains($0.key) }.map(\.key)
         // A dropped cut tag may have been a second person ("Dan" beside "Dana
         // Smith"), and a kept partial one is; unless the participant count
@@ -404,7 +419,7 @@ public enum ScreenSpeakerNames {
         return (out, cut, partial)
     }
 
-    private static func onlySpeaker(at time: Double, in transcript: [TranscriptSegment]) -> String? {
+    private static func onlySpeaker(at time: Double, in transcript: [TranscriptSegment], lag: Double = lag) -> String? {
         var found: String?
         for segment in transcript {
             guard let start = segment.start, let end = segment.end,
@@ -430,7 +445,8 @@ public enum ScreenSpeakerNames {
     /// OCR reads one tag several ways ("Halil Coban", "Hall Coban", "Halll Coban").
     /// Each spelling folds into the most frequent close spelling, so votes are not split.
     static func folded(_ samples: [ScreenNameSample]) -> [ScreenNameSample] {
-        let samples = samples.map { ScreenNameSample(time: $0.time, names: $0.names.map(withoutStatus), me: $0.me, single: $0.single, count: $0.count) }
+        let samples = samples.map { ScreenNameSample(time: $0.time, names: $0.names.map(withoutStatus), me: $0.me, single: $0.single,
+                                                     count: $0.count, speaking: $0.speaking) }
         var counts: [String: Int] = [:]
         for sample in samples { for name in Set(sample.names) { counts[name, default: 0] += 1 } }
         var heads: [String] = [], canonical: [String: String] = [:]
@@ -442,7 +458,8 @@ public enum ScreenSpeakerNames {
         return samples.map { sample in
             var names: [String] = []
             for name in sample.names { let head = canonical[name] ?? name; if !names.contains(head) { names.append(head) } }
-            return ScreenNameSample(time: sample.time, names: names, me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single, count: sample.count)
+            return ScreenNameSample(time: sample.time, names: names, me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single,
+                                    count: sample.count, speaking: sample.speaking)
         }
     }
 
