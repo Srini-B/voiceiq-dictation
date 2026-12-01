@@ -266,6 +266,10 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(fit("#", "daily"), "daily")
         XCTAssertEqual(fit("(#", "daily"), "daily")
         XCTAssertEqual(fit("I use ", "C#", after: "daily"), "C# ")
+        XCTAssertEqual(fit("tag \"#", "daily"), "daily")
+        XCTAssertEqual(fit("He said \"C#\"", "daily"), " daily")
+        XCTAssertEqual(fit("He said \"#\"", "daily"), " daily")
+        XCTAssertEqual(fit("issue ", "#", after: "42"), "#")
     }
 
     /// In a document, a line break the written text asks for goes in at the
