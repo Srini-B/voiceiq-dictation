@@ -16,8 +16,12 @@ import Foundation
 ///   last push shows the stray draft right after the cursor. A move past it
 ///   and Deletes take it out. A draft kept with `unmarkText` there leaves
 ///   the cursor before it.
-/// - Only the last push of a move is true (Safari's first is stale); a move
-///   past the end of the text is ignored silently; one Delete removes what
+/// - A push may only echo the keyboard's own copy: Safari's first push after
+///   a move, and after 100 Deletes in a rewritten page field an empty one,
+///   with the page's true state 100 ms later. So no verdict rests on quiet
+///   time: only a push that shows the nudge's -1 (the cursor one back), or
+///   one showing a state the copy cannot, is an answer. A move past the end
+///   of the text is ignored silently; one Delete removes what
 ///   the host chooses (Safari: one scalar of a Tamil cluster); hosts report
 ///   100 to 300 characters around the cursor; an upper-casing field shows
 ///   the draft upper-cased.
@@ -90,17 +94,12 @@ struct DraftCheck {
     struct Timing: Equatable {
         /// How long after the write a refused insert's push may come.
         var refusal: TimeInterval = 0.05
-        /// Between the nudge's -1 and +1.
-        var nudgeGap: TimeInterval = 0
-        /// How long to wait for the first push after a move.
-        var firstPush: TimeInterval = 0.3
-        /// How long no push must come after the last one: Safari's second
-        /// push comes 10 to 25 ms after its first.
-        var quiet: TimeInterval = 0.05
+        /// How long to wait for a report that shows each of the nudge's
+        /// moves: the -1 before the +1 is sent, the +1 before the check
+        /// ends without one.
+        var move: TimeInterval = 0.3
     }
 
-    /// Pushes after one move before the latest is read without waiting.
-    static let mostPushes = 8
     /// The most Deletes in one turn.
     static let deleteBatch = 100
     /// A report this long may be a window cut from a longer text.
@@ -118,10 +117,14 @@ struct DraftCheck {
     private enum Phase {
         case refusal
         case clearing, unmarking, inserting
-        /// The nudge's -1 is written or about to be.
+        /// The nudge's -1 is about to be written.
         case minus(Purpose)
-        /// Its +1, or another move, whose pushes are counted.
-        case settling(Purpose)
+        /// The -1 is written: waiting for a report that shows it.
+        case back(Purpose)
+        /// The +1 is written: waiting for a report with the cursor back.
+        case forth(Purpose)
+        /// A move past a draft, then its own nudge.
+        case moving(Purpose)
         case deleting(Int)
         case done
     }
@@ -137,9 +140,17 @@ struct DraftCheck {
     }
 
     private var phase = Phase.refusal
-    private var pushes = 0
-    private var last: Reading?
     private var writing = false
+    /// What the proxy read just before the nudge's -1: the keyboard's own
+    /// copy, which a host may push back unchanged (Safari's stale push after
+    /// a move; after many Deletes, the emptied copy). A report it fits says
+    /// nothing about the field.
+    private var copy = Reading(before: "", after: "")
+    /// The state a report that showed the -1 implies, the cursor put back.
+    private var sawBack: Reading?
+    /// A report with the cursor in place that shows a state the copy does
+    /// not: news from the host, whenever it came.
+    private var news: Reading?
 
     init(before: String, after: String, typed: String, draft: String, ending: Ending, timing: Timing = Timing()) {
         self.before = before
@@ -163,19 +174,43 @@ struct DraftCheck {
         switch phase {
         case .refusal:
             return refused(reading) ? recover() : .listen
-        case .settling(let purpose):
-            pushes += 1
-            last = reading
-            // The -1's late push, the cursor one step back: not the answer
-            // yet; the +1's push is still to come.
-            if oneBack(reading, for: purpose) {
-                return pushes >= Self.mostPushes ? finish(.stopped("the cursor did not come back")) : .wait(timing.firstPush)
-            }
-            // A host that keeps pushing: its latest state is as true as any.
-            return pushes >= Self.mostPushes ? settled(reading, for: purpose) : .wait(timing.quiet)
+        case .back(let purpose), .forth(let purpose):
+            return heard(reading, for: purpose)
         default:
             return .listen
         }
+    }
+
+    /// A report during the nudge. Quiet time is never evidence: the answer
+    /// is a report that shows the -1, or one that shows what the keyboard's
+    /// copy cannot. Reports the copy explains are passed over.
+    private mutating func heard(_ reading: Reading, for purpose: Purpose) -> Step {
+        if let restored = putBack(reading, for: purpose) {
+            // After the +1 the cursor one back is no answer: the host may
+            // be echoing the copy as it was before the +1.
+            guard case .back = phase else { return .listen }
+            sawBack = restored
+            phase = .forth(purpose)
+            return write(.move(1))
+        }
+        let states = matching(reading, for: purpose)
+        let afterPlus: Bool
+        if case .forth = phase { afterPlus = true } else { afterPlus = false }
+        // After the +1, a report with the cursor back in the state the -1
+        // showed is fresh by order.
+        if afterPlus, let back = sawBack, !states.isDisjoint(with: matching(back, for: purpose)) {
+            return settled(reading, for: purpose)
+        }
+        let empty = reading.before.isEmpty && reading.after.isEmpty
+        let late = states.isEmpty && earlier(for: purpose).contains { fits(reading, $0.before, $0.after) }
+        if (reading.before == copy.before && reading.after == copy.after) || (states.isEmpty && empty) || late {
+            return .listen
+        }
+        guard !states.isEmpty else { return finish(.stopped("the field holds something else")) }
+        guard !states.isSubset(of: matching(copy, for: purpose)) else { return .listen }
+        if afterPlus { return settled(reading, for: purpose) }
+        news = reading
+        return .listen
     }
 
     /// The last wait ended; `reading` is what the proxy reads now.
@@ -184,19 +219,22 @@ struct DraftCheck {
         switch phase {
         case .refusal:
             return refused(reading) ? recover() : nudge(.swap)
-        case .minus(let purpose):
-            phase = .settling(purpose)
+        case .back(let purpose):
+            // No report showed the -1: the +1 is owed all the same.
+            phase = .forth(purpose)
             return write(.move(1))
-        case .settling(let purpose):
-            guard pushes > 0, let last else { return finish(.unconfirmed) }
-            return settled(last, for: purpose)
+        case .forth(let purpose):
+            if let sawBack { return settled(sawBack, for: purpose) }
+            if let news { return settled(news, for: purpose) }
+            return finish(.unconfirmed)
         default:
             return .listen
         }
     }
 
-    /// The last `.write` was made.
-    mutating func wrote() -> Step {
+    /// The last `.write` was made; `prior` is what the proxy read just
+    /// before it.
+    mutating func wrote(prior: Reading) -> Step {
         writing = false
         switch phase {
         case .clearing:
@@ -207,18 +245,27 @@ struct DraftCheck {
             return write(.insert(typed))
         case .inserting:
             return nudge(.recovered)
-        case .minus:
-            return .wait(timing.nudgeGap)
-        case .settling:
-            pushes = 0
-            last = nil
-            return .wait(timing.firstPush)
+        case .minus(let purpose):
+            phase = .back(purpose)
+            copy = prior
+            sawBack = nil
+            news = nil
+            return .wait(timing.move)
+        case .back, .forth:
+            return .wait(timing.move)
+        case .moving(let purpose):
+            return nudge(purpose)
         case .deleting(let count):
+            deleted = true
             return nudge(.deleted(count: count, from: strayLeft))
         case .refusal, .done:
             return .listen
         }
     }
+
+    /// Whether any Delete went to the field: a check that ends without
+    /// `repaired` after one may have left part of the stray draft.
+    private(set) var deleted = false
 
     // MARK: - Steps
 
@@ -242,6 +289,11 @@ struct DraftCheck {
         return write(.move(-1))
     }
 
+    private mutating func move(_ offset: Int, then purpose: Purpose) -> Step {
+        phase = .moving(purpose)
+        return write(.move(offset))
+    }
+
     /// Scalars of the stray draft still in the field.
     private var strayLeft = 0
 
@@ -256,11 +308,9 @@ struct DraftCheck {
                 return finish(.clean)
             case (false, true, false):
                 strayLeft = draft.unicodeScalars.count
-                phase = .settling(.movedPastStray)
-                return write(.move(draft.count))
+                return move(draft.count, then: .movedPastStray)
             case (false, false, true):
-                phase = .settling(.movedPastKept)
-                return write(.move(typed.count))
+                return move(typed.count, then: .movedPastKept)
             default:
                 return finish(.stopped("the field holds something else"))
             }
@@ -321,18 +371,42 @@ struct DraftCheck {
         }
     }
 
-    /// Whether `reading` is one of those states with the cursor one cluster
-    /// or one scalar back: what the nudge's -1 leaves.
-    private func oneBack(_ reading: Reading, for purpose: Purpose) -> Bool {
-        guard let character = reading.after.first, let scalar = reading.after.unicodeScalars.first else { return false }
+    /// The states the field held before the write this nudge checks, which
+    /// a late report of that write may still show: the place a move started
+    /// from, or a batch of Deletes not all applied yet.
+    private func earlier(for purpose: Purpose) -> [(before: String, after: String)] {
+        switch purpose {
+        case .swap, .recovered:
+            return []
+        case .movedPastStray:
+            return [(before + typed, draft + after)]
+        case .movedPastKept:
+            return [(before, typed + after)]
+        case .deleted(let count, let from):
+            return (max(0, from - count + 1)...max(0, from)).map { (before + typed + Self.prefix(draft, scalars: $0), after) }
+        }
+    }
+
+    /// The indices of the states in `states(for:)` that `reading` fits.
+    private func matching(_ reading: Reading, for purpose: Purpose) -> Set<Int> {
+        let states = states(for: purpose)
+        return Set(states.indices.filter { fits(reading, states[$0].before, states[$0].after) })
+    }
+
+    /// When `reading` is one of those states with the cursor one cluster or
+    /// one scalar back, what the nudge's -1 leaves: that state with the
+    /// cursor put back. Nil for a reading that already fits a state as it is.
+    private func putBack(_ reading: Reading, for purpose: Purpose) -> Reading? {
+        guard matching(reading, for: purpose).isEmpty,
+              let character = reading.after.first, let scalar = reading.after.unicodeScalars.first else { return nil }
         var rest = String.UnicodeScalarView()
         rest.append(contentsOf: reading.after.unicodeScalars.dropFirst())
         let steps = [(String(character), String(reading.after.dropFirst())), (String(scalar), String(rest))]
-        return states(for: purpose).contains { state in
-            steps.contains { step, after in
-                Self.endsLike(reading.before + step, state.before) && Self.startsLike(after, state.after)
-            }
+        for (step, after) in steps {
+            let restored = Reading(before: reading.before + step, after: after, marked: reading.marked)
+            if !matching(restored, for: purpose).isEmpty { return restored }
         }
+        return nil
     }
 
     private func fits(_ reading: Reading, _ expectedBefore: String, _ expectedAfter: String) -> Bool {

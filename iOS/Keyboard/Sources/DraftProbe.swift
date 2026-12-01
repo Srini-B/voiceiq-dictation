@@ -28,8 +28,8 @@ import VoiceIQBridge
 ///   draft code then types and swaps it.
 /// - `idle`: the app's dictations are over (no draft, nothing writing).
 /// - `pReset` forgets the dictation names. `dismiss`: the keyboard's dismiss
-///   key. `checkTiming n`: the check's gap between the nudge's -1 and +1, in
-///   ms (`DraftCheck.Timing`). `forgetPlaces`: empties `SharedStore.draftPlaces`.
+///   key. `checkTiming n`: how long the check's nudge waits for a report of
+///   each move, in ms (`DraftCheck.Timing.move`). `forgetPlaces`: empties `SharedStore.draftPlaces`.
 ///
 /// Every `textWillChange`, `textDidChange`, `selectionWillChange` and
 /// `selectionDidChange` is logged with the readings inside it.
@@ -197,8 +197,9 @@ final class DraftProbe {
             // Dictation names live until the next run, across commands.
             ids = [:]
         case "checkTiming":
-            // The nudge's gap between -1 and +1, in ms (`DraftCheck.Timing`).
-            DraftChecker.timing.nudgeGap = Double(op.n ?? 0) / 1000
+            // How long the nudge waits for a report of each move, in ms
+            // (`DraftCheck.Timing.move`).
+            DraftChecker.timing.move = Double(op.n ?? 300) / 1000
         case "forgetPlaces":
             SharedStore.shared.draftPlaces = DraftPlaces()
         case "sample":

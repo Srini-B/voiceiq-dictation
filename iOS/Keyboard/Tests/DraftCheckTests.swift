@@ -62,6 +62,7 @@ final class DraftCheckTests: XCTestCase {
                 if writes == at { meanwhile?(field) }
                 writes += 1
                 field.now = now
+                let prior = field.reading
                 switch write {
                 case .clearMarked: field.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
                 case .unmark: field.unmarkText()
@@ -71,7 +72,7 @@ final class DraftCheckTests: XCTestCase {
                 }
                 field.endTurn()
                 now += 0.001
-                step = check.wrote()
+                step = check.wrote(prior: prior)
             case .wait(let seconds):
                 deadline = now + seconds
                 step = next(&check, field, &now, deadline) ?? step
@@ -185,6 +186,44 @@ final class DraftCheckTests: XCTestCase {
         field.reportDelay = { move in move == -1 ? 0.02 : move == 1 ? 0.12 : 0.005 }
         XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .repaired)
         XCTAssertEqual(field.string, "Hi XYZ")
+    }
+
+    /// Run A in the Simulator: after the nudge the host pushed back only the
+    /// keyboard's own copy, which shows no stray draft, and its true report
+    /// came late. Quiet after the echo is no answer: the check waits for
+    /// the report that shows the move, and the draft comes out.
+    func testAnEchoOfTheCopyIsNotTakenForClean() throws {
+        let field = rewrittenField("Hi")
+        field.reportsStaleFirst = false
+        field.echoesCopy = 0.014
+        field.reportDelay = { move in move == nil ? 0.005 : 0.2 }
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .repaired)
+        XCTAssertEqual(field.string, "Hi XYZ")
+    }
+
+    /// The same host when the true report never comes: never `clean`.
+    func testNoReportOfTheMoveIsNeverClean() throws {
+        let field = rewrittenField("Hi")
+        field.reportsStaleFirst = false
+        field.echoesCopy = 0.014
+        field.reportDelay = { move in move == nil ? 0.005 : .infinity }
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .unconfirmed)
+    }
+
+    /// Run B: a 599-character stray draft in a page field that reports 100
+    /// characters each side. After 100 Deletes the keyboard's copy is empty
+    /// and the host first pushes that back; its true state comes 100 ms
+    /// later. The check waits for it and takes the whole draft out.
+    func testAnEmptiedCopyAfterDeletesIsNotTheAnswer() throws {
+        let field = rewrittenField("Start.")
+        field.reportsStaleFirst = false
+        field.window = 100
+        field.copyKeepsWindow = true
+        field.echoesCopy = 0.014
+        field.reportDelay = { move in move == nil ? 0.005 : 0.1 }
+        let heard = (1...120).map { "word\($0)" }.joined(separator: " ").prefix(599)
+        XCTAssertEqual(try dictate(String(heard), written: "Words.", into: field), .repaired)
+        XCTAssertEqual(field.string, "Start. Words.")
     }
 
     // MARK: - A field that refuses the insert

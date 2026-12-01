@@ -16,6 +16,8 @@ final class DraftChecker {
     let startedAt = Date()
     private var timer: Timer?
     private var finished = false
+    /// Whether a Delete went to the field during the check.
+    var deleted: Bool { check.deleted }
     /// The keyboard went or left the field before the check ended.
     private(set) var abandoned = false
     private let onDone: (DraftCheck.Outcome) -> Void
@@ -57,9 +59,9 @@ final class DraftChecker {
             // Alone in a turn: the next one.
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.finished else { return }
-                guard let proxy = self.proxy else { return self.finish(.stopped("the field is gone")) }
+                guard let proxy = self.proxy, let prior = self.reading() else { return self.finish(.stopped("the field is gone")) }
                 self.perform(write, on: proxy)
-                self.act(self.check.wrote())
+                self.act(self.check.wrote(prior: prior))
             }
         case .wait(let seconds):
             timer?.invalidate()

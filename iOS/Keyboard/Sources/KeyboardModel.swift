@@ -33,6 +33,8 @@ final class KeyboardModel: ObservableObject {
     /// never come, or reach Paste last only to be replaced by the next
     /// dictation's.
     static let keptForHistory = "Kept as heard. It's in History"
+    /// A repair began taking a stray draft out and could not finish.
+    static let partLeftNotice = "Part of what you said may still be in the field"
 
     weak var controller: KeyboardViewController?
     /// Makes the keyboard's edits, so the edit panel can undo a dictation.
@@ -724,6 +726,7 @@ final class KeyboardModel: ObservableObject {
         let trace = checker?.trace.joined(separator: ", ") ?? ""
         let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
         let left = checker?.abandoned == true || documentID != held.documentID
+        let deleted = checker?.deleted == true
         checker = nil
         // A check that stopped records nothing: the user changed the field, not the field itself.
         switch outcome {
@@ -733,7 +736,9 @@ final class KeyboardModel: ObservableObject {
             failedSessions.insert(held.documentID)
             if let place { store.draftPlaces.noteFailure(place, session: held.documentID) }
         case .unconfirmed, .stopped:
-            break
+            // Deletes went in only after the stray draft was seen: no more
+            // drafts in this session, though the place learns nothing.
+            if deleted { failedSessions.insert(held.documentID) }
         }
         switch outcome {
         case .clean, .repaired, .refusedAndRecovered, .unconfirmed:
@@ -750,6 +755,9 @@ final class KeyboardModel: ObservableObject {
             flash(Self.refusedNotice, for: 4, isProblem: false)
         case .stopped:
             break
+        }
+        if deleted && outcome != .repaired {
+            flash(Self.partLeftNotice, for: 4, isProblem: true)
         }
         KeyboardLog.note("[\(instanceTag)] draft check: \(outcome) in \(took) ms (\(trace))")
         #if DEBUG && targetEnvironment(simulator)
