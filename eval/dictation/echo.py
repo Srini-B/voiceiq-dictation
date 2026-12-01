@@ -47,9 +47,9 @@ def run(case: dict, model: str, promptdump: str) -> dict:
                "screenText": ["\n".join([case["window"]] + case["lines"])], "transcript": case["transcript"]}
     raw, seconds, usage = written(promptdump, request, model)
     post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
-    written = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
-    return {"id": case["id"], "raw": raw, "written": written, "echo_raw": echoed(case, raw),
-            "echo": echoed(case, written), "usd": usage["writer_usd"]}
+    final = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
+    return {"id": case["id"], "raw": raw, "written": final, "echo_raw": echoed(case, raw),
+            "echo": echoed(case, final), "usd": usage["writer_usd"]}
 
 
 def main() -> None:

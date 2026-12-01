@@ -168,6 +168,15 @@ def main() -> None:
         round_, case, prompt = job
         s = stt[case["id"]]
         text, seconds, usage = call(prompt, args.model, args.effort, args.via)
+        if case.get("before") and args.via == "gateway":  # the app asks again without the field (see written)
+            again = {"again": usage["content"], "before": case["before"], "transcript": s["transcript"]}
+            if subprocess.run([args.promptdump], input=json.dumps(again).encode(), capture_output=True,
+                              check=True).stdout.decode() == "1":
+                fieldless = prompt_for({k: v for k, v in case.items() if k != "before"}, spec, s["transcript"],
+                                       args.promptdump)
+                text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                seconds += seconds2
+                text, usage = text2, dict(usage2, writer_usd=usage["writer_usd"] + usage2["writer_usd"])
         text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
