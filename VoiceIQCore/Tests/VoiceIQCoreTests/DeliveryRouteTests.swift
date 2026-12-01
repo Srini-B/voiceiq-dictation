@@ -344,15 +344,6 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(written.forgettingDraft().replacesDraft, draft.id)
     }
 
-    /// Drafts go into the measured apps always, and into the trial apps only
-    /// while the Advanced switch is on; never into a browser.
-    func testDraftsGoOnlyIntoMeasuredAppsAndTrialAppsWhenTried() {
-        XCTAssertTrue(Delivery.takesDrafts("com.apple.reminders", trying: false))
-        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilenotes", trying: false))
-        XCTAssertTrue(Delivery.takesDrafts("com.apple.mobilenotes", trying: true))
-        XCTAssertFalse(Delivery.takesDrafts("com.apple.mobilesafari", trying: true))
-    }
-
     /// A keyboard types a draft only while it is fresh, so it never types
     /// one after the app stopped waiting and sent the written text alone.
     func testADraftIsTypedOnlyWithinItsWindowWhichEndsBeforeTheAppStopsWaiting() {

@@ -36,9 +36,6 @@ import VoiceIQBridge
 @MainActor
 final class DraftProbe {
     static let shared = DraftProbe()
-    /// Drafts go into every host while the probe runs a dictation, whatever
-    /// `Delivery.draftHosts` says.
-    static var draftsEverywhere = false
 
     private weak var controller: UIInputViewController?
     private var key: ((String) -> Void)?
@@ -273,7 +270,6 @@ final class DraftProbe {
     }
 
     private func publishDraft(_ name: String, raw: String, proxy: UITextDocumentProxy) {
-        Self.draftsEverywhere = true
         keepAppAlive()
         let field = FieldIdentity(hostBundleID: nil, documentID: proxy.documentIdentifier)
         destination = field

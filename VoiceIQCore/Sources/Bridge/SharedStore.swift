@@ -41,7 +41,7 @@ public final class SharedStore: @unchecked Sendable {
         static let insertedDeliveryID = "bridge.insertedDeliveryID"
         static let typedDraftID = "bridge.typedDraftID"
         static let keptDrafts = "bridge.keptDrafts"
-        static let triesMoreDraftHosts = "bridge.triesMoreDraftHosts"
+        static let declinedDraftID = "bridge.declinedDraftID"
         static let fieldVisits = "bridge.fieldVisits"
         static let keyboardSeenAt = "bridge.keyboardSeenAt"
         static let activityRequest = "bridge.activityRequest"
@@ -107,6 +107,15 @@ public final class SharedStore: @unchecked Sendable {
     public var typedDraftID: UUID? {
         get { defaults.string(forKey: Key.typedDraftID).flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: Key.typedDraftID) }
+    }
+
+    /// The last draft (`SessionSnapshot.draft`) the keyboard in its field
+    /// will not type: no prose field, a selection, a line break, or a place
+    /// where drafts failed (`DraftPlaces`). The app then stops waiting for
+    /// it and sends the written text alone. Writer: keyboard.
+    public var declinedDraftID: UUID? {
+        get { defaults.string(forKey: Key.declinedDraftID).flatMap(UUID.init(uuidString:)) }
+        set { defaults.set(newValue?.uuidString, forKey: Key.declinedDraftID) }
     }
 
     /// Drafts a keyboard left in the field as heard, oldest first, so the
@@ -222,13 +231,6 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     // MARK: - App writes
-
-    /// Settings › Advanced › Try drafts in Notes, Mail and WhatsApp
-    /// (`Delivery.trialDraftHosts`). Off by default. Writer: app.
-    public var triesMoreDraftHosts: Bool {
-        get { defaults.bool(forKey: Key.triesMoreDraftHosts) }
-        set { defaults.set(newValue, forKey: Key.triesMoreDraftHosts) }
-    }
 
     /// The newest command the app has acted on. Writer: app.
     public var handledCommandID: UUID? {

@@ -146,39 +146,12 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// A keyboard types a draft only while it is younger than this. The app
-    /// waits `draftWait` for a keyboard to say it typed one, so a draft is
-    /// never typed after the app gave up on it and sent the written text
-    /// alone.
+    /// waits `draftWait` for a keyboard to say it typed one
+    /// (`SharedStore.typedDraftID`) or will not (`SharedStore.declinedDraftID`),
+    /// so a draft is never typed after the app gave up on it and sent the
+    /// written text alone.
     public static let draftWindow: TimeInterval = 0.45
     public static let draftWait: TimeInterval = 0.6
-
-    /// Apps whose text fields were seen to take a keyboard's draft and its
-    /// swap (`KeyboardDraft`) with earlier text, typed text and back-to-back
-    /// dictations intact. A keyboard types drafts only in these, and the app
-    /// offers one, and waits `draftWait` for it, only for a destination in
-    /// one of them. In any other app the written text goes in alone: one
-    /// that makes marked text plain on its own would show every dictation
-    /// twice, which a Safari page field whose script rewrites its value on
-    /// every change did (iOS 27 Simulator, 2026-11-28;
-    /// `activities/2026-11-28-iphone-draft-hosts.md`). A keyboard can't tell
-    /// one page field from another, so no browser is in this list.
-    public static let draftHosts: Set<String> = [
-        "com.apple.MobileSMS", "com.apple.reminders", "com.apple.MobileAddressBook", "com.apple.mobilecal",
-    ]
-
-    /// Apps that can't run in the Simulator, so their fields were never
-    /// measured: Notes, Mail and WhatsApp. They get drafts only while
-    /// Settings › Advanced › Try drafts in Notes, Mail and WhatsApp is on
-    /// (`SharedStore.triesMoreDraftHosts`), for a run on a device.
-    public static let trialDraftHosts: Set<String> = [
-        "com.apple.mobilenotes", "com.apple.mobilemail", "net.whatsapp.WhatsApp",
-    ]
-
-    /// Whether drafts go into `host`'s fields: `draftHosts`, and
-    /// `trialDraftHosts` while `trying`.
-    public static func takesDrafts(_ host: String, trying: Bool) -> Bool {
-        draftHosts.contains(host) || (trying && trialDraftHosts.contains(host))
-    }
 
     /// Whether a keyboard may still type this draft.
     public func isFreshDraft(now: Date = Date()) -> Bool {

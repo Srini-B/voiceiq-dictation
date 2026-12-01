@@ -211,7 +211,7 @@ final class KeyboardModel: ObservableObject {
         settledSession = session.documentID
         resolveHostIfMissing(now: true)
         let host = self.session?.host
-        guard host == nil || host == left.host else { return false }
+        guard host == nil || left.host.isEmpty || host == left.host else { return false }
         if host != nil { Self.lastDraftPlace = nil }
         proxy.unmarkText()
         lastUnmark = Date()
@@ -593,12 +593,12 @@ final class KeyboardModel: ObservableObject {
 
     /// Types the transcript as an underlined draft while the writing model
     /// rewrites it (`SessionSnapshot.draft`), only in the input session Stop
-    /// was tapped in, in a prose field of an app drafts were tried in
-    /// (`Delivery.takesDrafts`), and says so
+    /// was tapped in, in a prose field, and says so
     /// (`SharedStore.typedDraftID`). A draft still held from an earlier
     /// dictation takes it as its next part (`KeyboardDraft.add`). The written
-    /// text then replaces it (`finishDraft`). Anywhere else, and over a
-    /// selection, the written text comes alone as before.
+    /// text then replaces it (`finishDraft`). Where it types none (not a
+    /// prose field, a selection, a line break) it says so at once
+    /// (`SharedStore.declinedDraftID`), and the written text comes alone.
     private func typeDraftIfNeeded() {
         guard let offered = snapshot.draft, offered.id != store.typedDraftID,
               offered.id != skippedDraftID, offered.isFreshDraft(), appAlive, snapshot.phase.hasDictation,
@@ -607,27 +607,24 @@ final class KeyboardModel: ObservableObject {
               offered.route(in: currentField(), handledID: nil, firstReturn: false) == .type(.sameSession)
         else { return }
         resolveHostIfMissing(now: true)
-        #if DEBUG && targetEnvironment(simulator)
-        // The draft probe (`DraftProbe`) measures drafts in every host.
-        let host = session?.host ?? (DraftProbe.draftsEverywhere ? "unresolved" : nil)
-        let canType = fieldTakesProse && host.map {
-            DraftProbe.draftsEverywhere || Delivery.takesDrafts($0, trying: store.triesMoreDraftHosts)
-        } == true
-        #else
         let host = session?.host
-        let canType = fieldTakesProse && host.map { Delivery.takesDrafts($0, trying: store.triesMoreDraftHosts) } == true
-        #endif
+        let skip: String? = fieldTakesProse ? nil : "not a prose field"
         // Before the draft goes in, as for a delivery typed in.
-        if canType { onWillInsertDictation?() }
-        guard canType, let host, let typed = typeOrAdd(offered, documentID: documentID, into: proxy) else {
+        if skip == nil { onWillInsertDictation?() }
+        guard skip == nil, let typed = typeOrAdd(offered, documentID: documentID, into: proxy) else {
             skippedDraftID = offered.id
-            KeyboardLog.note("[\(instanceTag)] draft not typed: not a prose field, drafts were not tried in this app, text is selected, or the transcript has a line break; the written text comes alone")
+            store.declinedDraftID = offered.id
+            #if DEBUG && targetEnvironment(simulator)
+            DraftProbe.shared.record(["event": "declined", "reason": skip ?? "type",
+                                      "afterOfferMs": Int(Date().timeIntervalSince(offered.createdAt) * 1000)])
+            #endif
+            KeyboardLog.note("[\(instanceTag)] draft declined: \(skip ?? "text is selected, the transcript has a line break, or the field changed"); the written text comes alone")
             return
         }
         let joined = draft != nil
         draft = typed
         noteMarkedTextCall()
-        Self.lastDraftPlace = (host, documentID)
+        Self.lastDraftPlace = (host ?? "", documentID)
         // Undo replays edits before the cursor, which the draft has moved.
         editor?.resetUndo()
         // Only once it is in: the app then sends the written text to replace it.
