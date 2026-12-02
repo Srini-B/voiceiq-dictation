@@ -208,7 +208,7 @@ public enum PromptV1 {
                 if !hidingNothing.contains(key) { seenHere.insert(key) }
                 return true
             }
-            let page = capture.components(separatedBy: .newlines).compactMap { line -> (String, [String])? in
+            let page = lines(of: capture).compactMap { line -> (String, [String])? in
                 guard let clean = sanitizeLine(line, limit: 200) else { return nil }
                 guard index > 0 else { return fresh(clean) ? (clean, [clean]) : nil }
                 let keys = words.spellings(in: clean).filter(fresh)
@@ -287,13 +287,13 @@ public enum PromptV1 {
     /// ("GRN-HOSR-NOV26-signed.pdf" is GRN_Hosur_Nov26_signed.pdf, not the
     /// Nov19 file beside it).
     static func screenPairs(_ lookups: ArraySlice<String>, spoken: String) -> [(heard: String, shown: String)] {
-        let words = SpokenWords(spoken)
-        var found: [(heard: String, shown: String)] = [], shown = Set<String>()
+        var words = SpokenWords(spoken)
+        var found: [(heard: String, shown: String)] = [], shown = Set<String>(), done = Set<String>()
         for capture in lookups {
-            var scan = SpokenWords(spoken)
-            for line in capture.components(separatedBy: .newlines) {
+            for line in lines(of: capture) {
                 guard let clean = sanitizeLine(line, limit: 200) else { continue }
-                for spelling in scan.spellings(in: clean) {
+                // Each spelling is paired once, however often the windows show it.
+                for spelling in words.spellings(in: clean) where done.insert(spelling).inserted {
                     shown.formUnion(spelling.split(separator: " ").map(String.init))
                     found += words.pairs(in: spelling)
                 }
@@ -310,6 +310,13 @@ public enum PromptV1 {
         }
         let place = { (heard: String) in spoken.range(of: heard)?.lowerBound ?? spoken.endIndex }
         return pairs.sorted { place($0.heard) != place($1.heard) ? place($0.heard) < place($1.heard) : $0.heard < $1.heard }
+    }
+
+    /// A capture's lines. Not `components(separatedBy: .newlines)`, which
+    /// goes through NSString on Linux and took most of the time to build a
+    /// prompt of four long windows there.
+    private static func lines(of capture: String) -> [String] {
+        capture.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
     }
 
     static let screenTextLimit = 6_000

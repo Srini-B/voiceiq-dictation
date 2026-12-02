@@ -442,6 +442,13 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertTrue(PromptV1.screenContext([notes, crm], spoken: spoken)?.contains(PromptV1.screenOthersLabel) == true)
     }
 
+    func testAWindowThatRepeatsALineIsPairedAsOnce() {
+        let row = "Quarterly Review Meeting Notes For The Regional Sales Team And The Customer Success Group In The Northern District Area"
+        let spoken = "Send the quarterly notes to the regional team. Ask Kalivani to check them."
+        XCTAssertEqual(PromptV1.screenContext([notes, Array(repeating: row, count: 60).joined(separator: "\n") + "\nKalaivani"], spoken: spoken),
+                       PromptV1.screenContext([notes, row + "\nKalaivani"], spoken: spoken))
+    }
+
     func testAWordThatCouldBeTwoSpellingsOrIsShownAsWrittenGetsNoPair() {
         let tickets = "RF-60417 open\nRF-70417 closed"
         XCTAssertEqual(PromptV1.screenContext([notes, tickets], spoken: "Close RF0417 today."),

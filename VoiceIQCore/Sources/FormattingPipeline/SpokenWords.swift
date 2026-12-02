@@ -29,6 +29,21 @@ struct SpokenWords {
     /// them stands, by the letters and digits of the run.
     private let heard: [Substring]
     private var heardRuns: [String: Range<Int>] = [:]
+    /// Each transcript word's letters and digits, and every run of up to
+    /// eight transcript words in lowercase, for `pairs`.
+    private let heardLetters: [String]
+    private let spokenRuns: Set<String>
+    /// For `heard(name:)`: how each screen name tried so far sounds, and
+    /// how many words it has (a window repeats its names, and `pairs` tries
+    /// a run more than once); and the runs of up to six transcript words
+    /// that could be a name heard by sound (every word tells and is letters
+    /// only), in transcript order, each with its sound and whether every
+    /// word has a capital, made when the first name is tried.
+    private final class Keys {
+        var sound: [String: (key: String?, words: Int)] = [:]
+        var nameRuns: [Character: [(run: Range<Int>, sound: String, capitalized: Bool)]]?
+    }
+    private let keys = Keys()
     /// Whether each screen word met so far was said, and whether it is a
     /// spelling: a window repeats its words.
     private var met: [String: Bool] = [:]
@@ -37,6 +52,11 @@ struct SpokenWords {
     init(_ transcript: String) {
         self.transcript = transcript
         heard = transcript.split(whereSeparator: \.isWhitespace).map(Self.bare).filter { !$0.isEmpty }
+        heardLetters = heard.map { Self.words(in: String($0)).joined() }
+        let lowered = heard.map { $0.lowercased() }
+        spokenRuns = Set(lowered.indices.flatMap { start in
+            (start..<min(lowered.count, start + 8)).map { lowered[start...$0].joined(separator: " ") }
+        })
         for start in heard.indices {
             var letters = ""
             for end in start..<min(start + 8, heard.count) {
@@ -141,24 +161,37 @@ struct SpokenWords {
     /// like it, from the same first sound ("Pranislav Wiecek" for Przemysław
     /// Wójcik). Nil when the transcript has it as shown or nothing like it.
     func heard(name shown: String, near: Bool) -> String? {
-        let screen = Self.words(in: Self.latin(shown))
-        guard shown.allSatisfy({ $0.isLetter || " -'’".contains($0) }), let key = Self.sound(of: screen.joined()) else { return nil }
-        let isName = shown.contains(" ") && shown.first?.isUppercase == true
-        var best: (distance: Int, run: Range<Int>)?
-        for start in heard.indices {
-            for end in (start + 1)...min(heard.count, start + screen.count + 1) {
-                let run = heard[start..<end].map { Self.words(in: Self.latin(String($0))) }
-                guard run.allSatisfy({ $0.contains(where: Self.tells) && $0.allSatisfy { $0.allSatisfy(\.isLetter) } }) else { break }
-                guard let sound = Self.sound(of: run.joined().joined()) else { continue }
-                let distance = Self.distance(key, sound)
-                let capitalized = heard[start..<end].allSatisfy { $0.first?.isUppercase == true }
-                let fits = near
-                    ? isName && key.count >= 6 && sound.first == key.first && distance > 0 && distance * 3 <= key.count + 2
-                        && (distance <= 1 || capitalized)
-                    : distance == 0 && (capitalized ? key.count >= 4 : key.count >= 6)
-                guard fits, distance < best?.distance ?? .max else { continue }
-                best = (distance, start..<end)
+        guard shown.allSatisfy({ $0.isLetter || " -'’".contains($0) }) else { return nil }
+        if keys.nameRuns == nil {
+            let latin = heard.map { Self.words(in: Self.latin(String($0))) }
+            let fit = latin.map { $0.contains(where: Self.tells) && $0.allSatisfy { $0.allSatisfy(\.isLetter) } }
+            let runs = heard.indices.flatMap { start in
+                (start + 1...min(heard.count, start + 6)).prefix { fit[$0 - 1] }.compactMap { end in
+                    Self.sound(of: latin[start..<end].joined().joined())
+                        .map { (run: start..<end, sound: $0, capitalized: heard[start..<end].allSatisfy { $0.first?.isUppercase == true }) }
+                }
             }
+            // By first sound: a run pairs only with a name that starts as it does.
+            keys.nameRuns = Dictionary(grouping: runs) { $0.sound.first! }
+        }
+        if keys.sound[shown] == nil {
+            let screen = Self.words(in: Self.latin(shown))
+            keys.sound[shown] = (Self.sound(of: screen.joined()), screen.count)
+        }
+        guard let (found, words) = keys.sound[shown], let key = found else { return nil }
+        let isName = shown.contains(" ") && shown.first?.isUppercase == true
+        guard !near || isName && key.count >= 6 else { return nil }
+        // An edit distance is at least the difference in length.
+        let most = near ? (key.count + 2) / 3 : 0
+        var best: (distance: Int, run: Range<Int>)?
+        for (run, sound, capitalized) in keys.nameRuns?[key.first!] ?? [] where run.count <= words + 1
+            && abs(sound.count - key.count) <= min(most, (best?.distance ?? .max) - 1) {
+            let distance = near ? Self.distance(key, sound) : (sound == key ? 0 : 1)
+            let fits = near
+                ? distance > 0 && distance <= most && (distance <= 1 || capitalized)
+                : distance == 0 && (capitalized ? key.count >= 4 : key.count >= 6)
+            guard fits, distance < best?.distance ?? .max else { continue }
+            best = (distance, run)
         }
         guard let run = best?.run else { return nil }
         let said = heard[run].joined(separator: " ")
@@ -173,14 +206,15 @@ struct SpokenWords {
         let shown = piece.split(separator: " ").map { String(Self.bare($0)) }
         guard !shown.isEmpty else { return [] }
         var said = Set<Int>(), pairs: [(heard: String, shown: String, run: Range<Int>)] = []
-        let runs = (1...shown.count).reversed().flatMap { length in
+        // No transcript run of more than eight words is tried as one
+        // (`heardRuns`), so neither is a longer run of the window's.
+        let runs = (1...min(8, shown.count)).reversed().flatMap { length in
             (0...(shown.count - length)).map { $0..<($0 + length) }
         }
-        let transcript = " " + heard.joined(separator: " ").lowercased() + " "
         var covered: Set<Int> { said.union(pairs.flatMap(\.run)) }
         for run in runs where covered.isDisjoint(with: run) {
             let text = shown[run].joined(separator: " ")
-            if transcript.contains(" " + text.lowercased() + " ") {
+            if spokenRuns.contains(text.lowercased()) {
                 said.formUnion(run)
             } else if let heard = heard(as: Substring(text)) ?? heard(name: text, near: false) {
                 pairs.append((heard, text, run))
@@ -202,7 +236,7 @@ struct SpokenWords {
         var result = pairs.map { (heard: $0.heard, shown: $0.shown) }
         // A test or a file at the end of a path ("tests/test_settle.py::test_settle_retry").
         for index in shown.indices where !covered.contains(index) {
-            let parts = shown[index].components(separatedBy: "::").flatMap { $0.split(separator: "/") }
+            let parts = shown[index].split(separator: "::").flatMap { $0.split(separator: "/") }
             for part in parts.dropFirst(parts.count > 1 ? 0 : 1) {
                 if let heard = heard(as: part) ?? heard(near: String(part)) { result.append((heard, String(part))) }
             }
@@ -221,16 +255,19 @@ struct SpokenWords {
         let key = term.words.joined()
         guard key.count >= 5 else { return nil }
         var best: (distance: Int, runs: Set<String>)?
-        for start in heard.indices {
+        for start in heard.indices where heardLetters[start].count < 2 || heardLetters[start].prefix(2) == key.prefix(2) {
             var said = ""
             for end in start..<min(heard.count, start + term.words.count + 2) {
-                said += Self.words(in: String(heard[end])).joined()
+                said += heardLetters[end]
                 guard said.count <= key.count + 3 else { break }
-                let distance = Self.distance(key, said)
+                let most = max(1, key.count / 7)
+                guard said.prefix(2) == key.prefix(2), abs(said.count - key.count) <= most else { continue }
                 let run = heard[start...end].joined(separator: " ")
                 // Plain words are seldom a misheard identifier, unless there are many ("test settle item potent replay").
                 let readAsOne = run.contains { $0.isNumber || "-_./".contains($0) } || end - start >= 2
-                guard readAsOne, said.prefix(2) == key.prefix(2), distance > 0, distance <= max(1, key.count / 7) else { continue }
+                guard readAsOne else { continue }
+                let distance = Self.distance(key, said)
+                guard distance > 0, distance <= most else { continue }
                 if distance < best?.distance ?? .max { best = (distance, [run]) } else if distance == best?.distance { best?.runs.insert(run) }
             }
         }
