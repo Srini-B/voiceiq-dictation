@@ -49,7 +49,7 @@ final class PasteCheckTests: XCTestCase {
     /// AXStringForRange shares their space and fails past its end. Modelled
     /// on Gmail, measured 2026-12-02: "Hi Priya," Return Return "Thanks,"
     /// Return "Sam".
-    func testAFieldsSelectionTextIsReadInItsOffsetsSpace() {
+    func testAFieldsOffsetsDifferFromItsValue() {
         func field(_ text: String, clamps: Bool = false) -> (Int) -> String? {
             { length in
                 let units = Array(text.utf16)
@@ -57,15 +57,14 @@ final class PasteCheckTests: XCTestCase {
                 return String(decoding: units.prefix(length), as: UTF16.self)
             }
         }
-        XCTAssertEqual(PasteCheck.selectionText(value: "Hi Priya,\nThanks,\nSam",
-                                                string: field("Hi Priya,\nThanks,Sam")), "Hi Priya,\nThanks,Sam")
-        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: field("A\n\n\nB")), "A\n\n\nB")
-        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB\nC", string: field("A\nBC\n")), "A\nBC\n")
-        XCTAssertEqual(PasteCheck.selectionText(value: "Line one\nLine two", string: field("Line one\nLine two")),
-                       "Line one\nLine two")
-        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: field("A\nB", clamps: true)), "A\nB")
-        XCTAssertEqual(PasteCheck.selectionText(value: "A\nB", string: { _ in nil }), "A\nB")
-        XCTAssertEqual(PasteCheck.selectionText(value: "AB", string: { _ in XCTFail("not read"); return nil }), "AB")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "Hi Priya,\nThanks,\nSam", string: field("Hi Priya,\nThanks,Sam")),
+                      "fewer offsets: block breaks count nothing")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\n\n\nB")), "more: blank lines' <br>s")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB\nC", string: field("A\nBC\n")), "same length, other text")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "Line one\nLine two", string: field("Line one\nLine two")))
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\nB", clamps: true)), "a field that clamps")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: { _ in nil }), "a field that doesn't answer")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "AB", string: { _ in XCTFail("not read"); return nil }))
     }
 
     /// "Hi Priya," then Return reads "Hi Priya,\n" with the caret at 9; an
@@ -76,5 +75,7 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("\n", caret: 0)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 2)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 3)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\n\nB", caret: 2)), "already on an empty line")
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1, selected: 1)), "a selection")
     }
 }

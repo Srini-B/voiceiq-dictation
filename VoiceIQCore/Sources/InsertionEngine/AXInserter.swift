@@ -121,10 +121,11 @@ public enum AXInserter {
         guard AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) else { return nil }
         // A caret on an empty line under text reads in Chromium as the end of
         // the line above ("Hi Priya,\n", caret 9): its text then starts after
-        // that line break.
-        let units = Array(value.utf16)
-        if range.length == 0, range.location > 0, range.location < units.count, units[range.location] == 0x0A,
-           units[range.location - 1] != 0x0A, caretStartsEmptyLine(element) {
+        // that line break. Only in web content, where it was measured; a
+        // native app's caret at a line's end is left as it reads.
+        if PasteCheck.isBeforeALineBreak(PasteCheck.Reading(value: value, caret: range.location,
+                                                            selectionLength: range.length)),
+           FieldDraft.isInWebArea(element), caretStartsEmptyLine(element) {
             range.location += 1
         }
         return SurroundingText(value: value, selectionLocation: range.location, selectionLength: range.length)

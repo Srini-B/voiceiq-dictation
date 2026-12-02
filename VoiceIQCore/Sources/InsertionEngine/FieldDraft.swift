@@ -120,9 +120,10 @@ public final class FieldDraft: TextDraft {
         // the field holds both texts (measured 2026-12-01; Chrome's Monaco
         // swaps).
         if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
-        // A browser page's rich field with more than one paragraph, or the
-        // caret at a line's edge, can't be swapped exactly: the written
-        // text goes in once (#245).
+        // A browser page's field whose offsets index another text than its
+        // value, or a caret the text marker puts on an empty line under
+        // text, can't be swapped exactly: the written text goes in once
+        // (#245).
         if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) { return nil }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
@@ -662,7 +663,7 @@ public final class FieldDraft: TextDraft {
 
     /// WebKit and Chromium page fields report a selected-text write as
     /// done and ignore it, so they are written by ⌘V.
-    static func isInWebArea(_ element: AXUIElement) -> Bool {
+    nonisolated static func isInWebArea(_ element: AXUIElement) -> Bool {
         var current = element
         for _ in 0..<80 {
             AXUIElementSetMessagingTimeout(current, 0.25)
