@@ -42,8 +42,15 @@ struct SpokenWords {
     private final class Keys {
         var sound: [String: (key: String?, words: Int)] = [:]
         var nameRuns: [Character: [(run: Range<Int>, sound: String, capitalized: Bool)]]?
+        var unsure = false
     }
     private let keys = Keys()
+    /// For each word of `heard`, whether the transcript writes it with a
+    /// capital inside a sentence, as it writes what it takes for a name.
+    private let heardAsName: [Bool]
+    /// Whether `heard(name:)` found a run that sounds like a window's name
+    /// but is written as ordinary words, so no pair can say it is the name.
+    var heardUnsure: Bool { keys.unsure }
     /// Whether each screen word met so far was said, and whether it is a
     /// spelling: a window repeats its words.
     private var met: [String: Bool] = [:]
@@ -51,7 +58,15 @@ struct SpokenWords {
 
     init(_ transcript: String) {
         self.transcript = transcript
-        heard = transcript.split(whereSeparator: \.isWhitespace).map(Self.bare).filter { !$0.isEmpty }
+        var opens = true, asName: [Bool] = []
+        heard = transcript.split(whereSeparator: \.isWhitespace).compactMap { token in
+            defer { opens = token.last.map { ".!?".contains($0) } ?? false }
+            let bare = Self.bare(token)
+            guard !bare.isEmpty else { return nil }
+            asName.append(!opens && bare.first?.isUppercase == true)
+            return bare
+        }
+        heardAsName = asName
         heardLetters = heard.map { Self.words(in: String($0)).joined() }
         let lowered = heard.map { $0.lowercased() }
         spokenRuns = Set(lowered.indices.flatMap { start in
@@ -159,7 +174,8 @@ struct SpokenWords {
     /// Sundaresan, "Thirunavukarasupillai" for Thirunavukkarasu Pillai). A
     /// name of two words or more also pairs with a run that sounds nearly
     /// like it, from the same first sound ("Pranislav Wiecek" for Przemysław
-    /// Wójcik). Nil when the transcript has it as shown or nothing like it.
+    /// Wójcik). Nil when the transcript has it as shown or nothing like it,
+    /// or has it only as ordinary words (`heardUnsure`).
     func heard(name shown: String, near: Bool) -> String? {
         guard shown.allSatisfy({ $0.isLetter || " -'’".contains($0) }) else { return nil }
         if keys.nameRuns == nil {
@@ -195,7 +211,21 @@ struct SpokenWords {
         }
         guard let run = best?.run else { return nil }
         let said = heard[run].joined(separator: " ")
-        return said == shown ? nil : said
+        guard said != shown else { return nil }
+        // A pair tells the writer to change what it heard, so a match by
+        // sound pairs only with a run the transcript writes as a name: a
+        // word with a capital that does not open a sentence. "confirmation"
+        // is never Conformation; a name heard as ordinary words goes out in
+        // the names block instead. An identifier the window writes as one
+        // word with the same letters ("settlement batch" for
+        // SettlementBatch) is a match by letters, not by sound.
+        let asIdentifier = !shown.contains(" ") && shown.dropFirst().contains(where: \.isUppercase)
+            && heardLetters[run].joined() == Self.words(in: shown).joined()
+        guard asIdentifier || run.contains(where: { heardAsName[$0] }) else {
+            keys.unsure = true
+            return nil
+        }
+        return said
     }
 
     /// The spellings of `piece`, a name or identifier read off a window, that

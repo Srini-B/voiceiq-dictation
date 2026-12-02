@@ -174,8 +174,8 @@ public enum PromptV1 {
     /// rounds they scored 98.2, 94.4 and 98.7.
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
         if captures.count > 1 {
-            let pairs = screenPairs(captures.dropFirst(), spoken: spoken)
-            if SpokenWords(spoken).unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
+            let (pairs, unsure) = screenPairs(captures.dropFirst(), spoken: spoken)
+            if !unsure, SpokenWords(spoken).unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
                 let alone = screenNames([captures[0]], spoken: spoken)
                 guard !pairs.isEmpty else { return alone }
                 let sentences = pairs.map { "RAW's \"\($0.heard)\" is \($0.shown)." } + [screenAllWritten]
@@ -286,7 +286,10 @@ public enum PromptV1 {
     /// could be two spellings: the spellings closest by letters must be one
     /// ("GRN-HOSR-NOV26-signed.pdf" is GRN_Hosur_Nov26_signed.pdf, not the
     /// Nov19 file beside it).
-    static func screenPairs(_ lookups: ArraySlice<String>, spoken: String) -> [(heard: String, shown: String)] {
+    /// `unsure` when a window's name sounds like words the transcript writes
+    /// as ordinary words (`SpokenWords.heardUnsure`): then no pair is
+    /// certain and the names block goes out.
+    static func screenPairs(_ lookups: ArraySlice<String>, spoken: String) -> (pairs: [(heard: String, shown: String)], unsure: Bool) {
         var words = SpokenWords(spoken)
         var found: [(heard: String, shown: String)] = [], shown = Set<String>(), done = Set<String>()
         for capture in lookups {
@@ -309,7 +312,7 @@ public enum PromptV1 {
             pairs.append((heard, spelling))
         }
         let place = { (heard: String) in spoken.range(of: heard)?.lowerBound ?? spoken.endIndex }
-        return pairs.sorted { place($0.heard) != place($1.heard) ? place($0.heard) < place($1.heard) : $0.heard < $1.heard }
+        return (pairs.sorted { place($0.heard) != place($1.heard) ? place($0.heard) < place($1.heard) : $0.heard < $1.heard }, words.heardUnsure)
     }
 
     /// A capture's lines. Not `components(separatedBy: .newlines)`, which

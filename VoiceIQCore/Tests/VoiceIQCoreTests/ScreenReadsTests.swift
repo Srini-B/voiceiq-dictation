@@ -449,6 +449,24 @@ final class ScreenReadsTests: XCTestCase {
                        PromptV1.screenContext([notes, row + "\nKalaivani"], spoken: spoken))
     }
 
+    func testAnOrdinaryWordThatSoundsLikeAWindowsNameGetsNoPair() {
+        for (window, spoken) in [
+            ("Conformation Report", "Please review the confirmation before sending it."),
+            ("Principle Engineering Guide", "The principal reason is cost."),
+            ("Principle Engineer", "Ask the principal engineer to sign it."),
+            ("Maine Street Bakery", "The shop is on main street now."),
+            ("Bored Members Club", "Send it to the board members tonight."),
+        ] {
+            XCTAssertEqual(PromptV1.screenContext([notes, window], spoken: spoken), notesAlone, spoken)
+        }
+        // A name heard as ordinary words goes out in the names block, never as a pair.
+        let incident = "INC-20931 acknowledged by Saoirse Ní Bhriain"
+        let prompt = PromptV1.screenContext([notes, incident], spoken: "INC 20931 was acknowledged by certian ebreen at 2:10.") ?? ""
+        XCTAssertTrue(prompt.contains(PromptV1.screenOthersLabel), prompt)
+        XCTAssertTrue(prompt.contains("Saoirse Ní Bhriain"))
+        XCTAssertFalse(prompt.contains("RAW's \"certian ebreen\" is"))
+    }
+
     func testAWordThatCouldBeTwoSpellingsOrIsShownAsWrittenGetsNoPair() {
         let tickets = "RF-60417 open\nRF-70417 closed"
         XCTAssertEqual(PromptV1.screenContext([notes, tickets], spoken: "Close RF0417 today."),
