@@ -75,7 +75,11 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("\n", caret: 0)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 2)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 3)))
-        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\n\nB", caret: 2)), "already on an empty line")
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("A\n\nB", caret: 2)), "a blank line above text")
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("\nSam", caret: 0)), "an empty first line above text")
+        XCTAssertTrue(PasteCheck.endsALineOfText(reading("Hi Priya,\n", caret: 9)))
+        XCTAssertFalse(PasteCheck.endsALineOfText(reading("A\n\nB", caret: 2)), "already on an empty line")
+        XCTAssertFalse(PasteCheck.endsALineOfText(reading("\nSam", caret: 0)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1, selected: 1)), "a selection")
     }
 }

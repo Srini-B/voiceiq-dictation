@@ -87,16 +87,23 @@ public enum PasteCheck {
         return string(length + 64) == nil
     }
 
-    /// A collapsed caret right before a line break that ends a line of
-    /// text: in Chromium that offset is also the start of an empty line
-    /// below (`AXInserter.caretStartsEmptyLine` tells which). Not an empty
-    /// body's lone "\n", which a draft replaces whole, nor a caret already
-    /// on an empty line.
+    /// A collapsed caret right before a line break, in a field that holds
+    /// more than an empty body's lone "\n" (which a draft replaces whole).
+    /// In Chromium that offset may also be the start of the paragraph after
+    /// it, so a draft there can join the next line (`offsetsAreAmbiguous`).
     static func isBeforeALineBreak(_ reading: Reading) -> Bool {
         let units = Array(reading.value.utf16)
         let caret = reading.caret
-        return reading.selectionLength == 0 && caret > 0 && caret < units.count
-            && units[caret] == 0x0A && units[caret - 1] != 0x0A
+        return reading.selectionLength == 0 && units != [0x0A] && caret >= 0 && caret < units.count
+            && units[caret] == 0x0A
+    }
+
+    /// `isBeforeALineBreak` where the line break ends a line of text, so the
+    /// caret may read as that line's end while it sits on the empty line
+    /// below (`AXInserter.caretStartsEmptyLine` tells which).
+    static func endsALineOfText(_ reading: Reading) -> Bool {
+        let units = Array(reading.value.utf16)
+        return isBeforeALineBreak(reading) && reading.caret > 0 && units[reading.caret - 1] != 0x0A
     }
 
     private static func holds(_ text: String, at offset: Int, in value: String) -> Bool {

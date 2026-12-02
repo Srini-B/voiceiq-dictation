@@ -123,7 +123,7 @@ public enum AXInserter {
         // the line above ("Hi Priya,\n", caret 9): its text then starts after
         // that line break. Only in web content, where it was measured; a
         // native app's caret at a line's end is left as it reads.
-        if PasteCheck.isBeforeALineBreak(PasteCheck.Reading(value: value, caret: range.location,
+        if PasteCheck.endsALineOfText(PasteCheck.Reading(value: value, caret: range.location,
                                                             selectionLength: range.length)),
            FieldDraft.isInWebArea(element), caretStartsEmptyLine(element) {
             range.location += 1
