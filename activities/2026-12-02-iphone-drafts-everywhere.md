@@ -358,3 +358,279 @@ nudge's -1; in every one the field's real text matched the verdict.
 Two `unconfirmed` rows (Safari textarea, `empty` and `key`): Safari sent
 no report for the -1 until after the +1; the field was exact and the
 check learned nothing.
+
+## Handoff: state on 2026-12-02 and what is left
+
+Written when the work changed hands. PR #242 (`draft-swap-everywhere`) is
+a draft and not ready to merge. Its last code commit is `61b75ebc`, the
+merge of main; CI passed on it (core tests, iOS build, app build).
+Nothing of this branch is on main, so the shipped keyboard still has the
+four-app list and the Advanced switch.
+
+### Gates before merging
+
+1. A review of the final head scoring 90 or more, with no open High or
+   Medium finding. From 2026-12-02 the review is Gemini 4 Neon through
+   agy, within the agy limits in AGENTS.md; it replaces the Fable 5.2
+   review, and there is no fallback: when agy is not available, the
+   review waits. That earlier review scored `5c584ceb` at 55 of 100 (one
+   High, seven Medium, seven Low). Its findings below are the work list.
+   The new reviewer has not seen the branch and starts from the diff.
+2. Zero lost or doubled text in both suite tiers on the final head, plus
+   an iPad subset.
+3. CI green on the final head.
+4. Every private API read in the keyboard and in the iPhone app is
+   guarded (section below).
+5. No new keyboard crash report during a suite run (section below).
+
+On merge: tell the release owner, and record a short Simulator video of
+the swap in several apps through the real path
+(`scripts/draft-probe/realpath.py`).
+
+### Open, High: a stale caret makes the check delete the user's own words
+
+The check is built from the keyboard's copy of the field. When the host
+has handed the keyboard a stale caret, and the text after the true caret
+begins with the transcript, the check takes the user's words for a stray
+draft and deletes them. The traces are replays on a Python port of
+`DraftCheck` (ASCII only), not Swift runs. A report is `before|after` in
+the order the check receives it; a move reports 12 ms after it.
+
+Case A, the smallest. Full reports, a native field that takes the swap.
+The field holds `Ok| ok`, the stale copy says `Ok ok|`. The check is
+`DraftCheck(before: "Ok ok", after: "", typed: " Ok.", draft: " ok",
+ending: .insert)`. After the insert the field is `Ok Ok.| ok`, which is
+right. The report's `before` only has to be a word-boundary suffix of the
+stale `before + typed` (the word-cut rule of `1d6ea4c7`), which happens
+when the word before the caret repeats.
+
+```
+50 ms read (the copy)   Ok ok Ok.|
+move -1        push     Ok Ok|. ok
+move +1        push     Ok Ok.| ok        -> read as stray
+move +3
+move -1        push     Ok Ok. ok|
+               push     Ok Ok. o|k
+move +1        push     Ok Ok. ok|
+delete 3
+move -1        push     Ok Ok|.
+move +1        push     Ok Ok.|
+```
+
+Outcome `repaired`, end `Ok Ok.|`; the right end is `Ok Ok.| ok`.
+
+Case B, a windowed report. Field `Ok.| ok`, check built with
+`before: "Ok. ok"`. Same shape: outcome `repaired`, end `Ok. Ok.|`, right
+end `Ok. Ok.| ok`.
+
+Two more, through the read of the field's own text around the swap
+(`aroundInField`, `a4cee41f`): field `Ok| yes please`, copy
+`Ok yes please|`, draft ` yes`, written ` Yes.` deleted the user's ` yes`;
+and true text `Hi abcthere ` with the true caret at 3, draft `abc`, swap
+leaving `Hi XYZ|abcthere `, deleted the earlier `abc`.
+
+Where the branch stands: `84c8763b` added a conserved-text guard that
+covers only the `aroundInField` path, so the last two cases pass. Case A
+is in `DraftCheckTests` as an `XCTExpectFailure`
+("open: the stale caret is fixed where the copy comes from"). It has to
+become a plain passing test.
+
+A direction, not measured and not decided: every counterexample in this
+entry starts from a draft fitted to a stale copy, and the reviewer's fuzz
+found no violation with a fresh copy. So get one host report that shows
+the keyboard's own caret move before the draft is typed, type the draft
+only on a confirmed copy, and type none otherwise. If that holds,
+`aroundInField` and the plain re-insert after a refusal can go (the
+re-insert never succeeded in the suite and is the only path by which M3
+can double text). To measure first: a caret at offset 0 and an empty
+field (a -1 cannot move there), the cost before the draft shows, a second
+draft joined to the first, and a page that sets its text by script. The
+alternative is narrower: no Deletes while the surroundings are
+unconfirmed.
+
+### Open, Medium
+
+- **M1.** The rebase shape `(typed, "")` accepts other text before the
+  written text. Field `Hi|`, draft ` yes`, written ` Yes.`, and a host
+  that makes marked text plain and leaves the caret after it
+  (`HostField.commitsMarkedText` puts it before, so the test double needs
+  the other placement). The field ends `Hi yes Yes.|` with outcome
+  `clean`; right is `Hi Yes.|` or a stop. The guard of `84c8763b` may
+  close it; not verified.
+- **M2.** A refusal whose push arrives after 50 ms gets the nudge that
+  round 5 measured as damaging (`HiHi `). Measured since: the private
+  `markedText` at the 50 ms reading was nil in all 246 accepted swaps and
+  had a value only in 40 pushes of refused checks. So a value there is
+  evidence of a refusal in progress: wait up to `timing.move` without
+  nudging, then stop. Not built.
+- **M3.** One push of the pre-insert state after an accepted insert is
+  read as a refusal, and the plain re-insert doubles the text
+  (`Hi Yes. Yes.|`). The early push is assumed; no host was measured
+  sending it. Fix: after clear and unmark, nudge and require the state
+  from before the insert, or remove the re-insert (above).
+- **M6.** A written text longer than the 100-character report window
+  under a stale caret, in a script-rewritten field: field `Hi| there`,
+  check built with `before: "Hi there", after: ""`, draft 105 characters,
+  written 108. The check stops after moving past the stray with no
+  Deletes, and the field keeps written text and draft (doubled). The
+  window hides the stale `before`; the fix is in the `movedPastStray`
+  verdict or at the source of the stale copy.
+- **M7, what remains.** CI never runs `KeyboardTests`; their record is a
+  Mac run. Neither tier has been rerun since the check's logic changed.
+  The "first after launch 322 to 340 ms" refused rows in the timing table
+  are more likely the empty field: the -1 cannot move at offset 0, so the
+  check waits the full 300 ms. (The conflict with main and the missing CI
+  run are resolved.)
+- Fixed in `84c8763b`: a kept draft no longer counts as a clean swap
+  (M4), and `stopped` and `unconfirmed` now end drafts for that input
+  session (M5).
+
+### Open, Low
+
+- L1: the nudge at offset 0 sends +1 though -1 could not move; a draft
+  kept as heard at the start of a script-rewritten field leaves the caret
+  one character into the transcript.
+- L2: keys held during a check are planned from a moving context
+  (`TypingBridge.swift`, about line 256); an autocorrect Delete count can
+  be wrong after a long repair.
+- L3: `abandon` after the -1 leaves the caret one back.
+- L4: keys typed in a new field while a stale check waits on its timer
+  are dropped.
+- L5: a delivery is marked inserted, and learning notified, before its
+  held text goes in.
+- L6: `putBack`'s pair branch does not cover ZWJ, skin-tone or flag
+  emoji.
+- L7: a `var` never mutated in device and Release builds
+  (`AppModel.swift`, about lines 65 and 395): a compiler warning.
+- Public wording: check the phone number of the Simulator's sample
+  contact and the references to the shared test Mac in the two activity
+  entries of this work.
+
+### Private API reads must not be able to crash
+
+The rule, agreed on 2026-12-02: a private read returns nil when the
+class, selector or ivar is missing, when its type is not the expected
+one, and when the call raises an Objective-C exception. Nil means the
+behaviour without that reading. Each case has a unit test. It covers the
+keyboard and the iPhone app. `responds(to:)` alone does not meet it:
+key-value coding raises on a return type it cannot box, and Swift cannot
+catch that. The crash of 00:39 below was of this kind.
+
+The sites, read from the code at `61b75ebc`, not run:
+
+- `FieldTraits.auxMask` (new here): the ivars `_controllerState`,
+  `_textInputTraits`, `_auxMask`, each nil-checked, the 4-byte read
+  bounds-checked, no call that can raise. The type of `_auxMask` itself
+  is not checked. No test names `FieldTraits`. Measured on the iOS 27
+  Simulator only, never on a device.
+- `DraftChecker.markedText(of:)` (new here): `responds(to:)`, then
+  `value(forKey:)`, then `as? String`. Open to a key-value coding
+  exception.
+- `HostAppResolver` (on main): `automaticSharedArbiterClient` and
+  `startConnection` by `perform`, and key-value reads of `connection`,
+  `currentClientState`, `sourceBundleIdentifier`, `processIdentifier` and
+  `_hostProcessIdentifier`, each behind `responds(to:)`. Same gap;
+  `perform(...).takeUnretainedValue()` assumes an object return.
+- `HostArbiterActivation.m` (on main): replaces the class method
+  `enabled` at load; class and method nil-checked, return type not.
+- `AppLauncher.open(bundleID:)` (on main, in the app):
+  `LSApplicationWorkspace`, `defaultWorkspace` by `perform`, and
+  `openApplicationWithBundleID:` called through a cast function pointer
+  with no check of the method's type encoding and no exception catch.
+  Its one caller, `HostReturn.launch`, already falls back on false. It is
+  the only private read in the app, the Live Activity and the bridge.
+- Already nil-safe, public API reached at run time:
+  `TypingLogTraits.documentIdentifier`, `KeyboardViewController.openURL`.
+- Compiled out of Release: `DraftProbe`, `DraftProbeRuntime`.
+
+Two facts for the fix: the package already has an Objective-C exception
+catcher (`VoiceIQObjC`, `VQObjCException.perform`, used by the audio
+engine), and the iPhone app has no unit-test target. CI runs only the
+package tests, so a guard that lives in the package has its missing,
+changed and raising cases run on every push. Tests wanted, through
+`FieldTraits.signature(of:)`, the check's reading,
+`HostAppResolver.currentHost(for:)` and `AppLauncher.open`: an object
+without the ivar or selector, one of another type, and a getter whose
+return type makes key-value coding raise (a union of bit fields, as
+measured). A real iPhone cannot be covered by these.
+
+### Per-place learning, as built
+
+- A place is the host's bundle ID plus the field's trait signature: the
+  public traits without `keyboardAppearance`, plus the private
+  `_auxMask`. Round 7 (`activities/2026-12-01-iphone-draft-place.md`)
+  measured that nothing a keyboard can read names a site, a page or one
+  field, so two fields of one kind in one app are one place. That is the
+  finest key there is; it is never the whole app.
+- A place with a clean swap on record never skips. Failures in two input
+  sessions with no clean swap skip it for 24 hours.
+- A verdict comes only from a host report that shows the check's own
+  caret move. With no such report the check ends `unconfirmed`, never
+  `clean`.
+- `stopped` and `unconfirmed` end drafts for that input session and
+  teach the place nothing. Only a real swap counts as clean.
+- A place that skips types no draft, tells the app at once
+  (`SharedStore.declinedDraftID`, about 30 ms in the app's log), and
+  shows no "Kept as heard".
+
+### Suite tiers: what ran, and on what
+
+- First tier, 88 rows over 8 hosts, on `9a2b5938`: the field text
+  equalled the expected text in every row; 9 place rows passed; the long
+  row was exact 13 times of 13; the real path through the app ran in 3
+  hosts.
+- Second tier: mostly passed; its web-page rows were not rerun after the
+  guard of `84c8763b`.
+- Neither tier has run on `84c8763b` or later. The keyboard tests, core
+  tests, Release build and symbol check in the table above ran on
+  `7eebb6af` sources.
+- Cases the review found missing from the suite: text after the caret
+  that begins with the draft; a stale caret in a field that takes the
+  swap; a draft kept or refused at caret 0; a line break in the written
+  text; a written text longer than the report window under a stale
+  caret; a key during a long repair; dismissing or moving during a
+  check; a second dictation during a check; refusal timing under load;
+  ZWJ, skin-tone and flag emoji; iPad; a device.
+- Accepted limits, not to reopen: a repair takes 180 to 275 ms for a
+  short draft and 1.1 to 1.9 s for 600 characters, with keys queued;
+  about 3 of 26 Safari textarea checks end `unconfirmed` after about
+  660 ms; a spacing-only mismatch in WKWebView rows with a stale caret,
+  the same on main.
+
+### Crash reports
+
+Seven `VoiceIQKeyboard` crash reports were written on the test Mac
+between 00:39 and 01:41 IST on 2026-12-02, all in the suite's Simulator
+device, and none was noticed during the run:
+
+- One, 00:39, in `FieldTraits.auxMask`: `NSGetSizeAndAlignment` raised on
+  the bit-field union. Fixed in `0e0612af` at 00:44.
+- Six, 00:45 to 01:41, in the debug probe, which force-read
+  `documentIdentifier` while UIKit had none. Fixed in `eb7be77c` at
+  01:57. The shipped keyboard reads it only through the nil-safe
+  `TypingLogTraits.documentIdentifier`.
+
+No frame was in `DraftCheck`, `DraftChecker` or `EditController`. The
+first tier ran on `9a2b5938` (02:29), after both fixes and after the last
+crash. The rule from now on: after each suite run, list the new
+`VoiceIQKeyboard-*.ips` files in `~/Library/Logs/DiagnosticReports`; a
+run with a new one does not count.
+
+### Tried and dropped
+
+No draft over about 90 characters; truncated drafts; a heuristic on the
+trait mask to spot web fields; saving a place after one failure; a
+seven-day skip (it turned a browser's page fields off for a week); the
+plain (P) and marked (H) prototypes of round 3; a one-space canary.
+
+### Practical notes for the next run
+
+- The test Mac has no worktree, build products or Simulator device from
+  this work; make new ones from `origin/draft-swap-everywhere`. Its main
+  checkout was behind; pull before using `scripts/mac-queue.sh`.
+- The suite's page server (`scripts/draft-probe/web/server.py`, port
+  8775) was left running once. Stop it before leaving the queue.
+- Order suggested: the private-read guard and its tests; the stale-caret
+  measurement and fix; M2, M3, M6, M1 and the Lows, each counterexample
+  as a `HostField` test; both tiers and the iPad subset on the final
+  head; the Release build and symbol check; the review; CI; merge.
