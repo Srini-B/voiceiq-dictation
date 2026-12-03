@@ -752,6 +752,7 @@ private struct MeetingDetail: View {
                                     ? "\(meta.displayName(line.aside ? line.segment.speaker : turn.speaker, notes: notes)): \(line.segment.text)"
                                     : line.segment.text)
                                 .padding(.leading, line.aside ? 12 : 0)
+                                .padding(.vertical, line.aside ? 3 : 0)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .contextMenu {
@@ -793,7 +794,8 @@ private struct MeetingDetail: View {
     /// name, unlike a heading; the run's speaker is named again where they go on after it.
     private func lineText(_ line: TranscriptTurn.Line, speaker: String, resumes: Bool, others: [String]) -> Text {
         if line.aside {
-            return Text(meta.displayName(line.segment.speaker, notes: notes) + "  ")
+            // An em space parts the name from the words, as on the Mac.
+            return Text(meta.displayName(line.segment.speaker, notes: notes) + "\u{2003}")
                 .font(Theme.Fonts.caption()).foregroundColor(Theme.Colors.muted)
                 + Text(line.segment.text).font(Theme.Fonts.body()).foregroundColor(Theme.Colors.muted)
         }

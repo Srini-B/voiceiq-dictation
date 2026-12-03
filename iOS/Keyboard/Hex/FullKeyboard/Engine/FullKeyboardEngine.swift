@@ -804,8 +804,7 @@ final class FullKeyboardEngine {
             }
             let afterSwipe = swipedWord != nil
             swipedWord = nil
-            learning?.didFinish(word: AutocorrectEngine.currentToken(in: textBefore), language: autocorrect.language.rawValue)
-            syncLearning()
+            let typed = AutocorrectEngine.currentToken(in: textBefore)
             typingLog?.edit("return", [
                 TypingLogField("inserted", .string("\n")),
                 TypingLogField("returnKeyType", .string(TypingLogTraits.name(target.returnKeyType ?? .default))),
@@ -828,6 +827,10 @@ final class FullKeyboardEngine {
                 autocorrect.decoderTaps = taps
                 _ = finishWord(ending: "")
             }
+            // VoiceiQ: learned after the correction, as typed: an autocorrection records itself
+            // and drops the erased word, so a retype autocorrect then fixed never teaches a fix.
+            learning?.didFinish(word: typed, language: autocorrect.language.rawValue)
+            syncLearning()
             insert("\n", source: nil)
             typingLog?.context("return")
         case .layerSwitch:
@@ -1157,10 +1160,30 @@ final class FullKeyboardEngine {
         swipedWord = nil
         let now = clock()
         if let before = suggestionSpaceBefore {
-            suggestionSpaceBefore = spacePending ? before : nil
+            let held = spacePending
+            suggestionSpaceBefore = nil
+            // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows. It is a
+            // typed space from then on: the next space types another (". " when quick), and a
+            // mark keeps it, as after a suggestion's space and a space tap at the end of text.
+            if held {
+                retroactiveRepair.clearTransient()
+                typingLog?.edit("insert", [
+                    TypingLogField("inserted", .string(" ")),
+                    TypingLogField("src", .string("held_space")),
+                ])
+                rememberTypingContext(before: typingContext, inserted: " ")
+                target.insertText(" ")
+                tokenTaps.removeAll()
+                lastSpaceAt = now
+                layerState.didInsert(" ")
+                rebuildLayoutIfNeeded()
+                didEdit()
+                typingLog?.context("space")
+                return
+            }
             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
-            if before == typingContext, before.last == " " || suggestionSpaceBefore != nil {
-                // Typed or held (`spacePending`) already; it counts, so a quick second press types ". ".
+            if before == typingContext, before.last == " " {
+                // Typed already; it counts, so a quick second press types ". ".
                 typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                 lastSpaceAt = now
                 tokenTaps.removeAll()
@@ -1188,8 +1211,9 @@ final class FullKeyboardEngine {
             typingLog?.context("space")
             return
         }
-        let ending = holdsTypedSpace ? "" : " "
-        defer { if ending.isEmpty { holdSpaceAfterWord(spaceBar: true) } }
+        // VoiceiQ: the space bar always types its space, mid-text too (cyron, 0.9.0: a held space
+        // before the next word looked like a press that typed nothing).
+        let ending = " "
         let token = AutocorrectEngine.currentToken(in: textBefore)
         let taps = currentTokenTaps
         learning?.didFinish(word: token, language: autocorrect.language.rawValue)

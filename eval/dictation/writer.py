@@ -51,9 +51,9 @@ def prompt_for(case: dict, spec: dict, transcript: str, promptdump: str) -> str:
     return out.stdout.decode()
 
 
-def post(text: str, promptdump: str, before: str = "", transcript: str = "") -> str:
+def post(text: str, promptdump: str, before: str = "", transcript: str = "", vocabulary: list | None = None) -> str:
     """The app's post-processing of the writer's answer (the echo guard and EmailLayout), from its own Swift."""
-    request = {"output": text, "before": before, "transcript": transcript}
+    request = {"output": text, "before": before, "transcript": transcript, "vocabulary": vocabulary or []}
     out = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True)
     return out.stdout.decode()
 
@@ -62,7 +62,8 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
     """The writer's answer for an eval request, as the app gets it: when the
     first answer lets the field's text change what was said
     (ValidationGate.writesAgainWithoutField), the app asks once more without
-    the field and keeps that answer unless it does the same. Seconds and cost
+    the field and keeps that answer unless it does the same; when it does,
+    the transcript goes in tidied ("as_heard" in usage). Seconds and cost
     cover both calls. Waits out the gateway's per-minute limit."""
     def dump(spec: dict) -> str:
         return subprocess.run([promptdump], input=json.dumps(spec).encode(), capture_output=True, check=True).stdout.decode()
@@ -85,11 +86,21 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
     text, seconds, usage = ask(request)
     if request.get("before") and again(usage):
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
-        text2, seconds2, usage2 = ask(fieldless)
+        started = time.monotonic()
+        try:
+            text2, seconds2, usage2 = ask(fieldless)
+        except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
+            text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
+        # ValidationGate.acceptedWithoutField, as the app checks the answer without the field.
+        if dump({"accepted": usage2["content"], "before": request.get("before", ""),
+                 "transcript": request.get("transcript", "")}) == "1":
             text, usage = text2, usage2
+        else:
+            # Neither answer can go in: the app inserts the transcript tidied.
+            text = dump({"tidy": request.get("transcript", ""), "vocabulary": request.get("vocabulary", [])})
+            usage = dict(usage, content=json.dumps({"text": text}), as_heard=True)
         usage = dict(usage, writer_usd=cost, asked_again=True)
     return text, seconds, usage
 
@@ -174,16 +185,25 @@ def main() -> None:
                               check=True).stdout.decode() == "1":
                 fieldless = prompt_for({k: v for k, v in case.items() if k != "before"}, spec, s["transcript"],
                                        args.promptdump)
-                text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                started = time.monotonic()
+                try:
+                    text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
+                    text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
                 seconds += seconds2
                 cost = usage["writer_usd"] + usage2["writer_usd"]
-                again2 = dict(again, again=usage2["content"])
-                if text2.strip() and "<<NO_SPEECH>>" not in text2 and subprocess.run(
-                        [args.promptdump], input=json.dumps(again2).encode(), capture_output=True,
-                        check=True).stdout.decode() == "0":
+                accepted = {"accepted": usage2["content"], "before": case["before"], "transcript": s["transcript"]}
+                if subprocess.run([args.promptdump], input=json.dumps(accepted).encode(), capture_output=True,
+                                  check=True).stdout.decode() == "1":
                     text, usage = text2, usage2
+                else:  # neither answer can go in: the app inserts the transcript tidied, as is
+                    usage = dict(usage, as_heard=True)
                 usage = dict(usage, writer_usd=cost)
-        text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
+        if usage.get("as_heard"):
+            text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"], "vocabulary": spec["dictionary"]}).encode(),
+                                  capture_output=True, check=True).stdout.decode()
+        else:
+            text = post(text, args.promptdump, case.get("before", ""), s["transcript"], spec["dictionary"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
         return {"id": case["id"], "round": round_, "output": text, "seconds": round((s["tail"] or 0) + seconds, 3),

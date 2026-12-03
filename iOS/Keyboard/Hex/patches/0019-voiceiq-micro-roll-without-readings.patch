@@ -1,0 +1,16 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
+index 1c74923f..e1312636 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
+@@ -247,9 +247,10 @@ final class SwipeTyping {
+             return
+         }
+         if isMicroRoll(stroke, layout: layout), let start = stroke.points.first,
+-           let first = words.first, isRareMicroRollWord(first) {
++           words.first.map({ isRareMicroRollWord($0) }) ?? true {
+             // Two adjacent keys and a couple of frames are a thumb rolling, not a swipe: type
+             // the letter it went down on rather than a rare reading the path happened to spell.
++            // VoiceiQ: also when the path spelled nothing; the roll would otherwise type nothing.
+             engine.endSwipe(typing: [], points: stroke.points.count, decodeTime: elapsed)
+             engine.touchBegan(id: id, at: start)
+             engine.touchEnded(id: id, at: start)

@@ -308,7 +308,8 @@ final class KeyboardDraftTests: XCTestCase {
 
         XCTAssertEqual(swap(draft, for: "And I'll ship it tomorrow.", in: field),
                        .replaced(" And I'll ship it tomorrow."))
-        XCTAssertEqual(field.string, "The build is green. Noted and i'll ship it tomorrow And I'll ship it tomorrow.")
+        // The cursor was left before the committed draft (Safari, round 4).
+        XCTAssertEqual(field.string, "The build is green. Noted And I'll ship it tomorrow. and i'll ship it tomorrow")
     }
 
     /// The host reports its own text, with the marked draft in it, after a

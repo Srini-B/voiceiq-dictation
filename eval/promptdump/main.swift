@@ -13,9 +13,20 @@ import VoiceIQBridge
 // "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
 // "before" and "after" in a field of "kind" (SurroundingText.fitted), and
-// "field", the field's text afterwards.
+// "field", the field's text afterwards. With "asHeard": true the reply is
+// the tidied transcript, which the app inserts fitted but without the
+// writer's post-processing.
+// With "pages", "switches" and "keyUp" (eval/dictation/windows.py), the
+// screen text is what the app would have read during that dictation: the
+// app's own ScreenReads decides which window is read and kept, on a clock
+// that puts each window in front when "switches" says. "captures": true
+// prints those texts as a JSON array instead of the prompt.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
+// With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
+// keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
+// With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
+// when no writer answer can go in (Tidy, the default style, and "vocabulary"'s sound-alike spellings).
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -32,12 +43,71 @@ struct Spec: Decodable {
     var output: String?
     var reply: String?
     var kind: String?
+    var pages: [String: Page]?
+    var switches: [Switch]?
+    var keyUp: Double?
+    var readSeconds: Double?
+    var captures: Bool?
     var again: String?
+    var accepted: String?
+    var tidy: String?
+    var asHeard: Bool?
+
+    /// One view of a window: its number and title, as the window server
+    /// reports them, and the lines on it.
+    struct Page: Decodable {
+        var window: UInt32
+        var title: String
+        var lines: [String]
+    }
+    struct Switch: Decodable {
+        var at: Double
+        var page: String
+    }
+}
+
+/// The screen text of a dictation that had `switches` in front until
+/// `keyUp`. Each read takes a screenshot `shot` seconds after it is asked
+/// for, which is dropped when another window is in front by then, as the
+/// collector drops it, and its text arrives `readSeconds` after it was asked
+/// for. The collector looks every `tick` seconds. After key-up nothing new
+/// is read; a page still being read is kept when it arrives before the
+/// wait the app allows from key-up ends.
+func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Double,
+                readSeconds: Double) -> [String] {
+    let tick = 0.25, shot = 0.15
+    let ordered = switches.sorted { $0.at < $1.at }
+    func page(at time: Double) -> Spec.Page? {
+        ordered.last(where: { $0.at <= time }).flatMap { pages[$0.page] }
+    }
+    func front(at time: Double) -> FrontWindow? {
+        page(at: time).map { FrontWindow(id: $0.window, title: $0.title) }
+    }
+    var reads = ScreenReads()
+    var running: (window: FrontWindow, asked: Double)?
+    func finish(upTo time: Double) {
+        guard let read = running, read.asked + readSeconds <= time else { return }
+        let seen = page(at: read.asked + shot)
+        let text = reads.isReading(seen.map { FrontWindow(id: $0.window, title: $0.title) }) ? seen!.lines.joined(separator: "\n") : ""
+        reads.finished(read.window, text: text, at: read.asked + readSeconds)
+        running = nil
+    }
+    var time = 0.0
+    while time < keyUp {
+        finish(upTo: time)
+        if let window = reads.tick(front: front(at: time), at: time) { running = (window, time) }
+        time += tick
+    }
+    finish(upTo: keyUp)
+    if reads.waitsForRead(at: keyUp) { finish(upTo: keyUp + ScreenReads.lastReadWait) }
+    return reads.texts
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
-    let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "",
+    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: spec.transcript ?? "",
+                                            terms: spec.vocabulary ?? [])
+    let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: spec.transcript ?? "", start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
@@ -57,17 +127,41 @@ if let again = spec.again {
     print(retry ? "1" : "0", terminator: "")
     exit(0)
 }
+if let accepted = spec.accepted {
+    let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
+    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
+    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: spec.transcript ?? "") ? "1" : "0",
+          terminator: "")
+    exit(0)
+}
+if let tidy = spec.tidy {
+    let style = TidyStyle.sentences
+    // Dictionary names spelled another way take the Dictionary's spelling, as in the app's tidied().
+    let corrected = SoundAlikeSpelling.apply(spec.vocabulary ?? [], to: Tidy.spoken(tidy, style: style, language: "en"), language: "en")
+    print(Tidy.styled(corrected, style: style, language: "en"), terminator: "")
+    exit(0)
+}
 if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let text = answer.map { postProcessed($0.text, start: $0.start) } ?? ""
-    let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
-                                            transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
+    let asHeard = spec.asHeard == true
+    let text = asHeard ? answer?.text ?? "" : answer.map { postProcessed($0.text, start: $0.start) } ?? ""
+    let start = asHeard ? .sameLine : ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
+                                                                  transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)
     let result = ["text": text, "start": start.rawValue, "inserted": inserted,
                   "field": around.before + inserted + around.after, "parsed": answer == nil ? "no" : "yes"]
     print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self), terminator: "")
+    exit(0)
+}
+var screen = spec.screenText ?? []
+if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
+    screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
+                        readSeconds: spec.readSeconds ?? 0.8)
+}
+if spec.captures == true {
+    print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")
     exit(0)
 }
 let surrounding = (spec.before != nil || spec.after != nil)
@@ -78,7 +172,7 @@ let prompt = PromptV1.dictationPrompt(
     spellings: (spec.spellings ?? []).compactMap { $0.count == 2 ? (wrong: $0[0], right: $0[1]) : nil },
     customRules: spec.customRules,
     spelling: spec.spelling,
-    screenText: spec.screenText ?? [],
+    screenText: screen,
     surroundingText: surrounding,
     place: place,
     transcript: spec.transcript ?? ""
