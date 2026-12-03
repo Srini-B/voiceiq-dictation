@@ -170,3 +170,12 @@ The dictation thread owns the prompt fixes. Hindi-specific prompt rules stay onl
 Standing rule from cyron: the release owner picks each version by semantic versioning instead of always raising the patch number. Patch (0.7.x) is for fixes only. Minor (0.x.0) is for new features or notable changes. Major: 1.0.0 ships only when every item on this scorecard, meetings included, is at 90 or above and the release build has been checked on a real iPhone, not only the Simulator. After that, a release that breaks compatibility raises the major version. Build numbers keep rising by one per release. The rule is also in AGENTS.md.
 
 The release planned as 0.7.19 ships as **0.8.0 (94)**. It replaces Gemini with AssemblyAI and needs a new key, adds the draft-then-written paste on Mac and iPhone, and adds meeting waveforms with a playback bar. Its notice moved to release-notes/0.8.0.notice.md, and docs and code comments that said "0.7.19" now say "0.8.0". Earlier activity files keep "0.7.19", the name in use when they were written.
+
+## 2026-12-03: M5 gates are relative to v0.8.0
+
+The judge changed from Fable 5.2 to Gemini 4 Neon, so absolute bars from Fable don't transfer. Every M5 gate now scores the head and v0.8.0 blind in the same Neon sitting, using the same transcript for run N on both builds. A head passes when its mean is at least v0.8.0's mean − 0.5:
+
+- for AMI ES2004a, also when no fault class is worse by 2 or more runs, and ES2008a scores no lower;
+- for s3 and s3-echo, on the mean alone. This replaces "within 0.5 of 94.0 / 94.3".
+
+The release owner set this rule on 2026-12-03, before the #251 s3-echo sitting ran. Details are in activities/2026-12-03-notes-prompt-0.10.0.md.

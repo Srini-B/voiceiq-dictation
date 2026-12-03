@@ -789,6 +789,7 @@ final class DictationController {
         coordinator.$audioFlowing
             .receive(on: DispatchQueue.main)
             .sink { [weak self] flowing in
+                self?.hud.model.micReady = flowing
                 guard let self, flowing, self.coordinator.audioFlowing,
                       case .recording = self.coordinator.state,
                       let pressedAt = self.startTone.firstAudio() else { return }

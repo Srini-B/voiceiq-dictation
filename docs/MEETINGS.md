@@ -557,6 +557,22 @@ wrote a non-task action in 2 of 6 AMI runs against 0 of 6
 ([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)).
 They stay listed as the record for 0.10.0.
 
+**Restored 2026-12-03 (release after 0.10.0):** the Risks rule (and the planning type's
+"Risks" description), the credit rule, and the guessed-answer rule below are
+back in the app, on top of v0.8.0's retry text, which stays unchanged, and
+v0.8.0's actions bullet with two added clauses (below). So is the pointed-back deadline rule: when a speaker points
+back to a time just said ("send it Friday and I'll sign off then"), both
+tasks get that time. The group-step and retry rules stay reverted. Also new: a person asked to do a
+task by name ("Priya, can you send the invoice?") owns it under that name,
+even when no speaker label is named for them.
+Also added to the actions bullet: work handed out to named people or roles
+for after the meeting ("Maya, you'll take the budget, and design does the
+mockups") is one action per part, alongside any separate group step, owned
+by that person, or null with the role in the text when only a role was named;
+an ongoing reminder with no concrete task to finish ("keep an eye on the
+shared folder") is not an action; and the recap rule's "named person" also
+covers a named role.
+
 Rules added 2026-11-29 after the AMI baseline
 ([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
 
