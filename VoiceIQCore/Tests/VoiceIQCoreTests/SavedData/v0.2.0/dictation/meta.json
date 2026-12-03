@@ -1,0 +1,17 @@
+{
+  "audioDurationSeconds" : 4.25,
+  "cleanedTranscript" : "Send the quarterly numbers to Priya by Friday.",
+  "gapMarkers" : [
+    1.5
+  ],
+  "id" : "6F1C2A8E-3B7D-4E21-9A55-0C1D2E3F4A01",
+  "modelID" : "gemini-2.5-flash",
+  "noiseFloorDBFS" : -52.5,
+  "pipelineSeconds" : 1.18,
+  "rawTranscript" : "um send the quarterly numbers to priya by friday",
+  "speechPeakDBFS" : -14,
+  "startedAt" : "2026-08-24T09:30:15Z",
+  "status" : "inserted",
+  "targetAppBundleID" : "com.apple.mail",
+  "targetAppName" : "Mail"
+}

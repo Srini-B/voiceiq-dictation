@@ -78,7 +78,7 @@ let package = Package(
             name: "VoiceIQCoreTests",
             dependencies: ["VoiceIQCore", "VoiceIQSpeech", "VoiceIQBridge", "VoiceIQObjC"],
             path: "Tests",
-            resources: [.copy("VoiceIQCoreTests/Fixtures")]
+            resources: [.copy("VoiceIQCoreTests/Fixtures"), .copy("VoiceIQCoreTests/SavedData")]
         ),
     ],
     swiftLanguageModes: [.v6]

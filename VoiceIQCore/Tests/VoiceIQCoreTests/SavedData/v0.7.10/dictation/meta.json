@@ -1,0 +1,25 @@
+{
+  "audioDurationSeconds" : 6.8,
+  "cleanedTranscript" : "Let's move the launch review to Thursday at 3.",
+  "gapMarkers" : [
+
+  ],
+  "id" : "0B9E4D27-5C61-4F3A-8E12-7A6B5C4D3E02",
+  "modelID" : "universal-streaming",
+  "noiseFloorDBFS" : -48,
+  "pipelineSeconds" : 0.92,
+  "rawTranscript" : "lets move the launch review to thursday at three",
+  "speechPeakDBFS" : -11.5,
+  "startedAt" : "2026-11-19T14:05:42Z",
+  "status" : "copiedToClipboard",
+  "steps" : {
+    "finishRecording" : 0.31,
+    "handoff" : 0.02,
+    "insert" : 0.05,
+    "live" : true,
+    "transcription" : 0.44,
+    "writing" : 0.1
+  },
+  "targetAppBundleID" : "com.tinyspeck.slackmacgap",
+  "targetAppName" : "Slack"
+}
