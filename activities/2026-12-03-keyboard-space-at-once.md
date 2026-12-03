@@ -14,10 +14,12 @@ On the Mac mini (iPhone 17 Simulator, iOS 27.0), the real keyboard was tested in
 
 ## Fix
 
-`0016-voiceiq-space-bar-types-at-once.patch`: the space bar always types its space, which is what Apple's keyboard does. A space still held after a word picked from the strip mid-text goes in when space is tapped, and a mark typed next still goes against the word. Picks and swiped words still hold their own space. The trade-off: tapping space between words and then moving away leaves two spaces, as it does on Apple's keyboard.
+`0016-voiceiq-space-bar-types-at-once.patch`: the space bar always types its space, which is what Apple's keyboard does. A space still held after a word picked from the strip mid-text goes in when space is tapped, and is a typed space from then on: a second space types another (". " when quick), and a mark keeps it, as after a space tapped at the end of the text. Picks and swiped words still hold their own space. The trade-off: tapping space between words and then moving away leaves two spaces, as it does on Apple's keyboard.
 
 ## Verification
 
 - `SpellingCaseTests.testSpaceGoesInAtOnceAnywhereInTheText` checks a space typed at the start, inside a word, between words and at the end of the text: plain, after typing mid-text, after a strip pick, and after a dictation. On the test-only commit it failed 5 times, all in the between-words cases. With the fix, the whole KeyboardTests target passed: 48 tests, 0 failures.
 - The real keyboard in the Simulator, after the fix: "See you  tomorrow" appears at once, typing the next word gives "See you and tomorrow", the inside-a-word case gives "See you to morrow", and pasted text behaves the same.
+- After the rebase onto the Hex 5a9d956c sync (#258), KeyboardTests passed at ff33252d (49 tests, 0 failures).
+- Neon's first review (78/100) found that the space typed for a held one was itself swallowed by the next tap, so ". " took three taps and a slow second tap typed nothing; the space also reached the text-edit observers late. It is now a plain typed space, reported through `didEdit`. Tests cover a quick and a slow second space and a comma after it, and a space right before a closing mark.
 - Not yet checked on a real iPhone.

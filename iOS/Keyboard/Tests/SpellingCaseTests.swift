@@ -196,6 +196,28 @@ final class SpellingCaseTests: XCTestCase {
         for letter in "it" { tap(.character(String(letter)), picking) }
         XCTAssertEqual(picked.text, "I seen it you")
 
+        // That space is a typed one from then on: a second space types another, ". " when
+        // quick, and a mark keeps it, as after a space tapped at the end of the text.
+        for (second, quick, want) in [
+            (KeyKind.space, true, "I seen.  you"), (.space, false, "I seen   you"), (.character(","), false, "I seen , you"),
+        ] {
+            let field = Field(text: "I sen you", cursor: 5)
+            let keys = try engine(field)
+            var now: TimeInterval = 100
+            keys.clock = { now }
+            keys.acceptSuggestion(KeyboardSuggestion(displayText: "seen", replacement: "seen", kind: .secondary))
+            tap(.space, keys)
+            now += quick ? 0.1 : 5
+            if case .character = second, keys.layout.key(second) == nil { tap(.layerSwitch(.numbers), keys) }
+            tap(second, keys)
+            XCTAssertEqual(field.text, want, "pick, space, then \(second) \(quick ? "quickly" : "slowly")")
+        }
+
+        // Right before a closing mark, the other place a space used to be held.
+        let mark = Field(text: "go into, it", cursor: 7)
+        tap(.space, try engine(mark))
+        XCTAssertEqual(mark.text, "go into , it", "space before a comma")
+
         // After a dictation, reported to the keys as `FullKeyboardView.didInsertDictation`
         // does, with the cursor then moved into it by the user.
         for (back, want) in [(0, "see you tomorrow "), (9, "see you  tomorrow"), (6, "see you to morrow"), (16, " see you tomorrow")] {

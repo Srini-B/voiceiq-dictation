@@ -958,7 +958,8 @@ VoiceiQ adds no row.
   space, so between words a tap showed nothing until the next word went in
   (0.9.0). Now "black| fox" reads "black | fox" at once, as on Apple's
   keyboard, and "black cat fox" after "cat". A space held after a word
-  picked from the strip mid-text also goes in when space is tapped. Picks
+  picked from the strip mid-text also goes in when space is tapped, as
+  a typed space: a quick second space makes ". ", and a mark keeps it. Picks
   and swiped words still hold their own space.
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch

@@ -45,38 +45,44 @@ index 8e8308fa..1e2a1b1e 100644
      }
  
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 277ea80b..8493d487 100644
+index 277ea80b..74015100 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -1157,10 +1157,24 @@ final class FullKeyboardEngine {
+@@ -1157,10 +1157,30 @@ final class FullKeyboardEngine {
          swipedWord = nil
          let now = clock()
          if let before = suggestionSpaceBefore {
 -            suggestionSpaceBefore = spacePending ? before : nil
 +            let held = spacePending
 +            suggestionSpaceBefore = nil
++            // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows. It is a
++            // typed space from then on: the next space types another (". " when quick), and a
++            // mark keeps it, as after a suggestion's space and a space tap at the end of text.
++            if held {
++                retroactiveRepair.clearTransient()
++                typingLog?.edit("insert", [
++                    TypingLogField("inserted", .string(" ")),
++                    TypingLogField("src", .string("held_space")),
++                ])
++                rememberTypingContext(before: typingContext, inserted: " ")
++                target.insertText(" ")
++                tokenTaps.removeAll()
++                lastSpaceAt = now
++                layerState.didInsert(" ")
++                rebuildLayoutIfNeeded()
++                didEdit()
++                typingLog?.context("space")
++                return
++            }
              // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
 -            if before == typingContext, before.last == " " || suggestionSpaceBefore != nil {
 -                // Typed or held (`spacePending`) already; it counts, so a quick second press types ". ".
-+            if before == typingContext, before.last == " " || held {
-+                // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows; a mark
-+                // next still goes against the word, as after a suggestion's typed space.
-+                if held {
-+                    retroactiveRepair.clearTransient()
-+                    typingLog?.edit("insert", [
-+                        TypingLogField("inserted", .string(" ")),
-+                        TypingLogField("src", .string("held_space")),
-+                    ])
-+                    rememberTypingContext(before: typingContext, inserted: " ")
-+                    target.insertText(" ")
-+                    suggestionSpaceBefore = typingContext
-+                    if shift.state == .off { refreshAutoCapitalization() }
-+                }
++            if before == typingContext, before.last == " " {
 +                // Typed already; it counts, so a quick second press types ". ".
                  typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                  lastSpaceAt = now
                  tokenTaps.removeAll()
-@@ -1188,8 +1202,9 @@ final class FullKeyboardEngine {
+@@ -1188,8 +1208,9 @@ final class FullKeyboardEngine {
              typingLog?.context("space")
              return
          }

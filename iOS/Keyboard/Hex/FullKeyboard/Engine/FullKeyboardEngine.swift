@@ -1159,21 +1159,27 @@ final class FullKeyboardEngine {
         if let before = suggestionSpaceBefore {
             let held = spacePending
             suggestionSpaceBefore = nil
+            // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows. It is a
+            // typed space from then on: the next space types another (". " when quick), and a
+            // mark keeps it, as after a suggestion's space and a space tap at the end of text.
+            if held {
+                retroactiveRepair.clearTransient()
+                typingLog?.edit("insert", [
+                    TypingLogField("inserted", .string(" ")),
+                    TypingLogField("src", .string("held_space")),
+                ])
+                rememberTypingContext(before: typingContext, inserted: " ")
+                target.insertText(" ")
+                tokenTaps.removeAll()
+                lastSpaceAt = now
+                layerState.didInsert(" ")
+                rebuildLayoutIfNeeded()
+                didEdit()
+                typingLog?.context("space")
+                return
+            }
             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
-            if before == typingContext, before.last == " " || held {
-                // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows; a mark
-                // next still goes against the word, as after a suggestion's typed space.
-                if held {
-                    retroactiveRepair.clearTransient()
-                    typingLog?.edit("insert", [
-                        TypingLogField("inserted", .string(" ")),
-                        TypingLogField("src", .string("held_space")),
-                    ])
-                    rememberTypingContext(before: typingContext, inserted: " ")
-                    target.insertText(" ")
-                    suggestionSpaceBefore = typingContext
-                    if shift.state == .off { refreshAutoCapitalization() }
-                }
+            if before == typingContext, before.last == " " {
                 // Typed already; it counts, so a quick second press types ". ".
                 typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                 lastSpaceAt = now
