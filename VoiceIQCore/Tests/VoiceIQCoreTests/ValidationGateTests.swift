@@ -97,23 +97,35 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Book the room for Meera.", before: "Anita is away.",
                                                               transcript: "Book the room for Anita, make that Meera."))
         for said in ["Can you delete that?", "Don't forget that.", "We need to start over.", "There's no wait.",
-                     "I checked the logs. Actually, no tests failed.", "Good news, no wait at the clinic today."] {
+                     "I checked the logs. Actually, no tests failed.", "Good news, no wait at the clinic today.",
+                     "Don't scratch that.", "Can you strike that?", "Did you check the logs? Actually, no.",
+                     "I'm running late, sorry.", "Thanks for the update. Sorry, I was in a meeting.",
+                     "Good catch. Wait, is that in prod too?", "It's a small change. I mean, we can ship it today."] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
         }
         // A cue kept as content doesn't hide a name the writer dropped.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell them there's no need to rush the review.",
                                                              before: "Hi Devika, thanks for the draft.",
                                                              transcript: "Tell Devika, no need to rush the review."))
+        let devika = "Hi Devika, thanks for the draft."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her I'll be late, sorry.", before: devika,
+                                                             transcript: "Tell Devika I'll be late, sorry."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her the build is green. It just finished.", before: devika,
+                                                             transcript: "Tell Devika the build is green. Actually, it just finished."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Imran, no rush.", before: "Karthik has the draft.",
+                                                              transcript: "Send it to Karthik, no Imran, no rush."))
     }
 
     /// A correction takes back the clause before it however the transcript
-    /// punctuates it: after a filler, after a sentence end, with dashes, or
-    /// after a clause holding "1.2", "Fly.io" or "Dr.".
+    /// punctuates it: after a hesitation, with dashes, after another cue
+    /// word, or after a clause holding "okay", "1.2", "3:30", "Fly.io",
+    /// "Dr." or an en-dash range.
     func testACorrectionIsFoundHoweverItIsPunctuated() {
         let field = "Raghav is on call this week."
         for said in ["Ask Raghav, uh, wait, ask Imran to look at the pager alert.",
-                     "Ask Raghav. Wait, ask Imran to look at the pager alert.",
-                     "Ask Raghav -- wait -- ask Imran to look at the pager alert."] {
+                     "Ask Raghav, uh wait, ask Imran to look at the pager alert.",
+                     "Ask Raghav -- wait -- ask Imran to look at the pager alert.",
+                     "Ask Raghav, no, scratch that, ask Imran to look at the pager alert."] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
             XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Imran to look at the pager alert.", before: field,
                                                                   transcript: said), said)
@@ -122,6 +134,12 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Deploy to Fly.io, scratch that, deploy to Vercel."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Dr. Patel, ask Imran.", before: "Patel is away.",
                                                              transcript: "Ask Dr. Patel, wait, ask Imran."))
+        for (written, said) in [("It looks okay to ship, hold the release.", "It looks okay to ship, scratch that, hold the release."),
+                                ("Bump the version to 1.2, 1.3 for the release.", "Bump the version to 1.2, no wait, 1.3 for the release."),
+                                ("Meet at 3:30 on Monday, at 4:00 on Tuesday.", "Meet at 3:30 on Monday, sorry, at 4:00 on Tuesday."),
+                                ("Out Monday–Friday, Tuesday–Thursday.", "Out Monday–Friday, scratch that, Tuesday–Thursday.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Build passed.", transcript: said), said)
+        }
         let mind = "Send it to Priya, I changed my mind, send it to Arun."
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya, send it to Arun.", before: "Priya has the file.",
                                                              transcript: mind))

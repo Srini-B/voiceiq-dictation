@@ -7,16 +7,17 @@
 ## What changed
 
 - The correction cues are a table (`ValidationGate.corrections`), each with where it must stand to take back the clause before it:
-  - `firm` ("scratch that", "on second thought", "no wait"): it opens a clause or one follows it.
-  - `alone` ("never mind", "delete that", "forget that", "start over"): a clause boundary or the end follows it.
-  - `aside` ("wait", "sorry", "I mean", "or rather"): its own clause inside a sentence (", wait,") takes back the clause before; opening a clause only marks that clause as replaced.
-  - `lead` ("make that", "no", "actually"): opening a clause inside a sentence only marks the clause before as replaced. It never triggers a retry by itself.
-- A clause marked as replaced no longer counts for the name check or the "most words gone" check, so "Send it to Karthik, sorry, Imran" written as "Send it to Imran" isn't asked for again.
-- "Ask Raghav, wait, ask Imran…" written word for word is now asked for again (an `aside` cue).
+  - `firm` ("scratch that", "strike that", "on second thought"): it opens a clause.
+  - `alone` ("no wait", "actually no", "never mind", "delete that", "forget that", "start over", "I changed my mind"): a clause of its own; at a sentence start only with words after it, so "Did you check? Actually, no." takes nothing back.
+  - `aside` ("wait", "sorry", "I mean", "or rather"): a clause of its own inside a sentence with words after it takes back the clause before; leading into the replacement (", sorry Tuesday") marks it as replaced. At a sentence start or end it is content ("Sorry, I was out.", "…, sorry.").
+  - `lead` ("make that", "no", "actually"): mid-sentence, it only marks the clause before as replaced. It never triggers a retry by itself.
+- A cue marks the clause before as replaced only when the writer left the cue out (fewer times than it was said), so a cue kept as content (", no rush") never hides a name the writer dropped. A replaced clause doesn't count for the name check or the "most words gone" check.
+- A correction after another cue word (", no, scratch that,") reaches past it to the clause before.
+- The tokenizer drops only hesitations (um, uh) and passes their clause start on to the next word. A period or colon counts only before a space, a closing quote or bracket, or the end, and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay in their clause; `--` and a spaced `–` end one.
 
 ## Eval
 
-- 11 synthetic fidelity cases: K16–K21 (cue words said as content, with field text) and R16–R20 (corrections with `aside` and `lead` cues). `fidelity.py` reports how many calls asked again per set.
+- 14 synthetic fidelity cases: K16–K21 and K26–K28 (cue words said as content, with field text) and R16–R20 (corrections with `aside` and `lead` cues). `fidelity.py` reports how many calls asked again per set.
 - 6 audio cases with field text in `eval/dictation/cases.json` (`field_*`), so the dictation run's end-to-end p90 covers the retry.
 
 ## Neon review

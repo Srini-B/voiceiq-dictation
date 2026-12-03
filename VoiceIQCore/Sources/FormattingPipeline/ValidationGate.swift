@@ -150,9 +150,13 @@ public enum ValidationGate {
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
-        let output = words(written)
+        let output = words(written).filter { !hesitations.contains($0) }
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
+        func count(_ phrase: [String], in list: [String]) -> Int {
+            guard phrase.count <= list.count else { return 0 }
+            return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
+        }
         var taken = Set<Int>()
         for (phrase, cue) in corrections {
             var index = 0
@@ -160,24 +164,34 @@ public enum ValidationGate {
                 index = at + phrase.count
                 // "She said no. Wait for her reply." takes nothing back.
                 guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
-                let opens = spoken[at].startsClause
+                let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
                 let closes = index == spoken.count || spoken[index].startsClause
-                // A cue that only leads into the replacement (", make that Meera")
-                // marks the clause before as replaced when the writer left the
-                // cue out; kept, it was content (", no rush though").
-                let replaced = opens && !contains(output, phrase)
+                // The writer left the cue out (fewer times than said), so it
+                // acted on it; a cue it kept was content (", no rush though").
+                let dropped = count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
-                case .firm: (marks, retracts) = (opens || closes, opens || closes)
-                case .alone: (marks, retracts) = (opens && closes, opens && closes)
-                case .aside: (marks, retracts) = (opens && closes || replaced, opens && closes)
-                case .lead: (marks, retracts) = (replaced, false)
+                case .firm: (marks, retracts) = (opens, opens)
+                case .alone:
+                    // "Did you check? Actually, no." answers; it takes nothing back.
+                    let alone = opens && closes && (midSentence || index < spoken.count)
+                    (marks, retracts) = (alone, alone)
+                case .aside:
+                    let aside = midSentence && closes && index < spoken.count
+                    (marks, retracts) = ((aside || midSentence) && dropped, aside)
+                case .lead: (marks, retracts) = (midSentence && dropped, false)
                 }
-                guard marks else { continue }
-                let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
-                let span = Array(said[clauseStart..<at])
-                if retracts, span.count >= 2, !said[index...].starts(with: span), contains(output, span) { return true }
-                taken.formUnion(clauseStart..<index)
+                guard marks || retracts else { continue }
+                var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
+                // ", no, scratch that," takes back the clause before the "no".
+                while clauseStart > 0, at - clauseStart == 1, chained.contains(said[clauseStart]) {
+                    clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
+                }
+                var span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
+                while let last = span.last, chained.contains(last) { span.removeLast() }
+                let after = Array(said[index...].drop { fillers.contains($0) })
+                if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                if marks { taken.formUnion(clauseStart..<index) }
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -185,10 +199,10 @@ public enum ValidationGate {
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
         let restart = restartFragment(before: before, transcript: transcript)
-        let opening = 0
+        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
-            !taken.contains($0) && numberWords[said[$0]] == nil
+            !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let distinct = Set(kept.map { said[$0] })
@@ -212,12 +226,14 @@ public enum ValidationGate {
     /// (Fable 5.2 review of #226): counted anywhere, such phrases asked the
     /// writer again in 36 of 36 calls with field text, all with a right answer.
     private enum Cue {
-        /// Opens a clause or is followed by one: ", scratch that," or ", scratch that only…".
+        /// Opens a clause: ", scratch that," or ", scratch that only…".
         case firm
         /// A clause of its own: ", never mind," or ". No wait, …".
         case alone
-        /// A clause of its own (", sorry,") takes back; leading into the
-        /// replacement (", sorry Tuesday") only marks the clause before as replaced.
+        /// A clause of its own inside a sentence, with words after it
+        /// (", sorry, Tuesday"), takes back; leading into the replacement
+        /// (", sorry Tuesday") only marks the clause before as replaced. At a
+        /// sentence start or end ("Sorry, I was out.", "…, sorry.") it is content.
         case aside
         /// Leading into the replacement (", make that Meera") only marks the
         /// clause before as replaced; as a clause of its own it is common content.
@@ -229,23 +245,23 @@ public enum ValidationGate {
         (["no", "wait"], .alone), (["wait", "no"], .alone), (["actually", "no"], .alone),
         (["actually", "wait"], .alone), (["never", "mind"], .alone), (["start", "over"], .alone),
         (["delete", "that"], .alone), (["forget", "that"], .alone), (["i", "changed", "my", "mind"], .alone),
-        (["changed", "my", "mind"], .alone), (["wait"], .alone),
-        (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
+        (["changed", "my", "mind"], .alone),
+        (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
         (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead),
     ]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
-    /// The same words as `words` without fillers, each marked when it opens
-    /// a clause (after a comma, dash, sentence end or line break, or after
-    /// fillers that did), when it opens a sentence, and when it is
+    /// The same words as `words` without hesitations (um, uh), each marked
+    /// when it opens a clause (after a comma, spaced dash, sentence end or
+    /// line break, or after a hesitation that did), when it opens a sentence, and when it is
     /// capitalized. A period or colon counts only before a space or the end,
     /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
     /// in their clause.
     private static func tokens(_ text: String) -> [Token] {
         var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
         func flush() {
-            if !current.isEmpty, !fillers.contains(current.lowercased()) {
+            if !current.isEmpty, !hesitations.contains(current.lowercased()) {
                 out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
                 clause = false
                 sentence = false
@@ -261,9 +277,10 @@ public enum ValidationGate {
             }
             let word = current.lowercased()
             flush()
-            let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace
+            let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
             if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
-            let dash = c == "–" || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
+            let dash = c == "–" && spaced && (i == 0 || chars[i - 1].isWhitespace)
+                || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
@@ -340,7 +357,11 @@ public enum ValidationGate {
 
     private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
 
-    private static let fillers: Set<String> = ["um", "uh", "uhm", "erm", "so", "okay", "ok"]
+    private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
+    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm"]
+    /// Cue words that can open the clause of a following correction
+    /// (", no, scratch that,"), so that correction reaches past them.
+    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "so"]
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number
