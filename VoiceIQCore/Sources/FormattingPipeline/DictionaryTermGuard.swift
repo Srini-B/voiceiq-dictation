@@ -52,7 +52,7 @@ public enum DictionaryTermGuard {
                 // A place with no run short enough to be the term's alone (only its longest run is
                 // kept) still keeps the term when it holds words that sound like it ("uh you know voice
                 // IQ"), so another place doesn't look like the only one; it has no shortest run.
-                let shortest = places.filter(\.short).compactMap(\.runs.first)
+                let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
                           run.indices.contains { i in
@@ -155,7 +155,7 @@ public enum DictionaryTermGuard {
 
     /// The runs of the transcript's words that could stand where the answer has a term, one entry
     /// per place they start (each place `before` is heard): its runs of one to `maxHeardWords`
-    /// words up to an `after`, shortest first (`short`), or, when it has none, only its longest run
+    /// words up to an `after`, in order of their end (`short`), or, when it has none, only its longest run
     /// (the transcript's start and end stand in for a missing neighbour).
     private static func heardSpans(before: String?, after: String?,
                                    in heard: [Token]) -> [(runs: [ArraySlice<Token>], short: Bool)] {
