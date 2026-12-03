@@ -84,6 +84,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Siobhan to review.", "ask shivawn to review"),
             ("Ask Jorge to review.", "ask horhay to review"),
             ("Ask Jorge to review.", "ask yorhay to review"),
+            ("Ask Siobhan to review.", "ask well shivawn to review"),
+            ("Ask Siobhan to review.", "ask shivawn you know to review"),
             ("Ask Niamh to review.", "ask neev to review"),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
             // The term's neighbours fit two places that hold different words: one of them is it.

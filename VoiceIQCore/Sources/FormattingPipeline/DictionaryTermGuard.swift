@@ -98,15 +98,17 @@ public enum DictionaryTermGuard {
         return !ca.isEmpty && ca == cb
     }
 
-    /// Whether a whole heard run, hesitations aside, is one word that says `term` though it's
+    /// Whether a whole heard run, hesitations and fillers aside, is one word that says `term` though it's
     /// spelled far from it: an Irish or Spanish name ("Siobhan" heard as "shivawn", "Niamh" as
     /// "neev", "Jorge" as "horhay" or "yorhay"). Only for a plain name (one capital, then lower
     /// case), a heard word of three letters or more and about its length, a first sound its spelling
     /// can start with, and the same consonants once those spellings are read as said. A product name
     /// ("VoiceiQ"), a word the writer dropped ("well"), or another name ("Vikram", "Sarah") doesn't.
     static func saidAsSpelledFar(_ run: [String], _ term: String) -> Bool {
-        let words = run.filter { !hesitations.contains($0) }
-        guard words.count == 1, let word = words.first, word.count >= 3, !fillers.contains(word),
+        // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
+        // left out of the comparison; they never count as the name.
+        let words = run.filter { !hesitations.contains($0) && !fillers.contains($0) }
+        guard words.count == 1, let word = words.first, word.count >= 3,
               let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
         let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
         let heard = word.folding(options: .diacriticInsensitive, locale: nil)
