@@ -49,7 +49,7 @@ acquire)
     if [[ ! -d $lock ]]; then
       # Released since the mkdir: try again now. If mkdir keeps failing with
       # no lock there (a permission error, say), report it instead.
-      if (( ++misses > 5 )); then echo "app lock: cannot create $lock: $(mkdir "$lock" 2>&1)" >&2; exit 1; fi
+      if (( ++misses > 5 )); then err=$(run_locked _take "$owner" 2>&1) && break; echo "app lock: cannot take $lock: $err" >&2; exit 1; fi
       sleep 0.2; continue
     fi
     misses=0

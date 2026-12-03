@@ -42,8 +42,13 @@ These cases ran on Linux with temporary lock and queue folders:
 - Another owner still waits in the queue as before.
 - A lock holder whose running ticket is more than 3 hours old is refused, with
   exit 4. A review found this case.
-- Round 2 (Linux, temporary folders, `.amp/in/orb-backup/test-lock-order.sh`
+- Round 2 and 3 (Linux, temporary folders, `.amp/in/orb-backup/test-lock-order.sh`
   in the release owner's orb): all of the above pass. An owner that takes
   the lock while queued is refused on its next poll, and its ticket is
   removed. `holds` returns 1 or 0 as expected. A broken app-lock.sh gives
   exit 5. A spaced owner's ticket is cleared by `done`.
+- Neon round 2: 95, with no High or Medium. All round-1 findings are closed.
+  Its one new Low is fixed: when `acquire` can't take the lock, it now
+  reports the error from `_take` instead of running a bare `mkdir`, which
+  could leave a lock with no owner. Checked with an unreadable flock file:
+  exit 1, the error is printed, and no lock folder is left.
