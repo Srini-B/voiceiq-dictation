@@ -49,4 +49,19 @@ The s3 and s3-echo bars (within 0.5 of 94.0 and 94.3) were absolute scores from 
 
 For #251: s3-echo ×3 on v0.8.0 and ×3 on the head (same transcript per N), in one blind Neon sitting. If it fails, the pointed-back deadline rule comes back and the PR is re-gated.
 
-Result: pending.
+Result: **fail.** One blind agy task. Neon set its own point values (−10 wrong credit, −8 for a missing fact, a narrowing, or a wrong deadline, −2 minor), much steeper than earlier sittings.
+
+| Run | v0.8.0 | #251 at efc455f2 |
+|---|---|---|
+| 1 | 98 (Rahul's action leaves out "shorter") | 82 (leaves out the 4.2 rating, which is also charged a second time as −2; narrows the video point to Spanish users) |
+| 2 | 92 (narrows the video point to Spanish users) | 98 (Rahul's action leaves out "shorter") |
+| 3 | 90 (credits the rating drop to Sara) | 84 (narrows the video point; Alex's deadline written as "then") |
+| Mean | 93.33 | 88.00 (bar 92.83) |
+
+The deadline rule alone doesn't close the gap: with run 3's "then" fixed, the head would be 90.67. The other losses (an omitted fact, the Spanish narrowing) also occur on v0.8.0, and three runs on an 8-point scale are noisy. As set before the sitting, the pointed-back deadline rule (#210's sentence, unchanged) is back in `MeetingNotesPrompt.swift` and #251 is re-gated.
+
+## Re-gate (set before any result)
+
+- Neon code review of the new head, with no open High or Medium.
+- Fresh notes-only runs on the new head: ES2004a ×6, ES2008a ×2, s3 ×3, s3-echo ×3, using the same transcripts per run as before. New v0.8.0 runs are needed only for s3 ×3; the other v0.8.0 runs from this sitting are reused.
+- One blind Neon sitting scores both builds together. Point values are fixed in the packet so that the judge doesn't set its own. Pass rules are the same: each mean is at least v0.8.0's − 0.5; no AMI fault class is worse by 2 or more runs; ES2008a scores no lower.
