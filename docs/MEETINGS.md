@@ -564,7 +564,7 @@ stay unchanged. So is the pointed-back deadline rule: when a speaker points
 back to a time just said ("send it Friday and I'll sign off then"), both
 tasks get that time. The group-step and retry rules stay reverted. Also new: a person asked to do a
 task by name ("Priya, can you send the invoice?") owns it under that name,
-even when their speaker label has no name.
+even when no speaker label is named for them.
 
 Rules added 2026-11-29 after the AMI baseline
 ([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):

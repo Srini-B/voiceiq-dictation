@@ -62,6 +62,6 @@ The deadline rule alone doesn't close the gap: with run 3's "then" fixed, the he
 
 ## Re-gate (set before any result)
 
-- Neon code review of the new head, with no open High or Medium.
+- Neon code review of the new head at 90+ with no open High or Medium.
 - Fresh notes-only runs on the new head: ES2004a ×6, ES2008a ×2, s3 ×3, s3-echo ×6. Run N uses the same transcript on both builds. v0.8.0 gets fresh runs only for s3 ×3 and s3-echo runs 4–6; its other generated notes are reused.
 - One blind Neon sitting scores every note from both builds again, v0.8.0's included. No score carries over from an earlier sitting. Point values are fixed in the packet so the judge doesn't set its own. Pass rules are the same: each mean is at least v0.8.0's − 0.5; no AMI fault class is worse by 2 or more runs; ES2008a scores no lower.
