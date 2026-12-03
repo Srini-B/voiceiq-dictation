@@ -84,20 +84,21 @@ extension LearnedCorrection {
         return !(nameLike && !CommonWords.isOrdinary(original))
     }
 
-    /// The dictionary already has this word, or already learned something
-    /// from the same transcript wording. `protected` entries spelled as the
-    /// original, and, for a revision, an entry learned from the same wording,
-    /// do not count.
+    /// The dictionary already has this pair, or the fix would clash with it:
+    /// the original is a word in it, either side is a typed heard-as form,
+    /// or something was already learned from the same transcript wording.
+    /// A word it has, heard a new way, is not known: that is a new pair.
+    /// `protected` entries spelled as the original, and, for a revision, an
+    /// entry learned from the same wording, do not count.
     func isKnown(in entries: [DictionaryEntry], protected: Set<UUID> = [], isRevision: Bool = false) -> Bool {
         let original = original.lowercased()
         let replacement = replacement.lowercased()
         return entries.contains {
             let term = $0.term.lowercased()
-            let misspelling = $0.misspelling?.lowercased()
-            let learnedFrom = $0.learnedFrom?.lowercased()
-            return (term == original && !protected.contains($0.id)) || term == replacement
-                || misspelling == original || misspelling == replacement
-                || (!isRevision && learnedFrom == original && !protected.contains($0.id))
+            let misspellings = $0.misspellings.map { $0.lowercased() }
+            return (term == original && !protected.contains($0.id)) || (term == replacement && $0.hears(original))
+                || misspellings.contains(original) || misspellings.contains(replacement)
+                || (!isRevision && $0.learnedFrom.contains { $0.lowercased() == original } && !protected.contains($0.id))
         }
     }
 }
@@ -105,8 +106,9 @@ extension LearnedCorrection {
 extension DictionaryStore {
     /// Adds what one fix taught as an auto-learned word, `learnedFrom` the
     /// wording it replaced, by the rules `EditLearner` learns a new word by:
-    /// not a word the dictionary has or learned from that wording, and not
-    /// ordinary language (`teachesNothing`). The iPhone keyboard's fixes to
+    /// not a pair the dictionary has or clashes with (`isKnown`), and not
+    /// ordinary language (`teachesNothing`). A word the dictionary has gets
+    /// the wording as one more way it is heard. The iPhone keyboard's fixes to
     /// dictated text come here through the app (`DictionaryAddition.learnedFrom`).
     @MainActor @discardableResult
     public func learn(_ correction: LearnedCorrection) -> Bool {

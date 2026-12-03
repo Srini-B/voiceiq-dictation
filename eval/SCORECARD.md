@@ -43,7 +43,20 @@ python3 eval/dictation/score.py eval/dictation/results/LABEL.json --judge eval/d
 
 D5 of record is pooled: the same commit run at least 5 times spread across a day, with p50 and p90 taken over all calls together and each run's score reported beside the pooled one. To credit a commit with a speed change, interleave its runs with main's in the same session so both see the same Gemini load. `pool_latency.py` scores the pooled files.
 
+**Looking things up in other windows.** `dictation/windows.py` scores dictations where the speaker switches to another window or tab to read a name, a number or a path aloud (`windows_cases.json`: 25 cases the prompt was tuned on and held-out cases written by another thread, with STT-3.7 Realtime transcripts of synthetic voices). It runs the app's own `ScreenReads` on each case's clock and builds the app's prompt, so a change to which windows are read, or to what the prompt takes from them, is scored without a Mac. It is not one of the D items: run it for a change to screen context.
+
+```sh
+(cd eval/dictation && python3 windows.py LABEL --rounds 4)            # 100 × looked-up spellings written exactly; 0 for a screen word nobody said; halved when a sentence is missing
+(cd eval/dictation && python3 windows.py LABEL --as-main MAIN_PROMPTDUMP)   # the app before windows and tabs were read
+(cd eval/dictation && python3 windows.py LABEL --reach)               # were the spellings in the prompt at all; no model call
+(cd eval/dictation && python3 windows.py LABEL --glance)              # every looked-at window is an unrelated one: counts sentences lost to it
+(cd eval/dictation && python3 windows.py LABEL --held-out)            # the cases nothing was tuned on
+(cd eval/dictation && python3 windows.py LABEL --packet > packet.jsonl)     # for the judge; --judge FILE prints its scores beside the measured ones
+```
+
 ### Judge rubric
+
+- **Other windows** (`windows.py --packet`): the text the speaker would send without reading it over. Every looked-up spelling exactly as the screen shows it (20 to 35 off for each one written as heard or half-corrected, more when the reader could not recover it). Nothing said left out or changed in meaning (25 to 70 off). Nothing from a window that the speaker did not say, and no spoken word replaced by a similar screen word (at most 30). Normal cleanup costs nothing.
 
 - **D3:** keeps the language or languages actually spoken (never translates), in the script a native writer would type, with meaning, names and diacritics. Romanized Hinglish written in Devanagari is capped at 60.
 - **D4** (the cleanup cases, and the long dictations too): what the speaker meant to write: fillers gone, self-corrections applied, spoken punctuation and "new paragraph" turned into marks and layout, lists and email layout when spoken that way, digits where natural, questions written not answered, instructions written not obeyed, nothing invented. A continuation inside a field that ends mid-sentence starts lowercase. A dropped spoken clause caps that case at 70.

@@ -481,7 +481,7 @@ records in the `.voiceChat` session mode; the warm session goes back to
 `.default` with the iPhone's mic. The mode alone does not process the mic
 (Apple applies voice processing only with Voice-Processing I/O). Voice chat enables hands-free Bluetooth by
 itself, so with AirPods connected a dictation can switch them to call audio
-whatever the Microphone choice. From Hex `492d8c28` (MIT).
+whatever the Microphone choice. From Hex `492d8c28` (MIT). Enabling voice processing takes about 1 s on a Mac (activities/2026-12-03-voice-isolation-start-delay.md; not measured on an iPhone), so turning the setting on shows an alert that recording starts a little later.
 
 A session that the keyboard started shows a Live Activity (Settings ›
 Dictation › "Show in the Dynamic Island", `MobileSettings.showsSessionActivity`,
@@ -952,6 +952,15 @@ VoiceiQ adds no row.
   VoiceiQ is the App Group's root, with the typing journal, logs and shared
   settings, so that would have left them out of backups too
   (`0015-voiceiq-adaptive-touch-backup.patch`).
+- The space bar types its space the moment it is tapped, anywhere in the
+  text (`0016-voiceiq-space-bar-types-at-once.patch`). Hex held it back when
+  a space or closing mark already followed the cursor, to avoid a double
+  space, so between words a tap showed nothing until the next word went in
+  (0.9.0). Now "black| fox" reads "black | fox" at once, as on Apple's
+  keyboard, and "black cat fox" after "cat". A space held after a word
+  picked from the strip mid-text also goes in when space is tapped, as
+  a typed space: a quick second space makes ". ", and a mark keeps it. Picks
+  and swiped words still hold their own space.
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch
   to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A
