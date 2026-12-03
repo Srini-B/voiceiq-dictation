@@ -146,6 +146,9 @@ public enum AXInserter {
             return .notPossible
         }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        // Its own timeout: the write and the read-back below must not take a
+        // shorter default another check set meanwhile (a timeout pastes twice).
+        AXUIElementSetMessagingTimeout(element, 1.5)
         // Before the focus checks, so a password field that took focus is
         // never answered with a copy.
         if PasswordField.contains(element) { return .passwordField }

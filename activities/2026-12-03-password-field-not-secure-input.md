@@ -36,6 +36,10 @@ A real password field still refuses ("Can't dictate into a password field"). Dic
 - Installed browser web apps (a browser's bundle ID as prefix) are woken too.
 - The walk doesn't read a parent it won't check.
 
+## Neon fourth round (93/100 at 47510e1, no High or Medium)
+
+- One Low fixed: the system-wide element's timeout is the process default, so the check puts it back to 0 after its lookup, and the Accessibility write sets 1.5 s on its own element.
+
 ## Verified on the Mac mini (signed, notarized branch build, test mode)
 
 Secure input was held by a background process calling `EnableSecureEventInput()`. Dictation was driven by posted fn presses and `DebugDictationAudioFiles`.

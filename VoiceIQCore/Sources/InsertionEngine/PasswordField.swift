@@ -31,8 +31,11 @@ public enum PasswordField {
         AXUIElementSetMessagingTimeout(system, 0.25)
         var focused: CFTypeRef?
         var role: String?
-        if AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-           let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+        let found = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused)
+        // The system-wide element's timeout is every element's default: put
+        // it back, so a read elsewhere keeps its own.
+        AXUIElementSetMessagingTimeout(system, 0)
+        if found == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
             AXUIElementSetMessagingTimeout(element, 0.25)
             switch check(element) {
