@@ -96,6 +96,36 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Send it to Karthik, sorry, Imran instead."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Book the room for Meera.", before: "Anita is away.",
                                                               transcript: "Book the room for Anita, make that Meera."))
+        for said in ["Can you delete that?", "Don't forget that.", "We need to start over.", "There's no wait.",
+                     "I checked the logs. Actually, no tests failed.", "Good news, no wait at the clinic today."] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
+        // A cue kept as content doesn't hide a name the writer dropped.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell them there's no need to rush the review.",
+                                                             before: "Hi Devika, thanks for the draft.",
+                                                             transcript: "Tell Devika, no need to rush the review."))
+    }
+
+    /// A correction takes back the clause before it however the transcript
+    /// punctuates it: after a filler, after a sentence end, with dashes, or
+    /// after a clause holding "1.2", "Fly.io" or "Dr.".
+    func testACorrectionIsFoundHoweverItIsPunctuated() {
+        let field = "Raghav is on call this week."
+        for said in ["Ask Raghav, uh, wait, ask Imran to look at the pager alert.",
+                     "Ask Raghav. Wait, ask Imran to look at the pager alert.",
+                     "Ask Raghav -- wait -- ask Imran to look at the pager alert."] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Imran to look at the pager alert.", before: field,
+                                                                  transcript: said), said)
+        }
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Deploy to Fly.io, deploy to Vercel.", before: "Build passed.",
+                                                             transcript: "Deploy to Fly.io, scratch that, deploy to Vercel."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Dr. Patel, ask Imran.", before: "Patel is away.",
+                                                             transcript: "Ask Dr. Patel, wait, ask Imran."))
+        let mind = "Send it to Priya, I changed my mind, send it to Arun."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya, send it to Arun.", before: "Priya has the file.",
+                                                             transcript: mind))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: mind))
     }
 
     /// The writer repeated the line's marker or greeting that the field

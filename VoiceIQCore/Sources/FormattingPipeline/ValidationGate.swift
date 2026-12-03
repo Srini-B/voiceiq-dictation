@@ -160,21 +160,23 @@ public enum ValidationGate {
                 index = at + phrase.count
                 // "She said no. Wait for her reply." takes nothing back.
                 guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
-                let opensClause = spoken[at].startsClause, opensSentence = spoken[at].startsSentence
-                let closesClause = index == spoken.count || spoken[index].startsClause
-                let inside = opensClause && !opensSentence
+                let opens = spoken[at].startsClause
+                let closes = index == spoken.count || spoken[index].startsClause
+                // A cue that only leads into the replacement (", make that Meera")
+                // marks the clause before as replaced when the writer left the
+                // cue out; kept, it was content (", no rush though").
+                let replaced = opens && !contains(output, phrase)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
-                case .firm: (marks, retracts) = (opensClause || closesClause, opensClause || closesClause)
-                case .alone: (marks, retracts) = (closesClause, closesClause)
-                case .aside: (marks, retracts) = (inside, inside && closesClause)
-                case .lead: (marks, retracts) = (inside, false)
+                case .firm: (marks, retracts) = (opens || closes, opens || closes)
+                case .alone: (marks, retracts) = (opens && closes, opens && closes)
+                case .aside: (marks, retracts) = (opens && closes || replaced, opens && closes)
+                case .lead: (marks, retracts) = (replaced, false)
                 }
                 guard marks else { continue }
                 let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
-                let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
-                let after = Array(said[index...].drop { fillers.contains($0) })
-                if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                let span = Array(said[clauseStart..<at])
+                if retracts, span.count >= 2, !said[index...].starts(with: span), contains(output, span) { return true }
                 taken.formUnion(clauseStart..<index)
             }
         }
@@ -183,10 +185,10 @@ public enum ValidationGate {
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
         let restart = restartFragment(before: before, transcript: transcript)
-        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
+        let opening = 0
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
-            !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
+            !taken.contains($0) && numberWords[said[$0]] == nil
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let distinct = Set(kept.map { said[$0] })
@@ -205,56 +207,65 @@ public enum ValidationGate {
     }
 
     /// Where a correction cue must stand to take back the clause before it.
-    /// Said as content ("delete that helper function", "don't forget that
-    /// the review is at three") it takes nothing back. MEASURED 2026-12-01
+    /// Said as content ("delete that helper function", "there's no wait",
+    /// "we need to start over") it takes nothing back. MEASURED 2026-12-01
     /// (Fable 5.2 review of #226): counted anywhere, such phrases asked the
     /// writer again in 36 of 36 calls with field text, all with a right answer.
     private enum Cue {
-        /// Opens a clause or is followed by one: ", scratch that," or "scratch that, only…".
+        /// Opens a clause or is followed by one: ", scratch that," or ", scratch that only…".
         case firm
-        /// Followed by a clause boundary or the end: "…, never mind."
+        /// A clause of its own: ", never mind," or ". No wait, …".
         case alone
-        /// Its own clause inside a sentence (", wait,") takes back; opening one
-        /// (", sorry Tuesday") only marks the clause before as replaced.
+        /// A clause of its own (", sorry,") takes back; leading into the
+        /// replacement (", sorry Tuesday") only marks the clause before as replaced.
         case aside
-        /// Opening a clause inside a sentence (", make that Saturday") only
-        /// marks the clause before as replaced; said as content it is common.
+        /// Leading into the replacement (", make that Meera") only marks the
+        /// clause before as replaced; as a clause of its own it is common content.
         case lead
     }
 
     private static let corrections: [([String], Cue)] = [
         (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
-        (["no", "wait"], .firm), (["wait", "no"], .firm), (["actually", "no"], .firm),
-        (["never", "mind"], .alone), (["start", "over"], .alone), (["delete", "that"], .alone),
-        (["forget", "that"], .alone), (["changed", "my", "mind"], .alone),
-        (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
+        (["no", "wait"], .alone), (["wait", "no"], .alone), (["actually", "no"], .alone),
+        (["actually", "wait"], .alone), (["never", "mind"], .alone), (["start", "over"], .alone),
+        (["delete", "that"], .alone), (["forget", "that"], .alone), (["i", "changed", "my", "mind"], .alone),
+        (["changed", "my", "mind"], .alone), (["wait"], .alone),
+        (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
         (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead),
     ]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
-    /// The same words as `words`, each marked when it opens a clause (after
-    /// a comma, a sentence end or a line break), when it opens a sentence,
-    /// and when it is capitalized.
+    /// The same words as `words` without fillers, each marked when it opens
+    /// a clause (after a comma, dash, sentence end or line break, or after
+    /// fillers that did), when it opens a sentence, and when it is
+    /// capitalized. A period or colon counts only before a space or the end,
+    /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
+    /// in their clause.
     private static func tokens(_ text: String) -> [Token] {
         var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
         func flush() {
-            if !current.isEmpty {
+            if !current.isEmpty, !fillers.contains(current.lowercased()) {
                 out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
                 clause = false
                 sentence = false
             }
             current = ""
         }
-        for c in text {
+        let chars = Array(text)
+        for (i, c) in chars.enumerated() {
             if c.isLetter || c.isNumber {
                 if current.isEmpty { capital = c.isUppercase }
                 current.append(c)
-            } else {
-                flush()
-                if ",.;:!?—…".contains(c) || c.isNewline { clause = true }
-                if ".!?…".contains(c) || c.isNewline { sentence = true }
+                continue
             }
+            let word = current.lowercased()
+            flush()
+            let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace
+            if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
+            let dash = c == "–" || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
+            if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
+            if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
         flush()
         return out
