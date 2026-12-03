@@ -1,0 +1,96 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
+index 8e8308fa..1e2a1b1e 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
+@@ -15,6 +15,10 @@ import Foundation
+ /// word, corrected or not ("black  fox"); a picked suggestion steps over the space after the
+ /// cursor, and a word typed next then joins the one after it ("black catfox"). Hex holds the
+ /// space instead, which reads right both ways.
++///
++/// VoiceiQ: the space bar never holds. Its space goes in at once, a held one included, as
++/// Apple's does ("black  fox" until "cat" reads "black cat fox"): a press that typed nothing
++/// visible read as a broken space bar (cyron, 0.9.0). Picks and swipes still hold.
+ @MainActor
+ extension FullKeyboardEngine {
+     /// Marks a space never goes before: closing punctuation, quotes and apostrophes.
+@@ -32,13 +36,6 @@ extension FullKeyboardEngine {
+         return !(french && Self.frenchSpacedMarks.contains(first))
+     }
+ 
+-    /// Whether the space bar holds its space rather than typing it: right after a word or a
+-    /// mark, before a space, or right after a word, before a closing mark.
+-    var holdsTypedSpace: Bool {
+-        guard let last = textBefore?.last, !last.isWhitespace, textAfterSeparates else { return false }
+-        return target.documentContextAfterInput?.first?.isWhitespace == true || last.isLetter || last.isNumber
+-    }
+-
+     /// Whether a held space waits for the next key: nothing has changed since it was held.
+     var spacePending: Bool {
+         guard let held = suggestionSpaceBefore, held.last?.isWhitespace == false else { return false }
+@@ -51,14 +48,9 @@ extension FullKeyboardEngine {
+         spacePending ? textBefore.map { $0 + " " } : textBefore
+     }
+ 
+-    /// Holds the space after the word just finished, until the next key. The space bar's
+-    /// counts as a space for the keys' page too: 123 goes back to ABC.
+-    func holdSpaceAfterWord(spaceBar: Bool = false) {
++    /// Holds the space after the word just finished, until the next key.
++    func holdSpaceAfterWord() {
+         suggestionSpaceBefore = typingContext
+-        if spaceBar {
+-            layerState.didInsert(" ")
+-            rebuildLayoutIfNeeded()
+-        }
+         refreshSuggestions()
+     }
+ 
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+index 277ea80b..74015100 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+@@ -1157,10 +1157,30 @@ final class FullKeyboardEngine {
+         swipedWord = nil
+         let now = clock()
+         if let before = suggestionSpaceBefore {
+-            suggestionSpaceBefore = spacePending ? before : nil
++            let held = spacePending
++            suggestionSpaceBefore = nil
++            // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows. It is a
++            // typed space from then on: the next space types another (". " when quick), and a
++            // mark keeps it, as after a suggestion's space and a space tap at the end of text.
++            if held {
++                retroactiveRepair.clearTransient()
++                typingLog?.edit("insert", [
++                    TypingLogField("inserted", .string(" ")),
++                    TypingLogField("src", .string("held_space")),
++                ])
++                rememberTypingContext(before: typingContext, inserted: " ")
++                target.insertText(" ")
++                tokenTaps.removeAll()
++                lastSpaceAt = now
++                layerState.didInsert(" ")
++                rebuildLayoutIfNeeded()
++                didEdit()
++                typingLog?.context("space")
++                return
++            }
+             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
+-            if before == typingContext, before.last == " " || suggestionSpaceBefore != nil {
+-                // Typed or held (`spacePending`) already; it counts, so a quick second press types ". ".
++            if before == typingContext, before.last == " " {
++                // Typed already; it counts, so a quick second press types ". ".
+                 typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
+                 lastSpaceAt = now
+                 tokenTaps.removeAll()
+@@ -1188,8 +1208,9 @@ final class FullKeyboardEngine {
+             typingLog?.context("space")
+             return
+         }
+-        let ending = holdsTypedSpace ? "" : " "
+-        defer { if ending.isEmpty { holdSpaceAfterWord(spaceBar: true) } }
++        // VoiceiQ: the space bar always types its space, mid-text too (cyron, 0.9.0: a held space
++        // before the next word looked like a press that typed nothing).
++        let ending = " "
+         let token = AutocorrectEngine.currentToken(in: textBefore)
+         let taps = currentTokenTaps
+         learning?.didFinish(word: token, language: autocorrect.language.rawValue)
