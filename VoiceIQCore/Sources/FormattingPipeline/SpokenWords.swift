@@ -81,17 +81,16 @@ struct SpokenWords {
         heardAsName = asName
         let letters = heard.map { Self.words(in: String($0)).joined() }
         heardLetters = letters
-        // The first two letters from each word on, reading into the next
-        // words only as far as two letters need: joining every suffix made
-        // this quadratic in the transcript's length.
-        heardStarts = Set(letters.indices.map { start in
-            var first = ""
-            for word in letters[start...] {
-                first += word.prefix(2 - first.count)
-                if first.count == 2 { break }
-            }
-            return first
-        })
+        // The first two letters from each word on, built from the last word
+        // back so each word costs the same: reading forward or joining every
+        // suffix was quadratic in the transcript's length, also over words
+        // with no Latin letter.
+        var starts = Set<String>(), next = ""
+        for word in letters.reversed() {
+            next = String((word + next).prefix(2))
+            starts.insert(next)
+        }
+        heardStarts = starts
         let lowered = heard.map { $0.lowercased() }
         spokenRuns = Set(lowered.indices.flatMap { start in
             (start..<min(lowered.count, start + 8)).map { lowered[start...$0].joined(separator: " ") }

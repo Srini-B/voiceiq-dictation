@@ -468,6 +468,9 @@ final class ScreenReadsTests: XCTestCase {
                                        ("İstanbul office\nVoiceiQ notes", "Send the Voiceiq notes.", "RAW's \"Voiceiq\" is VoiceiQ.")] {
             XCTAssertTrue(PromptV1.screenContext([notes, window], spoken: spoken)?.contains(pair) == true, spoken)
         }
+        // A capital that lowercases to more bytes ("İ") elsewhere on screen leaves the check on.
+        XCTAssertEqual(SpokenWords("Send the Voiceiq notes.").unsettled(paired: [], shown: "İstanbul office\nVoiceiQ notes"), ["Voiceiq"])
+        XCTAssertEqual(SpokenWords("Ping the team in Lagos.").unsettled(paired: [], shown: "İstanbul office\n#ops-lagos"), [])
     }
 
     func testAWindowThatRepeatsALineIsPairedAsOnce() {
