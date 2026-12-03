@@ -58,6 +58,42 @@ def post(text: str, promptdump: str, before: str = "", transcript: str = "") -> 
     return out.stdout.decode()
 
 
+def written(promptdump: str, request: dict, model: str, prompt_from: str | None = None) -> tuple[str, float, dict]:
+    """The writer's answer for an eval request, as the app gets it: when the
+    first answer lets the field's text change what was said
+    (ValidationGate.writesAgainWithoutField), the app asks once more without
+    the field and keeps that answer unless it does the same. Seconds and cost
+    cover both calls. Waits out the gateway's per-minute limit."""
+    def dump(spec: dict) -> str:
+        return subprocess.run([promptdump], input=json.dumps(spec).encode(), capture_output=True, check=True).stdout.decode()
+
+    def ask(req: dict) -> tuple[str, float, dict]:
+        prompt = subprocess.run([prompt_from or promptdump], input=json.dumps(req).encode(), capture_output=True,
+                                check=True).stdout.decode()
+        for attempt in range(6):
+            try:
+                return call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
+            except RuntimeError as error:
+                if not str(error).startswith("429") or attempt == 5:
+                    raise
+                time.sleep(20)
+
+    def again(usage: dict) -> bool:
+        return dump({"again": usage["content"], "before": request.get("before", ""),
+                     "transcript": request.get("transcript", "")}) == "1"
+
+    text, seconds, usage = ask(request)
+    if request.get("before") and again(usage):
+        fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
+        text2, seconds2, usage2 = ask(fieldless)
+        seconds += seconds2
+        cost = usage["writer_usd"] + usage2["writer_usd"]
+        if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
+            text, usage = text2, usage2
+        usage = dict(usage, writer_usd=cost, asked_again=True)
+    return text, seconds, usage
+
+
 def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, float, dict]:
     """The writer's text, the call's seconds, and its usage with its cost and
     the whole reply ("content")."""
@@ -132,6 +168,21 @@ def main() -> None:
         round_, case, prompt = job
         s = stt[case["id"]]
         text, seconds, usage = call(prompt, args.model, args.effort, args.via)
+        if case.get("before") and args.via == "gateway":  # the app asks again without the field (see written)
+            again = {"again": usage["content"], "before": case["before"], "transcript": s["transcript"]}
+            if subprocess.run([args.promptdump], input=json.dumps(again).encode(), capture_output=True,
+                              check=True).stdout.decode() == "1":
+                fieldless = prompt_for({k: v for k, v in case.items() if k != "before"}, spec, s["transcript"],
+                                       args.promptdump)
+                text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                seconds += seconds2
+                cost = usage["writer_usd"] + usage2["writer_usd"]
+                again2 = dict(again, again=usage2["content"])
+                if text2.strip() and "<<NO_SPEECH>>" not in text2 and subprocess.run(
+                        [args.promptdump], input=json.dumps(again2).encode(), capture_output=True,
+                        check=True).stdout.decode() == "0":
+                    text, usage = text2, usage2
+                usage = dict(usage, writer_usd=cost)
         text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)

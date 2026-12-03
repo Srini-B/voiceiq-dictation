@@ -246,7 +246,7 @@ public struct DictionaryStore: Sendable {
         ranked().prefix(Self.vocabularyCap).map(\.term)
     }
 
-    public static let vocabularyCap = 100
+    public static let vocabularyCap = PromptV1.dictionaryLimit
 
     /// Whether prioritizing a word can change what is sent: only once the
     /// list outgrows the cap (user-added words already rank above learned
@@ -265,7 +265,7 @@ public struct DictionaryStore: Sendable {
     /// the per-term caps allow. Only CORRECT terms — never misspellings; biasing
     /// a recogniser toward "cooper netties" is actively harmful, and spellings()
     /// sits close enough to be wired up by accident.
-    public func sanitizedVocabulary(maxBytes: Int = 2_048) -> [String] {
+    public func sanitizedVocabulary(maxBytes: Int = 8_192) -> [String] {
         var used = 0
         var out: [String] = []
         for term in vocabulary() {
