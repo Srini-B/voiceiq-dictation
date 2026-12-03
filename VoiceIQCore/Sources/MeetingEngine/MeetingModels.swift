@@ -80,9 +80,8 @@ public struct TranscriptTurn: Equatable, Sendable, Identifiable {
 
     /// The run's speaker going on right after an aside. Such a line names its
     /// speaker again, so it does not read as the aside's speaker going on.
-    public func resumes(_ line: Line) -> Bool {
-        guard !line.aside, let index = lines.firstIndex(of: line), index > 0 else { return false }
-        return lines[index - 1].aside
+    public func resumes(at index: Int) -> Bool {
+        index > 0 && !lines[index].aside && lines[index - 1].aside
     }
 }
 

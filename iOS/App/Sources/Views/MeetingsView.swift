@@ -744,8 +744,13 @@ private struct MeetingDetail: View {
                                 Text(MeetingNotesPrompt.clock(start)).font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.muted)
                             }
                         }
-                        ForEach(turn.lines) { line in
-                            lineText(line, in: turn, others: others)
+                        ForEach(Array(turn.lines.enumerated()), id: \.element.id) { index, line in
+                            let resumes = turn.resumes(at: index)
+                            lineText(line, speaker: turn.speaker, resumes: resumes, others: others)
+                                // A spoken pause after the name VoiceOver reads before the words.
+                                .accessibilityLabel(line.aside || resumes
+                                    ? "\(meta.displayName(line.aside ? line.segment.speaker : turn.speaker, notes: notes)): \(line.segment.text)"
+                                    : line.segment.text)
                                 .padding(.leading, line.aside ? 12 : 0)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -786,16 +791,16 @@ private struct MeetingDetail: View {
 
     /// A line of the turn. Someone else's short reply shows under a small muted
     /// name, unlike a heading; the run's speaker is named again where they go on after it.
-    private func lineText(_ line: TranscriptTurn.Line, in turn: TranscriptTurn, others: [String]) -> Text {
+    private func lineText(_ line: TranscriptTurn.Line, speaker: String, resumes: Bool, others: [String]) -> Text {
         if line.aside {
             return Text(meta.displayName(line.segment.speaker, notes: notes) + "  ")
                 .font(Theme.Fonts.caption()).foregroundColor(Theme.Colors.muted)
                 + Text(line.segment.text).font(Theme.Fonts.body()).foregroundColor(Theme.Colors.muted)
         }
         let words = Text(line.segment.text).font(Theme.Fonts.body()).foregroundColor(Theme.Colors.ink)
-        guard turn.resumes(line) else { return words }
-        let hex = MeetingSpeaker.colorHex(turn.speaker, others: others)
-        return Text(meta.displayName(turn.speaker, notes: notes) + "  ")
+        guard resumes else { return words }
+        let hex = MeetingSpeaker.colorHex(speaker, others: others)
+        return Text(meta.displayName(speaker, notes: notes) + "  ")
             .font(Theme.Fonts.label()).foregroundColor(Theme.Colors.dynamic(light: hex.light, dark: hex.dark))
             + words
     }
