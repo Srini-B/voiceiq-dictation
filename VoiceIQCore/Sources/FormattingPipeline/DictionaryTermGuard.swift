@@ -21,7 +21,9 @@ public enum DictionaryTermGuard {
         var output = text
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
         // letters don't show, and its symbols sit outside the words this compares: left alone.
-        for term in terms where term.first.map(isWordCharacter) == true && term.last.map(isWordCharacter) == true {
+        // A term with a digit ("GPT-4") is spoken with number words its letters don't show: left alone too.
+        for term in terms where term.first.map(isWordCharacter) == true && term.last.map(isWordCharacter) == true
+            && !term.contains(where: \.isNumber) {
             let termWords = tokens(term).map(\.key)
             guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
             // Each pass reverts one occurrence; the reverted text no longer holds it there.
@@ -30,13 +32,14 @@ public enum DictionaryTermGuard {
                 let written = tokens(output)
                 guard let at = firstIndex(of: termWords, in: written.map(\.key), from: searchedFrom) else { break }
                 let end = at + termWords.count
-                // Every place in the transcript that fits the term's neighbours: the term stays when any
-                // of them sounds like it, or when they hold different words (the place is ambiguous).
-                let spans = heardSpans(before: at > 0 ? written[at - 1].key : nil,
-                                       after: end < written.count ? written[end].key : nil, in: heard)
-                let heardWords = Set(spans.map { $0.map(\.key) })
-                guard let span = spans.first, heardWords.count == 1,
-                      !soundsLike(span.map(\.key), term) else {
+                // Every run of the transcript that fits the term's neighbours: the term stays when any
+                // of them sounds like it ("end to end" for "EndToEnd", though "end" also fits), or when the
+                // shortest runs from different places hold different words (the place is ambiguous).
+                let runs = heardSpans(before: at > 0 ? written[at - 1].key : nil,
+                                      after: end < written.count ? written[end].key : nil, in: heard)
+                let shortest = runs.compactMap(\.first)
+                guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
+                      !runs.joined().contains(where: { soundsLike($0.map(\.key), term) }) else {
                     searchedFrom = end
                     continue
                 }
@@ -127,16 +130,17 @@ public enum DictionaryTermGuard {
         return out
     }
 
-    /// The runs of the transcript's words that could stand where the answer has a term: one to
-    /// `maxHeardWords` words after `before` and up to `after` (the transcript's start and end
-    /// stand in for a missing neighbour), the shortest run from each place `before` is heard.
-    private static func heardSpans(before: String?, after: String?, in heard: [Token]) -> [ArraySlice<Token>] {
+    /// The runs of the transcript's words that could stand where the answer has a term, grouped
+    /// by where they start (each place `before` is heard), shortest first: one to
+    /// `maxHeardWords` words up to an `after` (the transcript's start and end stand in for a
+    /// missing neighbour).
+    private static func heardSpans(before: String?, after: String?, in heard: [Token]) -> [[ArraySlice<Token>]] {
         let keys = heard.map(\.key)
         let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
-        return starts.compactMap { from in
+        return starts.map { from in
             let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
-            return ends.first { $0 - from >= 1 && $0 - from <= maxHeardWords }.map { heard[from..<$0] }
-        }
+            return ends.filter { $0 - from >= 1 && $0 - from <= maxHeardWords }.map { heard[from..<$0] }
+        }.filter { !$0.isEmpty }
     }
 
     private static func contains(_ words: [String], _ phrase: [String]) -> Bool {

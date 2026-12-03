@@ -22,6 +22,10 @@ final class DictionaryTermGuardTests: XCTestCase {
         XCTAssertEqual(DictionaryTermGuard.apply("Tell VoiceiQ's team the invoice is ready.",
                                                  transcript: "Tell Oluwaseun's team the invoice is ready.", terms: ["VoiceiQ"]),
                        "Tell Oluwaseun's team the invoice is ready.")
+        // The word after the term comes again later: the shortest run is the name.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to send it to Ravi.",
+                                                 transcript: "ask Nkechi to send it to Ravi", terms: ["VoiceiQ"]),
+                       "Ask Nkechi to send it to Ravi.")
     }
 
     /// A term written for words it sounds like stays, also when the speech model split it.
@@ -47,12 +51,16 @@ final class DictionaryTermGuardTests: XCTestCase {
         }
         XCTAssertEqual(DictionaryTermGuard.apply("Ask AWS to review it.", transcript: "ask Nkechi to review it", terms: ["AWS"]),
                        "Ask Nkechi to review it.")
-        // A term with symbols is spoken as words its letters don't show: left alone.
+        // A term with symbols or digits is spoken as words its letters don't show, and a place
+        // that could hold different words is ambiguous: left alone.
         for (answer, raw) in [
             ("Write this in C++ please.", "Write this in see plus plus please."),
             ("Port it to C# first.", "Port it to see sharp first."),
+            ("Use GPT-4 today.", "use gee pee tee four today"),
+            // The word after the term is also inside what was said: "to" ends either "end" or "end to end".
+            ("Use EndToEnd to encrypt.", "use end to end to encrypt"),
         ] {
-            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["C++", "C#"]), answer, raw)
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["C++", "C#", "GPT-4", "EndToEnd"]), answer, raw)
         }
     }
 }
