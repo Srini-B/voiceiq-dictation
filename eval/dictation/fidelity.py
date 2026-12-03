@@ -149,7 +149,8 @@ def report(results: list, judged: dict | None = None) -> None:
     for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "control"]:
         rows = [r for r in results if r["set"] == name]
         if rows:
-            line = f"{name:<13} checks {100 * sum(not r['misses'] for r in rows) / len(rows):5.1f}  ({len(rows)} calls)"
+            line = (f"{name:<13} checks {100 * sum(not r['misses'] for r in rows) / len(rows):5.1f}  ({len(rows)} calls, "
+                    f"asked again {sum(r.get('asked_again', False) for r in rows)})")
             if judged:
                 scores = [judged[f"{r['id']}#{r['round']}"] for r in rows if f"{r['id']}#{r['round']}" in judged]
                 line += f"   judged {sum(scores) / len(scores):5.1f} ({len(scores)})" if scores else ""

@@ -73,6 +73,29 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "She said no. Wait for her reply."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Wait for me, I've got the keys.", before: "On my way.",
                                                              transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
+        let pager = "Ask Raghav, wait, ask Imran to look at the pager alert."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav, wait, ask Imran to look at the pager alert.",
+                                                             before: "Raghav is on call this week.", transcript: pager))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Imran to look at the pager alert.",
+                                                              before: "Raghav is on call this week.", transcript: pager))
+    }
+
+    /// A correction cue said as content ("delete that helper function")
+    /// takes nothing back, so a right answer isn't asked for again.
+    func testCueWordsSaidAsContentAreNotCorrections() {
+        let field = "Thanks, that fixed the build."
+        for said in ["Can you delete that helper function and rerun the tests?",
+                     "Don't forget that the review is at three tomorrow.",
+                     "We need to start over with the grid layout on the settings page.",
+                     "Never mind the noise in the logs, it's from the old worker.",
+                     "There's no wait at the clinic on Tuesdays, so book it then.",
+                     "The demo changed my mind about the onboarding flow."] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Imran instead.", before: "Karthik has the draft.",
+                                                              transcript: "Send it to Karthik, sorry, Imran instead."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Book the room for Meera.", before: "Anita is away.",
+                                                              transcript: "Book the room for Anita, make that Meera."))
     }
 
     /// The writer repeated the line's marker or greeting that the field

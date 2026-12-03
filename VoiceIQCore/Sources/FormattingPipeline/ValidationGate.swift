@@ -154,16 +154,27 @@ public enum ValidationGate {
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         var taken = Set<Int>()
-        for phrase in retractions {
+        for (phrase, cue) in corrections {
             var index = 0
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
                 // "She said no. Wait for her reply." takes nothing back.
                 guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
+                let opensClause = spoken[at].startsClause, opensSentence = spoken[at].startsSentence
+                let closesClause = index == spoken.count || spoken[index].startsClause
+                let inside = opensClause && !opensSentence
+                let (marks, retracts): (Bool, Bool)
+                switch cue {
+                case .firm: (marks, retracts) = (opensClause || closesClause, opensClause || closesClause)
+                case .alone: (marks, retracts) = (closesClause, closesClause)
+                case .aside: (marks, retracts) = (inside, inside && closesClause)
+                case .lead: (marks, retracts) = (inside, false)
+                }
+                guard marks else { continue }
                 let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
-                if span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 taken.formUnion(clauseStart..<index)
             }
         }
@@ -193,10 +204,32 @@ public enum ValidationGate {
         return false
     }
 
-    private static let retractions = [["scratch", "that"], ["strike", "that"], ["on", "second", "thought"],
-                                      ["no", "wait"], ["wait", "no"], ["never", "mind"], ["start", "over"],
-                                      ["delete", "that"], ["forget", "that"], ["changed", "my", "mind"],
-                                      ["actually", "no"]]
+    /// Where a correction cue must stand to take back the clause before it.
+    /// Said as content ("delete that helper function", "don't forget that
+    /// the review is at three") it takes nothing back. MEASURED 2026-12-01
+    /// (Fable 5.2 review of #226): counted anywhere, such phrases asked the
+    /// writer again in 36 of 36 calls with field text, all with a right answer.
+    private enum Cue {
+        /// Opens a clause or is followed by one: ", scratch that," or "scratch that, only…".
+        case firm
+        /// Followed by a clause boundary or the end: "…, never mind."
+        case alone
+        /// Its own clause inside a sentence (", wait,") takes back; opening one
+        /// (", sorry Tuesday") only marks the clause before as replaced.
+        case aside
+        /// Opening a clause inside a sentence (", make that Saturday") only
+        /// marks the clause before as replaced; said as content it is common.
+        case lead
+    }
+
+    private static let corrections: [([String], Cue)] = [
+        (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
+        (["no", "wait"], .firm), (["wait", "no"], .firm), (["actually", "no"], .firm),
+        (["never", "mind"], .alone), (["start", "over"], .alone), (["delete", "that"], .alone),
+        (["forget", "that"], .alone), (["changed", "my", "mind"], .alone),
+        (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
+        (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead),
+    ]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
