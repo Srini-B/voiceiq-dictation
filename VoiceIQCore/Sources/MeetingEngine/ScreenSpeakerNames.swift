@@ -302,7 +302,9 @@ public enum ScreenSpeakerNames {
     }
 
     /// Names a far-side voice that answers right after someone addresses an
-    /// invitee or an on-screen name ("Nihal, can you give us the status?").
+    /// invitee or an on-screen name ("Nihal, can you give us the status?"),
+    /// only when the call window shows that name: an invitee who did not
+    /// come is answered by someone else.
     /// MEASURED 2026-11-28: the notes model on the gateway named these voices
     /// in one run and not the next, with the same transcript; done here, the
     /// names stay the same and the notes are written with them. A voice
@@ -318,24 +320,48 @@ public enum ScreenSpeakerNames {
         var names: [String] = []
         for name in known + invited where !names.contains(where: { $0.lowercased() == name.lowercased() }) { names.append(name) }
         let people = names
-        for name in (screen?.seen ?? []).filter({ !isUIText($0) })
-        where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
+        let shown = (screen?.seen ?? []).filter { !isUIText($0) }
+        for name in shown where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
+        // An invitee may not have come, and whoever answers their name is then
+        // someone else (Grace answering "Rahul," while Rahul is away), so a
+        // name counts only when the call window shows it. Counting voices
+        // against invitees proves nothing: a guest can fill an absent
+        // invitee's place (CodeRabbit on #255). A window name vouches for the
+        // person it names in full, or the one person it can be: "Sara" on a
+        // tile, with Sara Jones and Sara Smith invited, vouches for neither.
+        let present = { (name: String) in
+            shown.contains { tile in
+                tile.lowercased() == name.lowercased() || sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) }
+            }
+        }
         var votes: [String: Set<String>] = [:]
+        // Every name a voice answered, votes or not: a reply set aside below
+        // ("I sent him the report") still shows the voice answering a second
+        // name, so it must not leave the other name standing (Codex on #255).
+        var answered: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
+            // An address to someone already named says nothing about who speaks next.
             guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
-                  answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,
                   // Speech that overlaps the address is an interjection, not the answer.
-                  (answer.start ?? .infinity) >= (turn.end ?? 0) - lag,
+                  (answer.start ?? .infinity) >= (turn.end ?? 0) - lag else { continue }
+            // A voice already known, the window's or the user's, still
+            // answered: another voice answering the same name is then not
+            // alone (CodeRabbit, Neon on #255).
+            answered[answer.speaker, default: []].insert(name)
+            guard answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil, present(name),
                   // "Sara is out today": an answer about the person is not from them.
-                  !answer.text.split(whereSeparator: { !$0.isLetter }).contains(where: { heard(String($0), as: name) }) else { continue }
+                  // "She's on mute": nor is an answer about someone else.
+                  case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),
+                  !words.contains(where: { heard($0, as: name) }),
+                  words.allSatisfy({ !thirdPerson.contains($0.lowercased()) }) else { continue }
             votes[answer.speaker, default: []].insert(name)
         }
         var out = screen ?? ScreenNames(seen: [], speakers: [:])
-        for (speaker, answered) in votes where answered.count == 1 {
-            // Every vote counts, a voice that answered two names included.
-            guard let name = answered.first, !votes.contains(where: { $0.key != speaker && $0.value.contains(name) }) else { continue }
+        for (speaker, given) in votes where given.count == 1 && answered[speaker] == given {
+            // A name another voice also answered is nobody's.
+            guard let name = given.first, !answered.contains(where: { $0.key != speaker && $0.value.contains(name) }) else { continue }
             // A voice that introduced itself by another name is left to the notes.
             let introduced = transcript.filter { $0.speaker == speaker }.flatMap { introductions(in: $0.text) }
             guard introduced.allSatisfy({ heard($0, as: name) }) else { continue }
@@ -343,6 +369,8 @@ public enum ScreenSpeakerNames {
         }
         return screen == nil && out.speakers.isEmpty ? nil : out
     }
+
+    static let thirdPerson: Set<String> = ["he", "she", "him", "her", "his", "hers"]
 
     nonisolated(unsafe) private static let introduction = #/(?:I['’]m|I am|[Tt]his is|[Mm]y name is) (\p{Lu}[\p{L}'’-]+)/#
 

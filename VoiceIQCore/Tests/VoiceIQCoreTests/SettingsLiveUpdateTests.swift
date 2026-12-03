@@ -205,6 +205,24 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(ezhil.learnedFrom, [])
     }
 
+    /// A learned word renamed to the wording it was learned from is not
+    /// left heard as itself, and onto a word already there it is refused.
+    func testRenamingALearnedWordToItsHeardFormDropsThatForm() throws {
+        XCTAssertTrue(store.add(term: "Qrinzox", learnedFrom: "qrinzo", source: .auto))
+        let learned = try XCTUnwrap(store.entries().first)
+        XCTAssertTrue(store.edit(id: learned.id, term: "Qrinzo", heardAs: ["qrinzo"], starred: false))
+        XCTAssertEqual(store.entries().map(\.term), ["Qrinzo"])
+        XCTAssertEqual(store.entries().first?.heardAs, [])
+        XCTAssertEqual(store.entries().first?.source, .auto)
+
+        clear()
+        XCTAssertTrue(store.add(term: "Qrinzo"))
+        XCTAssertTrue(store.add(term: "Qrinzox", learnedFrom: "qrinzo", source: .auto))
+        let again = try XCTUnwrap(store.entries().first { $0.term == "Qrinzox" })
+        XCTAssertFalse(store.edit(id: again.id, term: "Qrinzo", heardAs: ["qrinzo"], starred: false))
+        XCTAssertEqual(store.entries().map(\.term), ["Qrinzo", "Qrinzox"])
+    }
+
     /// The same word added on two devices, heard different ways, syncs to
     /// one entry heard both ways.
     func testSyncJoinsTheHeardFormsOfOneWordAddedOnTwoDevices() {

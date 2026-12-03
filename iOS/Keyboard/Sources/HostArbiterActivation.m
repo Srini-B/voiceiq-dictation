@@ -2,7 +2,7 @@
 // Copyright (c) 2026 PIVI Solutions). See THIRD_PARTY_NOTICES.md.
 
 #import "HostArbiterActivation.h"
-#import <objc/runtime.h>
+@import VoiceIQObjC;
 
 // _UIKeyboardArbiterClient only exists in a process when +enabled says so, and
 // UIKit asks early. Forcing +enabled to YES from a load-time constructor makes
@@ -17,32 +17,14 @@ static NSString *const kEnabledSelectorName = @"enabled";
 static BOOL gSwizzleInstalled = NO;
 static NSString *gLoadTimeOutcome = @"not-attempted";
 
-static Class VIQResolveArbiterClass(void) {
-    Class cls = NSClassFromString(kArbiterClassNameUnderscored);
-    if (cls == Nil) {
-        cls = NSClassFromString(kArbiterClassNamePlain);
-    }
-    return cls;
-}
-
 static NSString *VIQInstallArbiterSwizzle(void) {
     if (gSwizzleInstalled) {
         return @"already";
     }
-    Class cls = VIQResolveArbiterClass();
-    if (cls == Nil) {
-        return @"no-class";
-    }
-    Method method = class_getClassMethod(cls, NSSelectorFromString(kEnabledSelectorName));
-    if (method == NULL) {
-        return @"no-method";
-    }
-    IMP replacement = imp_implementationWithBlock(^BOOL(id _self) {
-        return YES;
-    });
-    method_setImplementation(method, replacement);
-    gSwizzleInstalled = YES;
-    return @"installed";
+    Class cls = NSClassFromString(kArbiterClassNameUnderscored) ?: NSClassFromString(kArbiterClassNamePlain);
+    NSString *outcome = [VQPrivateRuntime replaceClassMethodWithYES:kEnabledSelectorName ofClass:cls];
+    gSwizzleInstalled = [outcome isEqualToString:@"installed"];
+    return outcome;
 }
 
 __attribute__((constructor))

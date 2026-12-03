@@ -11,9 +11,9 @@ import UIKit
 /// called in; there, Delete on marked text removes all of it. After
 /// `unmarkText` and Delete in one turn the copy had lost one character and
 /// the field the whole draft, and they never agreed again (iOS 27 Simulator,
-/// Messages; `activities/2026-11-28-iphone-draft-swap-by-insert.md`). So no
-/// write is checked by reading the field, and Delete is never pressed on a
-/// draft.
+/// Messages; `activities/2026-11-28-iphone-draft-swap-by-insert.md`). So
+/// Delete is never pressed on a draft, and the write that ends it is checked
+/// only against what the host itself reports afterwards (`DraftCheck`).
 ///
 /// The draft stays marked from `type` until one last write:
 /// - `replace` inserts the written text, which takes the place of the marked
@@ -31,7 +31,8 @@ import UIKit
 /// the whole goes in with one insert once every part has its written text.
 ///
 /// Where a host made the draft plain text without telling the keyboard, an
-/// insert lands beside it: its text is there twice, and no text is lost.
+/// insert lands beside it, and where it refuses the insert the draft stays
+/// marked; `DraftCheck` finds both and repairs them.
 @MainActor
 final class KeyboardDraft {
     /// Fits a text to the text before and after the cursor

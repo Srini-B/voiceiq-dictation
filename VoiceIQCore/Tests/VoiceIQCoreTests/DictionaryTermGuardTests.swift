@@ -1,0 +1,92 @@
+import XCTest
+@testable import VoiceIQCore
+
+/// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
+final class DictionaryTermGuardTests: XCTestCase {
+    /// 0.10.0 pass 2 (TextEdit, empty document, Dictionary "VoiceiQ"): the writer wrote the
+    /// one Dictionary term over a name it didn't know.
+    func testATermOverAnUnlikeNameGoesBackToTheName() {
+        let raw = "Please ask Nkechi to review the budget before Friday."
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: raw, terms: ["VoiceiQ"]), raw)
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: "Please ask Kiki to review the budget before Friday.",
+                                                 terms: ["VoiceiQ"]),
+                       "Please ask Kiki to review the budget before Friday.")
+        // An unformatted transcript: the name goes back with its capital. MEASURED on
+        // gpt-6-luna (fidelity X17): the writer did this swap in 1 of 12 calls.
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: "please ask kiki to review the budget before friday",
+                                                 terms: ["VoiceiQ"]),
+                       "Please ask Kiki to review the budget before Friday.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Tell VoiceiQ's team the invoice is ready.",
+                                                 transcript: "Tell Oluwaseun's team the invoice is ready.", terms: ["VoiceiQ"]),
+                       "Tell Oluwaseun's team the invoice is ready.")
+        // The word after the term comes again later: the shortest run is the name.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to send it to Ravi.",
+                                                 transcript: "ask Nkechi to send it to Ravi", terms: ["VoiceiQ"]),
+                       "Ask Nkechi to send it to Ravi.")
+        // The earlier place its neighbours fit is too long and sounds nothing like it: not a second place.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review it, then ask VoiceiQ again.",
+                                                 transcript: "ask kiki to review it, then ask kiki again", terms: ["VoiceiQ"]),
+                       "Ask Kiki to review it, then ask Kiki again.")
+        // A place with a short run is weighed on it alone, not on a longer run that reaches a later term.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review VoiceiQ to deploy.",
+                                                 transcript: "ask kiki to review voice IQ to deploy", terms: ["VoiceiQ"]),
+                       "Ask Kiki to review VoiceiQ to deploy.")
+        // A symbol inside a term is spoken as a word its letters don't show: left alone.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask R&D to review it.", transcript: "ask ar and dee to review it", terms: ["R&D"]),
+                       "Ask R&D to review it.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Use Vue.js today.", transcript: "use view dot jay ess today", terms: ["Vue.js"]),
+                       "Use Vue.js today.")
+        // A closing single quote stays where it is.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
+                       "Ask ‘Kiki’ to review.")
+    }
+
+    /// A term written for words it sounds like stays, also when the speech model split it.
+    func testATermForWordsThatSoundLikeItStays() {
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge"]
+        for (answer, raw) in [
+            ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
+            ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
+            ("Brindha and Arivu will cover support.", "Brenda and Arrive will cover support."),
+            ("Ping Yazhini once it's up.", "Ping Yah Zini once it's up."),
+            // Spelled far from how they're said.
+            ("Ask Siobhan to review.", "ask shivawn to review"),
+            ("Ask Jorge to review.", "ask horhay to review"),
+            ("VoiceiQ is ready.", "VoiceiQ is ready."),
+            // The term's neighbours fit two places that hold different words: one of them is it.
+            ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
+            // A layout command the writer rendered is not part of the words in the term's place.
+            ("Please ask\n\nVoiceiQ to review.", "please ask new paragraph voice IQ to review"),
+            // The writer dropped a self-correction or fillers in the term's place: the words kept sound like it.
+            ("Ask Brindha to review.", "ask Alexander sorry Brenda to review"),
+            ("Please ask Brindha to review.", "please ask uh you know Brenda to review"),
+            // The other place the term's neighbours fit is too long, but holds words that sound like it.
+            ("Ask VoiceiQ to review it and ask Kiki to approve it.", "ask uh you know voice IQ to review it and ask kiki to approve it"),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
+        }
+        // An initialism heard as its letters' names.
+        for (answer, raw) in [
+            ("Deploy to AWS today.", "deploy to ay double you ess today"),
+            ("Query it with SQL.", "query it with ess cue el"),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["AWS", "SQL"]), answer, raw)
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask AWS to review it.", transcript: "ask Nkechi to review it", terms: ["AWS"]),
+                       "Ask Nkechi to review it.")
+        // A term with symbols or digits is spoken as words its letters don't show, and a place
+        // that could hold different words is ambiguous: left alone.
+        for (answer, raw) in [
+            ("Write this in C++ please.", "Write this in see plus plus please."),
+            ("Port it to C# first.", "Port it to see sharp first."),
+            ("Use GPT-4 today.", "use gee pee tee four today"),
+            // The word after the term is also inside what was said: "to" ends either "end" or "end to end".
+            ("Use EndToEnd to encrypt.", "use end to end to encrypt"),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["C++", "C#", "GPT-4", "EndToEnd"]), answer, raw)
+        }
+    }
+}

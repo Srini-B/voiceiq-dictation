@@ -62,6 +62,10 @@ final class EditController: ObservableObject {
     /// Whether this run loop turn has a marked-text call in it
     /// (`KeyboardModel.markedTextThisTurn`).
     var markedTextThisTurn: (() -> Bool)?
+    /// Whether a draft check is writing to the field
+    /// (`KeyboardModel.checksDraft`): edits wait for it, so a key never lands
+    /// inside its repair.
+    var holdsEdits: (() -> Bool)?
     private var proxy: UITextDocumentProxy? { controller?.textDocumentProxy }
     private var lastKind: Kind?
     /// The text around the cursor after the keyboard's last edit, to tell
@@ -132,7 +136,22 @@ final class EditController: ObservableObject {
     /// itself be such a call. `change` is what `edit` does to the text
     /// before the cursor, which `projected` counts until it runs.
     func runsNow(changing change: TextEdit? = nil, _ edit: @escaping @MainActor @Sendable () -> Void) -> Bool {
-        if markedTextThisTurn?() != true { willEdit?() }
+        if markedTextThisTurn?() != true, holdsEdits?() != true { willEdit?() }
+        if holdsEdits?() == true {
+            // After the check, in the order typed (`releaseHeld`).
+            if let change {
+                waiting.append(change)
+                heldChanges += 1
+            }
+            held.append { [weak self] in
+                if change != nil {
+                    self?.waiting.removeFirst()
+                    self?.heldChanges -= 1
+                }
+                edit()
+            }
+            return false
+        }
         guard markedTextThisTurn?() == true else { return true }
         if let change { waiting.append(change) }
         DispatchQueue.main.async { [weak self] in
@@ -144,6 +163,29 @@ final class EditController: ObservableObject {
 
     /// Edits `runsNow` moved to the next turn, in order.
     private var waiting: [TextEdit] = []
+    /// Edits held while a draft check writes to the field (`holdsEdits`).
+    private var held: [@MainActor () -> Void] = []
+    /// How many of `waiting`, its last ones, are held edits.
+    private var heldChanges = 0
+
+    /// Forgets the edits held during a draft check whose field the keyboard
+    /// left: they were typed for that field.
+    func dropHeld() {
+        held = []
+        waiting.removeLast(heldChanges)
+        heldChanges = 0
+    }
+
+    /// Makes the edits held during a draft check, in order, on the next turn.
+    func releaseHeld() {
+        guard !held.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let edits = self.held
+            self.held = []
+            for edit in edits { edit() }
+        }
+    }
 
     /// The text before the cursor as it will be once the edits waiting for
     /// the next turn are made. The keys read this between their own edits:

@@ -1,0 +1,15 @@
+{
+  "audioDurationSeconds" : 2.6,
+  "cleanedTranscript" : "Remind me to call the dentist tomorrow.",
+  "gapMarkers" : [
+
+  ],
+  "id" : "1A2B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C00",
+  "modelID" : "gemini-3.5-transcribe+gemini-3.5-flash-lite",
+  "pipelineSeconds" : 1.62,
+  "rawTranscript" : "remind me to call the dentist tomorrow",
+  "startedAt" : "2026-08-19T18:42:07Z",
+  "status" : "inserted",
+  "targetAppBundleID" : "com.apple.TextEdit",
+  "targetAppName" : "TextEdit"
+}

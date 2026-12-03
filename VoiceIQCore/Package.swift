@@ -67,15 +67,18 @@ let package = Package(
         // Shared wire types and spoken-number formatting used by VoiceIQCore
         // and VoiceIQInference.
         .target(name: "VoiceIQSpeech", path: "Speech"),
+        // VoiceIQObjC rides along for the keyboard's guarded private reads
+        // (VQPrivateRuntime).
         .target(
             name: "VoiceIQBridge",
+            dependencies: ["VoiceIQObjC"],
             path: "Sources/Bridge"
         ),
         .testTarget(
             name: "VoiceIQCoreTests",
-            dependencies: ["VoiceIQCore", "VoiceIQSpeech", "VoiceIQBridge"],
+            dependencies: ["VoiceIQCore", "VoiceIQSpeech", "VoiceIQBridge", "VoiceIQObjC"],
             path: "Tests",
-            resources: [.copy("VoiceIQCoreTests/Fixtures")]
+            resources: [.copy("VoiceIQCoreTests/Fixtures"), .copy("VoiceIQCoreTests/SavedData")]
         ),
     ],
     swiftLanguageModes: [.v6]
