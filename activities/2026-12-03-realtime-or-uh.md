@@ -15,11 +15,18 @@ Re-streaming the affected recordings and 20 others to STT-3.7 Realtime:
 | no mode (the app until now) | 0 of 3 | 0.925 | 2.85 s |
 | `mode=max_accuracy` | 1 of 3 | 0.937 | 1.41 s |
 | `max_turn_silence=2560` | 0 of 3 | 0.936 | 0.28 s |
+| `max_accuracy` + `min_turn_silence=1000` (shipped) | 2 of 3 | 0.939 | 0.29 s |
+| `max_accuracy` + `min_turn_silence=1600` | 2 of 3 | 0.939 | 0.27 s |
+| `max_accuracy` + `min_turn_silence=2400` | 2 of 3 | | |
+| `max_accuracy` + `end_of_turn_confidence_threshold=0.8` | 1 of 3 | | |
+| `max_accuracy` + `format_turns=false` | 1 of 3 (STT-3.7 still formats) | | |
+
+The cuts come through the confident end-of-turn path (`min_turn_silence`, server default 400 ms), which is why `max_turn_silence` alone did nothing. The fragment left at 1000 ms and above ("All right.") is a turn of its own after a pause of several seconds. Pre-recorded STT-3.7 on just that turn's audio hears "और" (Hindi for "or"); with about 2 s of audio on either side it hears "or uh", but each call takes 4.3–5.5 s, more than the 3 s budget allows when the fragment is the last turn. Not done here.
 
 ## What changed
 
-- `RealtimeTranscription` sends `mode=max_accuracy`. Key-up still ends the last turn at once (ForceEndpoint).
-- `eval/dictation/stt37.py` defaults to `--mode max_accuracy`, as the app now streams; `--mode none` sends no mode, as builds before did.
+- `RealtimeTranscription` sends `mode=max_accuracy` and `min_turn_silence=1000`. Key-up still ends the last turn at once (ForceEndpoint).
+- `eval/dictation/stt37.py` defaults to `--mode max_accuracy --min-turn-silence 1000`, as the app now streams; `--mode none --min-turn-silence 0` sends neither, as builds before did.
 - Four controls (X14–X17) where "All right", "auto" and "R" are meant as words.
 
 ## Measured
@@ -32,6 +39,17 @@ Dictation audio eval, both through main's writer, interleaved, 2 passes:
 | names, control flips | 94/94, 0 | 94/94, 0 |
 | end-to-end p50 / p90 | 2.29 / 2.82 s | 2.39 / 2.81 s |
 | STT tail after key-up p50 / p90 | 0.23 / 0.31 s | 0.24 / 0.34 s |
+
+Second audio run, `max_accuracy` alone against `max_accuracy` + `min_turn_silence=1000`, interleaved, through main's writer:
+
+| | max_accuracy | + min_turn_silence=1000 |
+| --- | --- | --- |
+| D1 / D2 / D5 | 100 / 99.5 / 97.3 | 100 / 99.3 / 97.5 |
+| names, control flips | 94/94, 0 | 94/94, 0 |
+| STT tail after key-up p50 / p90 | 0.24 / 0.30 s | 0.24 / 0.31 s |
+| end-to-end p50 / p90 | 2.72 / 3.77 s | 2.73 / 3.75 s |
+
+The end-to-end p90 above 3 s in this run is the writer gateway's time that evening, the same in both arms; the speech side adds 0.3 s.
 
 ## Tried and dropped
 

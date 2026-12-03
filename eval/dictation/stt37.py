@@ -11,7 +11,7 @@ Writes results/<label>.stt.json: per case the joined final turns, the time
 from the last audio chunk to the final turn ("tail"), and the session's
 billed seconds. writer.py turns these transcripts into written text.
 
-Usage: stt37.py LABEL [--language en|none] [--mode max_accuracy|balanced|none] [--workers 2]
+Usage: stt37.py LABEL [--language en|none] [--mode max_accuracy|balanced|none] [--min-turn-silence 1000] [--workers 2]
 Needs ASSEMBLYAI_API_KEY, ffmpeg and make_assets.py's output.
 Streaming is billed per second of open session ($0.30/hr); free credit covers it.
 """
@@ -38,8 +38,10 @@ def pcm(case_id: str) -> bytes:
                           capture_output=True, check=True).stdout
 
 
-async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str) -> dict:
+async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str, min_turn_silence: int | None = None) -> dict:
     params = {"sample_rate": 16000, "speech_model": MODEL}
+    if min_turn_silence:
+        params["min_turn_silence"] = min_turn_silence
     if mode != "none":
         params["mode"] = mode
     if keyterms:
@@ -104,6 +106,7 @@ async def main() -> None:
     ap.add_argument("label")
     ap.add_argument("--language", default="en", help="'none' for no steering (native code-switching)")
     ap.add_argument("--mode", default="max_accuracy", help="'none' sends no mode (the server's preset), as builds before 2026-12-03 did")
+    ap.add_argument("--min-turn-silence", type=int, default=1000, help="ms of silence before a confident end of turn, as the app sends; 0 sends none (server default 400)")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--keyterms", choices=["dictionary", "none", "dictionary+screen"], default="none",
@@ -128,7 +131,7 @@ async def main() -> None:
             while len([t for t in opened if time.monotonic() - t < 60]) >= 5:
                 await asyncio.sleep(1)
             opened.append(time.monotonic())
-            result = await transcribe(case["id"], keyterms, language, args.mode)
+            result = await transcribe(case["id"], keyterms, language, args.mode, args.min_turn_silence)
             print(f"{case['id']:<18} tail={result['tail']}s  {result['transcript'][:90]}", flush=True)
             done[case["id"]] = result
             out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "keyterms": args.keyterms,

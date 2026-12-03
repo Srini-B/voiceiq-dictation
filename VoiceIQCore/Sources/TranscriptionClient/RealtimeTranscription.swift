@@ -49,12 +49,13 @@ public final class RealtimeTranscription: @unchecked Sendable {
         var components = URLComponents(url: AssemblyAIConfig.streaming, resolvingAgainstBaseURL: false)!
         var query = [URLQueryItem(name: "sample_rate", value: "16000"),
                      URLQueryItem(name: "speech_model", value: AssemblyAIConfig.realtimeModel),
-                     // max_accuracy waits longer before ending a turn on a pause,
-                     // so "or, uh" isn't cut off and written as "Auto." or
-                     // "All right." (MEASURED 2026-12-03 on the owner's recordings;
-                     // activities/2026-12-03-realtime-or-uh.md). Key-up still
-                     // ends the last turn at once (ForceEndpoint).
+                     // max_accuracy and a 1 s minimum pause before a confident
+                     // end of turn keep "or, uh" from being cut off and written
+                     // as "Auto." or "R." (MEASURED 2026-12-03 on the owner's
+                     // recordings; activities/2026-12-03-realtime-or-uh.md).
+                     // Key-up still ends the last turn at once (ForceEndpoint).
                      URLQueryItem(name: "mode", value: "max_accuracy"),
+                     URLQueryItem(name: "min_turn_silence", value: "1000"),
                      // An abandoned session bills until the 3-hour cap; with
                      // no audio for this long the server closes it.
                      URLQueryItem(name: "inactivity_timeout", value: "30")]
