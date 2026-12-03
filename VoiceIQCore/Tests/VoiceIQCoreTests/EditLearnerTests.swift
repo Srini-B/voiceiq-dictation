@@ -61,11 +61,12 @@ final class EditLearnerTests: XCTestCase {
         // Something was already learned from this wording.
         XCTAssertFalse(store.learn(LearnedCorrection(original: "sharon", replacement: "Shaaron", words: 0..<0)))
         // The same word heard another way is one more pair; the same pair again is not.
-        XCTAssertTrue(store.learn(LearnedCorrection(original: "Sarin", replacement: "saran", words: 0..<0)))
-        XCTAssertFalse(store.learn(LearnedCorrection(original: "sarin", replacement: "Saran", words: 0..<0)))
+        // ("Sarin" would be an ordinary word, which teaches nothing.)
+        XCTAssertTrue(store.learn(LearnedCorrection(original: "Sarun", replacement: "Saran", words: 0..<0)))
+        XCTAssertFalse(store.learn(LearnedCorrection(original: "sarun", replacement: "Saran", words: 0..<0)))
         XCTAssertEqual(store.entries().map(\.term), ["Saran"])
         XCTAssertEqual(store.entries().first?.source, .auto)
-        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarin"])
+        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarun"])
         XCTAssertEqual(store.entries().first?.misspellings, [])
     }
 
@@ -77,10 +78,10 @@ final class EditLearnerTests: XCTestCase {
         entries[0].createdAt = Date(timeIntervalSinceNow: -3600)
         store.save(entries)
         let learner = EditLearner(dictionary: store)
-        let sarin = fix("Sarin", "Saran", 1..<2)
-        learner.learn([.learn(sarin)], stillTaught: ["saran": 1])
-        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarin"])
-        learner.learn([.forget(sarin)], stillTaught: [:])
+        let sarun = fix("Sarun", "Saran", 1..<2)
+        learner.learn([.learn(sarun)], stillTaught: ["saran": 1])
+        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarun"])
+        learner.learn([.forget(sarun)], stillTaught: [:])
         XCTAssertEqual(store.entries().map(\.term), ["Saran"])
     }
 
