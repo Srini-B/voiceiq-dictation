@@ -97,12 +97,13 @@ public final class EditLearner {
         guard !defaults.bool(forKey: pruneFlag) else { return }
         defaults.set(true, forKey: pruneFlag)
         let entries = dictionary.entries()
+        // A typed heard-as is the user's own; any learned form that still
+        // teaches something keeps the word.
         let kept = entries.filter { entry in
-            entry.source != .auto || !LearnedCorrection(
-                original: entry.learnedFrom.first ?? "",
-                replacement: entry.term,
-                words: 0..<0
-            ).teachesNothing
+            entry.source != .auto || !entry.misspellings.isEmpty
+                || (entry.learnedFrom.isEmpty ? [""] : entry.learnedFrom).contains { original in
+                    !LearnedCorrection(original: original, replacement: entry.term, words: 0..<0).teachesNothing
+                }
         }
         guard kept.count != entries.count else { return }
         dictionary.save(kept)
@@ -296,7 +297,8 @@ public final class EditLearner {
     }
 
     private nonisolated static func isFresh(_ entry: DictionaryEntry) -> Bool {
-        entry.source == .auto && !entry.starred && Date().timeIntervalSince(entry.createdAt) <= reEditSeconds
+        entry.source == .auto && !entry.starred && entry.misspellings.isEmpty
+            && Date().timeIntervalSince(entry.createdAt) <= reEditSeconds
     }
 
     /// `stillTaught`: how many corrections in this field still teach each
@@ -363,8 +365,14 @@ public final class EditLearner {
                     // Edited into a word the dictionary has: that word is
                     // heard as this wording too.
                     dictionary.remove(id: kept.id)
-                    if let heard = heardAs ?? kept.learnedFrom.first {
+                    for heard in heardAs.map({ [$0] }) ?? kept.learnedFrom where !LearnedCorrection(
+                        original: heard, replacement: correction.replacement, words: 0..<0
+                    ).isKnown(in: known) {
                         dictionary.add(term: correction.replacement, learnedFrom: heard, source: .auto)
+                    }
+                    if let entry = dictionary.entries().first(where: { $0.term.lowercased() == replacement }) {
+                        known.removeAll { $0.id == entry.id }
+                        known.append(entry)
                     }
                     Log.learning.info("Folded a just-learned word into one the dictionary has")
                 } else {
@@ -398,6 +406,7 @@ public final class EditLearner {
             if let entry = dictionary.entries().first(where: {
                 $0.term.caseInsensitiveCompare(correction.replacement) == .orderedSame
             }) {
+                learned.removeAll { $0.id == entry.id }
                 learned.append(entry)
                 known.removeAll { $0.id == entry.id }
                 known.append(entry)

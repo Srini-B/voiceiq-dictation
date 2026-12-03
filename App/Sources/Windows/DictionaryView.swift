@@ -19,20 +19,25 @@ struct DictionaryView: View {
     @State private var editing: Draft?
     @FocusState private var focusedField: AddField?
     @FocusState private var searchFocused: Bool
-    private enum AddField: Hashable { case term, heardAs, editTerm, editHeardAs(Int) }
+    private enum AddField: Hashable { case term, heardAs, editTerm, editHeardAs(UUID) }
 
     private struct Draft {
         let id: UUID
         var term: String
-        var heardAs: [String]
+        var heardAs: [HeardForm]
         var starred: Bool
 
         init(_ entry: DictionaryEntry) {
             id = entry.id
             term = entry.term
-            heardAs = entry.heardAs
+            heardAs = entry.heardAs.map { HeardForm(text: $0) }
             starred = entry.starred
         }
+    }
+
+    private struct HeardForm: Identifiable {
+        let id = UUID()
+        var text: String
     }
     /// Transient feedback under the add row / in the footer ("Already in your
     /// dictionary", "Imported 12 words") — silence on a failed action reads as
@@ -91,11 +96,11 @@ struct DictionaryView: View {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 20))
                     .foregroundStyle(VQ.Colors.accent)
-                    .opacity(newTerm.isEmpty ? 0.4 : 1)
+                    .opacity(newTermIsEmpty ? 0.4 : 1)
             }
             .buttonStyle(.plain)
             .help("Add to your dictionary")
-            .disabled(newTerm.isEmpty)
+            .disabled(newTermIsEmpty)
         }
         .padding(.horizontal, VoiceIQUI.Spacing.m)
         .padding(.vertical, VoiceIQUI.Spacing.s)
@@ -104,6 +109,8 @@ struct DictionaryView: View {
         .padding(.horizontal, VQ.Spacing.page)
         .padding(.vertical, VoiceIQUI.Spacing.s)
     }
+
+    private var newTermIsEmpty: Bool { newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func labeledField(_ label: String, example: String, text: Binding<String>, field: AddField) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -214,24 +221,25 @@ struct DictionaryView: View {
             let canSave = !draft.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
                 editorField("Write it as", example: "e.g. Kubernetes", text: binding(\.term, else: ""), field: .editTerm)
-                ForEach(draft.heardAs.indices, id: \.self) { index in
+                ForEach(draft.heardAs) { form in
                     HStack(alignment: .bottom, spacing: VoiceIQUI.Spacing.xs) {
-                        editorField(index == 0 ? "Heard as" : "Also heard as", example: "e.g. cooper netties",
-                                    text: heardAsBinding(index), field: .editHeardAs(index))
+                        editorField(form.id == draft.heardAs.first?.id ? "Heard as" : "Also heard as",
+                                    example: "e.g. cooper netties", text: heardAsBinding(form.id), field: .editHeardAs(form.id))
                         Button {
-                            editing?.heardAs.remove(at: index)
+                            editing?.heardAs.removeAll { $0.id == form.id }
                         } label: {
                             Image(systemName: "minus.circle").foregroundStyle(VQ.Colors.muted)
                         }
                         .buttonStyle(.plain)
                         .help("Remove this heard-as")
-                        .accessibilityLabel("Remove heard as \(draft.heardAs[index])")
+                        .accessibilityLabel("Remove heard as \(form.text)")
                     }
                 }
                 HStack(spacing: VoiceIQUI.Spacing.s) {
                     Button {
-                        editing?.heardAs.append("")
-                        focus(.editHeardAs(draft.heardAs.count))
+                        let form = HeardForm(text: "")
+                        editing?.heardAs.append(form)
+                        focus(.editHeardAs(form.id))
                     } label: {
                         Label("Add a heard-as", systemImage: "plus.circle")
                     }
@@ -275,10 +283,12 @@ struct DictionaryView: View {
         Task { @MainActor in focusedField = field }
     }
 
-    private func heardAsBinding(_ index: Int) -> Binding<String> {
+    private func heardAsBinding(_ id: UUID) -> Binding<String> {
         Binding(
-            get: { editing.map { index < $0.heardAs.count ? $0.heardAs[index] : "" } ?? "" },
-            set: { value in if let count = editing?.heardAs.count, index < count { editing?.heardAs[index] = value } }
+            get: { editing?.heardAs.first { $0.id == id }?.text ?? "" },
+            set: { value in
+                if let index = editing?.heardAs.firstIndex(where: { $0.id == id }) { editing?.heardAs[index].text = value }
+            }
         )
     }
 
@@ -326,6 +336,7 @@ struct DictionaryView: View {
     private func add() {
         let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         let heard = newMisspelling.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         let existing = entries.first { $0.term.lowercased() == trimmed.lowercased() }
         guard store.add(term: trimmed, misspelling: heard.isEmpty ? nil : heard) else {
             showFeedback(trimmed.count > 60 ? "Keep terms under 60 characters"
@@ -343,8 +354,8 @@ struct DictionaryView: View {
         guard let draft = editing else { return }
         let term = draft.term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
-        guard store.edit(id: draft.id, term: term, heardAs: draft.heardAs, starred: draft.starred) else {
-            let heard = draft.heardAs.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard store.edit(id: draft.id, term: term, heardAs: draft.heardAs.map(\.text), starred: draft.starred) else {
+            let heard = draft.heardAs.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             showFeedback(term.count > 60 ? "Keep terms under 60 characters"
                 : heard ? "\(term) is already heard that way" : "\(term) is already in your dictionary")
             return

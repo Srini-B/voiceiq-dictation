@@ -148,6 +148,7 @@ struct DictionaryView: View {
     private func add() {
         let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         let wrong = misspelling.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         let existing = entries.first { $0.term.lowercased() == trimmed.lowercased() }
         guard store.add(term: trimmed, misspelling: wrong.isEmpty ? nil : wrong) else {
             show(trimmed.count > 60 ? "Keep terms under 60 characters"
@@ -176,6 +177,8 @@ struct DictionaryView: View {
 
     private func reload() {
         entries = store.entries()
+        // The entry being edited was deleted, here or on another device.
+        if let id = editing?.id, !entries.contains(where: { $0.id == id }) { editing = nil }
     }
 
     private func show(_ message: String) {
@@ -252,7 +255,7 @@ private struct DictionaryEntryEditor: View {
                         if save(trimmed, heardAs.map(\.text), starred) {
                             dismiss()
                         } else {
-                            let heard = heardAs.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+                            let heard = heardAs.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                             refused = trimmed.count > 60 ? "Keep terms under 60 characters"
                                 : heard ? "\(trimmed) is already heard that way" : "\(trimmed) is already in your dictionary"
                         }

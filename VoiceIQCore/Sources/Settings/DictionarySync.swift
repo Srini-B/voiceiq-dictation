@@ -36,8 +36,24 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
 
         var byID: [UUID: DictionaryEntry] = [:]
         for entry in a.entries + b.entries {
-            if let existing = byID[entry.id], !isNewer(entry, than: existing) { continue }
-            byID[entry.id] = entry
+            guard let existing = byID[entry.id] else {
+                byID[entry.id] = entry
+                continue
+            }
+            guard entry.updatedAt == existing.updatedAt else {
+                if entry.updatedAt > existing.updatedAt { byID[entry.id] = entry }
+                continue
+            }
+            // Same change time, different copies: one is an older build's
+            // rewrite, which keeps only the first heard form of each kind, or
+            // a copy from before this device folded in another device's
+            // forms (below). Every form either copy has is kept; removing one
+            // is an edit, with a later time.
+            let newer = isNewer(entry, than: existing)
+            var kept = newer ? entry : existing
+            let other = newer ? existing : entry
+            kept.take(typed: other.misspellings, learned: other.learnedFrom)
+            byID[entry.id] = kept
         }
         var alive = byID.values.filter { entry in
             guard let deleted = tombstones[entry.id.uuidString] else { return true }
@@ -58,8 +74,7 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
             }
             var survivor = result[index]
             if entry.starred, !survivor.starred { survivor.starred = true }
-            for form in entry.misspellings where !survivor.hears(form) { survivor.misspellings.append(form) }
-            for form in entry.learnedFrom where !survivor.hears(form) { survivor.learnedFrom.append(form) }
+            survivor.take(typed: entry.misspellings, learned: entry.learnedFrom)
             if survivor != result[index] {
                 survivor.updatedAt = max(survivor.updatedAt, entry.updatedAt)
                 result[index] = survivor
@@ -72,8 +87,10 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
     private static func isNewer(_ entry: DictionaryEntry, than other: DictionaryEntry) -> Bool {
         if entry.updatedAt != other.updatedAt { return entry.updatedAt > other.updatedAt }
         // Same timestamp, different content: pick deterministically.
-        return (try? JSONEncoder().encode(entry)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-            > (try? JSONEncoder().encode(other)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(entry)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            > (try? encoder.encode(other)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }
 

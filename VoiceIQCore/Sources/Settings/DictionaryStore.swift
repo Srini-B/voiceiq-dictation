@@ -59,6 +59,18 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         heardAs.contains { $0.lowercased() == form.lowercased() }
     }
 
+    /// Adds the forms it doesn't have. A typed form it had only learned
+    /// becomes typed; a learned form spelled as the word itself is skipped.
+    mutating func take(typed: [String], learned: [String]) {
+        for form in typed where !form.isEmpty && !misspellings.contains(where: { $0.lowercased() == form.lowercased() }) {
+            learnedFrom.removeAll { $0.lowercased() == form.lowercased() }
+            misspellings.append(form)
+        }
+        for form in learned where !form.isEmpty && !hears(form) && form.lowercased() != term.lowercased() {
+            learnedFrom.append(form)
+        }
+    }
+
     /// `misspelling` and `learnedFrom` hold the first of each list for builds
     /// from before the lists, which read only those.
     private enum CodingKeys: String, CodingKey {
@@ -79,21 +91,17 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         source = rawSource.flatMap(DictionarySource.init) ?? .manual
         if let rawSource, DictionarySource(rawValue: rawSource) == nil { unknownSource = rawSource }
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
-        if container.contains(.misspellings) || container.contains(.learnedFromList) {
-            misspellings = try container.decodeIfPresent([String].self, forKey: .misspellings) ?? []
-            learnedFrom = try container.decodeIfPresent([String].self, forKey: .learnedFromList) ?? []
-        } else {
-            // Written before the lists, or saved since by such a build, which
-            // drops them: at most one of each.
-            misspellings = [misspelling].compactMap { $0 }.filter { !$0.isEmpty }
-            learnedFrom = [learned].compactMap { $0 }.filter { !$0.isEmpty }
-            // Auto-learned entries used to be stored as wrong→right rules.
-            // Demote them to plain words so an old edit cannot rewrite
-            // unrelated text.
-            if source == .auto, !misspellings.isEmpty {
-                if learnedFrom.isEmpty { learnedFrom = misspellings }
-                misspellings = []
-            }
+        // Without a list (written before the lists, or saved since by such a
+        // build, which drops them): its single string.
+        let misspellingList = try container.decodeIfPresent([String].self, forKey: .misspellings)
+        let learnedList = try container.decodeIfPresent([String].self, forKey: .learnedFromList)
+        misspellings = (misspellingList ?? [misspelling].compactMap { $0 }).filter { !$0.isEmpty }
+        learnedFrom = (learnedList ?? [learned].compactMap { $0 }).filter { !$0.isEmpty }
+        // Auto-learned entries used to be stored as wrong→right rules. Demote
+        // them to plain words so an old edit cannot rewrite unrelated text.
+        if misspellingList == nil, source == .auto, !misspellings.isEmpty {
+            if learnedFrom.isEmpty { learnedFrom = misspellings }
+            misspellings = []
         }
     }
 
@@ -229,22 +237,12 @@ public struct DictionaryStore: Sendable {
         guard (1...60).contains(trimmed.count) else { return false }
         let typed = misspelling.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         let learned = learnedFrom.map(clean).flatMap { $0.isEmpty ? nil : $0 }
-        guard let index = entries.firstIndex(where: { $0.term.lowercased() == trimmed.lowercased() }) else {
-            entries.append(DictionaryEntry(
-                term: trimmed,
-                misspellings: typed.map { [$0] } ?? [],
-                learnedFrom: learned.flatMap { $0.lowercased() == typed?.lowercased() ? nil : [$0] } ?? [],
-                source: source
-            ))
+        let index = entries.firstIndex { $0.term.lowercased() == trimmed.lowercased() }
+        var entry = index.map { entries[$0] } ?? DictionaryEntry(term: trimmed, source: source)
+        entry.take(typed: typed.map { [$0] } ?? [], learned: learned.map { [$0] } ?? [])
+        guard let index else {
+            entries.append(entry)
             return true
-        }
-        var entry = entries[index]
-        if let typed, !entry.misspellings.contains(where: { $0.lowercased() == typed.lowercased() }) {
-            entry.learnedFrom.removeAll { $0.lowercased() == typed.lowercased() }
-            entry.misspellings.append(typed)
-        }
-        if let learned, !entry.hears(learned) {
-            entry.learnedFrom.append(learned)
         }
         guard entry != entries[index] else { return false }
         entries[index] = entry
@@ -272,7 +270,10 @@ public struct DictionaryStore: Sendable {
         var current = entries()
         guard let index = current.firstIndex(where: { $0.id == id }) else { return }
         current[index].term = trimmed
-        if let learnedFrom { current[index].learnedFrom = [learnedFrom] }
+        if let learnedFrom {
+            current[index].learnedFrom = []
+            current[index].take(typed: [], learned: [Self.clean(learnedFrom)])
+        }
         save(current)
     }
 
@@ -305,10 +306,14 @@ public struct DictionaryStore: Sendable {
             save(current)
             return true
         }
-        guard !forms.isEmpty, !forms.contains(where: { current[other].hears($0) }) else { return false }
-        current[other].misspellings += entry.misspellings
-        current[other].learnedFrom += entry.learnedFrom
-        current[other].starred = current[other].starred || starred
+        // A pair repeated as it is (typed as typed, or learned at all) is
+        // refused; a typed form the word had only learned becomes typed.
+        let target = current[other]
+        guard !forms.isEmpty,
+              !entry.misspellings.contains(where: { form in target.misspellings.contains { $0.lowercased() == form.lowercased() } }),
+              !entry.learnedFrom.contains(where: target.hears) else { return false }
+        current[other].take(typed: entry.misspellings, learned: entry.learnedFrom)
+        current[other].starred = target.starred || starred
         current.remove(at: index)
         save(current)
         return true

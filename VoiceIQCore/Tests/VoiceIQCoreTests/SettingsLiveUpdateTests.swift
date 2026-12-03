@@ -193,6 +193,16 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(store.entries().map(\.term), ["Prayag"])
         XCTAssertEqual(store.entries().first?.misspellings, ["pray act", "pray egg"])
         XCTAssertEqual(store.entries().first?.source, .manual)
+
+        // A form the word had only learned is not a repeat when typed: it
+        // becomes typed, as adding it would.
+        XCTAssertTrue(store.add(term: "Ezhil", learnedFrom: "Ezel", source: .auto))
+        XCTAssertTrue(store.add(term: "Ezil", misspelling: "ezel"))
+        let ezil = try XCTUnwrap(store.entries().first { $0.term == "Ezil" })
+        XCTAssertTrue(store.edit(id: ezil.id, term: "Ezhil", heardAs: ["ezel"], starred: false))
+        let ezhil = try XCTUnwrap(store.entries().first { $0.term == "Ezhil" })
+        XCTAssertEqual(ezhil.misspellings, ["ezel"])
+        XCTAssertEqual(ezhil.learnedFrom, [])
     }
 
     /// The same word added on two devices, heard different ways, syncs to
@@ -207,6 +217,58 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(merged.entries.first?.misspellings, ["cooper netties", "cube or net ease"])
         XCTAssertEqual(merged.entries.first?.learnedFrom, ["cuber nettis"])
         XCTAssertNotNil(merged.tombstones[phone.id.uuidString])
+    }
+
+    /// A build from before heard-as lists rewrites every entry it saves with
+    /// only the first form of each kind, keeping the change time. Merged
+    /// with that copy, nothing is lost, whichever side the copy is on.
+    func testAnOlderBuildsRewriteLosesNoHeardForm() throws {
+        var kubernetes = DictionaryEntry(term: "Kubernetes", misspellings: ["cooper netties", "cube or net ease"])
+        kubernetes.updatedAt = Date(timeIntervalSince1970: 1_000)
+        var saran = DictionaryEntry(term: "Saran", misspellings: ["sarun"], learnedFrom: ["Sharon"], source: .auto)
+        saran.updatedAt = Date(timeIntervalSince1970: 1_000)
+        let rewritten = try [kubernetes, saran].map { entry -> DictionaryEntry in
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+            object["misspellings"] = nil
+            object["learnedFromList"] = nil
+            return try JSONDecoder().decode(DictionaryEntry.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        XCTAssertEqual(rewritten.map(\.heardAs), [["cooper netties"], ["Sharon"]])
+        let full = DictionarySnapshot(entries: [kubernetes, saran])
+        let old = DictionarySnapshot(entries: rewritten)
+        for merged in [DictionarySnapshot.merge(full, old), DictionarySnapshot.merge(old, full)] {
+            XCTAssertEqual(merged.entries.first { $0.term == "Kubernetes" }?.misspellings, ["cooper netties", "cube or net ease"])
+            XCTAssertEqual(merged.entries.first { $0.term == "Saran" }?.misspellings, ["sarun"])
+            XCTAssertEqual(merged.entries.first { $0.term == "Saran" }?.learnedFrom, ["Sharon"])
+        }
+    }
+
+    /// Device B folds its own copy of a word into the Mac's, which the Mac
+    /// edited since; the Mac then gets B's result back at the same change
+    /// time. Both end with every form.
+    func testTwoDevicesAgreeAfterOneFoldsTheOthersWord() {
+        var mac = DictionaryEntry(term: "Kubernetes", misspellings: ["k8s"])
+        mac.createdAt = Date(timeIntervalSince1970: 100)
+        mac.updatedAt = Date(timeIntervalSince1970: 300)
+        var phone = DictionaryEntry(term: "kubernetes", misspellings: ["cube or net ease"])
+        phone.createdAt = Date(timeIntervalSince1970: 200)
+        phone.updatedAt = Date(timeIntervalSince1970: 200)
+        let onPhone = DictionarySnapshot.merge(DictionarySnapshot(entries: [phone]), DictionarySnapshot(entries: [mac]))
+        XCTAssertEqual(onPhone.entries.first?.misspellings, ["k8s", "cube or net ease"])
+        let onMac = DictionarySnapshot.merge(DictionarySnapshot(entries: [mac]), onPhone)
+        XCTAssertEqual(onMac.entries.map(\.misspellings), [["k8s", "cube or net ease"]])
+        XCTAssertEqual(onMac, DictionarySnapshot.merge(onPhone, DictionarySnapshot(entries: [mac])))
+    }
+
+    /// A word learned on one device and typed with the same heard form on
+    /// another keeps the typed rule.
+    func testSyncKeepsATypedFormTheOtherCopyOnlyLearned() {
+        var learned = DictionaryEntry(term: "Saran", learnedFrom: ["Sharon"], source: .auto)
+        learned.createdAt = Date(timeIntervalSince1970: 100)
+        let typed = DictionaryEntry(term: "Saran", misspellings: ["Sharon"])
+        let merged = DictionarySnapshot.merge(DictionarySnapshot(entries: [learned]), DictionarySnapshot(entries: [typed]))
+        XCTAssertEqual(merged.entries.map(\.misspellings), [["Sharon"]])
+        XCTAssertEqual(merged.entries.map(\.learnedFrom), [[]])
     }
 
     func testSpellingsPrioritizeStarred() {
