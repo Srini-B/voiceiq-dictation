@@ -90,7 +90,18 @@ public enum DictionaryTermGuard {
         guard !a.isEmpty, !b.isEmpty else { return false }
         if distance(a, b) <= max(1, max(a.count, b.count) / 2) { return true }
         let ca = SoundAlikeSpelling.SoundKey(heard).consonants, cb = SoundAlikeSpelling.SoundKey(term).consonants
-        return !ca.isEmpty && ca == cb
+        if !ca.isEmpty && ca == cb { return true }
+        // A name spelled far from how it's said ("Siobhan" heard as "shivawn", "Jorge" as "horhay",
+        // "Niamh" as "neev") still starts with a sound its spelling can: the writer's spelling stays.
+        // The swap this guard undoes put a term over a name that starts unlike it ("Nkechi", "Kiki").
+        return onset(a) == onset(b)
+    }
+
+    /// The sound a folded word starts with, letters that can spell one sound taken as one.
+    private static func onset(_ folded: String) -> Character? {
+        guard let first = folded.first else { return nil }
+        for group in ["aeiou", "ckq", "jhyg", "vw"] where group.contains(first) { return group.first }
+        return first
     }
 
     /// The letters the words name when each is a letter or a letter's English name, else nil.

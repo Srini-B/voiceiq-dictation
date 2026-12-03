@@ -46,12 +46,15 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     /// A term written for words it sounds like stays, also when the speech model split it.
     func testATermForWordsThatSoundLikeItStays() {
-        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini"]
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge"]
         for (answer, raw) in [
             ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
             ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
             ("Brindha and Arivu will cover support.", "Brenda and Arrive will cover support."),
             ("Ping Yazhini once it's up.", "Ping Yah Zini once it's up."),
+            // Spelled far from how they're said.
+            ("Ask Siobhan to review.", "ask shivawn to review"),
+            ("Ask Jorge to review.", "ask horhay to review"),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
             // The term's neighbours fit two places that hold different words: one of them is it.
             ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
