@@ -260,7 +260,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    Over a selection the keyboard can see, no draft is typed and the cursor
    is never moved. Known gap: a selection Safari makes with its edit menu
    never reaches the keyboard, so the move collapses it and the written
-   text goes in after the selected word. A push of another state means the copy was stale (an in-app web
+   text goes in after the selected word. Measured 2026-12-04: every push
+   and every stored document state, public or private, reads the same with
+   that selection as with the caret at the end, and only a move collapses
+   it. Not moving would reopen the stale caret below, so it stays.
+   A push of another state means the copy was stale (an in-app web
    view whose page set the caret by script): the cursor goes back and the
    copy is confirmed once more from that state. A stale push that shows the
    cursor at an end, where the move may not have happened, ends it without
