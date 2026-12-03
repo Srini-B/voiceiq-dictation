@@ -11,7 +11,8 @@ deadlock by giving up its slot.
 ## Decision
 - Lock order is now fixed: take the queue slot first, then the app lock.
 - `scripts/mac-queue.sh wait` refuses, with exit 4, when the owner holds the
-  app lock and has no running job. A job that already runs can still refresh
+  app lock and has no running job. The check runs under the queue lock
+  after expired tickets are dropped. A job that already runs can still refresh
   its ticket while it holds the lock, because refreshing doesn't wait.
 - Short tasks that need only the app lock, such as changing defaults or a
   quick relaunch, still skip the queue. They can't take part in the deadlock
