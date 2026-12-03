@@ -425,7 +425,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
 
 1. `MeetingEngine.startRecording` starts a `ScreenNameSampler` with the
    detected call source. A recording started by hand with no call detected
-   reads the frontmost known call app (`ScreenNameSampler.frontCallApp`).
+   reads the frontmost known call app (`ScreenNameSampler.frontCallApp`). A
+   chat app (Messages, WhatsApp) counts only when no other call app or
+   meeting tab is on screen, and is picked again on every tick: on
+   2026-12-03 a Messages window in front of a Meet window was read for a
+   whole recording.
    With no call app, the sampler does not run. A browser running several
    instances under one bundle ID (separate profiles) is read in the one
    showing a joined call room (`CallApps.isCallRoom`), else one showing a
@@ -485,7 +489,31 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
 6. Lines the call app marks as the user's own ("Priya Raman (me)", Zoom's
    "(Host, me)", Meet's and Teams' "(You)") are kept as `me` on the sample
    (`ScreenSpeakerNames.owner(in:)`).
-7. After transcription, `ScreenSpeakerNames.match(samples:transcript:)` runs
+7. In a joined Google Meet room (meet.google.com with a meeting code) the
+   page also says who is speaking. Meet animates the speaker's tile while
+   they talk: an equalizer inside it changes its classes about every 100 ms.
+   - Once the sampler finds such a room, it keeps `AXEnhancedUserInterface`
+     on for the rest of the recording and ticks every 1 s instead of 3 s. It
+     switches the setting off when the room closes and at Stop.
+   - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
+     name tag, so no Meet class names are hard-coded. The tiles are found
+     again every 5th tick, and the snapshot is read every 3rd.
+   - Each tick reads every tile's `AXDOMClassList` six times, 110 to 190 ms
+     apart. A tile is speaking when its look changes at least twice. The
+     gaps are uneven because even ones alias with a mark that cycles on a
+     fixed period: reads 250 ms apart (about 262 ms with the reads) saw the
+     mock's 300 ms cycle on 7 of some 45 speaking ticks.
+   - The marked names go into the sample as `speaking`.
+   - When something else already holds the setting on (VoiceOver, an
+     Accessibility inspector), the page is read as before and nothing is
+     marked.
+   - MEASURED 2026-12-03 on the Mac mini, signed build, the Meet mock
+     (eval/live-call/meetmock): a speaker was marked on 84 % and 86 % of
+     the ticks while someone talked. All three people were named right with
+     no wrong name, also with Messages in front of the Meet window. A fourth
+     label, one person's first turn split off by diarization, stayed
+     unnamed.
+8. After transcription, `ScreenSpeakerNames.match(samples:transcript:)` runs
    (also on Retry, from the saved file):
    - A lone word on screen ("Nihal") joins the names when it is in at least
      a quarter of the samples. The first word of a full name seen twice is
@@ -498,6 +526,10 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      participant count doesn't say one other person: "Dan" may be beside
      "Dana Smith".
    - Spellings within 0.8 Levenshtein similarity fold into the most frequent one.
+   - When any sample has Meet's speaking marks, only those samples count,
+     with each mark as the sample's names and no lag; the rest of this list
+     applies to them unchanged. A gallery shows every name all the time, so
+     the marks are the only signal there.
    - For each speaker other than "you", it counts snapshots taken while only
      that speaker talked (1 s lag for the tile switch).
    - A name wins a speaker when it is in ≥50 % of those snapshots, ≥1.5× its
@@ -508,7 +540,7 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      at least two samples. Active-speaker views never show the user their own
      tile, so a name on screen while the user talks is someone else's.
    The result is stored as `MeetingMeta.screenNames`.
-8. The notes prompt labels matched speakers with their screen name and lists
+9. The notes prompt labels matched speakers with their screen name and lists
    `seen`; the notes model returns `participants`, the people among them.
 
 Name shown for a speaker (`MeetingMeta.displayName`): the name the user typed,

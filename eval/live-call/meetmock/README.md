@@ -31,7 +31,9 @@ cp $REPO/eval/live-call/meetmock/serve.py site/
 4. Stop recording after the audio ends, then
    `python3 $REPO/eval/live-call/meetmock/score.py <meeting folder> site/truth.json`.
    It prints each far-side speaker's true name and the name VoiceiQ gave,
-   and exits 1 on any wrong name. A run that names nobody passes vacuously:
+   and exits 1 on any wrong name. It aligns the two clocks on the last sound
+   that follows 4 s of quiet, which is the reload's first turn: the first
+   load's audio also reaches the recording. A run that names nobody passes vacuously:
    check `right` too, and that the log shows `reading Meet's speaking marks`
    and `speaking 1 of 3` on most ticks while someone talks.
 

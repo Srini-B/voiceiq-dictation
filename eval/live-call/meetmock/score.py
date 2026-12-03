@@ -3,8 +3,13 @@
 
 Usage: score.py MEETING_FOLDER truth.json
 
-The far track's first sound is the mock's first turn (truth[0].start in the
-mock's own clock); that fixes the offset between the two clocks. Each
+The mock's first turn (truth[0].start in its own clock) is the last sound on
+the far track that follows at least 4 s of quiet: the page plays 5 s of
+silence before it, and its turns are 1.5 s apart. That fixes the offset
+between the two clocks. The first sound would not do: audio from the page's
+load before the README's reload reaches the recording too (Mac mini,
+2026-12-03: 0.4 s in one run and 9 s in another, which turned two right
+names into wrong ones). Each
 far-side speaker in transcript.json is the truth name its segments overlap
 most. A speaker is right when VoiceiQ named it that name, wrong when it named
 it anything else, unnamed otherwise. Prints JSON; exit 1 on any wrong name.
@@ -18,7 +23,17 @@ samples = array.array("h"); samples.frombytes(pcm)
 window = 800  # 100 ms
 levels = [math.sqrt(sum(v * v for v in samples[i:i + window]) / window) for i in range(0, len(samples) - window, window)]
 floor = sorted(levels)[len(levels) // 10]
-onset = next(i for i, x in enumerate(levels) if x > max(floor * 8, 100)) * 0.1
+loud = max(floor * 8, 100)
+onset, quiet = None, 40  # the recording's start counts as quiet
+for i, x in enumerate(levels):
+    if x <= loud:
+        quiet += 1
+        continue
+    if quiet >= 40:
+        onset = i * 0.1
+    quiet = 0
+if onset is None:
+    sys.exit("no sound after 4 s of quiet on the far track")
 offset = onset - truth[0]["start"]
 
 transcript = json.load(open(os.path.join(folder, "transcript.json")))
