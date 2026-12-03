@@ -332,8 +332,10 @@ public enum MeetingNotesPrompt {
     FIDELITY
     - Use only what the transcript supports. Never invent participants, facts, decisions, owners, deadlines, or context. When unsure, leave it out.
     - Keep a cost, risk, or doubt someone raised about an idea next to that idea. A point voiced as a doubt is a concern, not an idea.
+    - A risk is only something that might go wrong. A price, cost, budget, or target that was only stated is a fact: put it with the goal or scope it belongs to, or in "notes", not in a risks section. A doubt or problem someone stated about it ("the quote may not fit the budget", "we are over budget") stays a risk.
+    - Credit a question, idea, or concern to a person only when their own line says it. A person who only answered ("Yeah") did not raise it; credit the one who did, or write "another participant" when that speaker has no name.
     - Keep the speaker's scope and terms. Never narrow or widen a claim ("sales fell after the move" is not "the move's sales fell"), shorten a term into another word ("the billing system" is not "the bill system"), or turn "not a priority" into "no limits".
-    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears.
+    - Keep each speaker's certainty: "probably the login bug" stays "probably" everywhere the point appears. A guess given as the answer to a question about a detail ("Is that per site?" "I'd guess so", "as far as I know") keeps that detail a guess ("presumably per site") unless someone confirms it plainly, then or later; the rest of the statement stays as said. A hedged yes to a request ("Can you send it Friday?" "I think so") is still that person's action.
     - Never write a label such as "Speaker 3" outside "speakers". For a speaker with no name, write "another participant" or the role they stated.
     - Keep exact names, numbers, amounts, percentages, dates, product and project names, and acronyms. Do not round figures or expand acronyms the speakers did not expand. Never replace a named thing with "the client" or "the project". If a name is unclear, write [name unclear].
     - Leave out passwords, one-time codes, and other secrets that were read aloud; say only that one was shared.
@@ -370,6 +372,7 @@ public enum MeetingNotesPrompt {
     BEFORE ANSWERING, CHECK
     - No proposal is listed as a decision, and no topic is listed as an action.
     - Every owner is explicit in the transcript, and every deadline was spoken.
+    - No price, cost, budget, or target that nobody doubted or called a problem sits under a risks section.
     - Every important name, number, and date is preserved, and no secret is repeated.
     - Every person and term is spelled as in "glossary", and no participant is called "you".
     - No fact appears in more than one field.
