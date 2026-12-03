@@ -131,7 +131,8 @@ struct MeetingTranscriptColumn: View {
 
     private var text: NSAttributedString {
         let order = MeetingSpeaker.others(in: transcript)
-        let nameFont = GTFont.nsFlex(12, weight: 600), body = GTFont.nsFlex(14, weight: 400)
+        let nameFont = GTFont.nsFlex(12, weight: 600), asideNameFont = GTFont.nsFlex(VQ.TypeScale.caption.size, weight: VQ.TypeScale.caption.weight)
+        let body = GTFont.nsFlex(14, weight: 400)
         let time = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let head = NSMutableParagraphStyle()
         head.paragraphSpacing = 3
@@ -176,23 +177,31 @@ struct MeetingTranscriptColumn: View {
                 ]))
             }
             out.append(NSAttributedString(string: "\n", attributes: [.font: nameFont, .paragraphStyle: head, Self.segmentKey: first.id]))
-            for entry in turn.lines {
+            for (index, entry) in turn.lines.enumerated() {
                 let segment = entry.segment
-                let isLast = entry.id == turn.lines.last?.id
+                let isLast = index == turn.lines.count - 1
                 let style = entry.aside ? (isLast ? asideLast : aside) : (isLast ? last : line)
                 let words = NSMutableAttributedString()
-                // Someone else's short reply stays in the run, under their name in their colour.
+                // Someone else's short reply stays in the run under a small muted name, unlike a heading;
+                // the run's speaker is named again where they go on after it.
                 if entry.aside {
                     words.append(NSAttributedString(string: meeting.displayName(segment.speaker, notes: notes) + "  ", attributes: [
-                        .font: nameFont, .foregroundColor: SpeakerPalette.color(segment.speaker, order: order),
+                        .font: asideNameFont, .foregroundColor: NSColor(VQ.Colors.muted),
+                        .paragraphStyle: style, Self.segmentKey: segment.id,
+                    ]))
+                } else if turn.resumes(at: index) {
+                    words.append(NSAttributedString(string: meeting.displayName(turn.speaker, notes: notes) + "  ", attributes: [
+                        .font: nameFont, .foregroundColor: SpeakerPalette.color(turn.speaker, order: order),
                         .paragraphStyle: style, Self.segmentKey: segment.id,
                     ]))
                 }
-                words.append(NSAttributedString(string: segment.text + "\n", attributes: [
+                // Only the words are highlighted, as the headings' names are not.
+                let said = NSMutableAttributedString(string: segment.text + "\n", attributes: [
                     .font: body, .foregroundColor: entry.aside ? NSColor(VQ.Colors.muted) : NSColor.labelColor,
                     .paragraphStyle: style, Self.segmentKey: segment.id,
-                ]))
-                highlight(words)
+                ])
+                highlight(said)
+                words.append(said)
                 out.append(words)
             }
         }
