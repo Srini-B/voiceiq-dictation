@@ -70,6 +70,32 @@ final class MeetingTranscriptEditTests: XCTestCase {
         XCTAssertEqual(floor[2].lines.map(\.aside), [false, false, true, false, true, false])
     }
 
+    /// After an aside the run's speaker is named again, so their next line does
+    /// not read as the aside's speaker going on (cyron, 2026-12-03). When the
+    /// short reply's speaker answers instead, it is their turn, not an aside.
+    func testTheRunSpeakerIsNamedAgainAfterAnAside() {
+        func line(_ speaker: String, _ text: String) -> TranscriptSegment {
+            TranscriptSegment(speaker: speaker, text: text, chunkIndex: 0)
+        }
+        let goesOn = MeetingSpeaker.turns(in: [line("s1", "Let's move the launch to Friday."), line("you", "Okay."),
+                                               line("s1", "Then marketing needs the copy by Wednesday."),
+                                               line("s1", "And QA gets Thursday.")])
+        XCTAssertEqual(goesOn.map(\.speaker), ["s1"])
+        XCTAssertEqual(goesOn[0].lines.map(\.aside), [false, true, false, false])
+        XCTAssertEqual(goesOn[0].lines.indices.map(goesOn[0].resumes), [false, false, true, false])
+        // Two asides in a row: only the run's own line after them names its speaker; the same words twice still count apart.
+        let chorus = MeetingSpeaker.turns(in: [line("s1", "Right."), line("s2", "Okay."), line("s3", "Yes."),
+                                               line("s1", "Right."), line("s1", "Right.")])
+        XCTAssertEqual(chorus.map(\.speaker), ["s1"])
+        XCTAssertEqual(chorus[0].lines.indices.map(chorus[0].resumes), [false, false, false, true, false])
+
+        let answers = MeetingSpeaker.turns(in: [line("s1", "Let's move the launch to Friday."), line("you", "Okay."),
+                                                line("you", "But QA needs two more days for the release.")])
+        XCTAssertEqual(answers.map(\.speaker), ["s1", "you"])
+        XCTAssertEqual(answers.flatMap(\.lines).map(\.aside), [false, false, false])
+        XCTAssertFalse(answers.contains { turn in turn.lines.indices.contains(where: turn.resumes) })
+    }
+
     private func finishedMeeting(_ transcript: [TranscriptSegment]) throws -> MeetingID {
         var meta = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceReferenceDate: 800_000_000))
         _ = try store.create(meta: meta)
