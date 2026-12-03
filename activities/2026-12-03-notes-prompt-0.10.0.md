@@ -65,3 +65,42 @@ The deadline rule alone doesn't close the gap: with run 3's "then" fixed, the he
 - Neon code review of the new head at 90+ with no open High or Medium.
 - Fresh notes-only runs on the new head: ES2004a ×6, ES2008a ×2, s3 ×3, s3-echo ×6. Run N uses the same transcript on both builds. v0.8.0 gets fresh runs only for s3 ×3 and s3-echo runs 4–6; its other generated notes are reused.
 - One blind Neon sitting scores every note from both builds again, v0.8.0's included. No score carries over from an earlier sitting. Point values are fixed in the packet so the judge doesn't set its own. Pass rules are the same: each mean is at least v0.8.0's − 0.5; no AMI fault class is worse by 2 or more runs; ES2008a scores no lower.
+
+## Re-gate result (08757ec1, one blind Neon sitting, 2026-12-03 22:31 IST)
+
+Every note from both builds was scored again, using the point values fixed in the packet. Neon's three departures from the ledger are listed below; none of them changes a verdict.
+
+| Set | v0.8.0 | #251 at 08757ec1 | Bar | Result |
+|---|---|---|---|---|
+| AMI ES2004a ×6 | 88, 92, 89, 91, 92, 91 (90.50) | 92, 91, 91, 88, 92, 90 (90.67) | 90.00 | pass |
+| AMI ES2008a ×2 | 92, 90 (91.00) | 90, 89 (89.50) | not lower than 91.00 | **fail** |
+| s3 ×3 | 98, 98, 100 (98.67) | 100, 100, 100 (100.00) | 98.17 | pass |
+| s3-echo ×6 | 99.5, 99, 98, 98, 97, 99.5 (98.50) | 99.5, 99.5, 99, 99, 99.5, 100 (99.42) | 98.00 | pass |
+
+ES2004a fault classes, counted as runs out of 6 (v0.8.0 → head):
+- brainstorm 2 → 1
+- vague group step 3 → 2
+- reconvene/liaise 1 → 1
+- wrong credit 2 → 3
+- repeated fact 1 → 2
+- missing step, non-task action, "first year" stated as fact, invented decision: 0 → 0
+
+No class is worse by 2 or more. The no-action retry fired in 0 of the 23 head runs.
+
+ES2008a head notes:
+- Run 2 has no group step (−2).
+- Both head runs carry the "keep checking the website and email" non-task action; one v0.8.0 note does too.
+- Neither head run lists the two role tasks (working design, technical functions). One v0.8.0 run, which reused older notes, listed them.
+
+With 2 runs per side, a −2 in one note decides the result.
+
+The pointed-back deadline case is gone: across 9 runs, no head note wrote "then", against 2 of 9 on v0.8.0.
+
+Neon's departures from the ledger:
+- It charged "for one more week" as a deadline (−2) in one v0.8.0 s3 note and one v0.8.0 s3-echo note.
+- It charged one wording loss twice in one head s3-echo note.
+- It named B01's missing step as its own class.
+
+Correcting all three raises v0.8.0's s3 and s3-echo means and leaves every verdict the same.
+
+#251 fails the ES2008a rule. Its next step is the release owner's decision.
