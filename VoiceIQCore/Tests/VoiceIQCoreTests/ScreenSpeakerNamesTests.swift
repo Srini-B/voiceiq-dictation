@@ -204,9 +204,9 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                        TranscriptSegment(speaker: "s1", text: "The budget is on track.", chunkIndex: 0, start: 5, end: 7)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: movedOn, invited: ["Sara Lindqvist"])?.speakers["s1"])
         // "Sara" and "Sara Smith" invited, in either order, are two people.
-        let askBoth = ask + [TranscriptSegment(speaker: "s2", text: "Same here.", chunkIndex: 0, start: 4, end: 6)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: askBoth, invited: ["Sara", "Sara Smith"])?.speakers["s1"])
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: askBoth, invited: ["Sara Smith", "Sara"])?.speakers["s1"])
+        let twoSaras = ScreenNames(seen: ["Sara", "Sara Smith"], speakers: [:])
+        XCTAssertNil(ScreenSpeakerNames.byAddress(twoSaras, transcript: ask, invited: ["Sara", "Sara Smith"])?.speakers["s1"])
+        XCTAssertNil(ScreenSpeakerNames.byAddress(twoSaras, transcript: ask, invited: ["Sara Smith", "Sara"])?.speakers["s1"])
     }
 
     /// An invitee who did not come can still be addressed, and whoever answers
@@ -234,7 +234,7 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // Shown on screen, but the answer is about someone else.
         for reply in ["He is on mute, he says the short one won.", "She has the numbers, give her a second.", "He's on mute.",
                       "She’s on mute.", "The numbers are hers."] {
-            let about = [absent[0], TranscriptSegment(speaker: "s1", text: reply, chunkIndex: 0, start: 3, end: 6)] + Array(all.dropFirst(2))
+            let about = [absent[0], TranscriptSegment(speaker: "s1", text: reply, chunkIndex: 0, start: 3, end: 6)]
             XCTAssertNil(ScreenSpeakerNames.byAddress(shown, transcript: about, invited: invited)?.speakers["s1"], reply)
         }
         let pair = ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:])
@@ -243,8 +243,7 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let twoNames = [TranscriptSegment(speaker: "you", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 2),
                         TranscriptSegment(speaker: "s1", text: "I can cover the update today.", chunkIndex: 0, start: 2, end: 4),
                         TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 4, end: 6),
-                        TranscriptSegment(speaker: "s1", text: "I sent him the report yesterday.", chunkIndex: 0, start: 6, end: 8),
-                        TranscriptSegment(speaker: "s2", text: "Thanks, both.", chunkIndex: 0, start: 8, end: 10)]
+                        TranscriptSegment(speaker: "s1", text: "I sent him the report yesterday.", chunkIndex: 0, start: 6, end: 8)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(pair, transcript: twoNames, invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers["s1"])
         // A name another voice answered is nobody's, even when that answer was set aside.
         let both = [TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 0, end: 2),
@@ -266,6 +265,11 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                      TranscriptSegment(speaker: "s1", text: "All green.", chunkIndex: 0, start: 2, end: 4)]
         let tile = ScreenNames(seen: ["Sara"], speakers: [:])
         XCTAssertNil(ScreenSpeakerNames.byAddress(tile, transcript: saras, invited: ["Sara Jones", "Sara Smith"])?.speakers["s1"])
+        // With one Sara invited, it vouches for her; a full-name tile vouches
+        // for its person even beside a "Sara" invitee.
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(tile, transcript: saras, invited: ["Sara Smith"])?.speakers["s1"]?.name, "Sara Smith")
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Smith"], speakers: [:]), transcript: saras,
+                                                    invited: ["Sara", "Sara Smith"])?.speakers["s1"]?.name, "Sara Smith")
     }
 
     /// The meetings eval scripts, read with their true speakers and a call

@@ -255,7 +255,9 @@ public enum ScreenSpeakerNames {
     }
 
     /// Names a far-side voice that answers right after someone addresses an
-    /// invitee or an on-screen name ("Nihal, can you give us the status?").
+    /// invitee or an on-screen name ("Nihal, can you give us the status?"),
+    /// only when the call window shows that name: an invitee who did not
+    /// come is answered by someone else.
     /// MEASURED 2026-11-28: the notes model on the gateway named these voices
     /// in one run and not the next, with the same transcript; done here, the
     /// names stay the same and the notes are written with them. A voice
@@ -278,10 +280,12 @@ public enum ScreenSpeakerNames {
         // name counts only when the call window shows it. Counting voices
         // against invitees proves nothing: a guest can fill an absent
         // invitee's place (CodeRabbit on #255). A window name vouches for the
-        // person it can only be: "Sara" on a tile, with Sara Jones and Sara
-        // Smith invited, vouches for neither.
+        // person it names in full, or the one person it can be: "Sara" on a
+        // tile, with Sara Jones and Sara Smith invited, vouches for neither.
         let present = { (name: String) in
-            shown.contains { tile in sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) } }
+            shown.contains { tile in
+                tile.lowercased() == name.lowercased() || sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) }
+            }
         }
         var votes: [String: Set<String>] = [:]
         // Every name a voice answered, votes or not: a reply set aside below

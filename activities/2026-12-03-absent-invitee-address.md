@@ -14,7 +14,8 @@
 - An answer with he, she, him, her, his or hers names nobody, since it talks about someone else ("He's on mute").
 - New test: `testAThirdPersonAnsweringAnAbsentInviteeIsNotNamed`.
 - `testTheEvalMeetingsNameNoVoiceWrongly` reads every eval/meetings script with its true speakers and a call window showing the people there, with and without the calendar. It covers the whole meeting and the owner alone with each other person, and fails on any wrong name. Without a window it expects no names at all.
-- Existing tests that relied on one voice answering with two people invited now pass a call window showing the person, so each still reaches its own guard. These include the interjection, merged-voice and already-named tests (Neon's second review). The covering-for-Sara replies no longer say "she" or "her", so they still reach the self-introduction guard (Neon finding 2).
+- Existing tests that relied on one voice answering with two people invited now pass a call window showing the person, so each still reaches its own guard. These include the interjection, merged-voice and already-named tests (Neon's second review), and the Sara / Sara Smith test (Neon's third review). The covering-for-Sara replies no longer say "she" or "her", so they still reach the self-introduction guard (Neon's first review).
+- A full-name tile vouches for its person even when a one-word invitee ("Sara") shares a word with it (Neon's third review).
 - The eval-scripts test also checks that all four scripts were read, and that the whole meetings keep their names: Nihal and Muhammed Hafeed in s2, Sara Lindqvist and Rahul Mehta in s3, Dana Whitfield in s4.
 
 **Cost:** no address naming without names in the call window: Slack huddles, phone calls, and windows that never show a name. In the eval scripts with a window, the whole meetings keep their names. Names still come from the window itself, the notes request's own reading and `byElimination`.
