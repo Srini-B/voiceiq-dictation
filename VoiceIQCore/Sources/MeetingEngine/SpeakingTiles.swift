@@ -49,7 +49,7 @@ enum SpeakingTiles {
     }
 
     /// Names whose tile changed its look at least `changes` times across
-    /// `reads`, a few reads some 250 ms apart within one second. One change
+    /// `reads`, a few reads 110 to 190 ms apart within one second. One change
     /// is a mute toggle or a hover; speech keeps changing it.
     static func speaking(_ reads: [[String: String]], changes: Int = 2) -> [String] {
         guard let first = reads.first else { return [] }

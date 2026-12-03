@@ -22,10 +22,24 @@ cp $REPO/eval/live-call/meetmock/serve.py site/
 ## Run
 
 1. `python3 site/serve.py 8443` (HTTPS with a self-signed certificate).
-2. Start recording in VoiceiQ (Option-M), then open a throwaway Chrome:
-   `open -na "Google Chrome" --args --user-data-dir=/tmp/mm-chrome --host-resolver-rules="MAP meet.google.com 127.0.0.1:8443" --ignore-certificate-errors --autoplay-policy=no-user-gesture-required https://meet.google.com/abc-defg-hij`
-   The audio starts on load and runs about 95 s.
-3. Stop recording after the audio ends, then
+2. Open a throwaway Chrome. `--no-first-run` skips the Welcome and sign-in
+   pages a fresh profile shows first (on 2026-12-03 they took 3 minutes):
+   `open -na "Google Chrome" --args --user-data-dir=/tmp/mm-chrome --no-first-run --no-default-browser-check --host-resolver-rules="MAP meet.google.com 127.0.0.1:8443" --ignore-certificate-errors --autoplay-policy=no-user-gesture-required https://meet.google.com/abc-defg-hij`
+3. With the Meet window in front, start recording in VoiceiQ (Option-M),
+   then reload the page so the audio starts inside the recording. It runs
+   about 95 s.
+4. Stop recording after the audio ends, then
    `python3 $REPO/eval/live-call/meetmock/score.py <meeting folder> site/truth.json`.
    It prints each far-side speaker's true name and the name VoiceiQ gave,
-   and exits 1 on any wrong name.
+   and exits 1 on any wrong name. A run that names nobody passes vacuously:
+   check `right` too, and that the log shows `reading Meet's speaking marks`
+   and `speaking 1 of 3` on most ticks while someone talks.
+
+Keep other call apps (Zoom, Slack, Teams) off screen: a recording started
+by hand reads the frontmost one. Chat apps such as Messages no longer win
+over the Meet window.
+
+Do not point any Accessibility tool (cua-driver, VoiceOver, an inspector)
+at this Chrome. One that leaves AXEnhancedUserInterface on makes VoiceiQ
+treat the page tree as that tool's and skip the speaking reader; quit and
+relaunch the throwaway Chrome after using one.

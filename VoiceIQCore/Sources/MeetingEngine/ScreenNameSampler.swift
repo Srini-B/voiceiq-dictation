@@ -21,6 +21,9 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     private let startedAt = Date()
     private var bundleID: String?
+    /// `bundleID` is a chat app picked as the frontmost call app, which may
+    /// just be open beside the call: picked again on every tick.
+    private var pickedChat = false
     private var pid: pid_t?
     /// `pid` was picked for showing a joined call room, not only a call
     /// site's page; until then it is picked again on every tick.
@@ -36,12 +39,16 @@ public final class ScreenNameSampler: @unchecked Sendable {
     static let browserTreeEvery = 5
     /// In a joined Google Meet room the page's tree stays open for the whole
     /// recording, and each 1 s tick reads who the page marks as speaking
-    /// (`SpeakingTiles`): `burst` reads `burstGap` apart. The tiles are found
+    /// (`SpeakingTiles`): reads `burstGaps` apart. The gaps are uneven, so a
+    /// mark cycling on a fixed period cannot look still: MEASURED 2026-12-03
+    /// on the Mac mini, the mock's 3 classes every 100 ms (a 300 ms cycle)
+    /// read 4 times 250 ms apart, about 262 ms with the reads, showed a
+    /// speaker on 7 of some 45 speaking ticks, as a simulation of that
+    /// aliasing predicts (10 to 24 %). The tiles are found
     /// again every `browserTreeEvery` ticks, and the snapshot is read every
     /// `snapshotEvery` ticks. Switched off at Stop, or when the room closes.
     static let speakingInterval: Duration = .seconds(1)
-    static let burst = 4
-    static let burstGap: Duration = .milliseconds(250)
+    static let burstGaps: [Duration] = [130, 170, 110, 190, 150].map { .milliseconds($0) }
     static let snapshotEvery = 3
     /// The Meet room whose tree is held open, and its tiles as last found.
     private var holding: (pid: pid_t, tiles: [String: [AXUIElement]])?
@@ -93,7 +100,10 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// no call detected (a call app without microphone access, or one just
     /// being opened), reads the frontmost call app once there is one.
     private func resolveCallApp(accessibility: Bool) -> Bool {
-        if bundleID == nil { bundleID = Self.frontCallApp(among: joining) }
+        if bundleID == nil || pickedChat, let front = Self.frontCallApp(among: joining), front != bundleID {
+            bundleID = front; pid = nil; pidHoldsRoom = false; holding = nil
+            pickedChat = CallApps.voiceNoteApps.contains(front)
+        }
         guard let bundleID else { return false }
         // A call app relaunched mid-call is a new process (Codex on #146).
         if let held = pid, NSRunningApplication(processIdentifier: held)?.isTerminated != false { pid = nil; pidHoldsRoom = false; holding = nil }
@@ -129,14 +139,21 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     /// The known call app, or the browser showing a meeting page (Google Meet
     /// opened by Join and Record, say), with the frontmost normal window.
-    /// `apps` limits the call apps; browsers always count.
+    /// `apps` limits the call apps; browsers always count. A chat app
+    /// (Messages, WhatsApp) counts only when nothing else does: on
+    /// 2026-12-03 a Messages window in front of the Meet window was read for
+    /// a whole recording.
     static func frontCallApp(among apps: Set<String>? = nil) -> String? {
+        var chat: String?
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var browsersRead = Set<pid_t>()
         for window in windows where window[kCGWindowLayer as String] as? Int == 0 {
             guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { continue }
-            if CallApps.known[id] != nil, apps?.contains(id) ?? true { return id }
+            if CallApps.known[id] != nil, apps?.contains(id) ?? true {
+                if !CallApps.voiceNoteApps.contains(id) { return id }
+                chat = chat ?? id
+            }
             guard CallApps.browsers.contains(id) else { continue }
             // Window titles need Screen Recording; without it, Accessibility
             // reads the browser's pages, once per browser.
@@ -146,7 +163,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 return id
             }
         }
-        return nil
+        return chat
     }
 
     /// Everything read so far, in time order.
@@ -245,7 +262,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                                                       single: single.isEmpty ? nil : single, count: count, speaking: marked)) }
     }
 
-    /// The tiles the held Meet room marks as speaking now, from `burst` reads
+    /// The tiles the held Meet room marks as speaking now, from a burst of reads
     /// of their looks. Nil once the room is gone.
     private func readSpeaking(_ pid: pid_t) async -> [String]? {
         guard var tiles = holding?.tiles else { return nil }
@@ -254,8 +271,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
             tiles = found; holding = (pid, found)
         }
         var reads = [CallWindowText.looks(tiles)]
-        for _ in 1..<Self.burst {
-            try? await Task.sleep(for: Self.burstGap)
+        for gap in Self.burstGaps {
+            try? await Task.sleep(for: gap)
             if Task.isCancelled { return [] }
             reads.append(CallWindowText.looks(tiles))
         }
