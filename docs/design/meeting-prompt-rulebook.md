@@ -18,7 +18,7 @@ The research on 2026-09-27 found four pipeline defects that no prompt could fix.
 
 ## Rules for the notes call
 
-The rows marked MEASURED 2026-11-29 or 2026-11-30 were reverted on 2026-12-01, when `MeetingNotesPrompt.swift` and the planning type's "Risks" description were returned to v0.8.0's (activities/2026-11-30-ami-retry-hedge.md). They stay here as the record for 0.10.0. On 2026-12-03 the Risks, credit and guess rows came back (marked "Restored"); the group-step, deadline and retry rows stay reverted, because the actions bullet #210 rewrote is what made the first draft drop the group step.
+The rows marked MEASURED 2026-11-29 or 2026-11-30 were reverted on 2026-12-01, when `MeetingNotesPrompt.swift` and the planning type's "Risks" description were returned to v0.8.0's (activities/2026-11-30-ami-retry-hedge.md). On 2026-12-03 the Risks, credit and guess rows came back (marked "Restored"). The group-step, pointed-back deadline and retry rows stay reverted, as the record, because the actions bullet #210 rewrote is what made the first draft drop the group step.
 
 ### Input handling
 
