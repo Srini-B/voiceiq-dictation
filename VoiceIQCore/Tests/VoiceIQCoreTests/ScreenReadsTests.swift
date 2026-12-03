@@ -455,6 +455,19 @@ final class ScreenReadsTests: XCTestCase {
         let prompt = PromptV1.screenContext([notes, "VoiceiQ release notes\nMcKinsey deck"],
                                             spoken: "Send the Voiceiq notes to the Mckinsey team.") ?? ""
         XCTAssertTrue(prompt.contains("VoiceiQ") && prompt.contains("McKinsey"), prompt)
+
+        // A heading around such a word is no correction of the words around it.
+        XCTAssertEqual(PromptV1.screenContext([notes, "VoiceiQ Release Notes"], spoken: "Send the VoiceiQ release notes."), notesAlone)
+        let deck = PromptV1.screenContext([notes, "McKinsey Deck"], spoken: "Send the Mckinsey deck today.") ?? ""
+        XCTAssertTrue(deck.contains("RAW's \"Mckinsey\" is McKinsey."), deck)
+        XCTAssertFalse(deck.contains("McKinsey Deck."), deck)
+        // Alone it pairs by its letters, also where it opens a sentence or is written in lowercase.
+        for (window, spoken, pair) in [("VoiceiQ", "Voiceiq is ready.", "RAW's \"Voiceiq\" is VoiceiQ."),
+                                       ("macOS Settings", "Macos is updated.", "RAW's \"Macos\" is macOS."),
+                                       ("GitHub Actions", "The build on github failed.", "RAW's \"github\" is GitHub."),
+                                       ("İstanbul office\nVoiceiQ notes", "Send the Voiceiq notes.", "RAW's \"Voiceiq\" is VoiceiQ.")] {
+            XCTAssertTrue(PromptV1.screenContext([notes, window], spoken: spoken)?.contains(pair) == true, spoken)
+        }
     }
 
     func testAWindowThatRepeatsALineIsPairedAsOnce() {

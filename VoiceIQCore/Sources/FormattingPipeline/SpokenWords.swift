@@ -282,8 +282,17 @@ struct SpokenWords {
         var covered: Set<Int> { said.union(pairs.flatMap(\.run)) }
         for run in runs where covered.isDisjoint(with: run) {
             let text = shown[run].joined(separator: " ")
-            if spokenRuns.contains(text.lowercased()) && (heard.contains(Substring(text)) || !Self.hasInnerCapital(text)) {
-                said.formUnion(run)
+            if spokenRuns.contains(text.lowercased()) {
+                // A word with capitals inside ("VoiceiQ", "macOS") counts as
+                // said only with the same capitals. Alone, it pairs with the
+                // transcript's word of the same letters, also one that opens
+                // a sentence; inside a longer run it is left to its own run,
+                // so the words around it keep the transcript's capitals.
+                if shown[run].allSatisfy({ !Self.hasInnerCapital($0) || heard.contains(Substring($0)) }) {
+                    said.formUnion(run)
+                } else if run.count == 1, let raw = heard.first(where: { $0.lowercased() == text.lowercased() }) {
+                    pairs.append((String(raw), text, run))
+                }
             } else if let heard = heard(as: Substring(text)) ?? heard(name: text, near: false) {
                 pairs.append((heard, text, run))
             }
@@ -367,7 +376,9 @@ struct SpokenWords {
     func unsettled(paired: [String], shown: String) -> [String] {
         let pairedWords = Set(paired.flatMap { $0.split(separator: " ").map { String(Self.bare($0)) } })
         var left: [String] = [], opensSentence = true
-        let lowered = Array(shown.lowercased().utf8), shown = Array(shown.utf8)
+        // Lowercased by ASCII bytes, so a byte of `lowered` stands where it stands in `shown`.
+        let asciiLowered = { (text: String) in text.utf8.map { $0 >= 65 && $0 <= 90 ? $0 + 32 : $0 } }
+        let lowered = asciiLowered(shown), shown = Array(shown.utf8)
         for token in transcript.split(whereSeparator: \.isWhitespace) {
             defer { opensSentence = token.last.map { ".!?".contains($0) } ?? false }
             let bare = String(Self.bare(token))
@@ -384,7 +395,7 @@ struct SpokenWords {
             let isIdentifier = term.isIdentifier && bare.contains(where: \.isLetter) && !isWord && !isAbbreviation && !isOrdinal
             // A name a window spells with the same letters is settled, whatever its capitals ("Lagos" in #ops-lagos).
             guard isName || isIdentifier, !pairedWords.contains(bare),
-                  !Self.shows(shown, bare), !(isName && !isIdentifier && Self.shows(lowered, bare.lowercased(), as: shown)) else { continue }
+                  !Self.shows(shown, bare), !(isName && !isIdentifier && Self.shows(lowered, String(decoding: asciiLowered(bare), as: UTF8.self), as: shown)) else { continue }
             left.append(bare)
         }
         return left
@@ -398,7 +409,8 @@ struct SpokenWords {
     /// Whether `text`, as UTF-8, has `word` as written, not inside a longer
     /// word. By bytes, not `range(of:)`, which goes through NSString on Linux
     /// and took 25 ms over four long windows (2026-12-03).
-    /// With `original`, the text before lowercasing, a match that it writes
+    /// With `original`, the text before lowercasing (byte for byte the same
+    /// length), a match that it writes
     /// with a capital after a lowercase letter ("VoiceiQ" for "voiceiq")
     /// does not count.
     private static func shows(_ text: [UInt8], _ word: String, as original: [UInt8]? = nil) -> Bool {
@@ -417,7 +429,7 @@ struct SpokenWords {
         for start in 0...(text.count - word.count) where text[start] == first {
             let end = start + word.count
             guard text[start..<end].elementsEqual(word) else { continue }
-            if let original, original.count == text.count,
+            if let original,
                zip(original[start..<end], original[(start + 1)..<end]).contains(where: { $0 >= 97 && $0 <= 122 && $1 >= 65 && $1 <= 90 }) { continue }
             if !(start > 0 && isWord(endingAt: start)), !(end < text.count && isWord(startingAt: end)) { return true }
         }
@@ -513,8 +525,6 @@ struct SpokenWords {
         }
     }
 
-    /// Whether `token` has a letter of a script other than Latin. Accented
-    /// Latin ("Ní", "Nguyễn") is read by `terms`.
     /// Whether `text` has a capital after a lowercase letter, as "VoiceiQ",
     /// "McKinsey" and "macOS" do: such a word is a spelling the transcript
     /// has only when it has the same capitals.
@@ -522,6 +532,8 @@ struct SpokenWords {
         zip(text, text.dropFirst()).contains { $0.isLowercase && $1.isUppercase }
     }
 
+    /// Whether `token` has a letter of a script other than Latin. Accented
+    /// Latin ("Ní", "Nguyễn") is read by `terms`.
     static func isNative(_ token: Substring) -> Bool {
         token.unicodeScalars.contains { scalar in
             scalar.value >= 0x0370 && !(0x1E00...0x1EFF).contains(scalar.value)

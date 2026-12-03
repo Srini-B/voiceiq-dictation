@@ -505,6 +505,19 @@ None of these changes any of the 123 `windows.py` prompts, so the model
 runs and scores above stand. Timing: long capitalized runs 294 ms (bar
 300), the median eval prompt +2.7 ms over the names block alone.
 
+Neon's second review (afe7bf6a) scored 86: the High and three Mediums
+resolved, the fourth only in part. A heading with such a word ("VoiceiQ
+Release Notes") made a false pair of the whole heading, and a short brand
+that opens a sentence ("Voiceiq is ready.") or is written in lowercase
+still went out nowhere. Now a word with capitals inside pairs by its
+letters on its own, also at a sentence's start, and a longer run around it
+is left alone; the lowercase check reads ASCII bytes, so an "İ" elsewhere
+on screen no longer switches it off. A Codex review found building
+`SpokenWords` quadratic in the transcript's length (7.8 s for 9,000
+words); it is linear now (0.7 s), and a dictation with no window read
+builds none. The 123 prompts are still unchanged; long capitalized runs
+take 295 ms.
+
 Neon's Low findings stay open: codes of four or five letters and digits
 ("ENG-42") are not indexed for pairing; a lone dash in the transcript can
 start a run; "Dr." and "Mr." open a sentence, so a name after them goes
