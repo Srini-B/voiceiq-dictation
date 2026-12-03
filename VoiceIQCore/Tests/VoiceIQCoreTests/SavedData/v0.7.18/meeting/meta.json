@@ -1,0 +1,48 @@
+{
+  "calendarEvent" : {
+    "attendees" : [
+      "Mei Chen",
+      "Tom Ward"
+    ],
+    "title" : "Weekly design review"
+  },
+  "durationSeconds" : 1260,
+  "endedAt" : 817452360,
+  "id" : {
+    "uuid" : "2C3D4E5F-6A7B-4C8D-9EAF-B0C1D2E3F409"
+  },
+  "notesSpeakerNames" : {
+
+  },
+  "screenNames" : {
+    "probablyMerged" : true,
+    "remote" : 2,
+    "seen" : [
+      "Mei Chen"
+    ],
+    "speakers" : {
+      "s1" : {
+        "name" : "Mei Chen",
+        "of" : 6,
+        "seen" : 5
+      }
+    }
+  },
+  "source" : {
+    "app" : {
+      "bundleID" : "com.microsoft.teams2",
+      "name" : "Microsoft Teams"
+    }
+  },
+  "speakerNames" : {
+    "s1" : "Mei"
+  },
+  "startedAt" : 817451100,
+  "status" : {
+    "failed" : {
+      "_0" : "The notes could not be written: the service timed out."
+    }
+  },
+  "userTitle" : "Design review: onboarding",
+  "waitsForGemini" : "notes"
+}

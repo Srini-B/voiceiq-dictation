@@ -363,7 +363,7 @@ struct HistoryPane: View {
         case .recovered:
             chip("Recovered", color: accent)
         case .heldSecure:
-            chip("Kept — secure field", color: quiet)
+            chip("Kept — password field", color: quiet)
         case .cancelled:
             chip("Cancelled", color: quiet)
         default:
@@ -383,7 +383,7 @@ struct HistoryPane: View {
         case .copiedToClipboard: return "Copied to the clipboard"
         case .awaitingChip: return "Ready to paste"
         case .recovered: return "Recovered — use Copy to grab the text"
-        case .heldSecure: return "Kept — secure field blocked insertion"
+        case .heldSecure: return "Kept — a password field was focused"
         case .queuedForRetry: return "Queued — retries automatically"
         case .cancelled: return "Cancelled"
         case .failed: return "Failed"

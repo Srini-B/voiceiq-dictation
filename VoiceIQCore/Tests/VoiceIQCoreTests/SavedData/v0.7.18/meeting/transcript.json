@@ -1,0 +1,24 @@
+[
+  {
+    "chunkIndex" : 0,
+    "end" : 17.2,
+    "speaker" : "you",
+    "start" : 15,
+    "text" : "Let's look at onboarding."
+  },
+  {
+    "chunkIndex" : 0,
+    "end" : 23.5,
+    "savedID" : "3f9a1c0d7e2b4a65",
+    "speaker" : "s1",
+    "start" : 20,
+    "text" : "The second onboarding screen can go."
+  },
+  {
+    "chunkIndex" : 0,
+    "end" : 24.4,
+    "speaker" : "s2",
+    "start" : 24,
+    "text" : "Yeah."
+  }
+]
