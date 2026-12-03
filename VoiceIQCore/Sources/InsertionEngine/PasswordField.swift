@@ -34,6 +34,7 @@ public enum PasswordField {
         if AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
            let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+            AXUIElementSetMessagingTimeout(element, 0.25)
             switch check(element) {
             case .password: return true
             case .other(let focusedRole): role = focusedRole
@@ -73,7 +74,9 @@ public enum PasswordField {
     /// `element`'s owner app, then it and up to four ancestors, stopping at
     /// the first window or web area: a web view may report focus on an
     /// element inside the field. An element that doesn't answer ends the
-    /// walk, so a hung app costs one timeout.
+    /// walk, so a hung app costs one timeout. `element` keeps the caller's
+    /// messaging timeout (an Accessibility write needs its long one); only
+    /// the ancestors, which are this walk's own, get a short one.
     private static func check(_ element: AXUIElement) -> Verdict {
         var pid: pid_t = 0
         if AXUIElementGetPid(element, &pid) == .success,
@@ -83,16 +86,16 @@ public enum PasswordField {
         var current = element
         var focusedRole: String?
         for level in 0..<5 {
-            AXUIElementSetMessagingTimeout(current, 0.25)
             guard let role = string(kAXRoleAttribute, of: current) else { return .other(role: focusedRole) }
             if level == 0 { focusedRole = role }
             if role == "AXSecureTextField" { return .password }
             if role == "AXWindow" || role == "AXWebArea" || role == "AXApplication" { break }
             if matches(role: role, subrole: string(kAXSubroleAttribute, of: current)) { return .password }
             var parent: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
+            guard level < 4, AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
                   let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
             current = unsafeDowncast(parent as AnyObject, to: AXUIElement.self)
+            AXUIElementSetMessagingTimeout(current, 0.25)
         }
         return .other(role: focusedRole)
     }

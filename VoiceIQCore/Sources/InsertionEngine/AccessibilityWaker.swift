@@ -30,10 +30,11 @@ public enum AccessibilityWaker {
         }
     }
 
-    /// A listed app, any Electron app, or any Chromium browser, its
-    /// channels and forks included.
+    /// A listed app or one of its web apps, any Electron app, or any
+    /// Chromium browser, its channels and forks included.
     static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {
-        bundleID.map(AppQuirks.needsManualAccessibility.contains) == true
+        // A browser's installed web apps carry its bundle ID as a prefix.
+        bundleID.map { id in AppQuirks.needsManualAccessibility.contains { id == $0 || id.hasPrefix($0 + ".") } } == true
             || isElectron(bundleURL)
             || bundleURL.map { !TypingInserter.chromiumMajorVersions(in: $0).isEmpty } == true
     }

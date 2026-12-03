@@ -30,6 +30,12 @@ A real password field still refuses ("Can't dictate into a password field"). Dic
 - Not changed, by decision: a terminal's own `sudo`/ssh prompt isn't told apart (refusing terminals under secure input would refuse cyron's case); an unwoken Chromium app that reports a group or web area rather than its window isn't failed closed (terminals, VMs and remote desktops report those and take dictation).
 - A coordinator test for a password field at insert time.
 
+## Neon third round (88/100 at 42b3b61) and fixes
+
+- The check no longer shortens the messaging timeout of the element it is given, only of the ancestors it walks: the Accessibility write and the learning snapshot keep their own, so a slow field doesn't time out and get the text pasted a second time.
+- Installed browser web apps (a browser's bundle ID as prefix) are woken too.
+- The walk doesn't read a parent it won't check.
+
 ## Verified on the Mac mini (signed, notarized branch build, test mode)
 
 Secure input was held by a background process calling `EnableSecureEventInput()`. Dictation was driven by posted fn presses and `DebugDictationAudioFiles`.
