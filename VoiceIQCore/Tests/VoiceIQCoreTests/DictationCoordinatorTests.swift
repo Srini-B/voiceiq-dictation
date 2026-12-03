@@ -23,15 +23,23 @@ final class DictationCoordinatorTests: XCTestCase {
         var onEngineDied: (@Sendable (String) -> Void)?
         var onSamples: (@Sendable ([Int16]) -> Void)?
         var startError: Error?
+        /// How long start() blocks, as voice processing does (about 1 s).
+        var startDuration: TimeInterval = 0
         var result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
         private(set) var started = false
         private(set) var stopCount = 0
+        private(set) var stoppedWhileStarting = false
+        private var inStart = false
 
         func start(writingTo url: URL) throws {
+            inStart = true
+            defer { inStart = false }
+            if startDuration > 0 { Thread.sleep(forTimeInterval: startDuration) }
             if let startError { throw startError }
             started = true
         }
         func stop() async -> AudioCaptureResult {
+            if inStart { stoppedWhileStarting = true }
             stopCount += 1
             return result
         }
@@ -127,8 +135,12 @@ final class DictationCoordinatorTests: XCTestCase {
 
     /// Drain the deferred engine start (begin queues it one main-actor tick out
     /// so the pill can paint before the engine blocks — the latency fix).
+    /// The start itself runs off the main actor, so this waits a little too.
     private func pump() async {
-        for _ in 0..<8 { await Task.yield() }
+        for _ in 0..<8 {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
     }
 
     private func settle() async {
@@ -177,6 +189,23 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         await pump()
         XCTAssertFalse(c.audioFlowing, "the next dictation starts without audio")
+    }
+
+    /// A slow mic start (Voice isolation) leaves the main actor free, and a
+    /// cancel during it stops the engine only once the start has returned.
+    func testCancelDuringASlowStartWaitsForIt() async {
+        capture.startDuration = 0.3
+        let c = makeCoordinator()
+        c.handle(.begin)
+        await pump()
+        XCTAssertEqual(c.state, .warming, "the main actor runs while the mic starts")
+        c.handle(.cancel)
+        for _ in 0..<100 where capture.stopCount == 0 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertFalse(capture.stoppedWhileStarting)
+        XCTAssertNotEqual(c.state, .recording(locked: false), "a cancelled session never starts recording")
     }
 
     func testHappyPathInserts() async {

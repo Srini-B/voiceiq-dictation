@@ -34,6 +34,12 @@ final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
     }
 
     func start(writingTo url: URL) throws {
+        // The coordinator calls start off the main actor while it awaits; the
+        // state stays main-thread only.
+        DispatchQueue.main.sync { begin(writingTo: url) }
+    }
+
+    private func begin(writingTo url: URL) {
         target = url
         // The file's own loudness, 100 ms at a time as the microphone meters
         // it, looping, so the keyboard's waveform follows real speech.

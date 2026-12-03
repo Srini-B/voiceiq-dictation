@@ -36,14 +36,30 @@ processes; figures are the median (min–max) in ms from the start of the build.
   delivered audio for a median of 826 ms (601–925). A running raw engine also
   slowed the voice-processing start to a median of 1810 ms.
 - Building on a background queue works and takes the same time (1157 ms).
-- The app's 1.83–1.92 s in #201 is about 0.7 s more than the probe. Not yet
-  explained. The 0.9.0 build played the start tone 40 ms after the press,
-  while the voice-processing unit was being set up; #238 now plays it on the
-  first audio.
+
+## In the app
+
+Signed, notarized build of c5c0831d on the Mac mini, test mode, 5 dictations
+each way. Key-down to first buffer, median (min–max):
+
+- Voice isolation off: 121 ms (92–132), every take a warm start.
+- Voice isolation on: 1283 ms (1255–1518); `voice processing enabled in`
+  1044 ms (995–1190). The first press after launch is the slowest.
+
+0.9.0 logged 1.83–1.92 s. Main is now about 0.6 s faster with no change made
+for it: since #201 no raw spare runs while voice processing enables (the
+probe's running-raw case cost about 0.65 s), and the start tone plays on the
+first audio (#238).
+
+That build still ran the start on the main thread: the pill could not draw
+until the mic ran, and menus and Settings froze for about 1.2 s on each
+press. `DictationCoordinator` now runs `capture.start` in a detached task,
+and a cancel or stop during the start waits for it before stopping the
+engine.
 
 ## Decision
 
-- Keep the cold start. The only way to make it faster is to enable voice
+- Keep the cold start, about 1.3 s from key-down to the first audio. The only way to make it faster is to enable voice
   processing early, and that changes the input for meetings and other apps.
 - Say so and show it:
   - Turning Voice isolation on shows an alert on Mac and iPhone that

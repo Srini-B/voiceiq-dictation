@@ -136,6 +136,9 @@ public final class DictationCoordinator: ObservableObject {
     /// recorded, until key-up hands it to the job or the session ends.
     private var live: RealtimeTranscription?
     private var capture: AudioCapturing?
+    /// The engine start running off the main actor, for the capture it starts.
+    /// A stop waits for it: stopping an engine mid-start races its build.
+    private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
     /// The on-device model loading for this dictation while the user speaks.
     private var localTranscriber: LocalTranscriber?
     /// When the user let go; the gap to the audio's end is the finalize stage.
@@ -343,7 +346,7 @@ public final class DictationCoordinator: ObservableObject {
             // mode), and the pill cannot paint until this function returns —
             // the key press must be acknowledged instantly (dogfood).
             Task { @MainActor [weak self] in
-                self?.startCaptureIfStillWarming(capture, sessionID: id, folder: folder)
+                await self?.startCaptureIfStillWarming(capture, sessionID: id, folder: folder)
             }
             return true
         } catch {
@@ -371,7 +374,7 @@ public final class DictationCoordinator: ObservableObject {
     /// The deferred half of beginSession. The session may already be gone by
     /// the time this runs (Esc during warming, a blip release) — starting the
     /// mic for a dead session would record with no session to own the audio.
-    private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) {
+    private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) async {
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
@@ -385,8 +388,24 @@ public final class DictationCoordinator: ObservableObject {
             live = stream
             if let stream { capture.onSamples = { samples in stream.append(samples) } }
         }
+        // Off the main actor: with Voice isolation on, start() blocks about
+        // 1.2 s in setVoiceProcessingEnabled, and the listening pill (dimmed
+        // until the first audio) could not draw until it returned (Mac mini,
+        // 3 Dec 2026).
+        let url = FileLayout.audioCAF(in: folder)
+        let task = Task.detached(priority: .userInitiated) { () -> Error? in
+            do { try capture.start(writingTo: url); return nil } catch { return error }
+        }
+        starting = (capture, task)
+        let failure = await task.value
+        if starting?.capture === capture { starting = nil }
+        // A cancel or stop during the start took the capture over and stops it.
+        guard session?.id == sessionID, self.capture === capture, state == .warming else {
+            Log.audio.info("engine started after the session moved on — its stop releases it")
+            return
+        }
         do {
-            try capture.start(writingTo: FileLayout.audioCAF(in: folder))
+            if let failure { throw failure }
             apply(.engineStarted)
             if pendingLockIn {
                 pendingLockIn = false
@@ -410,6 +429,11 @@ public final class DictationCoordinator: ObservableObject {
             discardSessionArtifacts()
             self.session = nil
         }
+    }
+
+    private func startTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
+        guard let capture, let starting, starting.capture === capture else { return nil }
+        return starting.task
     }
 
     // MARK: - Disk failure (F22)
@@ -456,10 +480,12 @@ public final class DictationCoordinator: ObservableObject {
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
         let engine = capture
+        let start = startTask(of: engine)
         capture = nil
         micRMS = 0
         audioFlowing = false
         let stop = Task { @MainActor in
+            _ = await start?.value
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
             // The tail is streamed; a warm engine reused later must not feed this stream.
             engine?.onSamples = nil
@@ -887,8 +913,10 @@ public final class DictationCoordinator: ObservableObject {
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
         if let engine = capture {
+            let start = startTask(of: engine)
             capture = nil
             Task { @MainActor [weak self] in
+                _ = await start?.value
                 let result = await engine.stop()
                 engine.onSamples = nil
                 self?.completeCancel(cancelled, result: result)
