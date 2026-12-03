@@ -159,6 +159,80 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text, "Well see ", "one backspace puts the dictated word back")
     }
 
+    /// The space bar's space is in the field as soon as it is tapped, wherever the cursor is
+    /// (cyron, 0.9.0: between words it showed only once the next word was typed). Mid-text
+    /// space used to be held when a space already followed the cursor.
+    func testSpaceGoesInAtOnceAnywhereInTheText() throws {
+        // (text, cursor, text right after one space). "in|to" splits into two words, so
+        // autocorrect has nothing to change.
+        for (text, cursor, want) in [
+            ("go into it", 0, " go into it"), ("go into it", 5, "go in to it"), ("go into it", 7, "go into  it"),
+            ("go into it", 10, "go into it "),
+        ] {
+            let field = Field(text: text, cursor: cursor)
+            let keys = try engine(field)
+            tap(.space, keys)
+            XCTAssertEqual(field.text, want, "space at \(cursor) in \"\(text)\"")
+            XCTAssertEqual(field.documentContextBeforeInput?.last, " ", "cursor after the space, at \(cursor)")
+        }
+
+        // Typed on the keys between two words: the space shows at once, and the next word then
+        // sits between single spaces.
+        let typed = Field(text: "see you", cursor: 3)
+        let typing = try engine(typed)
+        for letter in "n" { tap(.character(String(letter)), typing) }
+        tap(.space, typing)
+        XCTAssertEqual(typed.text, "seen  you", "space after a word typed mid-text")
+        for letter in "it" { tap(.character(String(letter)), typing) }
+        XCTAssertEqual(typed.text, "seen it you")
+
+        // A held space, after a word picked from the strip mid-text, goes in when space is tapped.
+        let picked = Field(text: "I sen you", cursor: 5)
+        let picking = try engine(picked)
+        picking.acceptSuggestion(KeyboardSuggestion(displayText: "seen", replacement: "seen", kind: .secondary))
+        XCTAssertEqual(picked.text, "I seen you", "the pick's own space is held")
+        tap(.space, picking)
+        XCTAssertEqual(picked.text, "I seen  you", "space after a held space")
+        for letter in "it" { tap(.character(String(letter)), picking) }
+        XCTAssertEqual(picked.text, "I seen it you")
+
+        // That space is a typed one from then on: a second space types another, ". " when
+        // quick, and a mark keeps it, as after a space tapped at the end of the text.
+        for (second, quick, want) in [
+            (KeyKind.space, true, "I seen.  you"), (.space, false, "I seen   you"), (.character(","), false, "I seen , you"),
+        ] {
+            let field = Field(text: "I sen you", cursor: 5)
+            let keys = try engine(field)
+            var now: TimeInterval = 100
+            keys.clock = { now }
+            keys.acceptSuggestion(KeyboardSuggestion(displayText: "seen", replacement: "seen", kind: .secondary))
+            tap(.space, keys)
+            now += quick ? 0.1 : 5
+            if case .character = second, keys.layout.key(second) == nil { tap(.layerSwitch(.numbers), keys) }
+            tap(second, keys)
+            XCTAssertEqual(field.text, want, "pick, space, then \(second) \(quick ? "quickly" : "slowly")")
+        }
+
+        // Right before a closing mark, the other place a space used to be held.
+        let mark = Field(text: "go into, it", cursor: 7)
+        tap(.space, try engine(mark))
+        XCTAssertEqual(mark.text, "go into , it", "space before a comma")
+
+        // After a dictation, reported to the keys as `FullKeyboardView.didInsertDictation`
+        // does, with the cursor then moved into it by the user.
+        for (back, want) in [(0, "see you tomorrow "), (9, "see you  tomorrow"), (6, "see you to morrow"), (16, " see you tomorrow")] {
+            let field = Field()
+            let keys = try engine(field)
+            field.insertText("see you tomorrow")
+            keys.forgetTextAroundKeys()
+            keys.textDidChange()
+            field.adjustTextPosition(byCharacterOffset: -back)
+            keys.textDidChange()
+            tap(.space, keys)
+            XCTAssertEqual(field.text, want, "space \(back) back from a dictation's end")
+        }
+    }
+
     /// Backspace-retype undo on a field's first word, where a real iPhone reports nil before the
     /// cursor once the field is empty (`0014-voiceiq-retype-undo-and-double-letters.patch`):
     /// "teh" corrected to "The", erased, typed again, stays as typed.
@@ -299,9 +373,9 @@ private final class Field: KeyboardTextTarget {
     /// As a real iPhone: nil, not "", before the cursor in an empty field.
     private let nilBeforeWhenEmpty: Bool
 
-    init(text: String = "", nilBeforeWhenEmpty: Bool = false) {
+    init(text: String = "", cursor: Int? = nil, nilBeforeWhenEmpty: Bool = false) {
         self.text = text
-        cursor = text.count
+        self.cursor = cursor ?? text.count
         self.nilBeforeWhenEmpty = nilBeforeWhenEmpty
     }
     var documentContextBeforeInput: String? {

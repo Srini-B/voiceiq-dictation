@@ -40,7 +40,7 @@ public final class LocalTranscriber: Sendable {
         // The English tools would trim and reformat other languages as English.
         let toolsReady = language.isEnglish && LocalModelStore.englishTools.state == .ready
         let vocabulary = DictionaryStore().ranked().prefix(256).map {
-            LocalSpeechOptions.Term(text: $0.term, aliases: $0.misspelling.map { [$0] } ?? [])
+            LocalSpeechOptions.Term(text: $0.term, aliases: $0.misspellings)
         }
         let options = LocalSpeechOptions(
             vocabulary: vocabulary,

@@ -360,7 +360,7 @@ enum BrowserPages {
                 page.host = host.replacingOccurrences(of: "www.", with: "")
                 page.excluded = CallApps.notCallPages.contains { host.hasSuffix($0) }
             }
-            if let match = CallApps.meetingPages.first(where: { needle in strings.contains { $0.localizedCaseInsensitiveContains(needle) } }) {
+            if let match = CallApps.meetingPages.first(where: { needle in strings.contains { CallApps.shows($0, page: needle) } }) {
                 let name = CallApps.meetingName(match: match, in: strings)
                 // The held call needs its room still open, not the site's home page (Codex on #138).
                 let room = CallApps.isCallRoom(addresses: addresses) || CallApps.isCallRoom(titles: titles)

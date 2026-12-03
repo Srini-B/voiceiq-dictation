@@ -50,6 +50,7 @@ struct DictationPane: View {
     @State private var calendar = SettingsStore().calendarForMeetings && CalendarMeetings.isAuthorized
     @State private var markdownFolder = SettingsStore().meetingMarkdownFolder
     @State private var voiceIsolation = SettingsStore().voiceIsolation
+    @State private var showIsolationDelay = false
     @State private var pressReturn = SettingsStore().pressReturnAfterPaste
     @State private var pressReturnApps = SettingsStore().pressReturnApps
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
@@ -78,13 +79,21 @@ struct DictationPane: View {
                     .onChange(of: preferredMicrophone) { _, uid in
                         settings.setPreferredInputDeviceUID(uid)
                     }
-                    Toggle(isOn: $voiceIsolation) {
+                    Toggle(isOn: Binding(get: { voiceIsolation }, set: { on in
+                        voiceIsolation = on
+                        if on { showIsolationDelay = true }
+                    })) {
                         Text("Voice isolation")
-                        Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it.")
+                        Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it. With it on, each dictation starts about a second later.")
                             .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                             .foregroundStyle(VQ.Colors.muted)
                     }
                     .onChange(of: voiceIsolation) { _, enabled in settings.setVoiceIsolation(enabled) }
+                    .alert("Dictation starts a little later", isPresented: $showIsolationDelay) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("With Voice isolation on, the mic takes about a second to start after you press the key. Start speaking at the start sound, when the waveform lights up.")
+                    }
                     Toggle("Mute other audio while dictating", isOn: $muteOtherAudio)
                         .onChange(of: muteOtherAudio) { _, enabled in
                             settings.setMuteOtherAudioWhileDictating(enabled)
@@ -208,7 +217,7 @@ struct DictationPane: View {
                         }
                     }
                 } footer: {
-                    Text("Screen context reads the text in the window you're dictating into, on this Mac, when dictation starts and when you switch apps (never a password field or a password manager), and sends that text, not an image, so names and paths on screen are spelled right. It is read while you speak, so it adds almost nothing to a dictation. When a call app or a meeting tab is using the microphone, the pill asks before recording; the Meeting recording shortcut starts and stops a recording at any time. Notes appear under Meetings. While a meeting records, VoiceiQ reads the name tags in the call window on this Mac to name its speakers; no image is kept. With the calendar on, notes take the title of the event you're in and the spelling of its invitees' names, and your next meeting shows in Meetings and the menu-bar menu\(calendar || !CalendarMeetings.isDenied ? "" : "; calendar access is off in System Settings → Privacy & Security → Calendars"). With Save each meeting as Markdown on, each meeting's notes and transcript are saved to that folder as \u{201C}title date.md\u{201D} when its notes are made, and updated when you redo the notes, rename it or edit the transcript. A file you've changed yourself is never overwritten.")
+                    Text("Screen context reads the text in the window you're dictating into, on this Mac, when dictation starts and when you switch to another app, window or tab while speaking (never a password field or a password manager), and sends that text, not an image, so names and paths on screen are spelled right. It is read while you speak, so it adds almost nothing to a dictation. When a call app or a meeting tab is using the microphone, the pill asks before recording; the Meeting recording shortcut starts and stops a recording at any time. Notes appear under Meetings. While a meeting records, VoiceiQ reads the name tags in the call window on this Mac to name its speakers; no image is kept. With the calendar on, notes take the title of the event you're in and the spelling of its invitees' names, and your next meeting shows in Meetings and the menu-bar menu\(calendar || !CalendarMeetings.isDenied ? "" : "; calendar access is off in System Settings → Privacy & Security → Calendars"). With Save each meeting as Markdown on, each meeting's notes and transcript are saved to that folder as \u{201C}title date.md\u{201D} when its notes are made, and updated when you redo the notes, rename it or edit the transcript. A file you've changed yourself is never overwritten.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }

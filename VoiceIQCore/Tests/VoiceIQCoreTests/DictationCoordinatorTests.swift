@@ -22,17 +22,60 @@ final class DictationCoordinatorTests: XCTestCase {
         var onWriteFailure: (@Sendable () -> Void)?
         var onEngineDied: (@Sendable (String) -> Void)?
         var onSamples: (@Sendable ([Int16]) -> Void)?
-        var startError: Error?
+        /// Guards the state below: start runs off the main actor.
+        private let lock = NSLock()
+        private var _startError: Error?
+        private var _startDuration: TimeInterval = 0
+        private var _started = false
+        private var _stopCount = 0
+        private var _stoppedWhileStarting = false
+        private var inStart = false
+        nonisolated(unsafe) private static var _inStartCount = 0
+        nonisolated(unsafe) private static var _overlappingStarts = false
         var result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
-        private(set) var started = false
-        private(set) var stopCount = 0
+
+        private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+        var startError: Error? {
+            get { locked { _startError } }
+            set { locked { _startError = newValue } }
+        }
+        /// How long start() blocks, as voice processing does (about 1 s).
+        var startDuration: TimeInterval {
+            get { locked { _startDuration } }
+            set { locked { _startDuration = newValue } }
+        }
+        var started: Bool { locked { _started } }
+        var stopCount: Int { locked { _stopCount } }
+        var stoppedWhileStarting: Bool { locked { _stoppedWhileStarting } }
+        /// Two captures were starting at once, across every FakeCapture.
+        static var overlappingStarts: Bool {
+            get { startsLock.lock(); defer { startsLock.unlock() }; return _overlappingStarts }
+            set { startsLock.lock(); _overlappingStarts = newValue; startsLock.unlock() }
+        }
+        private static let startsLock = NSLock()
 
         func start(writingTo url: URL) throws {
-            if let startError { throw startError }
-            started = true
+            let (duration, error) = locked { () -> (TimeInterval, Error?) in
+                inStart = true
+                return (_startDuration, _startError)
+            }
+            Self.startsLock.lock()
+            Self._inStartCount += 1
+            if Self._inStartCount > 1 { Self._overlappingStarts = true }
+            Self.startsLock.unlock()
+            defer {
+                Self.startsLock.lock(); Self._inStartCount -= 1; Self.startsLock.unlock()
+                locked { inStart = false }
+            }
+            if duration > 0 { Thread.sleep(forTimeInterval: duration) }
+            if let error { throw error }
+            locked { _started = true }
         }
         func stop() async -> AudioCaptureResult {
-            stopCount += 1
+            locked {
+                if inStart { _stoppedWhileStarting = true }
+                _stopCount += 1
+            }
             return result
         }
     }
@@ -42,10 +85,14 @@ final class DictationCoordinatorTests: XCTestCase {
             .success(TranscriptionResult(rawTranscript: "raw", cleanedTranscript: "clean", modelID: "test"))
         /// Simulates a slow round-trip so tests can act mid-flight.
         var delayNanos: UInt64 = 0
+        /// Runs inside the call: a test moves its clock here, or holds the
+        /// call open until it has acted mid-flight.
+        var during: (@MainActor @Sendable () async -> Void)?
         /// Audio sent to the cloud transcriber.
         let audioCalls = CallCount()
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             audioCalls.add()
+            await during?()
             if delayNanos > 0 {
                 try? await Task.sleep(nanoseconds: delayNanos)
             }
@@ -54,6 +101,17 @@ final class DictationCoordinatorTests: XCTestCase {
             case .failure(let e): throw e
             }
         }
+    }
+
+    /// Holds a fake call open until the test releases it.
+    @MainActor final class HeldCall {
+        private(set) var started = false
+        private var release: CheckedContinuation<Void, Never>?
+        func hold() async {
+            started = true
+            await withCheckedContinuation { release = $0 }
+        }
+        func finish() { release?.resume(); release = nil }
     }
 
     final class FakeInserter: TextInserting {
@@ -127,14 +185,20 @@ final class DictationCoordinatorTests: XCTestCase {
 
     /// Drain the deferred engine start (begin queues it one main-actor tick out
     /// so the pill can paint before the engine blocks — the latency fix).
+    /// The start itself runs off the main actor, so this waits a little too.
     private func pump() async {
-        for _ in 0..<8 { await Task.yield() }
+        for _ in 0..<8 {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
     }
 
     private func settle() async {
         // Drain the finalize Task chain — poll for a terminal state rather than a
         // fixed yield count (which flaked under cold-start scheduling variance).
-        for _ in 0..<200 {
+        // Up to about 10 s: it returns as soon as the state is terminal, so the
+        // bound only matters on a loaded machine.
+        for _ in 0..<5000 {
             if lastCoordinator?.state.isTerminal ?? true { return }
             await Task.yield()
             try? await Task.sleep(nanoseconds: 2_000_000)
@@ -179,6 +243,90 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertFalse(c.audioFlowing, "the next dictation starts without audio")
     }
 
+    /// A slow mic start (Voice isolation) leaves the main actor free, and a
+    /// cancel during it stops the engine only once the start has returned.
+    func testCancelDuringASlowStartWaitsForIt() async {
+        let c = makeCoordinator()
+        capture.startDuration = 0.3
+        c.handle(.begin)
+        await pump()
+        XCTAssertEqual(c.state, .warming, "the main actor runs while the mic starts")
+        c.handle(.cancel)
+        for _ in 0..<100 where capture.stopCount == 0 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertFalse(capture.stoppedWhileStarting)
+        XCTAssertNotEqual(c.state, .recording(locked: false), "a cancelled session never starts recording")
+    }
+
+    /// Polls the main actor until `condition` holds or about 2 s pass.
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    /// A quick tap during a slow start is a blip, not "no audio": the time
+    /// the stop spends waiting for the start does not count as holding.
+    func testQuickTapDuringASlowStartIsSilentNotAnError() async {
+        let c = makeCoordinator()
+        capture.startDuration = 0.3
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await pump()
+        fakeNow = fakeNow.addingTimeInterval(0.4)
+        c.handle(.finalize)
+        // The fake clock stands still, so let it move as a real one would
+        // while the stop waits for the start.
+        fakeNow = fakeNow.addingTimeInterval(1.0)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(c.state, .done(.silent))
+        XCTAssertFalse(capture.stoppedWhileStarting)
+    }
+
+    /// A start that fails while a stop waits for it reports the start's
+    /// failure, as a start that failed on its own does.
+    func testStopDuringAStartThatFailsReportsTheFailure() async {
+        let c = makeCoordinator()
+        capture.startDuration = 0.2
+        capture.startError = AudioCaptureEngine.CaptureError.noInputDevice
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await pump()
+        c.handle(.finalize)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(c.state, .failed(.noMicrophone))
+    }
+
+    /// Cancel during a slow start, then press again at once: the second
+    /// start waits until the first capture has started and stopped.
+    func testBeginAfterCancelDuringAStartDoesNotOverlapStarts() async {
+        FakeCapture.overlappingStarts = false
+        var made: [FakeCapture] = []
+        let c = DictationCoordinator(
+            audioFactory: {
+                let next = FakeCapture()
+                next.startDuration = 0.2
+                made.append(next)
+                return next
+            },
+            transcription: FakeTranscription(),
+            insertion: FakeInserter(),
+            now: { Date() },
+            secureInputActive: { false }
+        )
+        c.handle(.begin)
+        await pump()
+        c.handle(.cancel)
+        c.handle(.begin)
+        await waitUntil { c.state == .recording(locked: false) }
+        XCTAssertEqual(c.state, .recording(locked: false))
+        XCTAssertEqual(made.count, 2)
+        XCTAssertEqual(made.first?.stopCount, 1)
+        XCTAssertFalse(FakeCapture.overlappingStarts, "two mic starts ran at once")
+    }
+
     func testHappyPathInserts() async {
         let c = makeCoordinator()
         c.handle(.begin)
@@ -219,20 +367,23 @@ final class DictationCoordinatorTests: XCTestCase {
     /// History shows each step of a dictation; the one model call that hears
     /// and writes it is the transcription step.
     func testInsertedDictationKeepsItsStepTimes() async throws {
+        // The model call takes 0.3 s on the coordinator's clock, whatever the
+        // machine's load, and nothing else moves it.
         var transcription = FakeTranscription()
-        transcription.delayNanos = 300_000_000
+        transcription.during = { [weak self] in self?.fakeNow += 0.3 }
         let c = makeCoordinator(transcription: transcription)
         var last: SessionMeta?
         c.onSessionUpdate = { meta, _ in last = meta }
         c.handle(.begin)
         await pump()
         c.handle(.finalize)
-        for _ in 0..<200 where !c.state.isTerminal { try await Task.sleep(nanoseconds: 10_000_000) }
+        await settle()
         XCTAssertEqual(c.state, .done(.inserted))
 
         let steps = try XCTUnwrap(last?.steps)
         XCTAssertNil(steps.writing, "one call: there is no separate writing step")
-        XCTAssertEqual(steps.transcription, 0.3, accuracy: 0.08, "the 0.3 s model call")
+        XCTAssertEqual(steps.transcription, 0.3, accuracy: 0.000_1, "the 0.3 s model call")
+        XCTAssertEqual(steps.finishRecording, 0, accuracy: 0.000_1, "no time passed before the call")
         XCTAssertNotNil(steps.insert)
         let pipeline = try XCTUnwrap(last?.pipelineSeconds)
         let sum = steps.finishRecording + steps.transcription + (steps.writing ?? 0) + (steps.insert ?? 0)
@@ -422,21 +573,29 @@ final class DictationCoordinatorTests: XCTestCase {
     // no-op — it used to stop capture again and clobber meta to failed/no_audio.
 
     func testSecondFinalizeWhileInFlightIsIgnored() async {
+        // The call stays in flight until the test releases it, so the second
+        // finalize always lands mid-call, however slow the machine is.
+        let call = HeldCall()
         var t = FakeTranscription()
-        t.delayNanos = 60_000_000
+        t.during = { await call.hold() }
         let c = makeCoordinator(transcription: t)
         var statuses: [SessionMeta.Status] = []
         c.onSessionUpdate = { meta, _ in statuses.append(meta.status) }
 
         c.handle(.begin)
         c.handle(.finalize)
-        await pump()
+        for _ in 0..<5000 where !call.started {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTAssertTrue(call.started, "the transcription call started")
         XCTAssertEqual(c.state, .transcribing)
         c.handle(.finalize) // pill Stop double-click / second voiceiq://stop
         XCTAssertEqual(c.state, .transcribing)
         await pump()
         XCTAssertEqual(capture.stopCount, 1, "second finalize must not stop capture again")
 
+        call.finish()
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
         XCTAssertFalse(statuses.contains(.failed), "no false Failed row from the double stop")

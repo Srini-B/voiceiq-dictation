@@ -120,6 +120,14 @@ public final class FieldDraft: TextDraft {
         // the field holds both texts (measured 2026-12-01; Chrome's Monaco
         // swaps).
         if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
+        // A browser page's field whose offsets index another text than its
+        // value, or a caret the text marker puts on an empty line under
+        // text, can't be swapped exactly: the written text goes in once
+        // (#245).
+        if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) {
+            Log.insertion.info("draft: none here — the field's offsets can't place one")
+            return nil
+        }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
                                    || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
@@ -142,6 +150,13 @@ public final class FieldDraft: TextDraft {
         await inserter.finishPendingPaste()
         guard !ended, !stopped, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let before = field.sync() else {
+            marks.clear()
+            return .notInserted
+        }
+        // The user may have typed paragraphs since `begin` checked the
+        // offsets (#245).
+        if BrowserPageURL.isBrowser(context.targetAppBundleID), PasteCheck.offsetsAreAmbiguous(element, before) {
+            Log.insertion.info("draft: none here — the field's offsets can't place one")
             marks.clear()
             return .notInserted
         }
@@ -238,6 +253,7 @@ public final class FieldDraft: TextDraft {
         // An Accessibility insert doesn't scroll the field: a single-line
         // field would hide the draft past its right edge.
         await ScrollToCaret.ensureVisible(element, context: context)
+        Log.insertion.info("draft: shown in the field")
         drawUnderline()
         tracking = Task { [weak self] in
             while !Task.isCancelled {
@@ -658,7 +674,7 @@ public final class FieldDraft: TextDraft {
 
     /// WebKit and Chromium page fields report a selected-text write as
     /// done and ignore it, so they are written by ⌘V.
-    static func isInWebArea(_ element: AXUIElement) -> Bool {
+    nonisolated static func isInWebArea(_ element: AXUIElement) -> Bool {
         var current = element
         for _ in 0..<80 {
             AXUIElementSetMessagingTimeout(current, 0.25)

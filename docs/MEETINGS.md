@@ -122,10 +122,17 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    KakaoTalk, Zalo, Mattermost) count only while they also play sound, so a
    voice note does not raise the offer. Each bundle ID added on 2026-11-17 was
    read from the vendor's installer or the App Store, not guessed; Whereby is
-   browser-only;
+   browser-only. VooV Meeting, WeCom, Aircall, Quo, Nextcloud Talk and Roam
+   were added on 2026-12-03 with Hex's bundle IDs (`bac83123e`); WeCom,
+   Nextcloud Talk and Roam are voice-note apps;
 3. a browser (`CallApps.browsers`, which includes Dia, Comet, Orion, Aside,
    Safari Technology Preview and Edge Beta, Dev and Canary, or any app named
-   Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`,
+   Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`
+   (since 2026-12-03 also Cal.com Video, Brave Talk, LiveKit Meet,
+   SimplePractice, Element Call and FaceTime on the web, on their call pages
+   only, and Meet titles with an en or em dash, "Meet – Design sync"; Meet's
+   title entries count only at the start of a title, so "Google Meet – Help"
+   is no call),
    or plays sound while its front page is a joined call room
    (`CallApps.isCallRoom`, by address: a Meet code, a Zoom web-client
    meeting, a Whereby, Jitsi, Talky or 8x8 room, a Slack huddle, a vdo.ninja
@@ -556,6 +563,22 @@ and 2026-11-30 below are not in the app. The list above is what the app does. In
 wrote a non-task action in 2 of 6 AMI runs against 0 of 6
 ([activities/2026-11-30-ami-retry-hedge.md](../activities/2026-11-30-ami-retry-hedge.md)).
 They stay listed as the record for 0.10.0.
+
+**Restored 2026-12-03 (release after 0.10.0):** the Risks rule (and the planning type's
+"Risks" description), the credit rule, and the guessed-answer rule below are
+back in the app, on top of v0.8.0's retry text, which stays unchanged, and
+v0.8.0's actions bullet with two added clauses (below). So is the pointed-back deadline rule: when a speaker points
+back to a time just said ("send it Friday and I'll sign off then"), both
+tasks get that time. The group-step and retry rules stay reverted. Also new: a person asked to do a
+task by name ("Priya, can you send the invoice?") owns it under that name,
+even when no speaker label is named for them.
+Also added to the actions bullet: work handed out to named people or roles
+for after the meeting ("Maya, you'll take the budget, and design does the
+mockups") is one action per part, alongside any separate group step, owned
+by that person, or null with the role in the text when only a role was named;
+an ongoing reminder with no concrete task to finish ("keep an eye on the
+shared folder") is not an action; and the recap rule's "named person" also
+covers a named role.
 
 Rules added 2026-11-29 after the AMI baseline
 ([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
