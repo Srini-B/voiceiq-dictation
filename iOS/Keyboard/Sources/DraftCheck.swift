@@ -116,6 +116,9 @@ struct DraftCheck {
 
     private enum Phase {
         case refusal
+        /// The 50 ms reading still showed marked text: a refusal whose push
+        /// is late. No nudge here (it damages a refusing field).
+        case lateRefusal
         case clearing, unmarking, inserting
         /// The nudge's -1 is about to be written.
         case minus(Purpose)
@@ -134,6 +137,8 @@ struct DraftCheck {
     /// What a settled reading is for.
     private enum Purpose: Equatable {
         case swap
+        /// After the clearing and `unmarkText` of a refusal: was it one?
+        case cleared
         case recovered
         case movedPastStray
         case movedPastKept
@@ -174,7 +179,7 @@ struct DraftCheck {
     mutating func pushed(_ reading: Reading) -> Step {
         guard !writing else { return .listen }
         switch phase {
-        case .refusal:
+        case .refusal, .lateRefusal:
             return refused(reading) ? recover() : .listen
         case .back(let purpose), .forth(let purpose):
             return heard(reading, for: purpose)
@@ -228,7 +233,17 @@ struct DraftCheck {
         guard !writing else { return .listen }
         switch phase {
         case .refusal:
-            return refused(reading) ? recover() : nudge(.swap)
+            if refused(reading) { return recover() }
+            // A marked text read 50 ms after the insert came only with a
+            // refusal (40 pushes of refused checks; nil in all 246 accepted
+            // swaps): wait for its push without nudging.
+            guard (reading.marked ?? "").isEmpty else {
+                phase = .lateRefusal
+                return .wait(timing.move)
+            }
+            return nudge(.swap)
+        case .lateRefusal:
+            return refused(reading) ? recover() : finish(.stopped("the field kept marked text and reported no refusal"))
         case .back(let purpose):
             // No report showed the -1: the +1 is owed all the same.
             phase = .forth(purpose)
@@ -236,6 +251,12 @@ struct DraftCheck {
         case .forth(let purpose):
             if let sawBack { return settled(sawBack, for: purpose) }
             if let news { return settled(news, for: purpose) }
+            // A refusal was pushed and nothing since says otherwise: the
+            // written text goes in rather than being lost.
+            if purpose == .cleared {
+                phase = .inserting
+                return write(.insert(typed))
+            }
             return finish(.unconfirmed)
         default:
             return .listen
@@ -251,8 +272,7 @@ struct DraftCheck {
             phase = .unmarking
             return write(.unmark)
         case .unmarking:
-            phase = .inserting
-            return write(.insert(typed))
+            return nudge(.cleared)
         case .inserting:
             return nudge(.recovered)
         case .minus(let purpose):
@@ -270,7 +290,7 @@ struct DraftCheck {
         case .deleting(let count):
             deleted = true
             return nudge(.deleted(count: count, from: strayLeft))
-        case .refusal, .done:
+        case .refusal, .lateRefusal, .done:
             return .listen
         }
     }
@@ -379,6 +399,16 @@ struct DraftCheck {
             default:
                 return finish(.stopped("the field holds something else"))
             }
+        case .cleared:
+            // A push of the state before an accepted insert reads as a
+            // refusal; the field then holds the written text, and a plain
+            // insert would put it in twice.
+            if fits(reading, before + typed, after) { return finish(.clean) }
+            guard fits(reading, before, after) else {
+                return finish(.stopped("the field holds something else after the clearing"))
+            }
+            phase = .inserting
+            return write(.insert(typed))
         case .recovered:
             if fits(reading, before + typed, after) { return finish(.refusedAndRecovered) }
             if fits(reading, before, after) { return finish(.refused) }
@@ -424,7 +454,7 @@ struct DraftCheck {
         switch purpose {
         case .swap:
             return [(before + typed, after), (before + typed, draft + after), (before, typed + after)]
-        case .recovered:
+        case .cleared, .recovered:
             return [(before + typed, after), (before, after)]
         case .deleted(let count, let from):
             return Self.candidates(in: draft, from: from, after: count)
@@ -441,7 +471,7 @@ struct DraftCheck {
     /// from, or a batch of Deletes not all applied yet.
     private func earlier(for purpose: Purpose) -> [(before: String, after: String)] {
         switch purpose {
-        case .swap, .recovered:
+        case .swap, .cleared, .recovered:
             return []
         case .movedPastStray:
             return [(before + typed, draft + after)]

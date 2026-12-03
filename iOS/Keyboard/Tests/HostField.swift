@@ -134,7 +134,7 @@ final class HostField: NSObject, UITextDocumentProxy {
     var upperCases = false
     /// What the host reported, oldest first, not yet read
     /// (`takeReport`): each is a `textDidChange` with the context in it.
-    private var reports: [(reading: DraftCheck.Reading, at: TimeInterval)] = []
+    private var reports: [(reading: DraftCheck.Reading, at: TimeInterval, copy: Text?)] = []
     /// The test's clock, in seconds; a report arrives `reportDelay` after
     /// the turn that caused it.
     var now: TimeInterval = 0
@@ -155,12 +155,18 @@ final class HostField: NSObject, UITextDocumentProxy {
     var readsStaleMarkedText = false
     /// A host that reports its state from before `unmarkText` right after it.
     var reportsStaleUnmark = false
+    /// A host whose pushes reach the keyboard's copy only when they arrive,
+    /// not in the turn that caused them (a refusal pushed after 50 ms).
+    var pushesLate = false
+    /// A host that reports its state from before an accepted insert right
+    /// after it (assumed; no host was measured sending it).
+    var reportsStaleInsert = false
     private var lastMarked: String?
 
     /// The run loop turn ends: the host gets the keyboard's calls of this turn.
     func endTurn() {
         let start = host
-        var refused = false, moved = false
+        var refused = false, moved = false, inserted = false
         let offset: Int?
         for edit in edits {
             switch edit {
@@ -169,6 +175,7 @@ final class HostField: NSObject, UITextDocumentProxy {
                     refused = true
                 } else {
                     host.insert(string)
+                    inserted = true
                 }
             case .delete: host.deleteAsHost(scalar: deletesScalars)
             case .move(let offset):
@@ -201,6 +208,12 @@ final class HostField: NSObject, UITextDocumentProxy {
         offset = moved ? lastOffset : nil
         defer { copyBeforeTurn = copy }
         if refused { report(host, marked: host.marked.map { String(host.characters[$0]) }, move: nil) }
+        if reportsStaleInsert, inserted, start.marked != nil {
+            var stale = start
+            if let range = start.marked { stale.characters.removeSubrange(range); stale.cursor = range.lowerBound }
+            stale.marked = nil
+            report(stale, marked: nil, move: nil)
+        }
         if unmarked && reportsStaleUnmark {
             var stale = start
             stale.marked = nil
@@ -208,7 +221,7 @@ final class HostField: NSObject, UITextDocumentProxy {
             report(stale, marked: nil, move: nil)
         }
         if moved, let echo = echoesCopy {
-            reports.append((context(of: copyBeforeTurn), now + echo))
+            reports.append((context(of: copyBeforeTurn), now + echo, nil))
             reports.sort { $0.at < $1.at }
         }
         if moved && reportsMoves {
@@ -223,6 +236,7 @@ final class HostField: NSObject, UITextDocumentProxy {
 
     /// The host pushes `state`: the keyboard's copy becomes it.
     private func report(_ state: Text, marked: String?, move: Int?) {
+        let current = copy
         copy = state
         if copyKeepsWindow, let window {
             let low = max(0, copy.cursor - window), high = min(copy.characters.count, copy.cursor + window)
@@ -238,14 +252,17 @@ final class HostField: NSObject, UITextDocumentProxy {
             reading = DraftCheck.Reading(before: reading.before + "\u{FFFD}",
                                          after: "\u{FFFD}" + reading.after.dropFirst(), marked: marked)
         }
-        reports.append((reading, now + reportDelay(move)))
+        reports.append((reading, now + reportDelay(move), pushesLate ? copy : nil))
         reports.sort { $0.at < $1.at }
+        if pushesLate { copy = current }
     }
 
     /// The oldest report that has arrived by `deadline`, and its time.
     func takeReport(by deadline: TimeInterval = .infinity) -> (reading: DraftCheck.Reading, at: TimeInterval)? {
         guard let first = reports.first, first.at <= deadline else { return nil }
-        return reports.removeFirst()
+        reports.removeFirst()
+        if let pushed = first.copy { copy = pushed }
+        return (first.reading, first.at)
     }
 
     /// What the proxy reads now, its private marked text included.
@@ -262,7 +279,7 @@ final class HostField: NSObject, UITextDocumentProxy {
         change(self)
         copy = host
         copy.marked = nil
-        reports.append((DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""), now))
+        reports.append((DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""), now, nil))
     }
 
     /// For `hostDid`: text after the cursor, which stays where it is.

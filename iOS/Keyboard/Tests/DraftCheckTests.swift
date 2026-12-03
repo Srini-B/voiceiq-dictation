@@ -48,8 +48,9 @@ final class DraftCheckTests: XCTestCase {
     private func run(_ check: DraftCheck, in field: HostField,
                      meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> DraftCheck.Outcome {
         var check = check
-        // Reports from before the check were read when they came.
-        while field.takeReport() != nil {}
+        // Reports from before the check were read when they came; a late
+        // one (after the 50 ms refusal wait) comes during the check.
+        while field.takeReport(by: 0.05) != nil {}
         var step = check.start()
         var writes = 0
         var now: TimeInterval = 0
@@ -351,11 +352,37 @@ final class DraftCheckTests: XCTestCase {
 
     // MARK: - A field that refuses the insert
 
-    /// Marked text still readable after an accepted insert is no refusal:
-    /// the written text is not typed a second time.
+    /// Marked text still readable after an accepted insert (never measured:
+    /// nil in all 246 accepted swaps) is no refusal: the written text is not
+    /// typed a second time, and with no push the check stops without a
+    /// nudge.
     func testMarkedTextAloneIsNoRefusal() throws {
         let field = nativeField("Hi")
         field.readsStaleMarkedText = true
+        guard case .stopped = try dictate("abc", written: "XYZ", into: field) else { return XCTFail("not stopped") }
+        XCTAssertEqual(field.string, "Hi XYZ")
+    }
+
+    /// A refusal whose push comes after the 50 ms wait, while the proxy
+    /// still reads the draft as marked: no nudge (it would put `Hi` in
+    /// again), and the written text goes in once when the push comes.
+    func testALateRefusalGetsNoNudge() throws {
+        let field = nativeField("Hi")
+        field.refusesInsertsOverMarkedText = true
+        field.readsStaleMarkedText = true
+        field.pushesLate = true
+        field.reportDelay = { move in move == nil ? 0.12 : 0.005 }
+        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .refusedAndRecovered)
+        XCTAssertEqual(field.string, "Hi XYZ")
+        XCTAssertNil(field.marked)
+    }
+
+    /// A push of the state from before an accepted insert reads as a
+    /// refusal. After the clearing the check sees the written text in the
+    /// field and does not type it again.
+    func testAStalePushAfterAnAcceptedInsertDoesNotDoubleIt() throws {
+        let field = nativeField("Hi")
+        field.reportsStaleInsert = true
         XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .clean)
         XCTAssertEqual(field.string, "Hi XYZ")
     }
