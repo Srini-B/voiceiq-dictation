@@ -229,3 +229,5 @@ Skipped, to report to Hex as upstream issues, with no patch:
   ("chatgpt", "iphone", "airbnb") depend on it.
 - Without `en.hxkg` VoiceiQ's English swipe differs from Hex's tuned
   decoder; Hex's swipe benchmarks don't describe VoiceiQ's.
+
+**CI fix.** The first iOS build failed: `RetroactiveWordRepair` reads `LiveFieldTyping.privateContent`, and `LiveFieldTyping` is Hex's in-keyboard live dictation typing, which VoiceiQ doesn't sync. A stand-in in `iOS/Keyboard/Sources/HexGlue/HexDictationStandIns.swift` gives the same private-field list (password, new password, one-time code, card number). No patch was needed.
