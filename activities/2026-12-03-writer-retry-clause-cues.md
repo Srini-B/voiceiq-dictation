@@ -23,23 +23,21 @@
 
 ## Neon reviews
 
-Gemini 4 Neon scored 8d0306c at 62: cues still counted at a clause end ("Can you delete that?", "There's no wait."), fillers and in-word periods broke clauses, and a cue kept as content could hide a dropped name. Fixed in 8cc1e63: a retracting cue counts only as a clause of its own; fillers are dropped before finding clauses; "1.2", "Fly.io" and "Dr. Patel" stay in their clause and dashes end one; a leading cue marks the clause before only when the writer left it out. At cc204e5 it scored 74 (the tokenizer also dropped "so" and "okay"; `firm` counted at a clause end; chained cues stopped at the first word); fixed in fe04193. At fe04193 it scored 78: a cue at a sentence's end still counted when another sentence followed ("…, sorry. I'll join in five."), "Actually, no, I haven't" matched across the comma, chains crossed into the sentence before and trimmed real words off the clause, and a cue word dropped elsewhere could hide a dropped name. Fixed in the commit after fe04193, each with a case in `testCuesStayInsideTheirSentence` (14 of its checks fail on fe04193).
+Gemini 4 Neon scored 8d0306c at 62: cues still counted at a clause end ("Can you delete that?", "There's no wait."), fillers and in-word periods broke clauses, and a cue kept as content could hide a dropped name. Fixed in 8cc1e63: a retracting cue counts only as a clause of its own; fillers are dropped before finding clauses; "1.2", "Fly.io" and "Dr. Patel" stay in their clause and dashes end one; a leading cue marks the clause before only when the writer left it out. At cc204e5 it scored 74 (the tokenizer also dropped "so" and "okay"; `firm` counted at a clause end; chained cues stopped at the first word); fixed in fe04193. At fe04193 it scored 78: a cue at a sentence's end still counted when another sentence followed ("…, sorry. I'll join in five."), "Actually, no, I haven't" matched across the comma, chains crossed into the sentence before and trimmed real words off the clause, and a cue word dropped elsewhere could hide a dropped name. Fixed in ed77b42, each with a case in `testCuesStayInsideTheirSentence` (14 of its checks fail on fe04193). At ed77b42 it scored 86 with one Medium: a sentence-initial cue word ("Ask Raghav. No, scratch that, …") stopped "scratch that" from reaching the sentence before. Fixed after ed77b42: only `firm` cues cross that boundary; a cue kept with its next word counts as kept also before a comma; "ok" chains like "okay".
 
 ## Measured
 
-At 8cc1e63, GPT-6 Luna, effort none, 3 Dec. Main is 85a47d6.
+GPT-6 Luna, effort none, 3 Dec. Main is 85a47d6 (the morning run; main's later reruns died on gateway timeouts). Fidelity at ed77b42 (10 rounds); audio, echo, sentence and linebreak at fe04193, whose prompt and gate inputs are the same.
 
 | | main | branch |
 | --- | --- | --- |
-| fidelity rewrite / keep / heldout | 95.5 / 99.0 / 95.5 | 94.0 / 99.2 / 96.4 |
-| fidelity continuation / dictionary / control | 99.3 / 75.0 / 100 | 98.7 / 72.5 / 100 |
-| asked again, rewrite / keep / continuation | 61 / 50 / 29 | 11 / 0 / 25 |
-| fidelity writer p90 | 5.25 s | 2.51 s |
-| audio run D1 / D2 / D5, names, flips | 100 / 99.2 / 95.6, 94/94, 0 | 100 / 99.4 / 100, 94/94, 0 |
-| audio run end-to-end p50 / p90 | 2.35 / 3.94 s | 2.29 / 2.83 s |
+| fidelity rewrite / keep / heldout | 95.5 / 99.0 / 95.5 | 94.5 / 99.6 / 96.4 |
+| fidelity continuation / dictionary / control | 99.3 / 75.0 / 100 | 100 / 72.5 / 100 |
+| asked again, rewrite / keep / continuation | 61 / 50 / 29 | 10 / 0 / 27 |
+| fidelity writer p90 | 5.25 s | 2.38 s |
+| audio run D1, names, flips | 100, 94/94, 0 | 100, 94/94, 0 |
+| audio run end-to-end p90 | 3.94–3.98 s | 2.97 s |
 
-After the 78 review's fixes (fidelity, 10 rounds): rewrite 94.5, keep 99.6, heldout 96.4, continuation 100, dictionary 72.5, control 100; asked again rewrite 10, keep 0, continuation 27; writer p90 2.38 s. The prompt is main's, so the audio, echo, sentence and linebreak runs at fe04193 still stand.
-
-Echo 0/99 inserted, sentence 149/150 continues and 43/90 new sentence, linebreak 99.3 (0 wrong breaks).
+Echo 0/99 inserted, sentence 149/150 continues and 45/90 new sentence, linebreak 99.3 (0 wrong breaks).
 
 R17 ("I can do Monday, sorry, Tuesday" loses "I can do") misses 8/10 here and 9/10 on main: the writer drops the frame with or without a retry. The dictionary set's D1 misses (2/10) come from calls that never ask again, with main's prompt.

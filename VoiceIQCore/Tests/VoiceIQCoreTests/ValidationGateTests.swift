@@ -181,6 +181,17 @@ final class ValidationGateTests: XCTestCase {
         }
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to him, no rush.", before: "Karthik and Imran have the draft.",
                                                              transcript: "Send it to Karthik, no Imran, no rush."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no, we're good.", before: devika,
+                                                             transcript: "No, tell Devika, no, we're good."))
+        // "Scratch that" after a cue word reaches into the sentence before.
+        let chain = "Ask Raghav. No, scratch that, ask Imran."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav. Ask Imran.", before: field, transcript: chain))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Imran.", before: field, transcript: chain))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav, ask Imran.", before: field,
+                                                             transcript: "Ask Raghav, ok, scratch that, ask Imran."))
+        for said in ["Did you check the logs? Actually no.", "Did you check the logs? Never mind.", "Tell Devika, sorry I'm late."] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
     }
 
     /// The writer repeated the line's marker or greeting that the field

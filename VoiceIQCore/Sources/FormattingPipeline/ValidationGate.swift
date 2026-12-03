@@ -172,13 +172,13 @@ public enum ValidationGate {
                 // The writer left the cue out, so it acted on it; a cue it kept
                 // was content (", no rush though"). One kept with the word after
                 // it is content here, whatever happened to the same word elsewhere.
-                let keptWithNext = !closes && index < spoken.count && contains(output, Array(said[at...index]))
+                let keptWithNext = index < spoken.count && contains(output, Array(said[at...index]))
                 let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
                 case .firm: (marks, retracts) = (opens, opens)
                 case .alone:
-                    // "Did you check? Actually, no." answers; it takes nothing back.
+                    // "Did you check? Never mind." answers; it takes nothing back.
                     let alone = opens && closes && (midSentence || continues)
                     (marks, retracts) = (alone, alone)
                 case .aside:
@@ -190,9 +190,10 @@ public enum ValidationGate {
                 var clauseEnd = at
                 var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 // ", actually, no, scratch that," takes back the clause before
-                // the chained cue words, but never one in the sentence before.
-                while clauseStart > 0, clauseEnd - clauseStart == 1, !spoken[clauseStart].startsSentence,
-                      chained.contains(said[clauseStart]) {
+                // the chained cue words. Only "scratch that" and its kind reach
+                // into the sentence before ("Ask Raghav. No, scratch that, …").
+                while clauseStart > 0, clauseEnd - clauseStart == 1,
+                      cue == .firm || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
                     clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
@@ -243,8 +244,9 @@ public enum ValidationGate {
         /// (", sorry Tuesday") only marks the clause before as replaced. At a
         /// sentence start or end ("Sorry, I was out.", "…, sorry.") it is content.
         case aside
-        /// Leading into the replacement (", make that Meera") only marks the
-        /// clause before as replaced; as a clause of its own it is common content.
+        /// Never takes back by itself. Mid-sentence with words after it, and
+        /// left out by the writer (", make that Meera", ", no, Imran"), it
+        /// marks the clause before as replaced.
         case lead
     }
 
@@ -370,7 +372,7 @@ public enum ValidationGate {
     private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm"]
     /// Cue words that can open the clause of a following correction
     /// (", no, scratch that,"), so that correction reaches past them.
-    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "so"]
+    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number
