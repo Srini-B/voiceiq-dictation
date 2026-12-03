@@ -205,7 +205,7 @@ final class DraftProbe {
         case "checkTiming":
             // How long the nudge waits for a report of each move, in ms
             // (`DraftCheck.Timing.move`).
-            DraftChecker.timing.move = Double(op.n ?? 300) / 1000
+            DraftCheck.timing.move = Double(op.n ?? 300) / 1000
         case "forgetPlaces":
             SharedStore.shared.draftPlaces = DraftPlaces()
         case "sample":

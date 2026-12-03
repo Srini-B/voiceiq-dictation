@@ -1,5 +1,33 @@
 import Foundation
 
+/// A check that writes to the field and reads what its host reports, run by
+/// `DraftChecker`: `DraftCheck` after a draft ends, `DraftCopyCheck` before
+/// one is typed.
+protocol FieldCheck {
+    associatedtype Outcome: Equatable
+    typealias Step = FieldStep<Outcome>
+    /// Right after the check is made, in that turn.
+    mutating func start() -> Step
+    /// The host reported its text (`textDidChange`).
+    mutating func pushed(_ reading: DraftCheck.Reading) -> Step
+    /// The last wait ended; `reading` is what the proxy reads now.
+    mutating func elapsed(_ reading: DraftCheck.Reading) -> Step
+    /// The last `.write` was made; `prior` is what the proxy read just before it.
+    mutating func wrote(prior: DraftCheck.Reading) -> Step
+    /// The keyboard went or left the field before the check ended.
+    static func abandoned(_ reason: String) -> Outcome
+}
+
+enum FieldStep<Outcome: Equatable>: Equatable {
+    /// Make the write alone in a turn, then call `wrote()`.
+    case write(DraftCheck.Write)
+    /// Wait this long: `pushed` for each report, `elapsed` at the end.
+    case wait(TimeInterval)
+    /// Keep waiting as before.
+    case listen
+    case done(Outcome)
+}
+
 /// What a field really did with the write that ended a draft, found out
 /// from the host's own reports, and the repair where it went wrong. A value
 /// with no UIKit in it: `DraftChecker` makes its writes and feeds it what
@@ -27,7 +55,7 @@ import Foundation
 ///   the draft upper-cased.
 ///
 /// Anything else unexpected stops the check: the field keeps what it has.
-struct DraftCheck {
+struct DraftCheck: FieldCheck {
     /// The text around the cursor as the host last reported it, and its
     /// marked text where that can be read (nil where it can't).
     struct Reading: Equatable {
@@ -70,16 +98,6 @@ struct DraftCheck {
         case unconfirmed
         /// Something else changed the field.
         case stopped(String)
-    }
-
-    enum Step: Equatable {
-        /// Make the write alone in a turn, then call `wrote()`.
-        case write(Write)
-        /// Wait this long: `pushed` for each report, `elapsed` at the end.
-        case wait(TimeInterval)
-        /// Keep waiting as before.
-        case listen
-        case done(Outcome)
     }
 
     /// How the draft ended.
@@ -158,6 +176,12 @@ struct DraftCheck {
     /// A report with the cursor in place that shows a state the copy does
     /// not: news from the host, whenever it came.
     private var news: Reading?
+
+    /// The timing checks run with; the draft probe sets the nudge's gap to
+    /// measure it.
+    @MainActor static var timing = Timing()
+
+    static func abandoned(_ reason: String) -> Outcome { .stopped(reason) }
 
     init(before: String, after: String, typed: String, draft: String, ending: Ending, timing: Timing = Timing()) {
         self.before = before

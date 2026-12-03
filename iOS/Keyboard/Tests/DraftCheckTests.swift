@@ -45,8 +45,8 @@ final class DraftCheckTests: XCTestCase {
     /// Makes the check's writes, each in its own turn, and hands it the
     /// host's reports as they arrive on the test's clock, then the end of
     /// each wait.
-    private func run(_ check: DraftCheck, in field: HostField,
-                     meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> DraftCheck.Outcome {
+    private func run<Check: FieldCheck>(_ check: Check, in field: HostField,
+                                        meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> Check.Outcome {
         var check = check
         // Reports from before the check were read when they came; a late
         // one (after the 50 ms refusal wait) comes during the check.
@@ -82,12 +82,12 @@ final class DraftCheckTests: XCTestCase {
             }
         }
         XCTFail("the check never ended")
-        return .stopped("loop")
+        return Check.abandoned("loop")
     }
 
     /// The next report by `deadline`, or the wait's end; nil to keep waiting.
-    private func next(_ check: inout DraftCheck, _ field: HostField, _ now: inout TimeInterval,
-                      _ deadline: TimeInterval) -> DraftCheck.Step? {
+    private func next<Check: FieldCheck>(_ check: inout Check, _ field: HostField, _ now: inout TimeInterval,
+                                         _ deadline: TimeInterval) -> Check.Step? {
         if let report = field.takeReport(by: deadline) {
             now = max(now, report.at)
             let step = check.pushed(report.reading)
@@ -213,24 +213,63 @@ final class DraftCheckTests: XCTestCase {
         }
     }
 
-    /// Open (High, from review): a stale copy with the dictated words
-    /// already after the cursor. The report `Ok Ok.| ok` fits the stray
-    /// state through the word-cut window of the stale `Ok ok Ok.`, with no
-    /// read from the field, and the user's ` ok` is deleted.
-    func testTheUsersOwnWordsAfterAStaleCopyWithoutARead() throws {
-        let field = nativeField("Ok")
-        field.hostDid { $0.insertAfterCursor(" ok") }
-        let draft = try XCTUnwrap(KeyboardDraft.type("ok", id: UUID(), documentID: UUID(), into: field, fit: fit))
-        field.endTurn()
-        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "Ok.", in: field, fit: fit) else {
-            return XCTFail("no swap")
-        }
-        field.endTurn()
-        let check = DraftCheck(before: "Ok ok", after: "", typed: typed, draft: draft.text, ending: .insert)
-        let outcome = run(check, in: field)
-        XCTExpectFailure("open: the stale caret is fixed where the copy comes from")
+    /// The High case from review: a page's script put the cursor in `Ok| ok`
+    /// while the keyboard's copy says `Ok ok|`. A draft fitted to that copy
+    /// made the check take the user's ` ok` for a stray draft and delete it.
+    /// The copy is confirmed before the draft: the -1 shows the true cursor,
+    /// the copy is confirmed again from it, and the swap is clean.
+    func testAStaleCopyIsConfirmedFromTheFieldBeforeTheDraft() throws {
+        let field = nativeField("Ok ok")
+        field.scriptMovesCursor(to: 2)
+        XCTAssertEqual(run(DraftCopyCheck(copy: field.reading), in: field), .confirmed)
+        XCTAssertEqual(field.reading, DraftCheck.Reading(before: "Ok", after: " ok"))
+        // The report ` ok` could also be a window cut from ` ok ok`, so the
+        // check may stop; it never deletes.
+        XCTAssertNotEqual(try dictate("ok", written: "Ok.", into: field), .repaired)
         XCTAssertEqual(field.string, "Ok Ok. ok")
-        XCTAssertNotEqual(outcome, .repaired)
+    }
+
+    /// At the start of a field the copy is confirmed with a +1, and the
+    /// cursor ends where it was.
+    func testACopyAtTheStartIsConfirmedForward() {
+        let field = nativeField("")
+        field.hostDid { $0.insertAfterCursor("Hi there") }
+        XCTAssertEqual(run(DraftCopyCheck(copy: field.reading), in: field), .confirmed)
+        field.insertText("A")
+        field.endTurn()
+        XCTAssertEqual(field.string, "AHi there")
+    }
+
+    /// No report of the move: no draft, and the cursor is put back.
+    func testACopyTheFieldNeverReportsIsNotConfirmed() {
+        let field = nativeField("Hi")
+        field.reportDelay = { move in move == nil ? 0.005 : .infinity }
+        guard case .unconfirmed = run(DraftCopyCheck(copy: field.reading), in: field) else { return XCTFail("confirmed") }
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string, "Hi!")
+    }
+
+    /// A stale copy whose -1 shows the cursor at the start: the move may not
+    /// have happened, so the cursor is left alone and no draft is typed.
+    func testAStaleCopyAtTheStartIsNotConfirmed() {
+        let field = nativeField("Hi there")
+        field.scriptMovesCursor(to: 0)
+        guard case .unconfirmed = run(DraftCopyCheck(copy: field.reading), in: field) else { return XCTFail("confirmed") }
+        field.insertText("A")
+        field.endTurn()
+        XCTAssertEqual(field.string, "AHi there")
+    }
+
+    /// M1 from review: a host makes the draft plain at once and leaves the
+    /// cursor after it, so the written text lands after the heard words.
+    /// The check never calls that clean: the copy's text `Hi` does not
+    /// join to the field's `Hi yes`.
+    func testWrittenTextAfterAPlainDraftIsNotClean() throws {
+        let field = rewrittenField("Hi")
+        field.leavesCursorAfterCommit = true
+        guard case .stopped = try dictate("yes", written: "Yes.", into: field) else { return XCTFail("not stopped") }
+        XCTAssertEqual(field.string, "Hi yes Yes.")
     }
 
     /// What a check teaches. A kept draft that checks clean says nothing

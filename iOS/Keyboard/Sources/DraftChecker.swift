@@ -1,32 +1,26 @@
 import UIKit
 import VoiceIQObjC
 
-/// Runs a `DraftCheck` against the field: makes each write alone in a run
+/// Runs a `FieldCheck` against the field: makes each write alone in a run
 /// loop turn, times its waits, and hands it what the host reports in
 /// `textDidChange`, where the public context equals the pushed state
 /// (`activities/2026-12-01-iphone-draft-place.md`, question 4).
 @MainActor
-final class DraftChecker {
-    /// The nudge's gap and the other waits (`DraftCheck.Timing`). The draft
-    /// probe sets the gap to measure it.
-    static var timing = DraftCheck.Timing()
-
-    private var check: DraftCheck
+final class DraftChecker<Check: FieldCheck> {
+    private var check: Check
     private weak var controller: UIInputViewController?
     let documentID: UUID
     let startedAt = Date()
     private var timer: Timer?
     private var finished = false
-    /// Whether a Delete went to the field during the check.
-    var deleted: Bool { check.deleted }
     /// The keyboard went or left the field before the check ended.
     private(set) var abandoned = false
-    private let onDone: (DraftCheck.Outcome) -> Void
+    private let onDone: (Check.Outcome) -> Void
     /// Each write and report with its time, for the session log.
     private(set) var trace: [String] = []
 
-    init(_ check: DraftCheck, in controller: UIInputViewController, documentID: UUID,
-         onDone: @escaping (DraftCheck.Outcome) -> Void) {
+    init(_ check: Check, in controller: UIInputViewController, documentID: UUID,
+         onDone: @escaping (Check.Outcome) -> Void) {
         self.check = check
         self.controller = controller
         self.documentID = documentID
@@ -49,10 +43,10 @@ final class DraftChecker {
     func abandon(_ reason: String) {
         guard !finished else { return }
         abandoned = true
-        finish(.stopped(reason))
+        finish(Check.abandoned(reason))
     }
 
-    private func act(_ step: DraftCheck.Step) {
+    private func act(_ step: Check.Step) {
         guard !finished else { return }
         switch step {
         case .write(let write):
@@ -60,7 +54,7 @@ final class DraftChecker {
             // Alone in a turn: the next one.
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.finished else { return }
-                guard let proxy = self.proxy, let prior = self.reading() else { return self.finish(.stopped("the field is gone")) }
+                guard let proxy = self.proxy, let prior = self.reading() else { return self.finish(Check.abandoned("the field is gone")) }
                 self.perform(write, on: proxy)
                 self.act(self.check.wrote(prior: prior))
             }
@@ -69,7 +63,7 @@ final class DraftChecker {
             timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, !self.finished else { return }
-                    guard let reading = self.reading() else { return self.finish(.stopped("the field is gone")) }
+                    guard let reading = self.reading() else { return self.finish(Check.abandoned("the field is gone")) }
                     let marked = reading.marked.map { $0.isEmpty ? "none" : "\($0.count)" } ?? "unreadable"
                     self.note("read \(reading.before.count)|\(reading.after.count) marked \(marked)")
                     self.act(self.check.elapsed(reading))
@@ -82,7 +76,7 @@ final class DraftChecker {
         }
     }
 
-    private func finish(_ outcome: DraftCheck.Outcome) {
+    private func finish(_ outcome: Check.Outcome) {
         finished = true
         timer?.invalidate()
         timer = nil
@@ -125,4 +119,9 @@ final class DraftChecker {
     private func note(_ line: String) {
         trace.append("\(Int(Date().timeIntervalSince(startedAt) * 1000))ms \(line)")
     }
+}
+
+extension DraftChecker where Check == DraftCheck {
+    /// Whether a Delete went to the field during the check.
+    var deleted: Bool { check.deleted }
 }

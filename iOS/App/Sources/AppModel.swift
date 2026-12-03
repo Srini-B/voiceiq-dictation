@@ -62,9 +62,10 @@ final class AppModel: ObservableObject {
         )
         let inserter = self.inserter
         let session = self.session
-        var dictationTranscription: TranscriptionServicing = transcription
         #if DEBUG && targetEnvironment(simulator)
-        if let simulated = SimulatedTranscription.make() { dictationTranscription = simulated }
+        let dictationTranscription: TranscriptionServicing = SimulatedTranscription.make() ?? transcription
+        #else
+        let dictationTranscription: TranscriptionServicing = transcription
         #endif
         coordinator = DictationCoordinator(
             // Called once per dictation, before its capture engine starts.
@@ -392,9 +393,10 @@ final class AppModel: ObservableObject {
     /// onboarding: the key deleted, or the microphone switched off in Settings
     /// (iOS then ends the app, so this is read fresh on the next launch).
     private func setupBlocker() -> String? {
-        var hasSpeechModel = DictationRoute.isAvailable
         #if DEBUG && targetEnvironment(simulator)
-        if SimulatedTranscription.make() != nil { hasSpeechModel = true }
+        let hasSpeechModel = DictationRoute.isAvailable || SimulatedTranscription.make() != nil
+        #else
+        let hasSpeechModel = DictationRoute.isAvailable
         #endif
         if !hasSpeechModel { return Self.speechModelMissing(in: "VoiceiQ") }
         if AVAudioApplication.shared.recordPermission != .granted { return "Allow the microphone in VoiceiQ" }

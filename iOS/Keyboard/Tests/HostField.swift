@@ -107,6 +107,9 @@ final class HostField: NSObject, UITextDocumentProxy {
     /// telling the keyboard, with the cursor left before it (a page field
     /// whose script rewrites its value on every change).
     var commitsMarkedText = false
+    /// With `commitsMarkedText`: the cursor stays after the text it made
+    /// plain.
+    var leavesCursorAfterCommit = false
     /// A host that refuses every insert (a delegate that returns false, a
     /// length limit). It pushes its state right after, marked text and all.
     var refusesInserts = false
@@ -198,7 +201,7 @@ final class HostField: NSObject, UITextDocumentProxy {
         }
         if commitsMarkedText, let range = host.marked {
             host.marked = nil
-            if marks != nil { host.cursor = range.lowerBound }
+            if marks != nil, !leavesCursorAfterCommit { host.cursor = range.lowerBound }
         }
         if upperCases { host.characters = host.characters.map { Character($0.uppercased()) } }
         let unmarked = unmarks
@@ -280,6 +283,14 @@ final class HostField: NSObject, UITextDocumentProxy {
         copy = host
         copy.marked = nil
         reports.append((DraftCheck.Reading(before: documentContextBeforeInput ?? "", after: documentContextAfterInput ?? ""), now, nil))
+    }
+
+    /// A page's script puts the cursor at `offset` and tells the keyboard
+    /// nothing: its copy keeps the old cursor (the zoo's `WKWebView`,
+    /// round 8).
+    func scriptMovesCursor(to offset: Int) {
+        endTurn()
+        host.cursor = offset
     }
 
     /// For `hostDid`: text after the cursor, which stays where it is.
