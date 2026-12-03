@@ -47,7 +47,11 @@ struct TypingSettingsCard: View {
     /// still running to drop what it holds in memory.
     private static func eraseLearning() {
         guard let defaults else { return }
-        defaults.set(Date().timeIntervalSince1970, forKey: "typingJournal.erasedAt")
+        // As `TypingJournal.delete` sets it (the app doesn't compile Hex's code): always later
+        // than the last erase and than now, so a keyboard that loaded this second still drops
+        // what it holds.
+        let now = Date().timeIntervalSince1970
+        defaults.set(max(now.nextUp, defaults.double(forKey: "typingJournal.erasedAt").nextUp), forKey: "typingJournal.erasedAt")
         defaults.removeObject(forKey: "typingJournal.disabledDictationFixes")
         for key in defaults.dictionaryRepresentation().keys
         where key == "keyboard.learnedWords" || key.hasPrefix("keyboard.learnedWords.") {
@@ -67,5 +71,9 @@ struct TypingSettingsCard: View {
         defaults.set(max(now, defaults.double(forKey: "adaptiveTouch.resetAt") + 0.001), forKey: "adaptiveTouch.resetAt")
         defaults.removeObject(forKey: "adaptiveTouch.summary.taps")
         defaults.removeObject(forKey: "adaptiveTouch.summary.active")
+        // Since Hex `e1f334b4` the keyboard keeps them in the App Group, where the app can remove them.
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupID) {
+            try? FileManager.default.removeItem(at: group.appendingPathComponent("adaptive-touch-v2.bin"))
+        }
     }
 }

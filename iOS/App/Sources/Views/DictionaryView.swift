@@ -40,7 +40,7 @@ struct DictionaryView: View {
                 }
             } footer: {
                 if DictionaryStore.prioritizingMatters(entries) {
-                    Text("Swipe right on a word to prioritize it. Each dictation uses about 100 of your words, prioritized ones first.")
+                    Text("Swipe right on a word to prioritize it. Each dictation uses up to \(DictionaryStore.vocabularyCap) of your words, prioritized ones first.")
                 }
             }
             if !manual.isEmpty {

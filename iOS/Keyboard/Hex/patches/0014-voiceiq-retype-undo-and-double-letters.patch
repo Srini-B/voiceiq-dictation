@@ -1,0 +1,38 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+index 1ed07aed..44439c6a 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+@@ -391,10 +391,16 @@ final class AutocorrectEngine {
+ 
+     /// Records when Backspace erased a just-applied autocorrection back to where it began.
+     func noteDeleteAcrossCorrection(beforeDelete: String?, afterDelete: String?) {
++        // VoiceiQ: an empty field reports nil before the cursor on a real iPhone, not "".
++        let before = beforeDelete ?? "", after = afterDelete ?? ""
++        // VoiceiQ: a slip after the erase ("teh" erased, "x" typed, "x" deleted) is back at the
++        // start: the retype is still to come, so the host's echo must not forget it.
++        if let dismantled = dismantledCorrection, dismantled.suffixAfterPrefix(in: after)?.isEmpty == true {
++            dismantledTypedAny = false
++            return
++        }
+         guard let lastCorrection,
+-              let after = afterDelete,
+               lastCorrection.suffixAfterPrefix(in: after)?.isEmpty == true,
+-              let before = beforeDelete,
+               let remaining = lastCorrection.suffixAfterPrefix(in: before),
+               !remaining.isEmpty,
+               remaining.count <= lastCorrection.corrected.count + 2,
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
+index 630cc9c6..13c7952d 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
+@@ -268,7 +268,9 @@ nonisolated extension SwipeDecoder {
+             var bestD2 = Double.infinity
+             for v in 0..<m {
+                 let d2 = squared(vertices[v], site.point)
+-                if d2 < bestD2 {
++                // VoiceiQ: on a tie (the same key earlier in the word: pepper, daddy, bubble)
++                // the repeated vertex takes the site, or the bonus never applies.
++                if d2 < bestD2 || (d2 == bestD2 && (mask & (1 &<< UInt64(v))) != 0) {
+                     bestD2 = d2
+                     bestV = v
+                 }

@@ -69,13 +69,6 @@ write("stop", mix(
     delay(note(D5, 0.20, decay=0.18), 0.05),
 ))
 
-# lock: ascending G-major arpeggio — "settling in" to hands-free
-write("lock", mix(
-    note(G4, 0.16, amp=0.8),
-    delay(note(B4, 0.16, amp=0.85), 0.06),
-    delay(note(D5, 0.22), 0.12),
-))
-
 # success: bright G5 tap over a soft G4 octave undertone (text inserted)
 write("success", mix(
     note(G4, 0.20, amp=0.35),

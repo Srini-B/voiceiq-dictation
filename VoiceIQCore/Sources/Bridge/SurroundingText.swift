@@ -97,16 +97,23 @@ public struct SurroundingText: Codable, Equatable, Sendable {
 
     static func needsSpace(after text: String, and next: Character?) -> Bool {
         guard let previous = text.last, let next else { return false }
-        if previous.isWhitespace || isOpening(previous, after: text.dropLast().last) { return false }
+        if previous.isWhitespace || isOpening(previous, after: text.dropLast()) { return false }
         if next.isWhitespace || closers.contains(next) { return false }
         return !isSpaceless(previous) && !isSpaceless(next)
     }
 
     /// A straight quote opens when nothing or whitespace comes before it, and
-    /// closes after a word: `said "stop."` ends a quotation.
-    static func isOpening(_ character: Character, after previous: Character?) -> Bool {
-        guard straightQuotes.contains(character) else { return openers.contains(character) }
-        return previous.map { $0.isWhitespace || openers.contains($0) } ?? true
+    /// closes after a word: `said "stop."` ends a quotation. `#` likewise
+    /// starts a tag or number ("issue #42") only at the start of a word;
+    /// after one it is part of the word ("C#"). As in Blurt's
+    /// `InsertionSeparator` (AssemblyAI/blurt, MIT).
+    /// `#` also opens right after a straight quote that opens (`"#swift`).
+    static func isOpening(_ character: Character, after prefix: Substring) -> Bool {
+        guard wordStartOpeners.contains(character) else { return openers.contains(character) }
+        guard let previous = prefix.last else { return true }
+        if previous.isWhitespace || openers.contains(previous) { return true }
+        return character == "#" && (previous == "\"" || previous == "'")
+            && isOpening(previous, after: prefix.dropLast())
     }
 
     /// "hello there" → "Hello there". A word with a capital inside ("iPhone",
@@ -148,8 +155,8 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     static let terminators: Set<Character> = [".", "!", "?", "…"]
     static let joiners: Set<Character> = [",", ";", ":"]
     static let closingQuotes: Set<Character> = ["\"", "'", "”", "’", "»", "›", ")", "]", "}"]
-    static let straightQuotes: Set<Character> = ["\"", "'"]
-    static let openers: Set<Character> = ["(", "[", "{", "<", "“", "‘", "«", "‹", "¿", "¡", "/", "@", "#"]
+    static let wordStartOpeners: Set<Character> = ["\"", "'", "#"]
+    static let openers: Set<Character> = ["(", "[", "{", "<", "“", "‘", "«", "‹", "¿", "¡", "/", "@"]
     static let closers: Set<Character> = [",", ".", ";", ":", "!", "?", ")", "]", "}", "…", "%", "”", "’", "»", "›"]
 
     /// Thai, and the Chinese and Japanese scripts and their punctuation, which

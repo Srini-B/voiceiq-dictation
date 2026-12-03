@@ -16,6 +16,65 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.stripArtifacts("\"Hello there.\""), "Hello there.")
     }
 
+    /// The field stops mid-sentence and the speaker said that sentence again:
+    /// the words already in the field go in once. After a finished sentence,
+    /// or when the speaker didn't restart, the written text stays whole.
+    func testARestartOfTheFieldsUnfinishedSentenceGoesInOnce() {
+        XCTAssertEqual(ValidationGate.droppingEcho("Can you send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "Can you send me the invoice?"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "um can you send me the invoice"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
+                                                   transcript: "Tomas knows the API best."), "knows the API best.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
+                                                   transcript: "Tomas knows the API best."), "Tomas knows the API best.")
+        XCTAssertEqual(ValidationGate.droppingEcho("that's fine.", before: "Tell Imran that",
+                                                   transcript: "Tell Imran that that's fine."), "that's fine.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Sahana has the keys.", before: "Call Sahana",
+                                                   transcript: "Sahana has the keys."), "Sahana has the keys.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Buy milk chocolate too.", before: "Buy milk\n",
+                                                   transcript: "Buy milk chocolate too."), "Buy milk chocolate too.")
+        XCTAssertEqual(ValidationGate.droppingEcho("I told him that's fine.", before: "I told him that",
+                                                   transcript: "I told him that's fine."), "I told him that's fine.")
+        XCTAssertEqual(ValidationGate.droppingEcho(". No problem.", before: "No", transcript: "No problem."), ". No problem.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Patel needs the file.", before: "Talk to Dr. Patel",
+                                                   transcript: "Patel needs the file."), "Patel needs the file.")
+        XCTAssertEqual(ValidationGate.droppingEcho("2 is out.", before: "Version 1.2", transcript: "Two is out."), "2 is out.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Ravi Kumar is out.", before: "Notes\nRavi", transcript: "Ravi Kumar is out.",
+                                                   start: .newLine), "Ravi Kumar is out.")
+    }
+
+    /// The field's text changed what was said: words taken back are still
+    /// written, a spoken name the field holds is gone, most of the dictation
+    /// is gone, or a new sentence lost the word the field ends with. A right
+    /// answer, or one with no field, isn't asked for again.
+    func testAnAnswerTheFieldChangedIsAskedForAgain() {
+        let linter = "Then run the linter on the whole repo, scratch that, only on the changed files."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Then run the linter on the whole repo, only on the changed files.",
+                                                             before: "Start with the API tests.", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Then run the linter only on the changed files.",
+                                                              before: "Start with the API tests.", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Then run the linter on the whole repo, only on the changed files.",
+                                                              before: "", transcript: linter))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Priya and Arun.", before: "Draft ready.",
+                                                              transcript: "Send it to Priya, scratch that, send it to Priya and Arun."))
+        let notice = "The notice period, Devika, it should be thirty days not sixty."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("the notice period should be 30 days, not 60.",
+                                                             before: "Thanks. Devika, one thing I'd change is", transcript: notice))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("the notice period, Devika, should be 30 days, not 60.",
+                                                              before: "Thanks. Devika, one thing I'd change is", transcript: notice))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed before that.", before: "Deploy to staging.",
+                                                             transcript: "Staging needs a new API key before that."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("the deck looks good.", before: "Hi Priya,",
+                                                              transcript: "so um hi Priya the deck looks good"))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Add Arun.", before: "Ask Priya first.",
+                                                              transcript: "Add Priya, scratch that, add Arun."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("She said no. Wait for her reply.", before: "Any news?",
+                                                              transcript: "She said no. Wait for her reply."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Wait for me, I've got the keys.", before: "On my way.",
+                                                             transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
+    }
+
     /// The writer repeated the line's marker or greeting that the field
     /// already holds; the field would show it twice.
     func testDropsTextTheFieldAlreadyEndsWith() {

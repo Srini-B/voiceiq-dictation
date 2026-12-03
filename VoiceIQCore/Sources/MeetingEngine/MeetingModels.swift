@@ -77,6 +77,12 @@ public struct TranscriptTurn: Equatable, Sendable, Identifiable {
     public init(speaker: String, lines: [Line]) { self.speaker = speaker; self.lines = lines }
     public var id: String { lines.first?.id ?? speaker }
     public var start: Double? { lines.first?.segment.start }
+
+    /// The run's speaker going on right after an aside. Such a line names its
+    /// speaker again, so it does not read as the aside's speaker going on.
+    public func resumes(at index: Int) -> Bool {
+        index > 0 && !lines[index].aside && lines[index - 1].aside
+    }
 }
 
 public enum MeetingSpeaker {
@@ -311,7 +317,7 @@ public enum MeetingKind: String, CaseIterable, Sendable {
         case .planning: return [("Goals", "what the plan is meant to achieve"),
                                 ("Scope and priorities", "what is in, out, and first"),
                                 ("Timeline", "dates and milestones"),
-                                ("Risks", "what might go wrong, and dependencies; a price, cost, or target only when someone doubted it or called it a problem")]
+                                ("Risks", "risks and dependencies")]
         case .statusUpdate: return [("Progress", "what moved forward"),
                                     ("Risks and blockers", "what is late, at risk, or stuck"),
                                     ("Coming up", "upcoming events and dates; tasks belong in actions")]
