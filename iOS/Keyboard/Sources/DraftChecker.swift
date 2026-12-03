@@ -1,4 +1,5 @@
 import UIKit
+import VoiceIQObjC
 
 /// Runs a `DraftCheck` against the field: makes each write alone in a run
 /// loop turn, times its waits, and hands it what the host reports in
@@ -118,9 +119,7 @@ final class DraftChecker {
     /// The marked text the host last pushed: private (`markedText` on the
     /// proxy, `_UITextDocumentInterface`), nil where it can't be read.
     private static func markedText(of proxy: UITextDocumentProxy) -> String? {
-        let object = proxy as AnyObject
-        guard object.responds(to: NSSelectorFromString("markedText")) else { return nil }
-        return object.value(forKey: "markedText") as? String
+        VQPrivateRuntime.object("markedText", of: proxy as AnyObject) as? String
     }
 
     private func note(_ line: String) {

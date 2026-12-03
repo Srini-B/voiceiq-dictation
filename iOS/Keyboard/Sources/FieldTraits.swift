@@ -1,5 +1,5 @@
-import ObjectiveC
 import UIKit
+import VoiceIQObjC
 
 /// The kind of field the keyboard is in, as far as a keyboard can tell:
 /// its traits. Nothing names a site, a page or one field; two fields of
@@ -24,30 +24,10 @@ enum FieldTraits {
 
     /// `_controllerState._textInputTraits._auxMask` on the proxy
     /// (`_UITextDocumentInterface`): private, read by ivar, nil where the
-    /// layout is not the measured one.
+    /// layout or a type is not the measured one.
     static func auxMask(of proxy: UITextDocumentProxy) -> UInt32? {
-        guard let state = object(named: "_controllerState", in: proxy as AnyObject),
-              let traits = object(named: "_textInputTraits", in: state),
-              let ivar = class_getInstanceVariable(type(of: traits), "_auxMask") else { return nil }
-        // Its size from the layout, not the encoding: `NSGetSizeAndAlignment`
-        // throws on this union of bit fields (iOS 27 Simulator).
-        let offset = ivar_getOffset(ivar)
-        var end = class_getInstanceSize(type(of: traits))
-        var count: UInt32 = 0
-        if let ivars = class_copyIvarList(type(of: traits), &count) {
-            for index in 0..<Int(count) where ivar_getOffset(ivars[index]) > offset {
-                end = min(end, ivar_getOffset(ivars[index]))
-            }
-            free(ivars)
-        }
-        guard end - offset >= MemoryLayout<UInt32>.size else { return nil }
-        let base = Unmanaged.passUnretained(traits).toOpaque()
-        return base.advanced(by: offset).loadUnaligned(as: UInt32.self)
-    }
-
-    private static func object(named name: String, in object: AnyObject) -> AnyObject? {
-        guard let ivar = class_getInstanceVariable(type(of: object), name),
-              let encoding = ivar_getTypeEncoding(ivar), encoding.pointee == CChar(UInt8(ascii: "@")) else { return nil }
-        return object_getIvar(object, ivar) as AnyObject?
+        guard let state = VQPrivateRuntime.ivarObject("_controllerState", of: proxy as AnyObject),
+              let traits = VQPrivateRuntime.ivarObject("_textInputTraits", of: state) else { return nil }
+        return VQPrivateRuntime.ivarUInt32("_auxMask", of: traits)?.uint32Value
     }
 }
