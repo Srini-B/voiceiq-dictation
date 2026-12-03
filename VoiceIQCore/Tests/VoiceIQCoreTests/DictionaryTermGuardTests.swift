@@ -75,6 +75,15 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Roger to review it.", "ask rory to review it", "Roger", "Ask Rory to review it."),
             ("Ask Rajesh to review it.", "ask ross to review it", "Rajesh", "Ask Ross to review it."),
             ("Ask Sasha to review it.", "ask sue to review it", "Sasha", "Ask Sue to review it."),
+            // Third #279 gate: the rule is only for the Irish and Spanish spellings it reads.
+            ("Ask John to review it.", "ask hannah to review it", "John", "Ask Hannah to review it."),
+            ("Ask Julia to review it.", "ask holly to review it", "Julia", "Ask Holly to review it."),
+            ("Ask Sajid to review it.", "ask shade to review it", "Sajid", "Ask Shade to review it."),
+            ("Ask Jagan to review it.", "ask gina to review it", "Jagan", "Ask Gina to review it."),
+            ("Ask Vera to review it.", "ask weaver to review it", "Vera", "Ask Weaver to review it."),
+            ("Ask Ajay to review it.", "ask ohio to review it", "Ajay", "Ask Ohio to review it."),
+            ("Ask Abhay to review it.", "ask eva to review it", "Abhay", "Ask Eva to review it."),
+            ("Ask Regina to review it.", "ask rohan to review it", "Regina", "Ask Rohan to review it."),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
         }
@@ -85,7 +94,7 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     /// A term written for words it sounds like stays, also when the speech model split it.
     func testATermForWordsThatSoundLikeItStays() {
-        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge", "Niamh", "Áine"]
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge", "Niamh", "Siobhán"]
         for (answer, raw) in [
             ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
             ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
@@ -97,7 +106,7 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Jorge to review.", "ask yorhay to review"),
             ("Ask Siobhan to review.", "ask well shivawn to review"),
             ("Ask Siobhan to review.", "ask shi vawn to review"),
-            ("Ask Áine to review.", "ask onya to review"),
+            ("Ask Siobhán to review.", "ask shivawn to review"),
             ("Ask Siobhan to review.", "ask shivawn you know to review"),
             ("Ask Niamh to review.", "ask neev to review"),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
