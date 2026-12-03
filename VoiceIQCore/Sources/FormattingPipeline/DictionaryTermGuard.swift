@@ -36,7 +36,7 @@ public enum DictionaryTermGuard {
                                        after: end < written.count ? written[end].key : nil, in: heard)
                 let heardWords = Set(spans.map { $0.map(\.key) })
                 guard let span = spans.first, heardWords.count == 1,
-                      !soundsLike(span.map(\.key).joined(), term) else {
+                      !soundsLike(span.map(\.key), term) else {
                     searchedFrom = end
                     continue
                 }
@@ -54,10 +54,13 @@ public enum DictionaryTermGuard {
         return output
     }
 
-    /// Whether `heard` (letters only) sounds like `term`: after `SoundAlikeSpelling.folded`
-    /// evens out interchangeable spellings, at most half the longer one's letters differ, or
-    /// their consonants are the same.
-    static func soundsLike(_ heard: String, _ term: String) -> Bool {
+    /// Whether the heard words (letters only) sound like `term`: spelled out letter by letter
+    /// ("ay double you ess" for "AWS"), or, joined, after `SoundAlikeSpelling.folded` evens out
+    /// interchangeable spellings, at most half the longer one's letters differ, or their
+    /// consonants are the same.
+    static func soundsLike(_ words: [String], _ term: String) -> Bool {
+        if let spelled = spelledOut(words), spelled == SoundAlikeSpelling.letters(term) { return true }
+        let heard = words.joined()
         let a = SoundAlikeSpelling.folded(heard, romanized: true)
         let b = SoundAlikeSpelling.folded(term, romanized: true)
         guard !a.isEmpty, !b.isEmpty else { return false }
@@ -65,6 +68,31 @@ public enum DictionaryTermGuard {
         let ca = SoundAlikeSpelling.SoundKey(heard).consonants, cb = SoundAlikeSpelling.SoundKey(term).consonants
         return !ca.isEmpty && ca == cb
     }
+
+    /// The letters the words name when each is a letter or a letter's English name, else nil.
+    private static func spelledOut(_ words: [String]) -> String? {
+        var out = ""
+        var index = 0
+        while index < words.count {
+            let word = words[index]
+            if word == "double", index + 1 < words.count, ["you", "u"].contains(words[index + 1]) {
+                out += "w"
+                index += 2
+                continue
+            }
+            guard let letter = word.count == 1 ? word : letterNames[word] else { return nil }
+            out += letter
+            index += 1
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private static let letterNames: [String: String] = [
+        "ay": "a", "bee": "b", "see": "c", "cee": "c", "dee": "d", "ee": "e", "ef": "f", "eff": "f",
+        "gee": "g", "aitch": "h", "eye": "i", "jay": "j", "kay": "k", "el": "l", "ell": "l", "em": "m",
+        "en": "n", "oh": "o", "pee": "p", "cue": "q", "queue": "q", "are": "r", "ar": "r", "ess": "s",
+        "tee": "t", "you": "u", "vee": "v", "ex": "x", "why": "y", "wye": "y", "zee": "z", "zed": "z",
+    ]
 
     private static func isWordCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber }
 

@@ -38,6 +38,15 @@ final class DictionaryTermGuardTests: XCTestCase {
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }
+        // An initialism heard as its letters' names.
+        for (answer, raw) in [
+            ("Deploy to AWS today.", "deploy to ay double you ess today"),
+            ("Query it with SQL.", "query it with ess cue el"),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["AWS", "SQL"]), answer, raw)
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask AWS to review it.", transcript: "ask Nkechi to review it", terms: ["AWS"]),
+                       "Ask Nkechi to review it.")
         // A term with symbols is spoken as words its letters don't show: left alone.
         for (answer, raw) in [
             ("Write this in C++ please.", "Write this in see plus plus please."),
