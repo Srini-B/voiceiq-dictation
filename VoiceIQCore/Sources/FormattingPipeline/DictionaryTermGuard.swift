@@ -34,7 +34,9 @@ public enum DictionaryTermGuard {
             func sounds(_ i: Int, _ j: Int) -> Bool {
                 let key = i * heard.count + j
                 if let known = heardSounds[key] { return known }
-                let result = soundsLike(heard[i...j].map(\.key), term)
+                let words = heard[i...j].map(\.key)
+                // A far-spelled name after a self-correction ("alexander sorry shivawn") is a stretch too.
+                let result = soundsLike(words, term) || saidAsSpelledFar(words, term)
                 heardSounds[key] = result
                 return result
             }
