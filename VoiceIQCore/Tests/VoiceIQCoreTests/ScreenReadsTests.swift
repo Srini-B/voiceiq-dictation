@@ -456,6 +456,8 @@ final class ScreenReadsTests: XCTestCase {
             ("Principle Engineer", "Ask the principal engineer to sign it."),
             ("Maine Street Bakery", "The shop is on main street now."),
             ("Bored Members Club", "Send it to the board members tonight."),
+            // A window that names nothing said pairs nothing, also with a name said near its words.
+            ("2 Paper Lanterns  Mira Castellanos  3:47", "Elam Parithi Ganasamurthy from our office will send you the signed copy."),
         ] {
             XCTAssertEqual(PromptV1.screenContext([notes, window], spoken: spoken), notesAlone, spoken)
         }

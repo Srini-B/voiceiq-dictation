@@ -172,33 +172,41 @@ public enum PromptV1 {
     /// out in 6 of 54 calls with the names block only, 1 of 54 with pairs only,
     /// and 6 and 2 of 54 on two runs of this choice; on the 25 older cases at 3
     /// rounds they scored 98.2, 94.4 and 98.7.
+    ///
+    /// Pairs come only from the lines the names block would send: the
+    /// prompt is built after the transcript arrives, so this bounds the
+    /// pairing by the screen text limit. Pairing every line of four long
+    /// windows took 100 to 150 ms more than the names block alone (2026-12-03).
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
+        var words = SpokenWords(spoken)
+        let names = screenNames(captures, words: &words, hidingNothing: [])
         if captures.count > 1 {
-            let (pairs, unsure) = screenPairs(captures.dropFirst(), spoken: spoken)
-            if !unsure, SpokenWords(spoken).unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
-                let alone = screenNames([captures[0]], spoken: spoken)
+            let (pairs, unsure) = screenPairs(names.sent.dropFirst(), spoken: spoken, words: &words)
+            if !unsure, words.unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
+                let alone = screenNames([captures[0]], words: &words, hidingNothing: []).text
                 guard !pairs.isEmpty else { return alone }
                 let sentences = pairs.map { "RAW's \"\($0.heard)\" is \($0.shown)." } + [screenAllWritten]
                 let told = screenIntroWithOthers + "\n" + sentences.joined(separator: "\n")
                 return alone.map { told + $0.dropFirst(screenIntro.count) } ?? told + "\n"
             }
         }
-        return screenNames(captures, spoken: spoken)
+        return names.text
     }
 
     /// The screen text with the windows looked at as their names and
     /// identifiers, as described above: what goes out when a name or an
     /// identifier the transcript has is unsettled, or one window was read.
     static func screenNames(_ captures: [String], spoken: String) -> String? {
-        screenNames(captures, spoken: spoken, hidingNothing: [])
+        var words = SpokenWords(spoken)
+        return screenNames(captures, words: &words, hidingNothing: []).text
     }
 
-    private static func screenNames(_ captures: [String], spoken: String, hidingNothing: Set<String>) -> String? {
+    /// The names block, and each window's lines that it sends, as read off the window.
+    private static func screenNames(_ captures: [String], words: inout SpokenWords, hidingNothing: Set<String>) -> (text: String?, sent: [[String]]) {
         var seen = Set<String>(), hidden = Set<String>()
-        var words = SpokenWords(spoken)
         // Each line with the spellings it put in `seen`: the window
         // dictated into puts its whole line there.
-        let read = captures.enumerated().map { index, capture -> (lines: [String], keys: [[String]]) in
+        let read = captures.enumerated().map { index, capture -> (lines: [String], keys: [[String]], shown: [String]) in
             // A window that is left out has sent nothing, so what it showed
             // is not yet `seen` for the windows after it.
             var seenHere = seen, own = Set<String>()
@@ -208,20 +216,20 @@ public enum PromptV1 {
                 if !hidingNothing.contains(key) { seenHere.insert(key) }
                 return true
             }
-            let page = lines(of: capture).compactMap { line -> (String, [String])? in
+            let page = lines(of: capture).compactMap { line -> (String, [String], String)? in
                 guard let clean = sanitizeLine(line, limit: 200) else { return nil }
-                guard index > 0 else { return fresh(clean) ? (clean, [clean]) : nil }
+                guard index > 0 else { return fresh(clean) ? (clean, [clean], clean) : nil }
                 let keys = words.spellings(in: clean).filter(fresh)
                 let spellings = keys.map { spelling in
                     spelling.split(separator: " ").map { word in
                         words.heard(as: word).map { "\(word) (RAW's \"\($0)\" is this)" } ?? String(word)
                     }.joined(separator: " ")
                 }
-                return spellings.isEmpty ? nil : (spellings.joined(separator: "; "), keys)
+                return spellings.isEmpty ? nil : (spellings.joined(separator: "; "), keys, clean)
             }
-            guard index == 0 || page.contains(where: { words.namesSomethingSaid($0.0) }) else { return ([], []) }
+            guard index == 0 || page.contains(where: { words.namesSomethingSaid($0.0) }) else { return ([], [], []) }
             seen = seenHere
-            return (page.map(\.0), page.map(\.1))
+            return (page.map(\.0), page.map(\.1), page.map(\.2))
         }
         let pages = read.map(\.lines)
         let needs = pages.map { $0.reduce(0) { $0 + $1.count + 1 } }
@@ -258,9 +266,13 @@ public enum PromptV1 {
             let sent = Set(kept)
             return read.lines.indices.filter { !sent.contains(read.lines[$0]) }.flatMap { read.keys[$0] }
         }
+        let sent = zip(read, kept).map { read, kept in
+            let sent = Set(kept)
+            return read.lines.indices.filter { sent.contains(read.lines[$0]) }.map { read.shown[$0] }
+        }
         let unhide = hidden.intersection(dropped)
         if !unhide.isSubset(of: hidingNothing) {
-            return screenNames(captures, spoken: spoken, hidingNothing: hidingNothing.union(unhide))
+            return screenNames(captures, words: &words, hidingNothing: hidingNothing.union(unhide))
         }
         // The windows looked at come first, under their label, and the
         // window dictated into last, as it is when no other window was
@@ -271,16 +283,16 @@ public enum PromptV1 {
         // that was said; with them first, in 1 of 192. In one block with the
         // window's own lines, it was 8 of 10 on one of the two.
         let target = kept.first ?? [], others = kept.dropFirst().flatMap { $0 }
-        guard !target.isEmpty || !others.isEmpty else { return nil }
+        guard !target.isEmpty || !others.isEmpty else { return (nil, sent) }
         let fenced = { (lines: [String]) in "\n<screen>\n" + lines.joined(separator: "\n") + "\n</screen>\n" }
         var text = others.isEmpty ? screenIntro : screenIntroWithOthers
         if !others.isEmpty { text += "\n" + screenOthersLabel + fenced(others) + (target.isEmpty ? "" : screenTargetLabel) }
         if !target.isEmpty { text += fenced(target) }
-        return text + "\n"
+        return (text + "\n", sent)
     }
 
-    /// What the transcript has where the windows looked at spell a name or
-    /// an identifier another way, with the window's spelling, in the order
+    /// What the transcript has where `lookups`, the lines the names block
+    /// sends of each window looked at, spell a name or an identifier another way, with the window's spelling, in the order
     /// the transcript has them (`SpokenWords.pairs`). A transcript word that
     /// a window shows as written gets no pair, and neither does one that
     /// could be two spellings: the spellings closest by letters must be one
@@ -289,14 +301,14 @@ public enum PromptV1 {
     /// `unsure` when a window's name sounds like words the transcript writes
     /// as ordinary words (`SpokenWords.heardUnsure`): then no pair is
     /// certain and the names block goes out.
-    static func screenPairs(_ lookups: ArraySlice<String>, spoken: String) -> (pairs: [(heard: String, shown: String)], unsure: Bool) {
-        var words = SpokenWords(spoken)
+    private static func screenPairs(_ lookups: ArraySlice<[String]>, spoken: String, words: inout SpokenWords) -> (pairs: [(heard: String, shown: String)], unsure: Bool) {
         var found: [(heard: String, shown: String)] = [], shown = Set<String>(), done = Set<String>()
-        for capture in lookups {
-            for line in lines(of: capture) {
-                guard let clean = sanitizeLine(line, limit: 200) else { continue }
+        for window in lookups {
+            for line in window {
+                // Once no pair is trusted, the names block goes out whatever the rest pairs.
+                if words.heardUnsure { return ([], true) }
                 // Each spelling is paired once, however often the windows show it.
-                for spelling in words.spellings(in: clean) where done.insert(spelling).inserted {
+                for spelling in words.spellings(in: line) where done.insert(spelling).inserted {
                     shown.formUnion(spelling.split(separator: " ").map(String.init))
                     found += words.pairs(in: spelling)
                 }

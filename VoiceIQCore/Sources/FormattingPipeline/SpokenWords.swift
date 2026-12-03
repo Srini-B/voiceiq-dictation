@@ -32,6 +32,8 @@ struct SpokenWords {
     /// Each transcript word's letters and digits, and every run of up to
     /// eight transcript words in lowercase, for `pairs`.
     private let heardLetters: [String]
+    /// The first two letters or digits of every run of transcript words.
+    private let heardStarts: Set<String>
     private let spokenRuns: Set<String>
     /// For `heard(name:)`: how each screen name tried so far sounds, and
     /// how many words it has (a window repeats its names, and `pairs` tries
@@ -39,10 +41,20 @@ struct SpokenWords {
     /// that could be a name heard by sound (every word tells and is letters
     /// only), in transcript order, each with its sound and whether every
     /// word has a capital, made when the first name is tried.
+    /// How many distinct window names `heard(name:)` sounds out for one
+    /// dictation. The windows.py cases need at most 264, four windows of
+    /// 12,000 characters of their pages 734; four windows of long rows of
+    /// capitalized words needed about 27,000, and seconds.
+    static let mostNamesTried = 2_000
     private final class Keys {
         var sound: [String: (key: String?, words: Int)] = [:]
         var nameRuns: [Character: [(run: Range<Int>, sound: String, capitalized: Bool)]]?
         var unsure = false
+        /// The transcript runs of up to eight words that `heard(near:)`
+        /// tries, by their first two letters, made when it is first called.
+        var nearRuns: [Substring: [(said: String, words: Int, run: String, readAsOne: Bool)]]?
+        /// What `heard(near:)` gave for each identifier: a path repeats its folders.
+        var near: [String: String?] = [:]
     }
     private let keys = Keys()
     /// For each word of `heard`, whether the transcript writes it with a
@@ -67,7 +79,9 @@ struct SpokenWords {
             return bare
         }
         heardAsName = asName
-        heardLetters = heard.map { Self.words(in: String($0)).joined() }
+        let letters = heard.map { Self.words(in: String($0)).joined() }
+        heardLetters = letters
+        heardStarts = Set(letters.indices.map { String(letters[$0...].joined().prefix(2)) })
         let lowered = heard.map { $0.lowercased() }
         spokenRuns = Set(lowered.indices.flatMap { start in
             (start..<min(lowered.count, start + 8)).map { lowered[start...$0].joined(separator: " ") }
@@ -191,6 +205,12 @@ struct SpokenWords {
             keys.nameRuns = Dictionary(grouping: runs) { $0.sound.first! }
         }
         if keys.sound[shown] == nil {
+            // Past this many names a dictation's windows are pages of names,
+            // and no pair is trusted: the names block goes out.
+            guard keys.sound.count < Self.mostNamesTried else {
+                keys.unsure = true
+                return nil
+            }
             let screen = Self.words(in: Self.latin(shown))
             keys.sound[shown] = (Self.sound(of: screen.joined()), screen.count)
         }
@@ -280,28 +300,45 @@ struct SpokenWords {
     /// test_settle_idempotent_replay): one in seven, at least one, from the
     /// same first two, when no other run comes as close.
     private func heard(near shown: String) -> String? {
-        let terms = Self.terms(in: shown)
-        guard !shown.contains(" "), let term = terms.first, term.isIdentifier, shown.contains(where: \.isLetter) else { return nil }
+        if let found = keys.near[shown] { return found }
+        let found = heardNear(shown)
+        keys.near[shown] = found
+        return found
+    }
+
+    private func heardNear(_ shown: String) -> String? {
+        guard !shown.contains(" "), shown.contains(where: \.isLetter), let term = Self.terms(in: shown).first, term.isIdentifier else { return nil }
         let key = term.words.joined()
-        guard key.count >= 5 else { return nil }
+        guard key.count >= 5, heardStarts.contains(String(key.prefix(2))) else { return nil }
         var best: (distance: Int, runs: Set<String>)?
-        for start in heard.indices where heardLetters[start].count < 2 || heardLetters[start].prefix(2) == key.prefix(2) {
-            var said = ""
-            for end in start..<min(heard.count, start + term.words.count + 2) {
-                said += heardLetters[end]
-                guard said.count <= key.count + 3 else { break }
-                let most = max(1, key.count / 7)
-                guard said.prefix(2) == key.prefix(2), abs(said.count - key.count) <= most else { continue }
-                let run = heard[start...end].joined(separator: " ")
-                // Plain words are seldom a misheard identifier, unless there are many ("test settle item potent replay").
-                let readAsOne = run.contains { $0.isNumber || "-_./".contains($0) } || end - start >= 2
-                guard readAsOne else { continue }
-                let distance = Self.distance(key, said)
-                guard distance > 0, distance <= most else { continue }
-                if distance < best?.distance ?? .max { best = (distance, [run]) } else if distance == best?.distance { best?.runs.insert(run) }
-            }
+        let most = max(1, key.count / 7)
+        for (said, words, run, readAsOne) in nearRuns(longest: term.words.count + 2)[key.prefix(2)] ?? []
+        where words <= term.words.count + 2 && said.count <= key.count + 3 && abs(said.count - key.count) <= most {
+            // Plain words are seldom a misheard identifier, unless there are many ("test settle item potent replay").
+            guard readAsOne else { continue }
+            let distance = Self.distance(key, said)
+            guard distance > 0, distance <= most else { continue }
+            if distance < best?.distance ?? .max { best = (distance, [run]) } else if distance == best?.distance { best?.runs.insert(run) }
         }
         return best?.runs.count == 1 ? best?.runs.first : nil
+    }
+
+    /// The transcript's runs of up to `longest` words, by their letters' first
+    /// two, each with its letters, its length in words, its text and whether
+    /// it could be read as one identifier.
+    private func nearRuns(longest: Int) -> [Substring: [(said: String, words: Int, run: String, readAsOne: Bool)]] {
+        if longest <= 8, let runs = keys.nearRuns { return runs }
+        var runs: [Substring: [(said: String, words: Int, run: String, readAsOne: Bool)]] = [:]
+        for start in heard.indices {
+            var said = ""
+            for end in start..<min(heard.count, start + max(8, longest)) {
+                said += heardLetters[end]
+                let run = heard[start...end].joined(separator: " ")
+                runs[said.prefix(2), default: []].append((said, end - start + 1, run, run.contains { $0.isNumber || "-_./".contains($0) } || end - start >= 2))
+            }
+        }
+        if longest <= 8 { keys.nearRuns = runs }
+        return runs
     }
 
     /// The names and identifiers the transcript has that nothing accounts
@@ -312,7 +349,7 @@ struct SpokenWords {
     func unsettled(paired: [String], shown: String) -> [String] {
         let pairedWords = Set(paired.flatMap { $0.split(separator: " ").map { String(Self.bare($0)) } })
         var left: [String] = [], opensSentence = true
-        let lowered = shown.lowercased()
+        let lowered = Array(shown.lowercased().utf8), shown = Array(shown.utf8)
         for token in transcript.split(whereSeparator: \.isWhitespace) {
             defer { opensSentence = token.last.map { ".!?".contains($0) } ?? false }
             let bare = String(Self.bare(token))
@@ -321,8 +358,11 @@ struct SpokenWords {
                 && !Self.calendar.contains(term.words[0])
             // Not "sign-on", "Stand-up", "PR", "IDs" or "12th": words and abbreviations every dictation has.
             let isWord = bare.allSatisfy { $0.isLetter || $0 == "-" } && !bare.dropFirst().contains(where: \.isUppercase)
-            let isAbbreviation = bare.wholeMatch(of: #/[A-Z]{2,4}s?/#) != nil
-            let isOrdinal = bare.wholeMatch(of: #/[0-9]+(st|nd|rd|th)/#) != nil
+            // Not regexes: a Regex took milliseconds a word on Linux.
+            let capitals = bare.hasSuffix("s") ? bare.dropLast() : Substring(bare)
+            let isAbbreviation = (2...4).contains(capitals.count) && capitals.allSatisfy { $0.isASCII && $0.isUppercase }
+            let digits = bare.prefix(while: { $0.isASCII && $0.isNumber })
+            let isOrdinal = !digits.isEmpty && ["st", "nd", "rd", "th"].contains(bare.dropFirst(digits.count))
             let isIdentifier = term.isIdentifier && bare.contains(where: \.isLetter) && !isWord && !isAbbreviation && !isOrdinal
             // A name a window spells with the same letters is settled, whatever its capitals ("Lagos" in #ops-lagos).
             guard isName || isIdentifier, !pairedWords.contains(bare),
@@ -337,14 +377,26 @@ struct SpokenWords {
         "april", "june", "july", "august", "september", "october", "november", "december",
     ]
 
-    /// Whether `text` has `word` as written, not inside a longer word.
-    private static func shows(_ text: String, _ word: String) -> Bool {
-        var from = text.startIndex
-        while let found = text.range(of: word, range: from..<text.endIndex) {
-            let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
-            let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
-            if !(before?.isLetter ?? false || before?.isNumber ?? false), !(after?.isLetter ?? false || after?.isNumber ?? false) { return true }
-            from = text.index(after: found.lowerBound)
+    /// Whether `text`, as UTF-8, has `word` as written, not inside a longer
+    /// word. By bytes, not `range(of:)`, which goes through NSString on Linux
+    /// and took 25 ms over four long windows (2026-12-03).
+    private static func shows(_ text: [UInt8], _ word: String) -> Bool {
+        let word = Array(word.utf8)
+        guard let first = word.first, word.count <= text.count else { return false }
+        // Whether the character that ends just before `end`, or starts at `start`, is a letter or digit.
+        func isWord(endingAt end: Int) -> Bool {
+            var start = end - 1
+            while start > 0, text[start] & 0xC0 == 0x80 { start -= 1 }
+            return isWord(startingAt: start)
+        }
+        func isWord(startingAt start: Int) -> Bool {
+            guard let scalar = String(decoding: text[start...].prefix(4), as: UTF8.self).unicodeScalars.first else { return false }
+            return scalar.properties.isAlphabetic || scalar.properties.numericType != nil
+        }
+        for start in 0...(text.count - word.count) where text[start] == first {
+            let end = start + word.count
+            guard text[start..<end].elementsEqual(word) else { continue }
+            if !(start > 0 && isWord(endingAt: start)), !(end < text.count && isWord(startingAt: end)) { return true }
         }
         return false
     }
