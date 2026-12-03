@@ -100,6 +100,7 @@ final class MacDraftPlacesTests: XCTestCase {
         let places = places()
         XCTAssertTrue(places.skips(web("app.slack.com/client/T0", in: "com.apple.Safari", kind: "chat")))
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
+        XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.readdle.SparkDesktop", isBrowser: false, page: nil, kind: "?")))
         XCTAssertFalse(places.skips(web("notslack.com/x")))
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
     }

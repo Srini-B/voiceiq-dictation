@@ -79,11 +79,14 @@ public final class MacDraftPlaces {
     /// Sites and apps whose field changes the draft, or never shows it, on
     /// the first dictation, measured on the Mac mini (2026-12-01): Slack's
     /// composer turns the draft's ' into ’, which reads as the user's edit;
-    /// its desktop app runs the same composer. A subdomain counts as its
+    /// its desktop app runs the same composer. Spark Desktop (Electron)
+    /// grew by exactly each draft but never read it back at the caret, on
+    /// both of the owner's first two dictations there (0.9.0, 2026-12-02).
+    /// A subdomain counts as its
     /// site. Google's editors, which never show a paste in the field, are
     /// `PasteCheck.drawsOwnText`, skipped by `FieldDraft.begin`.
     static let knownSites: Set<String> = ["app.slack.com"]
-    static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap"]
+    static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap", "com.readdle.SparkDesktop"]
 
     /// Whether `place` gets no draft.
     public func skips(_ place: DraftPlace?) -> Bool {
