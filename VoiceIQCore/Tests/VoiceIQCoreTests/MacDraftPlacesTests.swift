@@ -94,13 +94,18 @@ final class MacDraftPlacesTests: XCTestCase {
         XCTAssertTrue(places.skips(gmail))
     }
 
-    /// Slack is skipped before any failure, in every browser and in its
-    /// app; a site that only ends like it isn't.
+    /// Slack and Spark Desktop are skipped before any failure: Slack in
+    /// every browser and in its app, Spark in each of its channels. A site
+    /// or app that only starts or ends like them isn't.
     func testKnownSitesAreSkippedFromTheStart() {
         let places = places()
         XCTAssertTrue(places.skips(web("app.slack.com/client/T0", in: "com.apple.Safari", kind: "chat")))
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
-        XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.readdle.SparkDesktop", isBrowser: false, page: nil, kind: "?")))
+        for spark in ["com.readdle.SparkDesktop", "com.readdle.SparkDesktop.appstore", "com.readdle.SparkDesktop-setapp"] {
+            XCTAssertTrue(places.skips(DraftPlace(bundleID: spark, isBrowser: false, page: nil, kind: "?")), spark)
+        }
+        XCTAssertFalse(places.skips(DraftPlace(bundleID: "com.readdle.SparkDesktopHelper", isBrowser: false, page: nil, kind: "?")))
+        XCTAssertFalse(places.skips(DraftPlace(bundleID: "com.apple.mail", isBrowser: false, page: nil, kind: "document")))
         XCTAssertFalse(places.skips(web("notslack.com/x")))
         XCTAssertFalse(places.skips(web("mail.google.com/mail/u/0")))
     }

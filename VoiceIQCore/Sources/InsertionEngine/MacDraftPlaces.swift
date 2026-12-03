@@ -76,14 +76,16 @@ public final class MacDraftPlaces {
         save(learned)
     }
 
-    /// Sites and apps whose field changes the draft, or never shows it, on
-    /// the first dictation, measured on the Mac mini (2026-12-01): Slack's
-    /// composer turns the draft's ' into ’, which reads as the user's edit;
-    /// its desktop app runs the same composer. Spark Desktop (Electron)
-    /// grew by exactly each draft but never read it back at the caret, on
-    /// both of the owner's first two dictations there (0.9.0, 2026-12-02).
-    /// A subdomain counts as its
-    /// site. Google's editors, which never show a paste in the field, are
+    /// Sites and apps whose field changes, misreads or never shows the draft
+    /// on the first dictation, so learning them would cost two toasts.
+    /// Slack's composer turns the draft's ' into ’, which reads as the
+    /// user's edit, and its desktop app runs the same composer (measured on
+    /// the Mac mini, 2026-12-01). Spark Desktop (Electron) grew by exactly
+    /// each draft but never read it back at the caret, on both of the
+    /// owner's first two dictations there (0.9.0, 2026-12-02; not reproduced,
+    /// since Spark needs a mail account). A subdomain counts as its site, and
+    /// an app's other channels (".appstore", "-setapp") as the app. Google's
+    /// editors, which never show a paste in the field, are
     /// `PasteCheck.drawsOwnText`, skipped by `FieldDraft.begin`.
     static let knownSites: Set<String> = ["app.slack.com"]
     static let knownApps: Set<String> = ["com.tinyspeck.slackmacgap", "com.readdle.SparkDesktop"]
@@ -91,7 +93,8 @@ public final class MacDraftPlaces {
     /// Whether `place` gets no draft.
     public func skips(_ place: DraftPlace?) -> Bool {
         guard let place else { return false }
-        if place.bundleID.map(Self.knownApps.contains) == true
+        if let app = place.bundleID,
+           Self.knownApps.contains(where: { app == $0 || app.hasPrefix($0 + ".") || app.hasPrefix($0 + "-") })
             || Self.knownSites.contains(where: { place.site == $0 || place.site.hasSuffix("." + $0) }) {
             return true
         }
