@@ -77,14 +77,15 @@ public enum PasteCheck {
     /// Tiptap and a contenteditable in Chrome, 2026-12-02). AXStringForRange
     /// shares the offsets' space and fails past its end, so at most four
     /// calls decide it. `string(n)` is AXStringForRange(0, n). Only a value
-    /// with a line break can differ; a field that doesn't answer, or answers
-    /// past any end, reads as not differing.
+    /// with a line break can differ; a field that doesn't answer reads as
+    /// not differing, and so does one that answers past any end with just
+    /// its value (it clamps the range).
     static func offsetsDiffer(value: String, string: (Int) -> String?) -> Bool {
         guard value.contains("\n"), string(1) != nil else { return false }
         let length = value.utf16.count
         guard let whole = string(length) else { return true }
         if string(length + 1) == nil { return whole != value }
-        return string(length + 64) == nil
+        return string(length + 64) != value
     }
 
     /// A collapsed caret right before a line break, in a field that holds

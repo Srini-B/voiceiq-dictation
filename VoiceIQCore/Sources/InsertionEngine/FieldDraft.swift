@@ -153,6 +153,13 @@ public final class FieldDraft: TextDraft {
             marks.clear()
             return .notInserted
         }
+        // The user may have typed paragraphs since `begin` checked the
+        // offsets (#245).
+        if BrowserPageURL.isBrowser(context.targetAppBundleID), PasteCheck.offsetsAreAmbiguous(element, before) {
+            Log.insertion.info("draft: none here — the field's offsets can't place one")
+            marks.clear()
+            return .notInserted
+        }
         let fitted = InsertionCoordinator.fitted(text, context: context)
         replaced = Self.slice(before.value, before.caret, before.selectionLength)
         // Nothing to show (a lone mark fitted away), or a selection of the

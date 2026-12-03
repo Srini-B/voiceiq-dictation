@@ -60,6 +60,8 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertTrue(PasteCheck.offsetsDiffer(value: "Hi Priya,\nThanks,\nSam", string: field("Hi Priya,\nThanks,Sam")),
                       "fewer offsets: block breaks count nothing")
         XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\n\n\nB")), "more: blank lines' <br>s")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A" + String(repeating: "\n", count: 66) + "B")),
+                      "64 or more units more")
         XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB\nC", string: field("A\nBC\n")), "same length, other text")
         XCTAssertFalse(PasteCheck.offsetsDiffer(value: "Line one\nLine two", string: field("Line one\nLine two")))
         XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\nB", clamps: true)), "a field that clamps")
