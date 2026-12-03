@@ -198,29 +198,8 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
-    /// The same slip taken back with delete's slide to delete words: the slide notes the delete
-    /// before its own report of the change, as delete does (`0016-voiceiq-delete-slide-keeps-retype.patch`).
-    func testRetypeUndoSurvivesASlipSlidAway() throws {
-        let field = Field()
-        let keys = try engine(field)
-        for letter in "teh" { tap(.character(String(letter)), keys) }
-        tap(.space, keys)
-        XCTAssertEqual(field.text.lowercased(), "the ", "autocorrected first")
-        for _ in 0..<4 { tap(.delete, keys) }
-        tap(.character("x"), keys)
-        keys.textDidChange()
-        XCTAssertEqual(field.text.lowercased(), "x")
-        let slide = DeleteWordSwipe(engine: keys, touchID: 9, startX: 300)
-        XCTAssertTrue(slide.move(to: 300 - keys.layout.letterWidth * 1.5))
-        slide.finish()
-        XCTAssertEqual(field.text, "")
-        for letter in "teh" { tap(.character(String(letter)), keys) }
-        tap(.space, keys)
-        XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip slid away")
-    }
-
     /// A loop whose end is not back on its start point: the start point's departure stays
-    /// before the next point's arrival (`0017-voiceiq-loop-times.patch`).
+    /// before the next point's arrival (`0016-voiceiq-loop-times.patch`).
     func testALoopLeavesItsStartBeforeTheNextPointArrives() {
         // From (0, 0), seven eighths of a turn around (0, 0.2) in pitches, then straight right.
         var raw = [SwipeDecoder.Vec(x: 0, y: 0)]

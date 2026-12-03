@@ -40,7 +40,9 @@ struct Spec: Decodable {
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
-    let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "",
+    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: spec.transcript ?? "",
+                                            terms: spec.vocabulary ?? [])
+    let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: spec.transcript ?? "", start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")

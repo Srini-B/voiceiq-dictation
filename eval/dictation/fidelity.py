@@ -123,7 +123,8 @@ def request(case: dict, spec: dict, terms: list[str]) -> dict:
     screen = spec["screens"][case["screen_ref"]] if "screen_ref" in case else case.get("screen", [])
     before = "\n".join(spec["screens"][case["before_ref"]][2:-1]) + "\n" if "before_ref" in case \
         else case.get("before", "")
-    req = {"app": case["app"], "window": case["window"], "transcript": case["transcript"], "vocabulary": terms,
+    # A case with its own "terms" stands for a user whose Dictionary holds only those.
+    req = {"app": case["app"], "window": case["window"], "transcript": case["transcript"], "vocabulary": case.get("terms", terms),
            "screenText": ["\n".join([case["window"]] + screen)]}
     if before:
         req["before"] = before
@@ -132,12 +133,13 @@ def request(case: dict, spec: dict, terms: list[str]) -> dict:
 
 def run(case: dict, round_: int, req: dict, args) -> dict:
     _, seconds, usage = written(args.promptdump, req, args.model)
-    post = {"reply": usage["content"], "before": req.get("before", ""), "after": "", "transcript": case["transcript"]}
+    post = {"reply": usage["content"], "before": req.get("before", ""), "after": "", "transcript": case["transcript"],
+            "vocabulary": req["vocabulary"]}
     out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
                                     check=True).stdout.decode())
     return {"id": case["id"], "set": case["set"], "round": round_, "inserted": out["inserted"],
             "field": out["field"], "misses": misses(case, out["inserted"], out["field"]), "seconds": round(seconds, 3), "usd": usage["writer_usd"],
-            "asked_again": usage.get("asked_again", False), "as_heard": usage.get("as_heard", False),
+            "asked_again": usage.get("asked_again", False), "as_heard": usage.get("as_heard", False), "reply": usage["content"],
             "prompt_chars": len(subprocess.run([args.promptdump], input=json.dumps(req).encode(), capture_output=True,
                                                check=True).stdout)}
 

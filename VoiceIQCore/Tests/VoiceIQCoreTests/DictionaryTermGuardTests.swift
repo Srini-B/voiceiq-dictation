@@ -1,0 +1,40 @@
+import XCTest
+@testable import VoiceIQCore
+
+/// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
+final class DictionaryTermGuardTests: XCTestCase {
+    /// 0.10.0 pass 2 (TextEdit, empty document, Dictionary "VoiceiQ"): the writer wrote the
+    /// one Dictionary term over a name it didn't know.
+    func testATermOverAnUnlikeNameGoesBackToTheName() {
+        let raw = "Please ask Nkechi to review the budget before Friday."
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: raw, terms: ["VoiceiQ"]), raw)
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: "Please ask Kiki to review the budget before Friday.",
+                                                 terms: ["VoiceiQ"]),
+                       "Please ask Kiki to review the budget before Friday.")
+        // An unformatted transcript: the name goes back with its capital. MEASURED on
+        // gpt-6-luna (fidelity X17): the writer did this swap in 1 of 12 calls.
+        XCTAssertEqual(DictionaryTermGuard.apply("Please ask VoiceiQ to review the budget before Friday.",
+                                                 transcript: "please ask kiki to review the budget before friday",
+                                                 terms: ["VoiceiQ"]),
+                       "Please ask Kiki to review the budget before Friday.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Tell VoiceiQ's team the invoice is ready.",
+                                                 transcript: "Tell Oluwaseun's team the invoice is ready.", terms: ["VoiceiQ"]),
+                       "Tell Oluwaseun's team the invoice is ready.")
+    }
+
+    /// A term written for words it sounds like stays, also when the speech model split it.
+    func testATermForWordsThatSoundLikeItStays() {
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini"]
+        for (answer, raw) in [
+            ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
+            ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
+            ("Brindha and Arivu will cover support.", "Brenda and Arrive will cover support."),
+            ("Ping Yazhini once it's up.", "Ping Yah Zini once it's up."),
+            ("VoiceiQ is ready.", "VoiceiQ is ready."),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
+        }
+    }
+}

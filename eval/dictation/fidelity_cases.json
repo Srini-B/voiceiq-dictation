@@ -1,5 +1,5 @@
 {
- "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert.",
+ "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert. A case with \"terms\" sends only those as the Dictionary (a user with a short one).",
  "dictionary": {
   "manual": [
    "Northwind",
@@ -1225,6 +1225,19 @@
    ]
   },
   {
+   "id": "D9",
+   "set": "dictionary",
+   "app": "Notes",
+   "window": "Testing",
+   "terms": [
+    "VoiceiQ"
+   ],
+   "transcript": "I'm testing voice IQ on the Mac today.",
+   "must": [
+    "VoiceiQ"
+   ]
+  },
+  {
    "id": "H1",
    "set": "heldout",
    "app": "Amp",
@@ -1632,6 +1645,64 @@
    ],
    "must_not": [
     "Pillai"
+   ]
+  },
+  {
+   "id": "X14",
+   "set": "control",
+   "app": "TextEdit",
+   "window": "Untitled",
+   "terms": [
+    "VoiceiQ"
+   ],
+   "transcript": "Please ask Nkechi to review the budget before Friday.",
+   "must": [
+    "Nkechi"
+   ],
+   "must_not": [
+    "VoiceiQ"
+   ]
+  },
+  {
+   "id": "X15",
+   "set": "control",
+   "app": "TextEdit",
+   "window": "Untitled",
+   "terms": [
+    "VoiceiQ"
+   ],
+   "transcript": "Tell Oluwaseun the invoice is ready.",
+   "must": [
+    "Oluwaseun"
+   ],
+   "must_not": [
+    "VoiceiQ"
+   ]
+  },
+  {
+   "id": "X16",
+   "set": "control",
+   "app": "Mail",
+   "window": "Contract",
+   "transcript": "Can you loop in Thandiwe on the contract?",
+   "must": [
+    "Thandiwe"
+   ]
+  },
+  {
+   "id": "X17",
+   "set": "control",
+   "app": "TextEdit",
+   "window": "Untitled",
+   "terms": [
+    "VoiceiQ"
+   ],
+   "transcript": "please ask kiki to review the budget before friday",
+   "must": [
+    "Kiki"
+   ],
+   "must_not": [
+    "VoiceiQ"
    ]
   }
  ],

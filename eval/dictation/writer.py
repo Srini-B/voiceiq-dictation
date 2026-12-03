@@ -51,9 +51,9 @@ def prompt_for(case: dict, spec: dict, transcript: str, promptdump: str) -> str:
     return out.stdout.decode()
 
 
-def post(text: str, promptdump: str, before: str = "", transcript: str = "") -> str:
+def post(text: str, promptdump: str, before: str = "", transcript: str = "", vocabulary: list | None = None) -> str:
     """The app's post-processing of the writer's answer (the echo guard and EmailLayout), from its own Swift."""
-    request = {"output": text, "before": before, "transcript": transcript}
+    request = {"output": text, "before": before, "transcript": transcript, "vocabulary": vocabulary or []}
     out = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True)
     return out.stdout.decode()
 
@@ -194,7 +194,7 @@ def main() -> None:
             text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"]}).encode(),
                                   capture_output=True, check=True).stdout.decode()
         else:
-            text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
+            text = post(text, args.promptdump, case.get("before", ""), s["transcript"], spec["dictionary"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
         return {"id": case["id"], "round": round_, "output": text, "seconds": round((s["tail"] or 0) + seconds, 3),

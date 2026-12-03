@@ -165,8 +165,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 if again.start != .sameLine { start = again.start }
             }
             try Task.checkCancellation()
-            let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw,
-                                                       start: start)
+            // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
+            let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
+                                                    terms: DictionaryStore().sanitizedVocabulary())
+            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             let text = EmailLayout.apply(numbered, customRules: settings.customWritingRules)
