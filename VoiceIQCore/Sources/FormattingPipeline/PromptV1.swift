@@ -182,7 +182,12 @@ public enum PromptV1 {
         let names = screenNames(captures, words: &words, hidingNothing: [])
         if captures.count > 1 {
             let (pairs, unsure) = screenPairs(names.sent.dropFirst(), spoken: spoken, words: &words)
-            if !unsure, words.unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
+            // Pairs and `unsettled` read Latin letters only, so a window in
+            // another script that the names block sends goes out that way.
+            let native = names.sent.dropFirst().joined().contains { line in
+                line.split(separator: " ").contains { SpokenWords.isNative($0) }
+            }
+            if !unsure, !native, words.unsettled(paired: pairs.map(\.heard), shown: captures.joined(separator: "\n")).isEmpty {
                 let alone = screenNames([captures[0]], words: &words, hidingNothing: []).text
                 guard !pairs.isEmpty else { return alone }
                 let sentences = pairs.map { "RAW's \"\($0.heard)\" is \($0.shown)." } + [screenAllWritten]

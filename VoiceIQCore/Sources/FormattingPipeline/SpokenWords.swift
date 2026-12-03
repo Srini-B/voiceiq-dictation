@@ -141,6 +141,7 @@ struct SpokenWords {
             let whole = term.words.joined()
             if term.isIdentifier {
                 return wasSaid(whole) || term.words.filter { wasSaid($0) }.count >= 2
+                    || heard(near: term.words.joined(separator: "-")) != nil
             }
             return term.isCapitalized && (named.contains(whole) || term.words.contains { word in
                 if named.contains(word) { return true }
@@ -219,29 +220,36 @@ struct SpokenWords {
         guard !near || isName && key.count >= 6 else { return nil }
         // An edit distance is at least the difference in length.
         let most = near ? (key.count + 2) / 3 : 0
-        var best: (distance: Int, run: Range<Int>)?
-        for (run, sound, capitalized) in keys.nameRuns?[key.first!] ?? [] where run.count <= words + 1
-            && abs(sound.count - key.count) <= min(most, (best?.distance ?? .max) - 1) {
-            let distance = near ? Self.distance(key, sound) : (sound == key ? 0 : 1)
-            let fits = near
-                ? distance > 0 && distance <= most && (distance <= 1 || capitalized)
-                : distance == 0 && (capitalized ? key.count >= 4 : key.count >= 6)
-            guard fits, distance < best?.distance ?? .max else { continue }
-            best = (distance, run)
-        }
-        guard let run = best?.run else { return nil }
-        let said = heard[run].joined(separator: " ")
-        guard said != shown else { return nil }
         // A pair tells the writer to change what it heard, so a match by
         // sound pairs only with a run the transcript writes as a name: a
         // word with a capital that does not open a sentence. "confirmation"
         // is never Conformation; a name heard as ordinary words goes out in
         // the names block instead. An identifier the window writes as one
         // word with the same letters ("settlement batch" for
-        // SettlementBatch) is a match by letters, not by sound.
-        let asIdentifier = !shown.contains(" ") && shown.dropFirst().contains(where: \.isUppercase)
-            && heardLetters[run].joined() == Self.words(in: shown).joined()
-        guard asIdentifier || run.contains(where: { heardAsName[$0] }) else {
+        // SettlementBatch) is a match by letters, not by sound. Of the
+        // closest runs, one written as a name wins: "Kalivani will check it.
+        // Ping Kalivani." pairs the second.
+        let lettersShown = Self.words(in: shown).joined()
+        let isIdentifier = !shown.contains(" ") && shown.dropFirst().contains(where: \.isUppercase)
+        let trusted = { (run: Range<Int>) in
+            isIdentifier && self.heardLetters[run].joined() == lettersShown || run.contains(where: { self.heardAsName[$0] })
+        }
+        var best: (distance: Int, run: Range<Int>, trusted: Bool)?
+        for (run, sound, capitalized) in keys.nameRuns?[key.first!] ?? [] where run.count <= words + 1
+            && abs(sound.count - key.count) <= min(most, best.map { $0.trusted ? $0.distance - 1 : $0.distance } ?? .max) {
+            let distance = near ? Self.distance(key, sound) : (sound == key ? 0 : 1)
+            let fits = near
+                ? distance > 0 && distance <= most && (distance <= 1 || capitalized)
+                : distance == 0 && (capitalized ? key.count >= 4 : key.count >= 6)
+            guard fits else { continue }
+            let isTrusted = trusted(run)
+            guard distance < best?.distance ?? .max || distance == best?.distance && isTrusted && best?.trusted == false else { continue }
+            best = (distance, run, isTrusted)
+        }
+        guard let best else { return nil }
+        let said = heard[best.run].joined(separator: " ")
+        guard said != shown else { return nil }
+        guard best.trusted else {
             keys.unsure = true
             return nil
         }
@@ -264,7 +272,7 @@ struct SpokenWords {
         var covered: Set<Int> { said.union(pairs.flatMap(\.run)) }
         for run in runs where covered.isDisjoint(with: run) {
             let text = shown[run].joined(separator: " ")
-            if spokenRuns.contains(text.lowercased()) {
+            if spokenRuns.contains(text.lowercased()) && (heard.contains(Substring(text)) || !Self.hasInnerCapital(text)) {
                 said.formUnion(run)
             } else if let heard = heard(as: Substring(text)) ?? heard(name: text, near: false) {
                 pairs.append((heard, text, run))
@@ -366,7 +374,7 @@ struct SpokenWords {
             let isIdentifier = term.isIdentifier && bare.contains(where: \.isLetter) && !isWord && !isAbbreviation && !isOrdinal
             // A name a window spells with the same letters is settled, whatever its capitals ("Lagos" in #ops-lagos).
             guard isName || isIdentifier, !pairedWords.contains(bare),
-                  !Self.shows(shown, bare), !(isName && !isIdentifier && Self.shows(lowered, bare.lowercased())) else { continue }
+                  !Self.shows(shown, bare), !(isName && !isIdentifier && Self.shows(lowered, bare.lowercased(), as: shown)) else { continue }
             left.append(bare)
         }
         return left
@@ -380,7 +388,10 @@ struct SpokenWords {
     /// Whether `text`, as UTF-8, has `word` as written, not inside a longer
     /// word. By bytes, not `range(of:)`, which goes through NSString on Linux
     /// and took 25 ms over four long windows (2026-12-03).
-    private static func shows(_ text: [UInt8], _ word: String) -> Bool {
+    /// With `original`, the text before lowercasing, a match that it writes
+    /// with a capital after a lowercase letter ("VoiceiQ" for "voiceiq")
+    /// does not count.
+    private static func shows(_ text: [UInt8], _ word: String, as original: [UInt8]? = nil) -> Bool {
         let word = Array(word.utf8)
         guard let first = word.first, word.count <= text.count else { return false }
         // Whether the character that ends just before `end`, or starts at `start`, is a letter or digit.
@@ -396,6 +407,8 @@ struct SpokenWords {
         for start in 0...(text.count - word.count) where text[start] == first {
             let end = start + word.count
             guard text[start..<end].elementsEqual(word) else { continue }
+            if let original, original.count == text.count,
+               zip(original[start..<end], original[(start + 1)..<end]).contains(where: { $0 >= 97 && $0 <= 122 && $1 >= 65 && $1 <= 90 }) { continue }
             if !(start > 0 && isWord(endingAt: start)), !(end < text.count && isWord(startingAt: end)) { return true }
         }
         return false
@@ -492,7 +505,14 @@ struct SpokenWords {
 
     /// Whether `token` has a letter of a script other than Latin. Accented
     /// Latin ("Ní", "Nguyễn") is read by `terms`.
-    private static func isNative(_ token: Substring) -> Bool {
+    /// Whether `text` has a capital after a lowercase letter, as "VoiceiQ",
+    /// "McKinsey" and "macOS" do: such a word is a spelling the transcript
+    /// has only when it has the same capitals.
+    static func hasInnerCapital(_ text: String) -> Bool {
+        zip(text, text.dropFirst()).contains { $0.isLowercase && $1.isUppercase }
+    }
+
+    static func isNative(_ token: Substring) -> Bool {
         token.unicodeScalars.contains { scalar in
             scalar.value >= 0x0370 && !(0x1E00...0x1EFF).contains(scalar.value)
                 && !(0x2000...0x2BFF).contains(scalar.value) && scalar.properties.isAlphabetic

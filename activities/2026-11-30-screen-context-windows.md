@@ -422,6 +422,96 @@ Review findings on the pushed branch, each with a test:
   ticks a looked-at window of itself (22 reads in 60 s on a clock model).
   It was reverted; a test pins 2 reads.
 
+## Two fixes to form J, 3 December
+
+- **An ordinary word got a correction sentence** ("confirmation" paired
+  with a window's "Conformation"). A pair by sound now needs a transcript
+  run with a word written as a name, a capital that does not open a
+  sentence; any other match by sound leaves the dictation unsettled, so
+  the names block goes out (64e83e38).
+- **Building the prompt was slow.** It runs after the transcript arrives,
+  and form J paired every line of every looked-at window: up to 10 s at
+  b072e80d, 100 to 150 ms more than the names block alone at f77d9f90.
+  Of the three ways out (an early stop proven per transcript word,
+  pairing only the lines the prompt keeps, or the names block alone
+  measured again on #226's rules), I chose the second: its cost is
+  bounded by the 6,000-character limit by construction, it needs no
+  per-word proof, and the prompt form stays the measured one. Pairs now
+  come from the lines the names block would send; one `SpokenWords`
+  serves the names block, the pairs and the unsettled check, and
+  `unsettled` searches by bytes instead of NSString `range(of:)`
+  (b75040b2, on top of a2265f9a).
+
+Optimized promptdump in a Linux orb, process start included, median of
+15 interleaved runs, 4 captures of 12,000 characters (this machine is
+about twice as slow as the M2 Mac mini; the bar is the names block alone
+plus 30 ms, and under 300 ms for the third row):
+
+| Input | Names block only (095db22d) | f77d9f90 | b75040b2 |
+| --- | --- | --- | --- |
+| Real eval page text | 235 ms | 318 ms | 174 ms |
+| Identifiers and paths | 50 ms | 146 ms | 51 ms |
+| Long runs of capitalized words | 145 ms | 291 ms | 286 ms |
+| Largest eval case (`long_sheet_sku`) | 29 ms | 74 ms | 54 ms |
+
+Over the 123 `windows.py` prompts (62 cases, 61 with `--glance`) the
+median prompt costs 2.6 ms more than the names block alone (b072e80d:
+116 ms), the worst 42 ms (`held2_long_candidates`). The prompts differ
+from b072e80d only in `narrated_chat_incident` (the first fix) and
+`glance_held2_app_tax_ack`, where f77d9f90 paired "Parithi
+Ganasamurthy" with a glanced music player's "Paper Lanterns Mira"; a
+window the names block leaves out now pairs nothing. One-window prompts
+are byte for byte main's (300 of 300, 154 over 6,000 characters), and
+so are the 77 `fidelity_cases.json` prompts.
+
+Model runs on d8188167 (main merged in), GPT-6 Luna:
+
+| Run | Result | Bar |
+| --- | --- | --- |
+| Narrated, 6 rounds, twice | 100.0 and 100.0; 0 of 54 leave a sentence out, both | at most 1 of 54, mean 90 |
+| 25 older cases, 3 rounds | 99.5; 0 of 75 | 97.0, at most 2 of 75 |
+| Held out, 3 rounds | 92.6; 1 of 84 | 89.0 |
+| Older cases with `--glance` | 2 of 72 leave a sentence out | at most 2 of 72 |
+| `echo.py`, 3 rounds | 5 of 117 echoes from the writer, 0 inserted | 0 inserted |
+
+Blind scoring by Gemini 4 Neon through agy (one task, 213 texts from the
+narrated, older and held-out runs, shuffled, keys opaque): mean 95.8
+(narrated 96.2, older 97.6, held out 93.9), lowest 68.
+
+Neon's review of d8188167 scored 76 with one High and four Medium
+findings, all reproduced and fixed with tests:
+
+- **High: a looked-at window in another script was left out.** Pairs and
+  `unsettled` read Latin letters only, so a Tamil or Chinese window the
+  names block kept settled nothing and was dropped. Such a window now
+  sends the names block.
+- **A name that also opens a sentence lost its pair.** `heard(name:)`
+  kept the first run at the best distance, the one opening a sentence, and
+  marked the dictation unsure. A run written as a name now wins over an
+  equally near one that is not.
+- **An identifier read near what was said was dropped** ("RF0417" for
+  RF-60417). Since pairs come from the lines the names block sends, a
+  window whose only said item is such an identifier sent nothing; it now
+  counts as saying something (`heard(near:)`), so one candidate pairs and
+  two go out in the names block. The old test of two candidates passed
+  without reaching the pairing.
+- **A word with capitals inside** ("VoiceiQ", "McKinsey") that the
+  transcript writes as "Voiceiq" counted as said and settled, so it went
+  out nowhere. It now counts only with the same capitals.
+- **`windows.py` reach and screen characters left out the pair
+  sentences.**
+
+None of these changes any of the 123 `windows.py` prompts, so the model
+runs and scores above stand. Timing: long capitalized runs 294 ms (bar
+300), the median eval prompt +2.7 ms over the names block alone.
+
+Neon's Low findings stay open: codes of four or five letters and digits
+("ENG-42") are not indexed for pairing; a lone dash in the transcript can
+start a run; "Dr." and "Mr." open a sentence, so a name after them goes
+out in the names block instead of a pair; a tab of the window dictated
+into can be merged with another through shared chrome; and three small
+ValidationGate and `screenPairs` edge cases.
+
 ## Known gaps
 
 - A said name that sounds like another name on a looked-at window can be

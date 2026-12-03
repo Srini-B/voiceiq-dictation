@@ -370,6 +370,9 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertEqual(screenLines(["target", "张伟\n李明"], spoken: "请让张伟明天发送发票。"), ["target", "张伟", "李明"])
         XCTAssertEqual(screenLines(["target", "கலைவாணி சுந்தரேசன்"], spoken: "கலைவானி நாளை அனுப்புவார்"), ["target", "கலைவாணி சுந்தரேசன்"])
         XCTAssertEqual(screenLines(["target", "李明"], spoken: "请让张伟明天发送发票。"), ["target"])
+        // The prompt sends it too: pairs read Latin letters only.
+        XCTAssertTrue(PromptV1.screenContext(["target", "张伟\n李明"], spoken: "请让张伟明天发送发票。")?.contains("张伟") == true)
+        XCTAssertTrue(PromptV1.screenContext(["target", "கலைவாணி சுந்தரேசன்"], spoken: "கலைவானி நாளை அனுப்புவார்")?.contains("கலைவாணி") == true)
     }
 
     func testOneWindowAloneIsCutFromTheTopWhateverWasSaid() {
@@ -442,6 +445,18 @@ final class ScreenReadsTests: XCTestCase {
         XCTAssertTrue(PromptV1.screenContext([notes, crm], spoken: spoken)?.contains(PromptV1.screenOthersLabel) == true)
     }
 
+    func testANameThatAlsoOpensASentenceIsPaired() {
+        let crm = "Kalaivani Sundaresan  Account owner"
+        let prompt = PromptV1.screenContext([notes, crm], spoken: "Kalivani will check it. Please ping Kalivani before noon.") ?? ""
+        XCTAssertTrue(prompt.contains("RAW's \"Kalivani\" is Kalaivani."), prompt)
+    }
+
+    func testAWordWithCapitalsInsideIsSentAsTheWindowWritesIt() {
+        let prompt = PromptV1.screenContext([notes, "VoiceiQ release notes\nMcKinsey deck"],
+                                            spoken: "Send the Voiceiq notes to the Mckinsey team.") ?? ""
+        XCTAssertTrue(prompt.contains("VoiceiQ") && prompt.contains("McKinsey"), prompt)
+    }
+
     func testAWindowThatRepeatsALineIsPairedAsOnce() {
         let row = "Quarterly Review Meeting Notes For The Regional Sales Team And The Customer Success Group In The Northern District Area"
         let spoken = "Send the quarterly notes to the regional team. Ask Kalivani to check them."
@@ -470,9 +485,13 @@ final class ScreenReadsTests: XCTestCase {
     }
 
     func testAWordThatCouldBeTwoSpellingsOrIsShownAsWrittenGetsNoPair() {
-        let tickets = "RF-60417 open\nRF-70417 closed"
-        XCTAssertEqual(PromptV1.screenContext([notes, tickets], spoken: "Close RF0417 today."),
-                       PromptV1.screenNames([notes, tickets], spoken: "Close RF0417 today."))
+        // An identifier read near what was said is sent: paired when it is the only one, else in the names block.
+        XCTAssertEqual(PromptV1.screenContext([notes, "RF-60417 open"], spoken: "Close RF0417 today."),
+                       PromptV1.screenIntroWithOthers + "\nRAW's \"RF0417\" is RF-60417.\n" + PromptV1.screenAllWritten
+                       + notesAlone.dropFirst(PromptV1.screenIntro.count))
+        let prompt = PromptV1.screenContext([notes, "RF-60417 open\nRF-70417 closed"], spoken: "Close RF0417 today.") ?? ""
+        XCTAssertTrue(prompt.contains(PromptV1.screenOthersLabel) && prompt.contains("RF-60417") && prompt.contains("RF-70417"), prompt)
+        XCTAssertFalse(prompt.contains("RAW's \"RF0417\" is"))
 
         let board = "ZEP-4410 in review\nbranch ZEP4410"
         XCTAssertEqual(PromptV1.screenContext([notes, board], spoken: "Merge ZEP4410 today."), notesAlone)

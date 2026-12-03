@@ -17,7 +17,8 @@ share of `must` spellings written exactly, halved when a sentence of the
 reference text is missing (`left_out`). "reached" is the share of `must`
 spellings that were in the prompt's screen text at all, which needs no model
 call: --reach prints it alone. The report lists every miss; --packet prints
-the cases for the judge (Claude Fable 5.2), who scores the written text.
+the cases for the judge (Gemini 4 Neon through agy, the whole packet as one
+task), who scores the written text.
 
 Usage:
   windows.py LABEL [--rounds 3] [--model gpt-6-luna] [--promptdump PATH] [--as-main MAIN_PROMPTDUMP]
@@ -130,8 +131,10 @@ def prompt_for(case: dict, args) -> str:
 
 
 def screen_block(prompt: str) -> str:
-    """The screen text in the prompt, without its fences."""
-    return "\n".join(re.findall(r"<screen>\n(.*?)\n</screen>", prompt, re.S))
+    """The screen text in the prompt, without its fences, and the sentences
+    that pair what RAW has with a looked-at window's spelling."""
+    pairs = re.findall(r"^RAW's \".*\" is .*\.$", prompt, re.M)
+    return "\n".join(pairs + re.findall(r"<screen>\n(.*?)\n</screen>", prompt, re.S))
 
 
 def spellings(case: dict) -> list[list[str]]:
