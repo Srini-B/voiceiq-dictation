@@ -11,5 +11,6 @@ swiftc -parse-as-library -emit-module -emit-library -static -module-name VoiceIQ
   -emit-module-path "$OUT/VoiceIQBridge.swiftmodule" -o "$OUT/libVoiceIQBridge.a" \
   "$BRIDGE/DictationPlace.swift" "$BRIDGE/SurroundingText.swift" "$BRIDGE/FieldLayout.swift"
 swiftc -I "$OUT" -L "$OUT" -lVoiceIQBridge -module-name PromptDump -o "$ROOT/eval/promptdump/promptdump" \
-  "$ROOT"/VoiceIQCore/Sources/FormattingPipeline/*.swift "$ROOT/eval/promptdump/main.swift"
+  "$ROOT"/VoiceIQCore/Sources/FormattingPipeline/*.swift "$ROOT/VoiceIQCore/Sources/ScreenContext/ScreenReads.swift" \
+  "$ROOT/eval/promptdump/main.swift"
 echo "built $ROOT/eval/promptdump/promptdump"

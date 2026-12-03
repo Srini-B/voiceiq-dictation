@@ -28,15 +28,33 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
     /// Combines two copies. The same result on every device, whatever the
     /// order: the newer version of each entry wins, a deletion wins over any
     /// version it postdates, and two entries for the same word (added
-    /// separately on two devices) become the older one, starred if either was.
+    /// separately on two devices) become the older one, starred if either was
+    /// and heard every way either was.
     public static func merge(_ a: DictionarySnapshot, _ b: DictionarySnapshot, now: Date = Date()) -> DictionarySnapshot {
         var tombstones = a.tombstones.merging(b.tombstones) { max($0, $1) }
         tombstones = tombstones.filter { now.timeIntervalSince($0.value) < tombstoneLifetime }
 
         var byID: [UUID: DictionaryEntry] = [:]
         for entry in a.entries + b.entries {
-            if let existing = byID[entry.id], !isNewer(entry, than: existing) { continue }
-            byID[entry.id] = entry
+            guard let existing = byID[entry.id] else {
+                byID[entry.id] = entry
+                continue
+            }
+            guard entry.updatedAt == existing.updatedAt else {
+                if entry.updatedAt > existing.updatedAt { byID[entry.id] = entry }
+                continue
+            }
+            // Same change time, different copies: one is an older build's
+            // rewrite, which keeps only the first heard form of each kind, or
+            // a copy from before this device folded in another device's
+            // forms (below). Every form either copy has is kept; removing one
+            // is an edit, with a later time.
+            let newer = isNewer(entry, than: existing)
+            var kept = newer ? entry : existing
+            let other = newer ? existing : entry
+            kept.take(typed: other.misspellings, learned: other.learnedFrom)
+            if other.starred { kept.starred = true }
+            byID[entry.id] = kept
         }
         var alive = byID.values.filter { entry in
             guard let deleted = tombstones[entry.id.uuidString] else { return true }
@@ -57,7 +75,7 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
             }
             var survivor = result[index]
             if entry.starred, !survivor.starred { survivor.starred = true }
-            if survivor.misspelling == nil, let misspelling = entry.misspelling { survivor.misspelling = misspelling }
+            survivor.take(typed: entry.misspellings, learned: entry.learnedFrom)
             if survivor != result[index] {
                 survivor.updatedAt = max(survivor.updatedAt, entry.updatedAt)
                 result[index] = survivor
@@ -70,8 +88,10 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
     private static func isNewer(_ entry: DictionaryEntry, than other: DictionaryEntry) -> Bool {
         if entry.updatedAt != other.updatedAt { return entry.updatedAt > other.updatedAt }
         // Same timestamp, different content: pick deterministically.
-        return (try? JSONEncoder().encode(entry)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-            > (try? JSONEncoder().encode(other)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(entry)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            > (try? encoder.encode(other)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }
 

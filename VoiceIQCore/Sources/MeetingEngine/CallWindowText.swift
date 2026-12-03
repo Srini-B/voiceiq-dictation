@@ -134,7 +134,7 @@ enum CallWindowText {
     /// The window's front tab is a call page, by its title or address.
     private static func isMeeting(_ window: AXUIElement) -> Bool {
         let strings = [kAXTitleAttribute as String, kAXDocumentAttribute as String].compactMap { value(window, $0) as? String }
-        return CallApps.meetingPages.contains { page in strings.contains { $0.localizedCaseInsensitiveContains(page) } }
+        return CallApps.meetingPages.contains { page in strings.contains { CallApps.shows($0, page: page) } }
     }
 
     private static func isChat(_ window: AXUIElement) -> Bool {

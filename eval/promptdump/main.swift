@@ -16,6 +16,11 @@ import VoiceIQBridge
 // "field", the field's text afterwards. With "asHeard": true the reply is
 // the tidied transcript, which the app inserts fitted but without the
 // writer's post-processing.
+// With "pages", "switches" and "keyUp" (eval/dictation/windows.py), the
+// screen text is what the app would have read during that dictation: the
+// app's own ScreenReads decides which window is read and kept, on a clock
+// that puts each window in front when "switches" says. "captures": true
+// prints those texts as a JSON array instead of the prompt.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
@@ -36,9 +41,63 @@ struct Spec: Decodable {
     var output: String?
     var reply: String?
     var kind: String?
+    var pages: [String: Page]?
+    var switches: [Switch]?
+    var keyUp: Double?
+    var readSeconds: Double?
+    var captures: Bool?
     var again: String?
     var tidy: String?
     var asHeard: Bool?
+
+    /// One view of a window: its number and title, as the window server
+    /// reports them, and the lines on it.
+    struct Page: Decodable {
+        var window: UInt32
+        var title: String
+        var lines: [String]
+    }
+    struct Switch: Decodable {
+        var at: Double
+        var page: String
+    }
+}
+
+/// The screen text of a dictation that had `switches` in front until
+/// `keyUp`. Each read takes a screenshot `shot` seconds after it is asked
+/// for, which is dropped when another window is in front by then, as the
+/// collector drops it, and its text arrives `readSeconds` after it was asked
+/// for. The collector looks every `tick` seconds. After key-up nothing new
+/// is read; a page still being read is kept when it arrives before the
+/// wait the app allows from key-up ends.
+func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Double,
+                readSeconds: Double) -> [String] {
+    let tick = 0.25, shot = 0.15
+    let ordered = switches.sorted { $0.at < $1.at }
+    func page(at time: Double) -> Spec.Page? {
+        ordered.last(where: { $0.at <= time }).flatMap { pages[$0.page] }
+    }
+    func front(at time: Double) -> FrontWindow? {
+        page(at: time).map { FrontWindow(id: $0.window, title: $0.title) }
+    }
+    var reads = ScreenReads()
+    var running: (window: FrontWindow, asked: Double)?
+    func finish(upTo time: Double) {
+        guard let read = running, read.asked + readSeconds <= time else { return }
+        let seen = page(at: read.asked + shot)
+        let text = reads.isReading(seen.map { FrontWindow(id: $0.window, title: $0.title) }) ? seen!.lines.joined(separator: "\n") : ""
+        reads.finished(read.window, text: text, at: read.asked + readSeconds)
+        running = nil
+    }
+    var time = 0.0
+    while time < keyUp {
+        finish(upTo: time)
+        if let window = reads.tick(front: front(at: time), at: time) { running = (window, time) }
+        time += tick
+    }
+    finish(upTo: keyUp)
+    if reads.waitsForRead(at: keyUp) { finish(upTo: keyUp + ScreenReads.lastReadWait) }
+    return reads.texts
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
@@ -86,6 +145,15 @@ if let reply = spec.reply {
     print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self), terminator: "")
     exit(0)
 }
+var screen = spec.screenText ?? []
+if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
+    screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
+                        readSeconds: spec.readSeconds ?? 0.8)
+}
+if spec.captures == true {
+    print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")
+    exit(0)
+}
 let surrounding = (spec.before != nil || spec.after != nil)
     ? SurroundingText(before: spec.before ?? "", after: spec.after ?? "") : nil
 let place = DictationPlace(appName: spec.app, windowTitle: spec.window, pageURL: spec.page)
@@ -94,7 +162,7 @@ let prompt = PromptV1.dictationPrompt(
     spellings: (spec.spellings ?? []).compactMap { $0.count == 2 ? (wrong: $0[0], right: $0[1]) : nil },
     customRules: spec.customRules,
     spelling: spec.spelling,
-    screenText: spec.screenText ?? [],
+    screenText: screen,
     surroundingText: surrounding,
     place: place,
     transcript: spec.transcript ?? ""

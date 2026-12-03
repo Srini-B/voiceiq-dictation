@@ -71,8 +71,10 @@ public final class EditLearner {
     nonisolated static let settleSeconds: TimeInterval = 4
 
     /// An auto-learned word edited again, or extended by editing the word next
-    /// to it, within this long of being learned (or last revised) is revised
-    /// in place rather than joined by a new entry.
+    /// to it, within this long of being learned is revised in place rather
+    /// than joined by a new entry. Counted from when it was learned, not last
+    /// changed: an older word that just learned one more heard form, or that
+    /// the user just edited, is not undone with a fix.
     nonisolated static let reEditSeconds: TimeInterval = 120
 
     private let dictionary: DictionaryStore
@@ -95,12 +97,13 @@ public final class EditLearner {
         guard !defaults.bool(forKey: pruneFlag) else { return }
         defaults.set(true, forKey: pruneFlag)
         let entries = dictionary.entries()
+        // A typed heard-as is the user's own; any learned form that still
+        // teaches something keeps the word.
         let kept = entries.filter { entry in
-            entry.source != .auto || !LearnedCorrection(
-                original: entry.learnedFrom ?? "",
-                replacement: entry.term,
-                words: 0..<0
-            ).teachesNothing
+            entry.source != .auto || !entry.misspellings.isEmpty
+                || (entry.learnedFrom.isEmpty ? [""] : entry.learnedFrom).contains { original in
+                    !LearnedCorrection(original: original, replacement: entry.term, words: 0..<0).teachesNothing
+                }
         }
         guard kept.count != entries.count else { return }
         dictionary.save(kept)
@@ -294,7 +297,8 @@ public final class EditLearner {
     }
 
     private nonisolated static func isFresh(_ entry: DictionaryEntry) -> Bool {
-        entry.source == .auto && !entry.starred && Date().timeIntervalSince(entry.updatedAt) <= reEditSeconds
+        entry.source == .auto && !entry.starred && entry.misspellings.isEmpty
+            && Date().timeIntervalSince(entry.createdAt) <= reEditSeconds
     }
 
     /// `stillTaught`: how many corrections in this field still teach each
@@ -354,10 +358,23 @@ public final class EditLearner {
                 known.removeAll { staleIDs.contains($0.id) }
                 learned.removeAll { staleIDs.contains($0.id) }
                 let replacement = correction.replacement.lowercased()
-                if known.contains(where: { $0.term.lowercased() == replacement })
-                    || correction.teachesNothing {
+                if correction.teachesNothing {
                     dictionary.remove(id: kept.id)
                     Log.learning.info("Dropped a just-learned word the user edited again")
+                } else if known.contains(where: { $0.term.lowercased() == replacement }) {
+                    // Edited into a word the dictionary has: that word is
+                    // heard as this wording too.
+                    dictionary.remove(id: kept.id)
+                    for heard in heardAs.map({ [$0] }) ?? kept.learnedFrom where !LearnedCorrection(
+                        original: heard, replacement: correction.replacement, words: 0..<0
+                    ).isKnown(in: known) {
+                        dictionary.add(term: correction.replacement, learnedFrom: heard, source: .auto)
+                    }
+                    if let entry = dictionary.entries().first(where: { $0.term.lowercased() == replacement }) {
+                        known.removeAll { $0.id == entry.id }
+                        known.append(entry)
+                    }
+                    Log.learning.info("Folded a just-learned word into one the dictionary has")
                 } else {
                     dictionary.update(id: kept.id, term: correction.replacement, learnedFrom: heardAs)
                     if let entry = dictionary.entries().first(where: { $0.id == kept.id }) {
@@ -379,16 +396,19 @@ public final class EditLearner {
             // Learned as a word only, never as a wrong→right rule: a rule
             // built from one edit ("stack" → "pstack") would rewrite every
             // later "stack". The word rides in the vocabulary; `learnedFrom`
-            // records the transcript wording it replaced.
+            // records the transcript wording it replaced, as one more heard
+            // form when the dictionary has the word already.
             guard dictionary.add(
                 term: correction.replacement,
                 learnedFrom: correction.original,
                 source: .auto
             ) else { continue }
-            if let entry = dictionary.entries().last(where: {
-                $0.source == .auto && $0.term.caseInsensitiveCompare(correction.replacement) == .orderedSame
+            if let entry = dictionary.entries().first(where: {
+                $0.term.caseInsensitiveCompare(correction.replacement) == .orderedSame
             }) {
+                learned.removeAll { $0.id == entry.id }
                 learned.append(entry)
+                known.removeAll { $0.id == entry.id }
                 known.append(entry)
             }
         }

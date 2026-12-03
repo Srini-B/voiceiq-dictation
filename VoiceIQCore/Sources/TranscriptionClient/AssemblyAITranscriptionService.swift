@@ -136,6 +136,14 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         guard heardInCloud || settings.cleanupSource != .none else { return try tidied(notice: nil) }
         guard KeychainStore.loadAPIKey() != nil else { return try tidied(notice: nil) }
         let model = settings.assemblyAIConfig.writingModel
+        if settings.screenContextEnabled, let screen = context.screen {
+            let asked = ContinuousClock.now
+            await screen.settle()
+            let waited = ContinuousClock.now - asked
+            if waited > .milliseconds(5) {
+                Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
+            }
+        }
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -214,7 +222,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         return PromptV1.dictationPrompt(
             vocabulary: dictionary.sanitizedVocabulary(), spellings: dictionary.spellings(),
             customRules: settings.customWritingRules, spelling: SpellingVariant.system.promptLine,
-            screenText: settings.screenContextEnabled ? context.screenText : [],
+            screenText: settings.screenContextEnabled ? context.screen?.texts ?? [] : [],
             surroundingText: field ? context.focusedField?.surroundingText : nil,
             place: place,
             transcript: transcript

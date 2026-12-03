@@ -57,10 +57,28 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    misspelling and its correction).
 3. **Screen context**, while "Screen context" is on in Settings → Dictation — off
    by default since 2026-10-13. VoiceiQ captures the frontmost window (only
-   that window, never the rest of the display) when dictation starts and when
-   the frontmost app changes during that dictation, reads its text on the Mac
-   with Apple's Vision framework, and sends that text (up to 6,000 characters)
-   in the same writing request. Nothing is captured while a password field
+   that window, never the rest of the display) when dictation starts, and
+   again each time another app, window, browser tab or chat channel has been
+   in front for half a second during that dictation. Titles that differ
+   only in a few digits or symbols (an unread count, a progress spinner)
+   count as one page. A window you stay on
+   while speaking is captured again every few seconds, in case you scrolled
+   it. It reads the text on the Mac with Apple's Vision framework, keeps the
+   window you dictate into and the seven you looked at last, and sends up to
+   6,000 characters in the same writing request: the text of the window you
+   dictate into, and from the windows you looked at only names and
+   identifiers (words that start with a capital or read as a number, a
+   path or code), not their sentences. When every name and identifier you
+   said is either written as a window shows it or matches one a window
+   shows, only those matches are sent, one short sentence each (what the
+   speech model heard, and how the window spells it); otherwise the
+   names and identifiers of each window you looked at are sent. In a
+   script other than Latin, such as Tamil, Chinese or Cyrillic, every
+   word counts as one. A window you looked at that shows no name or
+   identifier you said is not sent at all. When several windows are sent
+   and one is too long for its share, its lines that hold something you
+   said go first.
+   Nothing is captured while a password field
    has secure input on or while a password manager (1Password, Passwords,
    Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Keychain Access) or VoiceiQ itself is in front. No image leaves the Mac; the captures stay in memory
    only until they are read and are never stored on disk. macOS asks for
