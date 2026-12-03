@@ -40,9 +40,10 @@ def pcm(case_id: str) -> bytes:
 
 async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str, min_turn_silence: int | None = None) -> dict:
     params = {"sample_rate": 16000, "speech_model": MODEL}
-    if min_turn_silence and min_turn_silence > 0:
+    # As the app: the turn settings go with English only.
+    if language == "en" and min_turn_silence and min_turn_silence > 0:
         params["min_turn_silence"] = min_turn_silence
-    if mode != "none":
+    if language == "en" and mode != "none":
         params["mode"] = mode
     if keyterms:
         params["keyterms_prompt"] = json.dumps(keyterms[:100])
