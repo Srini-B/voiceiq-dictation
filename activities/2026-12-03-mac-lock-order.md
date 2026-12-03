@@ -20,6 +20,20 @@ deadlock by giving up its slot.
 - Breaking one of the two waits is enough to rule out the cycle, so the app
   lock itself is unchanged.
 
+## Neon review, round 1 (85, 1 Medium, 3 Low)
+- Medium: the guard ran only when joining. An owner could take the app lock
+  while queued, and `holds` read the owner file without the file lock, so it
+  could miss a lock mid-acquire.
+- Fix: the guard also runs on every poll (`_turn`), which removes the ticket
+  and exits 4. `wait` stops on any exit other than "keep waiting". `holds`
+  now runs under the app lock's file lock. `acquire` creates the lock folder
+  and writes its owner in one locked step (`_take`).
+- Lows: an error from `app-lock.sh holds` now aborts with exit 5 instead of
+  failing open. Ticket lookups handle owners that contain spaces. AGENTS.md
+  and app-lock.sh say to use the same thread ID for both scripts, and not to
+  hold the app lock while a child waits for a slot. The CI concurrency group
+  now includes the event name (`ci-<event>-<PR or sha>`).
+
 ## Verification
 These cases ran on Linux with temporary lock and queue folders:
 - A lock holder's `wait` exits 4 and adds no ticket.
@@ -28,3 +42,8 @@ These cases ran on Linux with temporary lock and queue folders:
 - Another owner still waits in the queue as before.
 - A lock holder whose running ticket is more than 3 hours old is refused, with
   exit 4. A review found this case.
+- Round 2 (Linux, temporary folders, `.amp/in/orb-backup/test-lock-order.sh`
+  in the release owner's orb): all of the above pass. An owner that takes
+  the lock while queued is refused on its next poll, and its ticket is
+  removed. `holds` returns 1 or 0 as expected. A broken app-lock.sh gives
+  exit 5. A spaced owner's ticket is cleared by `done`.

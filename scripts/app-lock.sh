@@ -10,7 +10,8 @@
 #   scripts/app-lock.sh release OWNER   removes the lock if OWNER holds it
 #   scripts/app-lock.sh holds OWNER     exits 0 if OWNER holds the lock
 #
-# OWNER is the thread ID or another name a person can trace. Tests that don't
+# OWNER is the thread ID, the same string passed to scripts/mac-queue.sh: the
+# queue refuses to wait while that owner holds this lock. Tests that don't
 # need the real install should use their own copy, such as
 # ~/Applications/VoiceiQ-<owner>.app, and skip the lock.
 set -euo pipefail
@@ -41,7 +42,7 @@ case $action in
 acquire)
   [[ -d $(dirname "$lock") ]] || { echo "app lock: $(dirname "$lock") does not exist" >&2; exit 1; }
   misses=0
-  while ! mkdir "$lock" 2>/dev/null; do
+  while ! run_locked _take "$owner" 2>/dev/null; do
     # Renewing your own lock runs under the file lock, so a stale-lock
     # reclaim can't delete it between the check and the touch.
     if [[ $(held_by) == "$owner" ]] && run_locked _renew "$owner"; then exit 0; fi
@@ -62,14 +63,20 @@ acquire)
     echo "app lock: held by $(held_by) for $(age)s; waiting" >&2
     sleep 30
   done
-  printf '%s\n%s\n' "$owner" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock/owner"
-  touch "$lock"
   ;;
 release)
   run_locked _release "$owner"
   ;;
-holds)
+holds)  # exit 0 if held by OWNER, 1 if not
+  run_locked _holds "$owner"
+  ;;
+_holds)  # under the file lock, so it never sees a lock mid-acquire
   [[ -d $lock && $(held_by) == "$owner" ]]
+  ;;
+_take)  # under the file lock: creates the lock and names its owner in one step
+  mkdir "$lock" || exit 1
+  printf '%s\n%s\n' "$owner" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock/owner"
+  touch "$lock"
   ;;
 _reclaim)  # under the file lock
   if [[ -d $lock ]] && (( $(age) >= stale )); then
