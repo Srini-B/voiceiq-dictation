@@ -269,10 +269,10 @@ When a password field is focused, dictation refuses to start, and a transcript
 in flight is held in History only — never inserted, never placed on the
 clipboard. A password field is told by the focused field itself (its
 Accessibility role or subrole, or that of one of its nearest parents, is
-`AXSecureTextField`), not by macOS's system-wide secure-input flag alone: any
+`AXSecureTextField`), not by macOS's system-wide secure-input flag: any
 app can leave that flag on (Terminal's Secure Keyboard Entry, a password
 manager, a stuck login window), so it doesn't block dictation in a field that
-can be read and isn't a password field. Any field of the system's password
+isn't a password field. Any field of the system's password
 sheet or of a password manager (in front or as a floating panel) always
 counts as a password field. A field that can't be read isn't one: in Chrome
 the page's fields often can't be read, so a password field there may not be

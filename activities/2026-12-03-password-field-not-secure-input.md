@@ -61,3 +61,11 @@ While another app holds secure input, event taps see no keyDown events. fn and o
 ## Leftover
 
 The test run's Keychain item `io.blue.voiceiq.test:/Users/Shared/pwtest-data` (device-only, test service) could not be deleted with `security delete-generic-password` on the Mac mini.
+
+## Verified again at 202db3a (Mac mini, signed build, secure input held by a background process)
+
+- 454 tests, 0 failures; release build notarized.
+- TextEdit inserted via Accessibility; Safari's text field by ⌘V with the clipboard restored; Safari's password field refused, nothing typed or copied.
+- Chrome 156, freshly relaunched: the text field inserted on the first press by ⌘V. The password field took the text (the trade-off above).
+- With `AXEnhancedUserInterface` on, Chrome's password field was refused; switched off, its page tree closed at once and the field took dictation again.
+- Neon: 95/100 at 202db3a, no High or Medium.
