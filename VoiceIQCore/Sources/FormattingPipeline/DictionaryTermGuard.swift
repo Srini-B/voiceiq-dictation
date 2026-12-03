@@ -10,7 +10,8 @@ import Foundation
 /// for: the transcript's words between the answer's words on either side of it. When those
 /// heard words sound like the term (`soundsLike`, looser than `SoundAlikeSpelling`, so a
 /// misheard "Pray Act" may still become "Prayag"), the term stays; otherwise they go back in.
-/// A term whose place can't be found in the transcript stays as written.
+/// A term whose place can't be found in the transcript, or could be more than one place holding
+/// different words, stays as written.
 public enum DictionaryTermGuard {
     /// Heard words a term may stand in for: a term the speech model split into this many words.
     private static let maxHeardWords = 4
@@ -27,8 +28,12 @@ public enum DictionaryTermGuard {
                 let written = tokens(output)
                 guard let at = firstIndex(of: termWords, in: written.map(\.key), from: searchedFrom) else { break }
                 let end = at + termWords.count
-                guard let span = heardSpan(before: at > 0 ? written[at - 1].key : nil,
-                                           after: end < written.count ? written[end].key : nil, in: heard),
+                // Every place in the transcript that fits the term's neighbours: the term stays when any
+                // of them sounds like it, or when they hold different words (the place is ambiguous).
+                let spans = heardSpans(before: at > 0 ? written[at - 1].key : nil,
+                                       after: end < written.count ? written[end].key : nil, in: heard)
+                let heardWords = Set(spans.map { $0.map(\.key) })
+                guard let span = spans.first, heardWords.count == 1,
                       !soundsLike(span.map(\.key).joined(), term) else {
                     searchedFrom = end
                     continue
@@ -90,20 +95,16 @@ public enum DictionaryTermGuard {
         return out
     }
 
-    /// The transcript's words between the answer's neighbours of a term: the shortest run of
-    /// one to `maxHeardWords` words after `before` and up to `after` (the transcript's start
-    /// and end stand in for a missing neighbour). Nil when the neighbours aren't found.
-    private static func heardSpan(before: String?, after: String?, in heard: [Token]) -> ArraySlice<Token>? {
+    /// The runs of the transcript's words that could stand where the answer has a term: one to
+    /// `maxHeardWords` words after `before` and up to `after` (the transcript's start and end
+    /// stand in for a missing neighbour), the shortest run from each place `before` is heard.
+    private static func heardSpans(before: String?, after: String?, in heard: [Token]) -> [ArraySlice<Token>] {
         let keys = heard.map(\.key)
         let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
-        var best: Range<Int>?
-        for from in starts {
+        return starts.compactMap { from in
             let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
-            for to in ends where to - from >= 1 && to - from <= maxHeardWords {
-                if best == nil || to - from < best!.count { best = from..<to }
-            }
+            return ends.first { $0 - from >= 1 && $0 - from <= maxHeardWords }.map { heard[from..<$0] }
         }
-        return best.map { heard[$0] }
     }
 
     private static func contains(_ words: [String], _ phrase: [String]) -> Bool {

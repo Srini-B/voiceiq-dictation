@@ -33,6 +33,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Brindha and Arivu will cover support.", "Brenda and Arrive will cover support."),
             ("Ping Yazhini once it's up.", "Ping Yah Zini once it's up."),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
+            // The term's neighbours fit two places that hold different words: one of them is it.
+            ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }
