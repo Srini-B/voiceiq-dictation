@@ -8,7 +8,8 @@ import VoiceIQBridge
 ///   guard 1: frontmost app changed since dictation started, or focus moved to
 ///            another text field of it → NEVER paste blind (text goes to the
 ///            clipboard; the HUD offers it — F17)
-///   guard 2: secure input active → refuse entirely, no clipboard leak (F18)
+///   guard 2: a password field is focused → refuse entirely, no clipboard
+///            leak (F18)
 ///
 ///   tier 1: AX kAXSelectedTextAttribute with read-back verification
 ///   tier 2: pasteboard + synthesized ⌘V with guarded restore, or typed key
@@ -74,9 +75,9 @@ public struct InsertionCoordinator: TextInserting {
         func copy(_ text: String) {
             if announcesMiss { paster.copyOnly(text) }
         }
-        // Guard 2: secure input — the transcript stays in History only.
-        if SecureInput.isActive {
-            Log.insertion.warning("secure input active at insert time — refusing (text in History only)")
+        // Guard 2: a password field — the transcript stays in History only.
+        if PasswordField.isFocused {
+            Log.insertion.warning("password field focused at insert time — refusing (text in History only)")
             return (.blockedSecureField, false)
         }
 
@@ -106,11 +107,16 @@ public struct InsertionCoordinator: TextInserting {
         case .focusElsewhere:
             // PROVEN focus theft — a blind ⌘V would paste into the thief.
             // Same treatment as the frontmost-changed guard: chip, never blind.
+            // Unless the thief may be a password field: nothing is copied then.
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.frontmostChanged, false)
         case .notATextField:
             copy(text)
             return (.fellBackToClipboard, false)
+        case .passwordField:
+            Log.insertion.warning("password field focused at insert time — refusing (text in History only)")
+            return (.blockedSecureField, false)
         case .notPossible:
             break
         }
@@ -118,6 +124,15 @@ public struct InsertionCoordinator: TextInserting {
         guard stillWanted() else {
             Log.insertion.info("no longer wanted after the Accessibility attempt — not pasted")
             return (.fellBackToClipboard, false)
+        }
+        // A draft's paste that started meanwhile is waited out first, so
+        // the checks below are the last before this paste posts.
+        await paster.finishPendingRestore()
+        // Guard 2 re-check, before guard 1 copies anything: Tab to a
+        // password field, or a switch to a password manager, during the attempt.
+        if PasswordField.isFocused {
+            Log.insertion.warning("password field focused after the AX attempt — refusing (text in History only)")
+            return (.blockedSecureField, false)
         }
 
         // Guard 1 re-check: the AX attempt takes up to ~350ms — a ⌘Tab in that
@@ -141,6 +156,7 @@ public struct InsertionCoordinator: TextInserting {
             case .stopped(let rest):
                 // The user switched apps part way: the rest must not land
                 // there, and the part already typed must not be pasted twice.
+                if PasswordField.isFocused { return (.blockedSecureField, false) }
                 copy(rest)
                 return (.frontmostChanged, false)
             case .unsupported:
