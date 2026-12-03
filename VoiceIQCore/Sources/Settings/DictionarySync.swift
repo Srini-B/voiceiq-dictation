@@ -53,6 +53,7 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
             var kept = newer ? entry : existing
             let other = newer ? existing : entry
             kept.take(typed: other.misspellings, learned: other.learnedFrom)
+            if other.starred { kept.starred = true }
             byID[entry.id] = kept
         }
         var alive = byID.values.filter { entry in

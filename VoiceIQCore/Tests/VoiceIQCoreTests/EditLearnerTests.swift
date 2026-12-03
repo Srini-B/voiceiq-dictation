@@ -29,6 +29,16 @@ final class EditLearnerTests: XCTestCase {
         XCTAssertEqual(store.entries().first?.learnedFrom, ["wizpor flowqast"])
     }
 
+    /// A just-learned word fixed to the wording it was learned from is not
+    /// left heard as itself.
+    func testAJustLearnedWordFixedBackIsNotHeardAsItself() {
+        let learner = EditLearner(dictionary: store)
+        learner.learn([.learn(fix("qrinzo", "Qrinzox", 1..<2))], stillTaught: ["qrinzox": 1])
+        learner.learn([.learn(fix("Qrinzox", "Qrinzo", 1..<2))], stillTaught: ["qrinzo": 1])
+        XCTAssertEqual(store.entries().map(\.term), ["Qrinzo"])
+        XCTAssertEqual(store.entries().first?.learnedFrom, [])
+    }
+
     func testAWordAnotherFixStillTeachesIsKept() {
         let learner = EditLearner(dictionary: store)
         let srini = fix("Qrinnyx", "Qrinzo", 1..<2)

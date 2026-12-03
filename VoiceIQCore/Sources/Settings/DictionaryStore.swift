@@ -273,6 +273,8 @@ public struct DictionaryStore: Sendable {
         if let learnedFrom {
             current[index].learnedFrom = []
             current[index].take(typed: [], learned: [Self.clean(learnedFrom)])
+        } else {
+            current[index].learnedFrom.removeAll { $0.lowercased() == trimmed.lowercased() }
         }
         save(current)
     }

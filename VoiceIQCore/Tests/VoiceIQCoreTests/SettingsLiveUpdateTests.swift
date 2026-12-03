@@ -250,13 +250,14 @@ final class DictionaryImportTests: XCTestCase {
         var mac = DictionaryEntry(term: "Kubernetes", misspellings: ["k8s"])
         mac.createdAt = Date(timeIntervalSince1970: 100)
         mac.updatedAt = Date(timeIntervalSince1970: 300)
-        var phone = DictionaryEntry(term: "kubernetes", misspellings: ["cube or net ease"])
+        var phone = DictionaryEntry(term: "kubernetes", misspellings: ["cube or net ease"], starred: true)
         phone.createdAt = Date(timeIntervalSince1970: 200)
         phone.updatedAt = Date(timeIntervalSince1970: 200)
         let onPhone = DictionarySnapshot.merge(DictionarySnapshot(entries: [phone]), DictionarySnapshot(entries: [mac]))
         XCTAssertEqual(onPhone.entries.first?.misspellings, ["k8s", "cube or net ease"])
         let onMac = DictionarySnapshot.merge(DictionarySnapshot(entries: [mac]), onPhone)
         XCTAssertEqual(onMac.entries.map(\.misspellings), [["k8s", "cube or net ease"]])
+        XCTAssertEqual(onMac.entries.map(\.starred), [true])
         XCTAssertEqual(onMac, DictionarySnapshot.merge(onPhone, DictionarySnapshot(entries: [mac])))
     }
 
