@@ -199,7 +199,7 @@ final class SpellingCaseTests: XCTestCase {
     }
 
     /// A loop whose end is not back on its start point: the start point's departure stays
-    /// before the next point's arrival (`0016-voiceiq-loop-times.patch`).
+    /// before the next point's arrival (`0017-voiceiq-loop-times.patch`).
     func testALoopLeavesItsStartBeforeTheNextPointArrives() {
         // From (0, 0), seven eighths of a turn around (0, 0.2) in pitches, then straight right.
         var raw = [SwipeDecoder.Vec(x: 0, y: 0)]

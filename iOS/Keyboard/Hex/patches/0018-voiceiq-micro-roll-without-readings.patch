@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
-index b1122350..2b9498da 100644
+index 1c74923f..e1312636 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
 @@ -247,9 +247,10 @@ final class SwipeTyping {

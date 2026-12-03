@@ -955,13 +955,13 @@ VoiceiQ adds no row.
 - More fixes to Hex's synced code, from the 0.10.0 review. Return
   hands a backspace-retyped word to Learn how I type only after its
   correction, so a retype that autocorrect then fixed never teaches a fix
-  (`0015-voiceiq-return-learns-after-correction.patch`). A swipe loop extends its
+  (`0016-voiceiq-return-learns-after-correction.patch`). A swipe loop extends its
   start point's stay only when the loop ends back on that point, and a
   zero-time step no longer counts as a pace for hold detection
-  (`0016-voiceiq-loop-times.patch`). A thumb roll over two adjacent keys
+  (`0017-voiceiq-loop-times.patch`). A thumb roll over two adjacent keys
   that the decoder reads as no word types the key it went down on, as a roll
   read as a rare word does, instead of nothing
-  (`0017-voiceiq-micro-roll-without-readings.patch`).
+  (`0018-voiceiq-micro-roll-without-readings.patch`).
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch
   to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A

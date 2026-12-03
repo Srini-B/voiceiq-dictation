@@ -1,11 +1,11 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-index 13c7952d..d81d5669 100644
+index a636b7f5..b6f2ddec 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-@@ -166,11 +166,13 @@ nonisolated extension SwipeDecoder {
+@@ -182,11 +182,13 @@ nonisolated extension SwipeDecoder {
              if bestJ > i {
                  let strength = min(1.0, max(0.35, (bestTurn - 3.0) / 2.2))
-                 loops.append(RepeatSite(point: bestAnchor, strength: strength))
+                 loops.append(RepeatSite(point: bestAnchor, strength: strength, isLoop: true))
 -                if hasTimes {
 -                    cleanDep[cleanDep.count - 1] = max(cleanDep[cleanDep.count - 1], departures[bestJ])
 -                }
@@ -19,7 +19,7 @@ index 13c7952d..d81d5669 100644
                      i += 1
                      continue
                  }
-@@ -197,7 +199,7 @@ nonisolated extension SwipeDecoder {
+@@ -214,7 +216,7 @@ nonisolated extension SwipeDecoder {
          for i in 1..<raw.count {
              let ds = distance(raw[i - 1], raw[i])
              let dt = arrivals[i] - departures[i - 1]
