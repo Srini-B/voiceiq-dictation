@@ -85,10 +85,14 @@ final class DictationCoordinatorTests: XCTestCase {
             .success(TranscriptionResult(rawTranscript: "raw", cleanedTranscript: "clean", modelID: "test"))
         /// Simulates a slow round-trip so tests can act mid-flight.
         var delayNanos: UInt64 = 0
+        /// Runs inside the call: a test moves its clock here, or holds the
+        /// call open until it has acted mid-flight.
+        var during: (@MainActor @Sendable () async -> Void)?
         /// Audio sent to the cloud transcriber.
         let audioCalls = CallCount()
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             audioCalls.add()
+            await during?()
             if delayNanos > 0 {
                 try? await Task.sleep(nanoseconds: delayNanos)
             }
@@ -97,6 +101,17 @@ final class DictationCoordinatorTests: XCTestCase {
             case .failure(let e): throw e
             }
         }
+    }
+
+    /// Holds a fake call open until the test releases it.
+    @MainActor final class HeldCall {
+        private(set) var started = false
+        private var release: CheckedContinuation<Void, Never>?
+        func hold() async {
+            started = true
+            await withCheckedContinuation { release = $0 }
+        }
+        func finish() { release?.resume(); release = nil }
     }
 
     final class FakeInserter: TextInserting {
@@ -181,7 +196,9 @@ final class DictationCoordinatorTests: XCTestCase {
     private func settle() async {
         // Drain the finalize Task chain — poll for a terminal state rather than a
         // fixed yield count (which flaked under cold-start scheduling variance).
-        for _ in 0..<200 {
+        // Up to about 10 s: it returns as soon as the state is terminal, so the
+        // bound only matters on a loaded machine.
+        for _ in 0..<5000 {
             if lastCoordinator?.state.isTerminal ?? true { return }
             await Task.yield()
             try? await Task.sleep(nanoseconds: 2_000_000)
@@ -350,20 +367,23 @@ final class DictationCoordinatorTests: XCTestCase {
     /// History shows each step of a dictation; the one model call that hears
     /// and writes it is the transcription step.
     func testInsertedDictationKeepsItsStepTimes() async throws {
+        // The model call takes 0.3 s on the coordinator's clock, whatever the
+        // machine's load, and nothing else moves it.
         var transcription = FakeTranscription()
-        transcription.delayNanos = 300_000_000
+        transcription.during = { [weak self] in self?.fakeNow += 0.3 }
         let c = makeCoordinator(transcription: transcription)
         var last: SessionMeta?
         c.onSessionUpdate = { meta, _ in last = meta }
         c.handle(.begin)
         await pump()
         c.handle(.finalize)
-        for _ in 0..<200 where !c.state.isTerminal { try await Task.sleep(nanoseconds: 10_000_000) }
+        await settle()
         XCTAssertEqual(c.state, .done(.inserted))
 
         let steps = try XCTUnwrap(last?.steps)
         XCTAssertNil(steps.writing, "one call: there is no separate writing step")
-        XCTAssertEqual(steps.transcription, 0.3, accuracy: 0.08, "the 0.3 s model call")
+        XCTAssertEqual(steps.transcription, 0.3, accuracy: 0.000_1, "the 0.3 s model call")
+        XCTAssertEqual(steps.finishRecording, 0, accuracy: 0.000_1, "no time passed before the call")
         XCTAssertNotNil(steps.insert)
         let pipeline = try XCTUnwrap(last?.pipelineSeconds)
         let sum = steps.finishRecording + steps.transcription + (steps.writing ?? 0) + (steps.insert ?? 0)
@@ -553,21 +573,29 @@ final class DictationCoordinatorTests: XCTestCase {
     // no-op — it used to stop capture again and clobber meta to failed/no_audio.
 
     func testSecondFinalizeWhileInFlightIsIgnored() async {
+        // The call stays in flight until the test releases it, so the second
+        // finalize always lands mid-call, however slow the machine is.
+        let call = HeldCall()
         var t = FakeTranscription()
-        t.delayNanos = 60_000_000
+        t.during = { await call.hold() }
         let c = makeCoordinator(transcription: t)
         var statuses: [SessionMeta.Status] = []
         c.onSessionUpdate = { meta, _ in statuses.append(meta.status) }
 
         c.handle(.begin)
         c.handle(.finalize)
-        await pump()
+        for _ in 0..<5000 where !call.started {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTAssertTrue(call.started, "the transcription call started")
         XCTAssertEqual(c.state, .transcribing)
         c.handle(.finalize) // pill Stop double-click / second voiceiq://stop
         XCTAssertEqual(c.state, .transcribing)
         await pump()
         XCTAssertEqual(capture.stopCount, 1, "second finalize must not stop capture again")
 
+        call.finish()
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
         XCTAssertFalse(statuses.contains(.failed), "no false Failed row from the double stop")

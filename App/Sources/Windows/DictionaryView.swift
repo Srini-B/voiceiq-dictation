@@ -15,9 +15,30 @@ struct DictionaryView: View {
     @State private var newTerm = ""
     @State private var newMisspelling = ""
     @State private var search = ""
+    /// The entry open in the inline editor, with its edits so far.
+    @State private var editing: Draft?
     @FocusState private var focusedField: AddField?
     @FocusState private var searchFocused: Bool
-    private enum AddField { case term, heardAs }
+    private enum AddField: Hashable { case term, heardAs, editTerm, editHeardAs(UUID) }
+
+    private struct Draft {
+        let id: UUID
+        var term: String
+        var heardAs: [HeardForm]
+        var starred: Bool
+
+        init(_ entry: DictionaryEntry) {
+            id = entry.id
+            term = entry.term
+            heardAs = entry.heardAs.map { HeardForm(text: $0) }
+            starred = entry.starred
+        }
+    }
+
+    private struct HeardForm: Identifiable {
+        let id = UUID()
+        var text: String
+    }
     /// Transient feedback under the add row / in the footer ("Already in your
     /// dictionary", "Imported 12 words") — silence on a failed action reads as
     /// a broken button.
@@ -75,11 +96,11 @@ struct DictionaryView: View {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 20))
                     .foregroundStyle(VQ.Colors.accent)
-                    .opacity(newTerm.isEmpty ? 0.4 : 1)
+                    .opacity(newTermIsEmpty ? 0.4 : 1)
             }
             .buttonStyle(.plain)
             .help("Add to your dictionary")
-            .disabled(newTerm.isEmpty)
+            .disabled(newTermIsEmpty)
         }
         .padding(.horizontal, VoiceIQUI.Spacing.m)
         .padding(.vertical, VoiceIQUI.Spacing.s)
@@ -88,6 +109,8 @@ struct DictionaryView: View {
         .padding(.horizontal, VQ.Spacing.page)
         .padding(.vertical, VoiceIQUI.Spacing.s)
     }
+
+    private var newTermIsEmpty: Bool { newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func labeledField(_ label: String, example: String, text: Binding<String>, field: AddField) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -109,7 +132,7 @@ struct DictionaryView: View {
         }
         let matching = search.isEmpty ? base : base.filter {
             $0.term.localizedCaseInsensitiveContains(search)
-                || ($0.misspelling?.localizedCaseInsensitiveContains(search) ?? false)
+                || $0.heardAs.contains { $0.localizedCaseInsensitiveContains(search) }
         }
         return matching
     }
@@ -134,7 +157,7 @@ struct DictionaryView: View {
                 SectionCaption(text: "\(title) · \(items.count)")
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(items) { entry in
-                        entryRow(entry)
+                        if editing?.id == entry.id { editor } else { entryRow(entry) }
                         Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
                     }
                 }
@@ -169,6 +192,10 @@ struct DictionaryView: View {
         // The height first, so right-click works on the whole row.
         .frame(minHeight: 40)
         .rowActions {
+            Button("Edit…") {
+                editing = Draft(entry)
+                focus(.editTerm)
+            }
             Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
                 store.toggleStar(id: entry.id)
                 reload()
@@ -182,9 +209,87 @@ struct DictionaryView: View {
     }
 
     private func subtitle(_ entry: DictionaryEntry) -> String? {
-        if let misspelling = entry.misspelling, !misspelling.isEmpty { return "heard as “\(misspelling)”" }
-        if let learnedFrom = entry.learnedFrom, !learnedFrom.isEmpty { return "heard as “\(learnedFrom)”" }
-        return nil
+        entry.heardAs.isEmpty ? nil : "heard as " + entry.heardAs.map { "“\($0)”" }.joined(separator: ", ")
+    }
+
+    /// The entry being edited, in its row's place: the word, each way it is
+    /// heard (a field each, removable, with one more on request), and its
+    /// priority. Return saves, Escape cancels.
+    @ViewBuilder
+    private var editor: some View {
+        if let draft = editing {
+            let canSave = !draft.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
+                editorField("Write it as", example: "e.g. Kubernetes", text: binding(\.term, else: ""), field: .editTerm)
+                ForEach(draft.heardAs) { form in
+                    HStack(alignment: .bottom, spacing: VoiceIQUI.Spacing.xs) {
+                        editorField(form.id == draft.heardAs.first?.id ? "Heard as" : "Also heard as",
+                                    example: "e.g. cooper netties", text: heardAsBinding(form.id), field: .editHeardAs(form.id))
+                        Button {
+                            editing?.heardAs.removeAll { $0.id == form.id }
+                        } label: {
+                            Image(systemName: "minus.circle").foregroundStyle(VQ.Colors.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove this heard-as")
+                        .accessibilityLabel("Remove heard as \(form.text)")
+                    }
+                }
+                HStack(spacing: VoiceIQUI.Spacing.s) {
+                    Button {
+                        let form = HeardForm(text: "")
+                        editing?.heardAs.append(form)
+                        focus(.editHeardAs(form.id))
+                    } label: {
+                        Label("Add a heard-as", systemImage: "plus.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(VQ.Colors.accent)
+                    Toggle("Prioritize", isOn: binding(\.starred, else: false))
+                        .toggleStyle(.checkbox)
+                    Spacer()
+                    Button("Cancel") { editing = nil }
+                    Button("Save", action: saveEdit)
+                        .buttonStyle(.borderedProminent)
+                        .tint(VoiceIQUI.Colors.primaryFill)
+                        .disabled(!canSave)
+                }
+                .font(VoiceIQUI.TypeScale.body(grad: grad))
+            }
+            .padding(.vertical, VoiceIQUI.Spacing.s)
+            .onExitCommand { editing = nil }
+        }
+    }
+
+    private func editorField(_ label: String, example: String, text: Binding<String>, field: AddField) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+            TextField(example, text: text)
+                .textFieldStyle(.roundedBorder)
+                .font(VoiceIQUI.TypeScale.body(grad: grad))
+                .focused($focusedField, equals: field)
+                .onSubmit(saveEdit)
+        }
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<Draft, Value>, else fallback: Value) -> Binding<Value> {
+        Binding(get: { editing?[keyPath: keyPath] ?? fallback }, set: { editing?[keyPath: keyPath] = $0 })
+    }
+
+    /// After the field it names is on screen.
+    private func focus(_ field: AddField) {
+        Task { @MainActor in focusedField = field }
+    }
+
+    private func heardAsBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { editing?.heardAs.first { $0.id == id }?.text ?? "" },
+            set: { value in
+                if let index = editing?.heardAs.firstIndex(where: { $0.id == id }) { editing?.heardAs[index].text = value }
+            }
+        )
     }
 
     private var emptyState: some View {
@@ -229,18 +334,40 @@ struct DictionaryView: View {
     // MARK: - Actions
 
     private func add() {
-        guard store.add(term: newTerm, misspelling: newMisspelling.isEmpty ? nil : newMisspelling) else {
-            let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-            showFeedback(trimmed.count > 60 ? "Keep terms under 60 characters" : "Already in your dictionary")
+        let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        let heard = newMisspelling.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let existing = entries.first { $0.term.lowercased() == trimmed.lowercased() }
+        guard store.add(term: trimmed, misspelling: heard.isEmpty ? nil : heard) else {
+            showFeedback(trimmed.count > 60 ? "Keep terms under 60 characters"
+                : heard.isEmpty ? "Already in your dictionary"
+                : "\(existing?.term ?? trimmed) is already heard as “\(heard)”")
             return
         }
+        if let existing { showFeedback("\(existing.term) is now also heard as “\(heard)”") }
         newTerm = ""
         newMisspelling = ""
         reload()
     }
 
+    private func saveEdit() {
+        guard let draft = editing else { return }
+        let term = draft.term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        guard store.edit(id: draft.id, term: term, heardAs: draft.heardAs.map(\.text), starred: draft.starred) else {
+            let heard = draft.heardAs.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            showFeedback(term.count > 60 ? "Keep terms under 60 characters"
+                : heard ? "\(term) is already heard that way" : "\(term) is already in your dictionary")
+            return
+        }
+        editing = nil
+        reload()
+    }
+
     private func reload() {
         entries = store.entries()
+        // The entry being edited was deleted, here or on another device.
+        if let id = editing?.id, !entries.contains(where: { $0.id == id }) { editing = nil }
     }
 
     private func showFeedback(_ message: String) {
