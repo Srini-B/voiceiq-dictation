@@ -11,6 +11,9 @@ LICENSE                                    iOS/Keyboard/Hex/LICENSE
 ios/HEXShared/FullKeyboard                 iOS/Keyboard/Hex/FullKeyboard
 ios/HEXKeyboard/TypingModel/en.hextm       iOS/Keyboard/Hex/TypingModel/en.hextm
 ios/HEXKeyboard/TypingModel/en.spellings   iOS/Keyboard/Hex/TypingModel/en.spellings
+# Left out on purpose: en.valid (Hex's extra English word list, 8,000 words, 80 KB)
+# and en.hxkg (per-key swipe spreads). Without them the code keeps UITextChecker
+# and the stock swipe spreads.
 ios/HEXKeyboard/KeyboardInputView.swift    iOS/Keyboard/Hex/KeyboardInputView.swift
 exclude ios/HEXShared/FullKeyboard/Emoji/emoji-index-de.txt
 exclude ios/HEXShared/FullKeyboard/Emoji/emoji-index-es.txt
