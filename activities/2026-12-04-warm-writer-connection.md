@@ -35,4 +35,6 @@ The other stages were the same in A and B: finalize 71/72 ms, transcript 600/589
 
 - A dictation held longer than 45 s reconnects at key-up. If that is shorter than the handshake, the writer still pays part of it.
 - With two dictations in flight, either writer may take the warm session. Both send normally.
-- A 429 on the writer's first attempt still inserts the transcript tidied, with no retry. That is existing behaviour.
+- If a dictation ends before the writer runs (cancel, silence, a failed stream), its warm session stays idle until the next dictation reuses it or replaces it. That is at most one session, because the client lives as long as the app.
+- If the writer takes the warm session in the moment before the warm-up GET has started its task, the GET fails with -999 on the invalidated session and is ignored. The writer is unaffected.
+- A 429 without a short `Retry-After` on the writer's first attempt still inserts the transcript tidied, with no retry. That is existing behaviour.
