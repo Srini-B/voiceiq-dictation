@@ -37,12 +37,17 @@ public enum DictionaryTermGuard {
                 // also fits; "Brenda" in "Alexander sorry Brenda", whose correction and fillers the writer
                 // rightly dropped), or when the shortest runs from different places hold different words
                 // (the place is ambiguous).
-                let runs = heardSpans(before: at > 0 ? written[at - 1].key : nil,
-                                      after: end < written.count ? written[end].key : nil, in: heard)
+                let before = at > 0 ? written[at - 1].key : nil, after = end < written.count ? written[end].key : nil
+                let runs = heardSpans(before: before, after: after, in: heard)
+                // A place too long to be the term's alone still keeps it when it holds words that sound
+                // like it ("uh you know voice IQ"), so another place doesn't look like the only one.
+                let long = heardSpans(before: before, after: after, in: heard, maxWords: .max)
                 let shortest = runs.compactMap(\.first)
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
-                      !runs.joined().contains(where: { run in
-                          run.indices.contains { i in (i..<run.endIndex).contains { j in soundsLike(run[i...j].map(\.key), term) } }
+                      !long.joined().contains(where: { run in
+                          run.indices.contains { i in
+                              (i..<min(run.endIndex, i + maxHeardWords)).contains { j in soundsLike(run[i...j].map(\.key), term) }
+                          }
                       }) else {
                     searchedFrom = end
                     continue
@@ -142,14 +147,15 @@ public enum DictionaryTermGuard {
     /// by where they start (each place `before` is heard), shortest first: one to
     /// `maxHeardWords` words up to an `after` (the transcript's start and end stand in for a
     /// missing neighbour).
-    private static func heardSpans(before: String?, after: String?, in heard: [Token]) -> [[ArraySlice<Token>]] {
+    private static func heardSpans(before: String?, after: String?, in heard: [Token],
+                                   maxWords: Int = maxHeardWords) -> [[ArraySlice<Token>]] {
         let keys = heard.map(\.key)
         let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
         return starts.map { from in
             let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
             return ends.filter { $0 - from >= 1 }.compactMap { to in
                 let run = withoutCommands(heard[from..<to])
-                return run.isEmpty || run.count > maxHeardWords ? nil : run
+                return run.isEmpty || run.count > maxWords ? nil : run
             }
         }.filter { !$0.isEmpty }
     }

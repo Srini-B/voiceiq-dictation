@@ -26,6 +26,10 @@ final class DictionaryTermGuardTests: XCTestCase {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to send it to Ravi.",
                                                  transcript: "ask Nkechi to send it to Ravi", terms: ["VoiceiQ"]),
                        "Ask Nkechi to send it to Ravi.")
+        // The earlier place its neighbours fit is too long and sounds nothing like it: not a second place.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review it, then ask VoiceiQ again.",
+                                                 transcript: "ask kiki to review it, then ask kiki again", terms: ["VoiceiQ"]),
+                       "Ask Kiki to review it, then ask Kiki again.")
         // A closing single quote stays where it is.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
                        "Ask ‘Kiki’ to review.")
@@ -47,6 +51,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             // The writer dropped a self-correction or fillers in the term's place: the words kept sound like it.
             ("Ask Brindha to review.", "ask Alexander sorry Brenda to review"),
             ("Please ask Brindha to review.", "please ask uh you know Brenda to review"),
+            // The other place the term's neighbours fit is too long, but holds words that sound like it.
+            ("Ask VoiceiQ to review it and ask Kiki to approve it.", "ask uh you know voice IQ to review it and ask kiki to approve it"),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }

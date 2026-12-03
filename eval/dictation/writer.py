@@ -86,7 +86,10 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
     text, seconds, usage = ask(request)
     if request.get("before") and again(usage):
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
-        text2, seconds2, usage2 = ask(fieldless)
+        try:
+            text2, seconds2, usage2 = ask(fieldless)
+        except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
+            text2, seconds2, usage2 = "", 0.0, {"content": "", "writer_usd": 0.0}
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
         if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
@@ -179,7 +182,10 @@ def main() -> None:
                               check=True).stdout.decode() == "1":
                 fieldless = prompt_for({k: v for k, v in case.items() if k != "before"}, spec, s["transcript"],
                                        args.promptdump)
-                text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                try:
+                    text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
+                except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
+                    text2, seconds2, usage2 = "", 0.0, {"content": "", "writer_usd": 0.0}
                 seconds += seconds2
                 cost = usage["writer_usd"] + usage2["writer_usd"]
                 again2 = dict(again, again=usage2["content"])
