@@ -11,6 +11,6 @@ enum AppLauncher {
     static func open(bundleID: String) -> Bool {
         guard let workspaceClass = NSClassFromString("LSApplicationWorkspace"),
               let workspace = VQPrivateRuntime.object("defaultWorkspace", of: workspaceClass as AnyObject) else { return false }
-        return VQPrivateRuntime.bool("openApplicationWithBundleID:", of: workspace, argument: bundleID as NSString)?.boolValue ?? false
+        return VQPrivateRuntime.boolean("openApplicationWithBundleID:", of: workspace, argument: bundleID as NSString)?.boolValue ?? false
     }
 }

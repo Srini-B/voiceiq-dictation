@@ -96,12 +96,12 @@ final class PrivateRuntimeTests: XCTestCase {
             ("wrongArgument:", wrongArgument, "B@:i"), ("boom:", boom, "B@:@"),
         ]).init()
 
-        XCTAssertEqual(VQPrivateRuntime.bool("open:", of: target, argument: "io.example.notes" as NSString)?.boolValue, true)
-        XCTAssertEqual(VQPrivateRuntime.bool("open:", of: target, argument: "io.example.mail" as NSString)?.boolValue, false)
-        XCTAssertNil(VQPrivateRuntime.bool("wrongReturn:", of: target, argument: "x" as NSString))
-        XCTAssertNil(VQPrivateRuntime.bool("wrongArgument:", of: target, argument: "x" as NSString))
-        XCTAssertNil(VQPrivateRuntime.bool("boom:", of: target, argument: "x" as NSString))
-        XCTAssertNil(VQPrivateRuntime.bool("missing:", of: target, argument: "x" as NSString))
+        XCTAssertEqual(VQPrivateRuntime.boolean("open:", of: target, argument: "io.example.notes" as NSString)?.boolValue, true)
+        XCTAssertEqual(VQPrivateRuntime.boolean("open:", of: target, argument: "io.example.mail" as NSString)?.boolValue, false)
+        XCTAssertNil(VQPrivateRuntime.boolean("wrongReturn:", of: target, argument: "x" as NSString))
+        XCTAssertNil(VQPrivateRuntime.boolean("wrongArgument:", of: target, argument: "x" as NSString))
+        XCTAssertNil(VQPrivateRuntime.boolean("boom:", of: target, argument: "x" as NSString))
+        XCTAssertNil(VQPrivateRuntime.boolean("missing:", of: target, argument: "x" as NSString))
     }
 
     func testPerformCallsOnlyAVoidMethod() {

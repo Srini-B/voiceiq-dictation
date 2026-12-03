@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSNumber *)integerFor:(NSString *)selector of:(id)target NS_SWIFT_NAME(integer(_:of:));
 
 /// A method taking one object and returning BOOL.
-+ (nullable NSNumber *)boolFor:(NSString *)selector of:(id)target argument:(id)argument NS_SWIFT_NAME(bool(_:of:argument:));
++ (nullable NSNumber *)boolFor:(NSString *)selector of:(id)target argument:(id)argument NS_SWIFT_NAME(boolean(_:of:argument:));
 
 /// A method taking no arguments and returning void. YES when it was called and
 /// did not raise.
