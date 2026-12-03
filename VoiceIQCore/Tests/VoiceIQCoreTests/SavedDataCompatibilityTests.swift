@@ -109,6 +109,7 @@ final class SavedDataCompatibilityTests: XCTestCase {
         XCTAssertEqual(transcript.map(\.speaker), ["you", "s1", "s2"])
         XCTAssertEqual(transcript.map(\.text), ["Thanks for joining. Let's start with the pricing page.",
                                                 "I think the annual plan should come first.", "Agreed."])
+        guard transcript.count == 3 else { return XCTFail("expected 3 turns, got \(transcript.count)") }
         XCTAssertEqual(transcript[1].start, 6.8)
         XCTAssertEqual(transcript[2].chunkIndex, 1)
         XCTAssertEqual(meta.displayName("s1", notes: nil), "Priya")
@@ -133,6 +134,7 @@ final class SavedDataCompatibilityTests: XCTestCase {
 
         let transcript = try store.loadTranscript(id: meta.id)
         XCTAssertEqual(transcript.map(\.speaker), ["you", "s1", "s2"])
+        guard transcript.count == 3 else { return XCTFail("expected 3 turns, got \(transcript.count)") }
         XCTAssertEqual(transcript[1].text, "The second onboarding screen can go.")
         XCTAssertEqual(transcript[1].id, "3f9a1c0d7e2b4a65")
         XCTAssertEqual(meta.displayName("s1", notes: nil), "Mei")
@@ -172,6 +174,7 @@ final class SavedDataCompatibilityTests: XCTestCase {
         let entries = DictionaryStore().entries()
         XCTAssertEqual(entries.map(\.term), ["Kubernetes", "Ammaar"])
         XCTAssertNil(UserDefaults.standard.data(forKey: DictionaryStore.backupKey), "an entry was skipped")
+        guard entries.count == 2 else { return XCTFail("expected 2 entries, got \(entries.count)") }
 
         XCTAssertEqual(entries[0].id, UUID(uuidString: "11111111-2222-4333-8444-555555555505"))
         XCTAssertEqual(entries[0].misspelling, "cooper netties")
