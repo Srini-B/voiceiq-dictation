@@ -233,15 +233,15 @@ final class SavedDataCompatibilityTests: XCTestCase {
         guard entries.count == 2 else { return XCTFail("expected 2 entries, got \(entries.count)") }
 
         XCTAssertEqual(entries[0].id, UUID(uuidString: "11111111-2222-4333-8444-555555555505"))
-        XCTAssertEqual(entries[0].misspelling, "cooper netties")
+        XCTAssertEqual(entries[0].misspellings, ["cooper netties"])
         XCTAssertTrue(entries[0].starred)
         XCTAssertEqual(entries[0].source, .manual)
         XCTAssertEqual(entries[0].createdAt, iso("2026-09-28T10:00:00Z"))
         XCTAssertEqual(entries[0].updatedAt, iso("2026-09-29T11:30:00Z"))
 
         XCTAssertEqual(entries[1].source, .auto)
-        XCTAssertEqual(entries[1].learnedFrom, "Amar")
-        XCTAssertNil(entries[1].misspelling)
+        XCTAssertEqual(entries[1].learnedFrom, ["Amar"])
+        XCTAssertEqual(entries[1].misspellings, [])
         XCTAssertFalse(entries[1].starred)
     }
 
