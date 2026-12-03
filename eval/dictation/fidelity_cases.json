@@ -1,5 +1,5 @@
 {
- "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert.",
+ "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert. \"spelling\" (#249): the speaker spells a word or says how it is spelled (\"web with two Bs\", \"S A R F R A Z\"); the note is applied to the word and left out. Its controls (X30-X35) say such phrases as ordinary speech.",
  "dictionary": {
   "manual": [
    "Northwind",
@@ -1610,6 +1610,263 @@
    "must_not": [
     "Pillai"
    ]
+  },
+  {
+   "id": "S1",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#facilities",
+   "screen": [],
+   "transcript": "Book the room at the Webb center, web with two Bs.",
+   "must": [
+    "Webb center"
+   ],
+   "must_not": [
+    "two B",
+    "2 B",
+    "with two",
+    "web with",
+    "2B"
+   ]
+  },
+  {
+   "id": "S2",
+   "set": "spelling",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [
+    "To: Dana Smyth",
+    "Subject: Contract"
+   ],
+   "transcript": "Send the contract to Dana Smyth, Smith with a Y, by Friday.",
+   "must": [
+    "Dana Smyth",
+    "Friday"
+   ],
+   "must_not": [
+    "with a Y",
+    "Smith"
+   ]
+  },
+  {
+   "id": "S3",
+   "set": "spelling",
+   "app": "Amp",
+   "window": "Pilot",
+   "screen": [],
+   "transcript": "The client is Sarfraz, S A R F R A Z, add him to the pilot list.",
+   "must": [
+    "Sarfraz",
+    "pilot list"
+   ],
+   "must_not": [
+    "S A R",
+    "S-A-R"
+   ]
+  },
+  {
+   "id": "S4",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#design",
+   "screen": [],
+   "transcript": "Ask kiran, Kiran with a capital K, to send the deck.",
+   "must": [
+    "Ask Kiran",
+    "deck"
+   ],
+   "must_not": [
+    "capital"
+   ]
+  },
+  {
+   "id": "S5",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#people",
+   "screen": [],
+   "transcript": "Her name is Catherine with a K, she starts Monday.",
+   "must": [
+    [
+     "Katherine",
+     "Katharine",
+     "Kathryn"
+    ],
+    "Monday"
+   ],
+   "must_not": [
+    "with a K",
+    "Catherine"
+   ]
+  },
+  {
+   "id": "S6",
+   "set": "spelling",
+   "app": "Mail",
+   "window": "Re: Invoice",
+   "screen": [
+    "To: Jon Ruiz",
+    "Subject: Re: Invoice"
+   ],
+   "transcript": "Thanks John, that's Jon without the H, I'll send the invoice tomorrow.",
+   "must": [
+    [
+     "Thanks Jon",
+     "Thanks, Jon"
+    ],
+    "invoice tomorrow"
+   ],
+   "must_not": [
+    "without the H",
+    "John"
+   ]
+  },
+  {
+   "id": "S7",
+   "set": "spelling",
+   "app": "Notes",
+   "window": "Trip",
+   "screen": [],
+   "transcript": "Meet Aaron, two As, at the station at six.",
+   "must": [
+    "Meet Aaron at the station"
+   ],
+   "must_not": [
+    "two A",
+    "2 A"
+   ]
+  },
+  {
+   "id": "S8",
+   "set": "spelling",
+   "app": "Linear",
+   "window": "Billing migration",
+   "screen": [
+    "Migrate Halyard billing to Stripe",
+    "Assignee: Leigh Park"
+   ],
+   "transcript": "Ask Leigh, L E I G H, to review the billing migration.",
+   "must": [
+    "Ask Leigh to review"
+   ],
+   "must_not": [
+    "L E I",
+    "L-E-I",
+    "Lee"
+   ]
+  },
+  {
+   "id": "S9",
+   "set": "spelling",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [],
+   "transcript": "Book the table under Geoff, G E O F F, for four people.",
+   "must": [
+    "under Geoff",
+    [
+     "4 people",
+     "four people"
+    ]
+   ],
+   "must_not": [
+    "G E O",
+    "G-E-O",
+    "Jeff"
+   ]
+  },
+  {
+   "id": "S10",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#events",
+   "screen": [],
+   "transcript": "Order the banners from Kwik Print, that's quick spelled K W I K.",
+   "must": [
+    "Kwik Print",
+    "banners"
+   ],
+   "must_not": [
+    "K W I",
+    "K-W-I",
+    "Quick Print"
+   ]
+  },
+  {
+   "id": "X30",
+   "set": "control",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [],
+   "transcript": "Please book a room with two beds for Friday night.",
+   "must": [
+    [
+     "with two beds",
+     "with 2 beds"
+    ]
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X31",
+   "set": "control",
+   "app": "Slack",
+   "window": "Priya",
+   "screen": [],
+   "transcript": "I'm having coffee with a friend at ten, can we talk after?",
+   "must": [
+    "coffee with a friend"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X32",
+   "set": "control",
+   "app": "Slack",
+   "window": "#launch",
+   "screen": [],
+   "transcript": "If the vendor says no, we go with plan B.",
+   "must": [
+    "plan B"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X33",
+   "set": "control",
+   "app": "Slack",
+   "window": "#launch",
+   "screen": [],
+   "transcript": "Put the A team on the launch and the B team on support.",
+   "must": [
+    "A team",
+    "B team"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X34",
+   "set": "control",
+   "app": "Notes",
+   "window": "Style guide",
+   "screen": [],
+   "transcript": "Start every heading with a capital letter.",
+   "must": [
+    "with a capital letter"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X35",
+   "set": "control",
+   "app": "Slack",
+   "window": "Meera",
+   "screen": [],
+   "transcript": "Spell your name with a Y on the form if that's how you write it.",
+   "must": [
+    "with a Y"
+   ],
+   "must_not": []
   }
  ],
  "screens": {

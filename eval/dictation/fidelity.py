@@ -146,7 +146,7 @@ def report(results: list, judged: dict | None = None) -> None:
     for r in sorted(results, key=lambda r: (r["id"], r["round"])):
         if r["misses"]:
             print(f"  {r['id']:<4} r{r['round']}  {'; '.join(r['misses'])}  | {r['inserted'][:110]!r}")
-    for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "control"]:
+    for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "spelling", "control"]:
         rows = [r for r in results if r["set"] == name]
         if rows:
             line = f"{name:<13} checks {100 * sum(not r['misses'] for r in rows) / len(rows):5.1f}  ({len(rows)} calls)"

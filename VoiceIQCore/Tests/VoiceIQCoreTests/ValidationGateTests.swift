@@ -234,4 +234,18 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(EmailLayout.apply(prose), prose)
         }
     }
+
+    func testOnlyASpellingNoteAddsTheSpellingSection() {
+        for (raw, note) in [("Book the Webb center, web with two Bs.", "\"with two Bs\""),
+                            ("The client is Sarfraz, S A R F R A Z, add him.", "\"S A R F R A Z\""),
+                            ("Thanks John, that's Jon without the H.", "\"without the H\""),
+                            ("Meet Aaron, two As, at six.", "\"two As\"")] {
+            XCTAssertTrue(PromptV1.dictationPrompt(transcript: raw).contains("SPELLING NOTES: in RAW the speaker says how a word is spelled: \(note)."), raw)
+        }
+        for raw in ["Book a room with two beds.", "We go with plan B.", "Put the A team on it.",
+                    "Start every heading with a capital letter.", "Spell your name with a Y on the form.",
+                    "Number 5 should say Harbor's list first."] {
+            XCTAssertFalse(PromptV1.dictationPrompt(transcript: raw).contains("SPELLING NOTES"), raw)
+        }
+    }
 }
