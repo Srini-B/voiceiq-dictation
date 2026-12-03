@@ -952,6 +952,15 @@ VoiceiQ adds no row.
   VoiceiQ is the App Group's root, with the typing journal, logs and shared
   settings, so that would have left them out of backups too
   (`0015-voiceiq-adaptive-touch-backup.patch`).
+- The space bar types its space the moment it is tapped, anywhere in the
+  text (`0016-voiceiq-space-bar-types-at-once.patch`). Hex held it back when
+  a space or closing mark already followed the cursor, to avoid a double
+  space, so between words a tap showed nothing until the next word went in
+  (0.9.0). Now "black| fox" reads "black | fox" at once, as on Apple's
+  keyboard, and "black cat fox" after "cat". A space held after a word
+  picked from the strip mid-text also goes in when space is tapped, as
+  a typed space: a quick second space makes ". ", and a mark keeps it. Picks
+  and swiped words still hold their own space.
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch
   to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A
