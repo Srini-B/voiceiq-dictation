@@ -64,7 +64,11 @@ public enum DictionaryTermGuard {
                     searchedFrom = end
                     continue
                 }
-                var spoken = String(transcript[span.first!.range.lowerBound..<span.last!.range.upperBound])
+                // Fillers the writer rightly dropped around the name stay out ("uh Nkechi" goes back as "Nkechi").
+                var name = span
+                while name.count > 1, let first = name.first, fillers.contains(first.key) { name = name.dropFirst() }
+                while name.count > 1, let last = name.last, fillers.contains(last.key) { name = name.dropLast() }
+                var spoken = String(transcript[name.first!.range.lowerBound..<name.last!.range.upperBound])
                 // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
                 if term.first?.isUppercase == true, spoken.first?.isLowercase == true {
                     spoken = spoken.split(separator: " ", omittingEmptySubsequences: false)
@@ -72,7 +76,7 @@ public enum DictionaryTermGuard {
                 }
                 let range = written[at].range.lowerBound..<written[end - 1].range.upperBound
                 output.replaceSubrange(range, with: spoken)
-                searchedFrom = at + span.count
+                searchedFrom = at + name.count
             }
         }
         return output
@@ -93,16 +97,30 @@ public enum DictionaryTermGuard {
         if !ca.isEmpty && ca == cb { return true }
         // A name spelled far from how it's said ("Siobhan" heard as "shivawn", "Jorge" as "horhay",
         // "Niamh" as "neev") still starts with a sound its spelling can: the writer's spelling stays.
-        // The swap this guard undoes put a term over a name that starts unlike it ("Nkechi", "Kiki").
-        return onset(a) == onset(b)
+        // Only for a plain name (one capital, then lower case) over one heard word of about its
+        // length that isn't a filler: the swaps this guard undoes put a product name over a name
+        // ("VoiceiQ" over "Vikram"), a long term over a short name ("Kubernetes" over "Kiki"), or a
+        // term over a word the writer dropped ("well", "uh").
+        guard words.count == 1, let word = words.first, word.count >= 3, !fillers.contains(word),
+              let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase),
+              abs(word.count - SoundAlikeSpelling.letters(term).count) <= 2,
+              let heardStart = word.first, let termStart = SoundAlikeSpelling.letters(term).first else { return false }
+        return canStartAlike(heardStart, termStart)
     }
 
-    /// The sound a folded word starts with, letters that can spell one sound taken as one.
-    private static func onset(_ folded: String) -> Character? {
-        guard let first = folded.first else { return nil }
-        for group in ["aeiou", "ckq", "jhyg", "vw"] where group.contains(first) { return group.first }
-        return first
+    /// Whether a name spelled with `a` first may be said starting as one spelled with `b`: the same
+    /// letter, any two vowels, c/k/q, v/w, or j with h, y or g (Spanish "Jorge", English "George").
+    private static func canStartAlike(_ a: Character, _ b: Character) -> Bool {
+        if a == b { return true }
+        let pairs: [Set<Character>] = [["a", "e", "i", "o", "u"], ["c", "k", "q"], ["v", "w"], ["j", "h"], ["j", "y"], ["j", "g"]]
+        return pairs.contains { $0.contains(a) && $0.contains(b) }
     }
+
+    /// Words a speaker says around a name that the writer drops or keeps as they are.
+    private static let fillers: Set<String> = [
+        "uh", "um", "er", "erm", "ah", "oh", "hmm", "well", "like", "okay", "yeah", "yes", "and", "the",
+        "you", "know", "sorry", "then", "that", "this", "just", "actually", "basically", "right", "also",
+    ]
 
     /// The letters the words name when each is a letter or a letter's English name, else nil.
     private static func spelledOut(_ words: [String]) -> String? {

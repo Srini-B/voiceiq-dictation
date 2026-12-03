@@ -39,6 +39,19 @@ final class DictionaryTermGuardTests: XCTestCase {
                        "Ask R&D to review it.")
         XCTAssertEqual(DictionaryTermGuard.apply("Use Vue.js today.", transcript: "use view dot jay ess today", terms: ["Vue.js"]),
                        "Use Vue.js today.")
+        // Neon's delta review of #257: a term over an unlike name goes back, also past a dropped
+        // filler, and whichever letter the two start with.
+        for (answer, raw, term, want) in [
+            ("Ask AWS to review it.", "ask uh Nkechi to review it", "AWS", "Ask Nkechi to review it."),
+            ("Please ask VoiceiQ to review.", "please ask well kiki to review", "VoiceiQ", "Please ask Kiki to review."),
+            ("Ask AWS to review it.", "ask Oluwaseun to review it", "AWS", "Ask Oluwaseun to review it."),
+            ("Ask Kubernetes to review it.", "ask kiki to review it", "Kubernetes", "Ask Kiki to review it."),
+            ("Ask GitHub to review it.", "ask hannah to review it", "GitHub", "Ask Hannah to review it."),
+            ("Ask VoiceiQ to review it.", "ask vikram to review it", "VoiceiQ", "Ask Vikram to review it."),
+            ("Ask Yazhini to review it.", "ask Oluwaseun to review it", "Yazhini", "Ask Oluwaseun to review it."),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
+        }
         // A closing single quote stays where it is.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
                        "Ask ‘Kiki’ to review.")
@@ -46,7 +59,7 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     /// A term written for words it sounds like stays, also when the speech model split it.
     func testATermForWordsThatSoundLikeItStays() {
-        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge"]
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge", "Niamh"]
         for (answer, raw) in [
             ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
             ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
@@ -55,6 +68,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             // Spelled far from how they're said.
             ("Ask Siobhan to review.", "ask shivawn to review"),
             ("Ask Jorge to review.", "ask horhay to review"),
+            ("Ask Jorge to review.", "ask yorhay to review"),
+            ("Ask Niamh to review.", "ask neev to review"),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
             // The term's neighbours fit two places that hold different words: one of them is it.
             ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
