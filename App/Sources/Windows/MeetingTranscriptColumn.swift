@@ -131,7 +131,8 @@ struct MeetingTranscriptColumn: View {
 
     private var text: NSAttributedString {
         let order = MeetingSpeaker.others(in: transcript)
-        let nameFont = GTFont.nsFlex(12, weight: 600), body = GTFont.nsFlex(14, weight: 400)
+        let nameFont = GTFont.nsFlex(12, weight: 600), asideNameFont = GTFont.nsFlex(11, weight: 450)
+        let body = GTFont.nsFlex(14, weight: 400)
         let time = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let head = NSMutableParagraphStyle()
         head.paragraphSpacing = 3
@@ -181,10 +182,16 @@ struct MeetingTranscriptColumn: View {
                 let isLast = entry.id == turn.lines.last?.id
                 let style = entry.aside ? (isLast ? asideLast : aside) : (isLast ? last : line)
                 let words = NSMutableAttributedString()
-                // Someone else's short reply stays in the run, under their name in their colour.
+                // Someone else's short reply stays in the run under a small muted name, unlike a heading;
+                // the run's speaker is named again where they go on after it.
                 if entry.aside {
                     words.append(NSAttributedString(string: meeting.displayName(segment.speaker, notes: notes) + "  ", attributes: [
-                        .font: nameFont, .foregroundColor: SpeakerPalette.color(segment.speaker, order: order),
+                        .font: asideNameFont, .foregroundColor: NSColor(VQ.Colors.muted),
+                        .paragraphStyle: style, Self.segmentKey: segment.id,
+                    ]))
+                } else if turn.resumes(entry) {
+                    words.append(NSAttributedString(string: meeting.displayName(turn.speaker, notes: notes) + "  ", attributes: [
+                        .font: nameFont, .foregroundColor: SpeakerPalette.color(turn.speaker, order: order),
                         .paragraphStyle: style, Self.segmentKey: segment.id,
                     ]))
                 }
