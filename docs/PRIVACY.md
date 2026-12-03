@@ -274,9 +274,10 @@ app can leave that flag on (Terminal's Secure Keyboard Entry, a password
 manager, a stuck login window), so it doesn't block dictation in a field that
 can be read and isn't a password field. Any field of the system's password
 sheet or of a password manager (in front or as a floating panel) always
-counts as a password field. Only while the flag is on, a focus that can't be
-read, or is only a window, counts too. A terminal's own password prompt
-(`sudo`, ssh) can't be told apart from the rest of the terminal. The check runs
+counts as a password field. A field that can't be read isn't one: in Chrome
+the page's fields often can't be read, so a password field there may not be
+caught, and a terminal's own password prompt (`sudo`, ssh) can't be told apart
+from the rest of the terminal. The check runs
 before recording, again before each insert tier, and before any draft, field
 or screen text is read.
 

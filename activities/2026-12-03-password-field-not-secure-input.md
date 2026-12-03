@@ -40,6 +40,10 @@ A real password field still refuses ("Can't dictate into a password field"). Dic
 
 - One Low fixed: the system-wide element's timeout is the process default, so the check puts it back to 0 after its lookup, and the Accessibility write sets 1.5 s on its own element.
 
+## Unreadable focus no longer refused (Mac mini, 1ad6481)
+
+The re-run on the signed 1ad6481 build passed TextEdit, Safari (text field in, password field refused) and Chrome's password field, but refused every press in Chrome's text field: Chrome 156 answers `AXFocusedUIElement` with -25212, `AXManualAccessibility` with -25205 (unsupported), and builds its page tree only under `AXEnhancedUserInterface`, which makes it animate window moves (docs/MEETINGS.md). With secure input held elsewhere, the fail-closed rule from Neon's first review therefore refused all of Chrome, which is cyron's bug again. That rule is removed: a focus that can't be read is not a password field, and `IsSecureEventInputEnabled()` is no longer read at all. The activation-time wake and the waker changes that served only that rule are reverted. Trade-off: a password field in an unwoken Chrome page isn't caught; cyron asked to be allowed to dictate even into password fields.
+
 ## Verified on the Mac mini (signed, notarized branch build, test mode)
 
 Secure input was held by a background process calling `EnableSecureEventInput()`. Dictation was driven by posted fn presses and `DebugDictationAudioFiles`.
