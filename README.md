@@ -59,7 +59,9 @@ See [PRIVACY.md](docs/PRIVACY.md).
 
 **Your jargon, spelled right.** Names and product terms go in the Dictionary,
 and the writing model spells them as you wrote them there, so "cooper netties"
-comes out as "Kubernetes". Fix a word
+comes out as "Kubernetes". A word can be heard several ways, each its own
+"heard as", and every entry can be edited from its ⋯ menu on the Mac or a swipe
+on the iPhone. Fix a word
 after VoiceiQ types it and the correction is learned into the Dictionary on its own. The
 Dictionary syncs between the Mac and iPhone through your iCloud account, and the
 iPhone keyboard adds a selected or copied word in one tap.
