@@ -103,4 +103,29 @@ Neon's departures from the ledger:
 
 Correcting all three raises v0.8.0's s3 and s3-echo means and leaves every verdict the same.
 
-#251 fails the ES2008a rule. Its next step is the release owner's decision.
+#251 fails the ES2008a rule.
+
+## Decision (release owner, 2026-12-03)
+
+The release owner chose (a) for 0.10.0, then (c) for the next release, and rejected (b).
+
+- **0.10.0 ships without #251.** Meeting notes stay on v0.8.0's prompt. The gate was fixed before the results, and the head failed it. Rerunning only ES2008a at ×6 after a fail would change the test to fit the result, so (b) was not approved as a way to rescue this head.
+- **(c), a targeted fix:** the head's gains on ES2004a, s3 and s3-echo (no "then" deadlines) are worth keeping. The fix is one targeted change for the ES2008a gaps and nothing else:
+  - the group step;
+  - the role tasks handed out at the end (working design, technical functions);
+  - the "keep checking" reminder written as an action.
+- **Next sitting, set before any result:**
+  - a full re-gate of the new head in one blind Neon sitting, with every packet on both sides scored again, using the same point values and rules;
+  - ES2008a goes to ×6 per side for every candidate from now on, because ×2 is too small for a "not lower" rule;
+  - everything else stays as before.
+- **Merge:** #251 stays open and unmerged until that sitting passes, then merges into the release after 0.10.0.
+- **agy order:** the sitting waits for the 0.10.0 fix-PR reviews (T-01a23bcd). It runs as one call, with no retry on a 429.
+
+### The change for (c)
+
+The actions bullet gains two clauses. The examples are not taken from the eval.
+
+1. Work handed out to named people or roles for after the meeting ("Maya, you'll take the budget, and design does the mockups") is one action per part, owned by the person it was handed to, alongside any group step.
+2. A standing reminder with no end ("keep an eye on the shared folder") is not an action.
+
+The group-step sentence itself is not changed, because rewriting it is what broke #210.
