@@ -162,33 +162,41 @@ public enum ValidationGate {
             var index = 0
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
-                // "She said no. Wait for her reply." takes nothing back.
-                guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
+                // "She said no. Wait for her reply." and "Actually, no, I
+                // haven't" are two clauses, not one cue.
+                guard !spoken[(at + 1)..<index].contains(where: \.startsClause) else { continue }
                 let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
                 let closes = index == spoken.count || spoken[index].startsClause
-                // The writer left the cue out (fewer times than said), so it
-                // acted on it; a cue it kept was content (", no rush though").
-                let dropped = count(phrase, in: output) < count(phrase, in: said)
+                // Words follow in the same sentence: "…, sorry. I'll join" ends one.
+                let continues = index < spoken.count && !spoken[index].startsSentence
+                // The writer left the cue out, so it acted on it; a cue it kept
+                // was content (", no rush though"). One kept with the word after
+                // it is content here, whatever happened to the same word elsewhere.
+                let keptWithNext = !closes && index < spoken.count && contains(output, Array(said[at...index]))
+                let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
                 case .firm: (marks, retracts) = (opens, opens)
                 case .alone:
                     // "Did you check? Actually, no." answers; it takes nothing back.
-                    let alone = opens && closes && (midSentence || index < spoken.count)
+                    let alone = opens && closes && (midSentence || continues)
                     (marks, retracts) = (alone, alone)
                 case .aside:
-                    let aside = midSentence && closes && index < spoken.count
-                    (marks, retracts) = ((aside || midSentence) && dropped, aside)
-                case .lead: (marks, retracts) = (midSentence && dropped, false)
+                    let aside = midSentence && closes && continues
+                    (marks, retracts) = (midSentence && continues && dropped, aside)
+                case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
                 }
                 guard marks || retracts else { continue }
+                var clauseEnd = at
                 var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
-                // ", no, scratch that," takes back the clause before the "no".
-                while clauseStart > 0, at - clauseStart == 1, chained.contains(said[clauseStart]) {
+                // ", actually, no, scratch that," takes back the clause before
+                // the chained cue words, but never one in the sentence before.
+                while clauseStart > 0, clauseEnd - clauseStart == 1, !spoken[clauseStart].startsSentence,
+                      chained.contains(said[clauseStart]) {
+                    clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
-                var span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
-                while let last = span.last, chained.contains(last) { span.removeLast() }
+                let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
@@ -255,7 +263,8 @@ public enum ValidationGate {
     /// The same words as `words` without hesitations (um, uh), each marked
     /// when it opens a clause (after a comma, spaced dash, sentence end or
     /// line break, or after a hesitation that did), when it opens a sentence, and when it is
-    /// capitalized. A period or colon counts only before a space or the end,
+    /// capitalized. A period or colon counts only before a space, a closing
+    /// quote or bracket, or the end,
     /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
     /// in their clause.
     private static func tokens(_ text: String) -> [Token] {

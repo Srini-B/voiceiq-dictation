@@ -8,11 +8,12 @@
 
 - The correction cues are a table (`ValidationGate.corrections`), each with where it must stand to take back the clause before it:
   - `firm` ("scratch that", "strike that", "on second thought"): it opens a clause.
-  - `alone` ("no wait", "actually no", "never mind", "delete that", "forget that", "start over", "I changed my mind"): a clause of its own; at a sentence start only with words after it, so "Did you check? Actually, no." takes nothing back.
-  - `aside` ("wait", "sorry", "I mean", "or rather"): a clause of its own inside a sentence with words after it takes back the clause before; leading into the replacement (", sorry Tuesday") marks it as replaced. At a sentence start or end it is content ("Sorry, I was out.", "…, sorry.").
-  - `lead` ("make that", "no", "actually"): mid-sentence, it only marks the clause before as replaced. It never triggers a retry by itself.
-- A cue marks the clause before as replaced only when the writer left the cue out (fewer times than it was said), so a cue kept as content (", no rush") never hides a name the writer dropped. A replaced clause doesn't count for the name check or the "most words gone" check.
-- A correction after another cue word (", no, scratch that,") reaches past it to the clause before.
+  - `alone` ("no wait", "actually no", "never mind", "delete that", "forget that", "start over", "I changed my mind"): a clause of its own; at a sentence start only with more words in the same sentence, so "Did you check? Actually, no." and "Actually, no. I'll check now." take nothing back.
+  - `aside` ("wait", "sorry", "I mean", "or rather"): a clause of its own inside a sentence, with more words in that sentence, takes back the clause before; leading into the replacement (", sorry Tuesday") marks it as replaced. At a sentence start or end it is content ("Sorry, I was out.", "…, sorry. I'll join in five.").
+  - `lead` ("make that", "no", "actually"): mid-sentence with more words after it, it only marks the clause before as replaced. It never triggers a retry by itself.
+- A cue of several words must be said without a clause break inside it: "Actually, no, I haven't" is two clauses, not "actually no".
+- A cue marks the clause before as replaced only when the writer left the cue out (fewer times than it was said, and not kept together with the word after it), so a cue kept as content (", no rush") never hides a name the writer dropped. A replaced clause doesn't count for the name check or the "most words gone" check.
+- A correction after other cue words (", actually, no, scratch that,") reaches past them to the clause before, but never into the sentence before ("Good catch. So, wait, is that…" takes nothing back).
 - The tokenizer drops only hesitations (um, uh) and passes their clause start on to the next word. A period or colon counts only before a space, a closing quote or bracket, or the end, and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay in their clause; `--` and a spaced `–` end one.
 
 ## Eval
@@ -20,9 +21,9 @@
 - 14 synthetic fidelity cases: K16–K21 and K26–K28 (cue words said as content, with field text) and R16–R20 (corrections with `aside` and `lead` cues). `fidelity.py` reports how many calls asked again per set.
 - 6 audio cases with field text in `eval/dictation/cases.json` (`field_*`), so the dictation run's end-to-end p90 covers the retry.
 
-## Neon review
+## Neon reviews
 
-Gemini 4 Neon scored 8d0306c at 62: cues still counted at a clause end ("Can you delete that?", "There's no wait."), fillers and in-word periods broke clauses, and a cue kept as content could hide a dropped name. Fixed in 8cc1e63: a retracting cue counts only as a clause of its own; fillers are dropped before finding clauses; "1.2", "Fly.io" and "Dr. Patel" stay in their clause and dashes end one; a leading cue marks the clause before only when the writer left it out.
+Gemini 4 Neon scored 8d0306c at 62: cues still counted at a clause end ("Can you delete that?", "There's no wait."), fillers and in-word periods broke clauses, and a cue kept as content could hide a dropped name. Fixed in 8cc1e63: a retracting cue counts only as a clause of its own; fillers are dropped before finding clauses; "1.2", "Fly.io" and "Dr. Patel" stay in their clause and dashes end one; a leading cue marks the clause before only when the writer left it out. At cc204e5 it scored 74 (the tokenizer also dropped "so" and "okay"; `firm` counted at a clause end; chained cues stopped at the first word); fixed in fe04193. At fe04193 it scored 78: a cue at a sentence's end still counted when another sentence followed ("…, sorry. I'll join in five."), "Actually, no, I haven't" matched across the comma, chains crossed into the sentence before and trimmed real words off the clause, and a cue word dropped elsewhere could hide a dropped name. Fixed in the commit after fe04193, each with a case in `testCuesStayInsideTheirSentence` (14 of its checks fail on fe04193).
 
 ## Measured
 
@@ -36,6 +37,8 @@ At 8cc1e63, GPT-6 Luna, effort none, 3 Dec. Main is 85a47d6.
 | fidelity writer p90 | 5.25 s | 2.51 s |
 | audio run D1 / D2 / D5, names, flips | 100 / 99.2 / 95.6, 94/94, 0 | 100 / 99.4 / 100, 94/94, 0 |
 | audio run end-to-end p50 / p90 | 2.35 / 3.94 s | 2.29 / 2.83 s |
+
+After the 78 review's fixes (fidelity, 10 rounds): rewrite 94.5, keep 99.6, heldout 96.4, continuation 100, dictionary 72.5, control 100; asked again rewrite 10, keep 0, continuation 27; writer p90 2.38 s. The prompt is main's, so the audio, echo, sentence and linebreak runs at fe04193 still stand.
 
 Echo 0/99 inserted, sentence 149/150 continues and 43/90 new sentence, linebreak 99.3 (0 wrong breaks).
 
