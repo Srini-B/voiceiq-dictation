@@ -123,14 +123,16 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    voice note does not raise the offer. Each bundle ID added on 2026-11-17 was
    read from the vendor's installer or the App Store, not guessed; Whereby is
    browser-only. VooV Meeting, WeCom, Aircall, Quo, Nextcloud Talk and Roam
-   were added on 2026-12-03 with Hex's bundle IDs (`bac83123e`); WeCom and
-   Nextcloud Talk are voice-note apps;
+   were added on 2026-12-03 with Hex's bundle IDs (`bac83123e`); WeCom,
+   Nextcloud Talk and Roam are voice-note apps;
 3. a browser (`CallApps.browsers`, which includes Dia, Comet, Orion, Aside,
    Safari Technology Preview and Edge Beta, Dev and Canary, or any app named
    Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`
-   (since 2026-12-03 also Cal.com Video, Brave Talk, Daily, LiveKit Meet,
-   Doxy.me, SimplePractice, CoderPad, Karat, Element Call, FaceTime on the
-   web, GroupMe, and Meet titles with an en or em dash, "Meet – Design sync"),
+   (since 2026-12-03 also Cal.com Video, Brave Talk, LiveKit Meet,
+   SimplePractice, Element Call and FaceTime on the web, on their call pages
+   only, and Meet titles with an en or em dash, "Meet – Design sync"; Meet's
+   title entries count only at the start of a title, so "Google Meet – Help"
+   is no call),
    or plays sound while its front page is a joined call room
    (`CallApps.isCallRoom`, by address: a Meet code, a Zoom web-client
    meeting, a Whereby, Jitsi, Talky or 8x8 room, a Slack huddle, a vdo.ninja

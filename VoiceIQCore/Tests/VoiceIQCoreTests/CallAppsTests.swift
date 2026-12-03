@@ -19,10 +19,27 @@ final class CallAppsTests: XCTestCase {
         XCTAssertEqual(CallApps.meetingName(match: "Meet - ", in: ["Meet - abc-defg-hij"]), "Google Meet")
         // A scheduled Meet call titles its tab with an en or em dash (Hex detection.rs).
         for title in ["Meet – Design sync", "Meet — Design sync"] {
-            let match = CallApps.meetingPages.first { title.localizedCaseInsensitiveContains($0) }
+            let match = CallApps.meetingPages.first { CallApps.shows(title, page: $0) }
             XCTAssertEqual(match.map { CallApps.meetingName(match: $0, in: [title]) }, "Google Meet", title)
         }
-        XCTAssertEqual(CallApps.meetingName(match: ".daily.co/", in: ["https://acme.daily.co/standup"]), "acme.daily.co")
+    }
+
+    /// Meet's title entries count only at the start of a title, and the
+    /// added call hosts only on their call pages (Neon on #259).
+    func testCallPagesMatchOnlyCalls() {
+        func page(_ string: String) -> String? { CallApps.meetingPages.first { CallApps.shows(string, page: $0) } }
+        for call in ["Meet - abc-defg-hij", "Meet – Design sync", "Meet — Design sync",
+                     "https://app.cal.com/video/8dKfzQ", "https://talk.brave.com/x1Yz", "https://meet.livekit.io/rooms/abc",
+                     "https://video.simplepractice.com/r/abc", "https://call.element.io/room/#/standup",
+                     "https://facetime.apple.com/join#v=1&p=abc"] {
+            XCTAssertNotNil(page(call), call)
+        }
+        for other in ["Google Meet – Help", "Making Ends Meet – Wikipedia", "Google Meet - Sign in", "Meetups - Google Chrome",
+                      "https://app.cal.com/bookings/upcoming", "https://cal.com/pricing", "https://meet.livekit.io",
+                      "https://www.daily.co/products/", "https://doxy.me/sign-in", "https://app.coderpad.io/dashboard",
+                      "https://web.groupme.com/chats", "https://facetime.apple.com/", "https://www.apple.com/facetime/"] {
+            XCTAssertNil(page(other), other)
+        }
         XCTAssertEqual(CallApps.meetingName(match: "| Microsoft Teams", in: ["Weekly sync | Microsoft Teams"]), "Microsoft Teams")
     }
 
@@ -45,7 +62,10 @@ final class CallAppsTests: XCTestCase {
         // Titles count only when no address could be read; any video can carry one.
         XCTAssertTrue(CallApps.isCallRoom(titles: ["Meet - abc-defg-hij"]))
         XCTAssertTrue(CallApps.isCallRoom(titles: ["Meet – abc-defg-hij"]))
+        XCTAssertTrue(CallApps.isCallRoom(titles: ["Meet — abc-defg-hij - Google Chrome"]))
         XCTAssertFalse(CallApps.isCallRoom(titles: ["Meet – Design sync"]))
+        // A scheduled title shaped like a code is no code.
+        XCTAssertFalse(CallApps.isCallRoom(titles: ["Meet – dev-team-standup"]))
         XCTAssertTrue(CallApps.isCallRoom(titles: ["Zoom Meeting"]))
         XCTAssertFalse(CallApps.isCallRoom(titles: ["Google Meet"]))
         XCTAssertFalse(CallApps.isCallRoom(addresses: ["https://www.youtube.com/watch?v=x", "Zoom Meeting recap - YouTube"]))
@@ -64,6 +84,8 @@ final class CallAppsTests: XCTestCase {
     func testListsAgree() {
         XCTAssertTrue(CallApps.voiceNoteApps.isSubset(of: Set(CallApps.known.keys)))
         XCTAssertTrue(Set(CallApps.meetingTitles.keys).isSubset(of: Set(CallApps.meetingPages)))
+        XCTAssertTrue(CallApps.meetTitles.isSubset(of: Set(CallApps.meetingPages)))
+        XCTAssertTrue(Set(CallApps.chatPages).isSubset(of: Set(CallApps.meetingPages)))
     }
 }
 #endif
