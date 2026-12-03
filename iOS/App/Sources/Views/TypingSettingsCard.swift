@@ -47,7 +47,11 @@ struct TypingSettingsCard: View {
     /// still running to drop what it holds in memory.
     private static func eraseLearning() {
         guard let defaults else { return }
-        defaults.set(Date().timeIntervalSince1970, forKey: "typingJournal.erasedAt")
+        // As `TypingJournal.delete` sets it (the app doesn't compile Hex's code): always later
+        // than the last erase and than now, so a keyboard that loaded this second still drops
+        // what it holds.
+        let now = Date().timeIntervalSince1970
+        defaults.set(max(now.nextUp, defaults.double(forKey: "typingJournal.erasedAt").nextUp), forKey: "typingJournal.erasedAt")
         defaults.removeObject(forKey: "typingJournal.disabledDictationFixes")
         for key in defaults.dictionaryRepresentation().keys
         where key == "keyboard.learnedWords" || key.hasPrefix("keyboard.learnedWords.") {

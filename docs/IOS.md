@@ -947,10 +947,16 @@ VoiceiQ adds no row.
   typed and deleted before the retype; and a loop or hold on a doubled
   letter's key earns the swipe's double-letter credit even when that letter
   is also earlier in the word ("pepper", "daddy", "bubble").
+- Adaptive touch leaves only its own file (`adaptive-touch-v2.bin`) out of
+  iCloud and device backups. Hex also marks the folder holding it, which in
+  VoiceiQ is the App Group's root, with the typing journal, logs and shared
+  settings, so that would have left them out of backups too
+  (`0015-voiceiq-adaptive-touch-backup.patch`).
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
-  drops the emoji library and saves the typing journal. A low-memory warning
-  saves the journal too (`TypingBridge.handleMemoryWarning`), as Hex's
-  keyboard does since its saves went off the keystroke path.
+  drops the emoji library, and writes the typing journal and Adaptive touch
+  to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A
+  low-memory warning does the same (`TypingBridge.saveLearning`), since iOS
+  may end the extension next.
 - VoiceiQ's Dictionary words reach Hex's vocabulary capped at 100; over the
   cap the newest are kept, so a word added from the suggestion strip is never
   the one dropped.

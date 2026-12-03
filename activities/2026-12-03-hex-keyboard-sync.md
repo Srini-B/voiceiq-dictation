@@ -188,6 +188,38 @@ revision; backspace puts the dictated word back before the window closes.
 
 Not run here: the Xcode build and `KeyboardTests`. The Mac mini runs them.
 
+## Review follow-ups (Neon, PR #258 at fec43e78, 93)
+
+1. Fixed in `0015-voiceiq-adaptive-touch-backup.patch`.
+   `AdaptiveTouch.write` set `isExcludedFromBackup` on the folder holding
+   `adaptive-touch-v2.bin`. Since `e1f334b4` that folder is the App Group's
+   root (`group.io.blue.voiceiq`), so the typing journal, logs and the
+   shared defaults would have been left out of device backups. The patch
+   drops the folder's flag and keeps the file's; the folder's creation,
+   its file protection and the file's write are unchanged.
+2. Fixed in glue. `TypingBridge.disappeared` saved Adaptive touch without
+   waiting for its write queue, and `handleMemoryWarning` didn't save it.
+   Both now call `saveLearning`: journal `flush()`, `AdaptiveTouch.current?.save()`,
+   then `AdaptiveTouch.waitForWrites()` (`writer.sync {}`, Hex's own; the
+   queue holds at most a few 1.7 KB writes, so the wait is short).
+3. Fixed in the app. Erase what it learned wrote `typingJournal.erasedAt`
+   as the raw time. It now writes `max(now.nextUp, previous.nextUp)`, as
+   `TypingJournal.delete` does; the app target doesn't compile Hex's code,
+   so it can't call it.
+
+Skipped, to report to Hex as upstream issues, with no patch:
+
+- `TypingJournal.enqueueSave`'s async write doesn't check `erasedAt` again
+  on the write queue, so a write already queued when another process
+  erases can put the erased journal back.
+- `TypingJournal.writeSnapshot` sets no file protection and no backup
+  exclusion on `typing-journal.json`, unlike `AdaptiveTouch.write`.
+- `RetroactiveWordRepair.swift` (`commitRetroactiveRevision`, lines
+  668–673): the `!isHostLagging` check after the deletes is dead. The
+  context just remembered expects the corrected text, which isn't inserted
+  yet, so `isHostLagging` is always true there and the length check never
+  runs.
+
 ## Risks for KeyboardTests on the Mac mini
 
 - The new context rules for "well" need the next word to gain at least

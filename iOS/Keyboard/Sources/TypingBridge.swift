@@ -229,15 +229,21 @@ final class TypingBridge: ObservableObject {
     func disappeared() {
         keyboard?.closeEmojiPanel()
         keyboard?.handleMemoryWarning()
-        keyboard?.engine.journal?.save()
-        AdaptiveTouch.current?.save()
+        saveLearning()
     }
 
-    /// Since Hex `dd50a9f2`, the journal saves at most every 2 s off the main thread; it is
-    /// written out now, as Hex's keyboard does, in case iOS ends the extension.
     func handleMemoryWarning() {
         keyboard?.handleMemoryWarning()
+        saveLearning()
+    }
+
+    /// The journal (which since Hex `dd50a9f2` saves at most every 2 s off the main thread)
+    /// and Adaptive touch (which writes on its own queue) are on disk when this returns, in
+    /// case iOS ends the extension. Adaptive touch's write is one 1.7 KB file.
+    private func saveLearning() {
         keyboard?.engine.journal?.flush()
+        AdaptiveTouch.current?.save()
+        AdaptiveTouch.waitForWrites()
     }
 
     private func applyLexicon() {

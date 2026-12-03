@@ -421,8 +421,8 @@ final class AdaptiveTouch {
             at: folder, withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
         )
-        var folderURL = folder
-        try? folderURL.setResourceValues(excluded)
+        // VoiceiQ: the folder is the App Group's root, which holds the typing journal, logs
+        // and shared settings, so only this file is left out of backups.
         guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
         var fileURL = url
         try? fileURL.setResourceValues(excluded)
