@@ -242,28 +242,32 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // Turns of 1 s, s1 and s2 by turns; s1 also talks alone from 40 to
         // 100 s. With any lag from 0.5 s on, every quick-turn mark lands in
         // the other voice's turn.
-        var call: [TranscriptSegment] = (0..<40).map { index in
-            TranscriptSegment(speaker: index % 2 == 0 ? "s1" : "s2", text: "turn", chunkIndex: 0, start: Double(index), end: Double(index + 1))
+        var call: [TranscriptSegment] = []
+        for index in 0..<40 {
+            let start = Double(index)
+            call.append(TranscriptSegment(speaker: index % 2 == 0 ? "s1" : "s2", text: "turn", chunkIndex: 0, start: start, end: start + 1))
         }
         call.append(TranscriptSegment(speaker: "s1", text: "long", chunkIndex: 0, start: 40, end: 100))
-        let mark = { (time: Double) -> [String] in time >= 40 || Int(time) % 2 == 0 ? ["Maya Patel"] : ["Daniel Okafor"] }
-        var samples = stride(from: 0.25, to: 100, by: 0.5).map { ScreenNameSample(time: $0, names: ["Maya Patel", "Daniel Okafor"], speaking: mark($0)) }
+        func mark(_ time: Double) -> [String] { time >= 40 || Int(time) % 2 == 0 ? ["Maya Patel"] : ["Daniel Okafor"] }
+        var ticks: [ScreenNameSample] = stride(from: 0.25, to: 100, by: 0.5).map { (time: Double) in
+            ScreenNameSample(time: time, names: ["Maya Patel", "Daniel Okafor"], speaking: mark(time))
+        }
         // A snapshot that shows only Daniel's tile while Maya talks is no mark.
-        samples += stride(from: 41.0, to: 100, by: 3).map { ScreenNameSample(time: $0, names: ["Daniel Okafor"]) }
-        samples.sort { $0.time < $1.time }
+        ticks += stride(from: 41.0, to: 100, by: 3).map { (time: Double) in ScreenNameSample(time: time, names: ["Daniel Okafor"]) }
+        ticks.sort { $0.time < $1.time }
 
-        let names = ScreenSpeakerNames.match(samples: samples, transcript: call)
+        let names = ScreenSpeakerNames.match(samples: ticks, transcript: call)
 
         XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
         XCTAssertEqual(names?.speakers["s2"]?.name, "Daniel Okafor")
         // Fewer than ten marked samples are no evidence on their own.
-        let few = samples.filter { $0.speaking == nil || $0.time < 4 }
+        let few = ticks.filter { $0.speaking == nil || $0.time < 4 }
         XCTAssertNil(ScreenSpeakerNames.match(samples: few, transcript: call)?.speakers["s2"])
         // Maya's tile tag cut to "May" is no one's name, marked or not.
-        let cut = samples.map { sample in
+        let cut = ticks.map { sample in
             var out = sample
             out.single = ["May"]
-            out.speaking = sample.speaking.map { $0.map { $0 == "Maya Patel" ? "May" : $0 } }
+            out.speaking = sample.speaking?.map { (name: String) -> String in name == "Maya Patel" ? "May" : name }
             return out
         }
         let cutNames = ScreenSpeakerNames.match(samples: cut, transcript: call)
@@ -274,13 +278,18 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let early = [TranscriptSegment(speaker: "s1", text: "a", chunkIndex: 0, start: 0, end: 20),
                      TranscriptSegment(speaker: "s2", text: "b", chunkIndex: 0, start: 20, end: 60),
                      TranscriptSegment(speaker: "s1", text: "c", chunkIndex: 0, start: 60, end: 100)]
-        let ended = stride(from: 0.25, to: 20, by: 0.5).map { ScreenNameSample(time: $0, names: ["Maya Patel", "Daniel Okafor"], speaking: ["Maya Patel"]) }
-            + stride(from: 25.0, to: 100, by: 3).map { ScreenNameSample(time: $0, names: [$0 < 60 ? "Daniel Okafor" : "Maya Patel"]) }
+        var ended: [ScreenNameSample] = stride(from: 0.25, to: 20, by: 0.5).map { (time: Double) in
+            ScreenNameSample(time: time, names: ["Maya Patel", "Daniel Okafor"], speaking: ["Maya Patel"])
+        }
+        for time in stride(from: 25.0, to: 100, by: 3) {
+            ended.append(ScreenNameSample(time: time, names: [time < 60 ? "Daniel Okafor" : "Maya Patel"]))
+        }
         let endedNames = ScreenSpeakerNames.match(samples: ended, transcript: early)
         XCTAssertEqual(endedNames?.speakers["s1"]?.name, "Maya Patel")
         XCTAssertEqual(endedNames?.speakers["s2"]?.name, "Daniel Okafor")
         // Snapshots spelling Maya another way more often fold her marks with her name.
-        let misread = samples + stride(from: 0.1, to: 100, by: 0.4).map { ScreenNameSample(time: $0, names: ["Maya Pate1"]) }
+        var misread = ticks
+        for time in stride(from: 0.1, to: 100, by: 0.4) { misread.append(ScreenNameSample(time: time, names: ["Maya Pate1"])) }
         XCTAssertEqual(ScreenSpeakerNames.match(samples: misread, transcript: call)?.speakers["s1"]?.name, "Maya Pate1")
     }
 
