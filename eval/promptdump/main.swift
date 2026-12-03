@@ -19,7 +19,7 @@ import VoiceIQBridge
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
-// when no writer answer can go in (Tidy, the default style, without the Dictionary).
+// when no writer answer can go in (Tidy, the default style, and "vocabulary"'s sound-alike spellings).
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -67,7 +67,9 @@ if let again = spec.again {
 }
 if let tidy = spec.tidy {
     let style = TidyStyle.sentences
-    print(Tidy.styled(Tidy.spoken(tidy, style: style, language: "en"), style: style, language: "en"), terminator: "")
+    // Dictionary names spelled another way take the Dictionary's spelling, as in the app's tidied().
+    let corrected = SoundAlikeSpelling.apply(spec.vocabulary ?? [], to: Tidy.spoken(tidy, style: style, language: "en"), language: "en")
+    print(Tidy.styled(corrected, style: style, language: "en"), terminator: "")
     exit(0)
 }
 if let reply = spec.reply {

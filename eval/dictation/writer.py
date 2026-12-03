@@ -93,7 +93,7 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
             text, usage = text2, usage2
         else:
             # Neither answer can go in: the app inserts the transcript tidied.
-            text = dump({"tidy": request.get("transcript", "")})
+            text = dump({"tidy": request.get("transcript", ""), "vocabulary": request.get("vocabulary", [])})
             usage = dict(usage, content=json.dumps({"text": text}), as_heard=True)
         usage = dict(usage, writer_usd=cost, asked_again=True)
     return text, seconds, usage
@@ -191,7 +191,7 @@ def main() -> None:
                     usage = dict(usage, as_heard=True)
                 usage = dict(usage, writer_usd=cost)
         if usage.get("as_heard"):
-            text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"]}).encode(),
+            text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"], "vocabulary": spec["dictionary"]}).encode(),
                                   capture_output=True, check=True).stdout.decode()
         else:
             text = post(text, args.promptdump, case.get("before", ""), s["transcript"], spec["dictionary"])

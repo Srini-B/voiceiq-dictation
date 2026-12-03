@@ -116,6 +116,10 @@ public enum DictionaryTermGuard {
         func close(at end: String.Index) {
             guard let from = start else { return }
             start = nil
+            // An apostrophe ends a word only as a closing quote ('VoiceiQ'), which stays outside it.
+            var end = end
+            while end > from, ["'", "’"].contains(text[text.index(before: end)]) { end = text.index(before: end) }
+            guard end > from else { return }
             var word = String(text[from..<end])
             for suffix in ["'s", "’s"] where word.lowercased().hasSuffix(suffix) { word.removeLast(2) }
             let key = SoundAlikeSpelling.letters(word) + String(word.filter(\.isNumber))

@@ -26,6 +26,9 @@ final class DictionaryTermGuardTests: XCTestCase {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to send it to Ravi.",
                                                  transcript: "ask Nkechi to send it to Ravi", terms: ["VoiceiQ"]),
                        "Ask Nkechi to send it to Ravi.")
+        // A closing single quote stays where it is.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
+                       "Ask ‘Kiki’ to review.")
     }
 
     /// A term written for words it sounds like stays, also when the speech model split it.
