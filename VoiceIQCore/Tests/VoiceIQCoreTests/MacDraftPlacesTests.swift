@@ -100,6 +100,8 @@ final class MacDraftPlacesTests: XCTestCase {
     func testKnownSitesAreSkippedFromTheStart() {
         let places = places()
         XCTAssertTrue(places.skips(web("app.slack.com/client/T0", in: "com.apple.Safari", kind: "chat")))
+        XCTAssertTrue(places.skips(DraftPlace(bundleID: nil, pid: 1, isBrowser: true, page: "app.slack.com/client/T0", kind: "chat")),
+                      "a site without the browser's bundle ID")
         XCTAssertTrue(places.skips(DraftPlace(bundleID: "com.tinyspeck.slackmacgap", isBrowser: false, page: nil, kind: "chat")))
         for spark in ["com.readdle.SparkDesktop", "com.readdle.SparkDesktop.appstore", "com.readdle.SparkDesktop-setapp"] {
             XCTAssertTrue(places.skips(DraftPlace(bundleID: spark, isBrowser: false, page: nil, kind: "?")), spark)

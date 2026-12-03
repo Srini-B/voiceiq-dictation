@@ -76,8 +76,8 @@ public final class MacDraftPlaces {
         save(learned)
     }
 
-    /// Sites and apps whose field changes, misreads or never shows the draft
-    /// on the first dictation, so learning them would cost two toasts.
+    /// Sites and apps whose field changes or misreads the draft on the
+    /// first dictation, so learning them would cost two toasts.
     /// Slack's composer turns the draft's ' into ’, which reads as the
     /// user's edit, and its desktop app runs the same composer (measured on
     /// the Mac mini, 2026-12-01). Spark Desktop (Electron) grew by exactly
@@ -94,10 +94,10 @@ public final class MacDraftPlaces {
     public func skips(_ place: DraftPlace?) -> Bool {
         guard let place else { return false }
         if let app = place.bundleID,
-           Self.knownApps.contains(where: { app == $0 || app.hasPrefix($0 + ".") || app.hasPrefix($0 + "-") })
-            || Self.knownSites.contains(where: { place.site == $0 || place.site.hasSuffix("." + $0) }) {
+           Self.knownApps.contains(where: { app == $0 || app.hasPrefix($0 + ".") || app.hasPrefix($0 + "-") }) {
             return true
         }
+        if Self.knownSites.contains(where: { place.site == $0 || place.site.hasSuffix("." + $0) }) { return true }
         return skippedThisRun.contains(place) || learned[Self.hash(place)] != nil
     }
 
