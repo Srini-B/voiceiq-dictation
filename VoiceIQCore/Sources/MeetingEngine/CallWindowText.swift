@@ -143,14 +143,20 @@ enum CallWindowText {
 
     /// Each tile's look now: its elements' classes, in order. Nil when a tag
     /// no longer shows its name: Meet moved the tiles, and the held elements
-    /// now belong to someone else.
+    /// now belong to someone else. A tile not read whole by the deadline is
+    /// left out, so a cut-short look never reads as a change (Codex on #239).
     static func looks(_ tiles: [String: MeetTile]) -> [String: String]? {
         let deadline = Date().addingTimeInterval(looksBudget)
         var out: [String: String] = [:]
         for (name, tile) in tiles {
             guard Date() < deadline else { break }
             guard text(tile.tag).trimmingCharacters(in: .whitespacesAndNewlines) == name else { return nil }
-            out[name] = tile.elements.map(classes).joined(separator: "|")
+            var look: [String] = []
+            for element in tile.elements {
+                guard Date() < deadline else { return out }
+                look.append(classes(element))
+            }
+            out[name] = look.joined(separator: "|")
         }
         return out
     }

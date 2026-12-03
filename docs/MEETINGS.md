@@ -513,9 +513,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      the whole window, and the snapshot's active-speaker tag names the voice.
      The tiles are found again every 5th tick and whenever a tile's name tag
      stops showing its name (Meet moved the tiles; that tick counts nothing).
-     The snapshot is read every 3rd tick.
+     The snapshot is read every 3rd tick, and the page's text, for the
+     owner marker and participant count, every 5th.
    - Each tick reads every tile's `AXDOMClassList` six times, 110 to 190 ms
-     apart, each element with a 0.1 s timeout and each read within 0.25 s. A
+     apart, each element with a 0.1 s timeout and each read within 0.25 s (a
+     tile not read whole by then is left out of that read). A
      tile is speaking when its look changes at least 3 times: a hover is 2
      changes (in and out), a mute toggle 1. The gaps are uneven because even
      ones alias with a mark that cycles on a fixed period: reads 250 ms apart

@@ -227,6 +227,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
             if holding?.pid == pid {
                 if looked { record(lines, at: time) }
                 tick += 1
+                // The tiles leave out the owner's tile and the participant
+                // count, so the page is still read as before every
+                // `browserTreeEvery` ticks: without Screen Recording it is
+                // their only source (Codex on #239).
+                if tick % Self.browserTreeEvery == 0 {
+                    let page = CallWindowText.lines(pid: pid, browser: true, chats: chats)
+                    if !Task.isCancelled { record(page, at: Date().timeIntervalSince(startedAt)) }
+                }
                 let marks = await readSpeaking(pid)
                 let took = Date().timeIntervalSince(startedAt) - time
                 switch marks {
