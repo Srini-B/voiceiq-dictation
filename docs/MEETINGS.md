@@ -527,6 +527,15 @@ someone addresses a calendar invitee or on-screen name ("Sarah, you first.").
 Then `ScreenSpeakerNames.byElimination` gives the last unnamed voice the last
 unmatched invitee.
 
+`ScreenSpeakerNames.byAddress` makes the answer-after-address naming before
+the notes request, and only when the person addressed is known to be there:
+the call window shows their name, or every invitee has a voice. An invitee
+who did not come can still be addressed, and the person who answers is then
+someone else ("Rahul, how did the test go?" answered by Grace while Rahul is
+away). An answer about someone else ("He's on mute") names nobody either.
+Invitees who declined still count, so in a meeting with one, only names the
+call window shows count.
+
 ## The notes request
 
 `MeetingNotesPrompt.build` writes the request; its rules and sources are in

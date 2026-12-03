@@ -1,0 +1,18 @@
+# Speaker naming: no name for whoever answers an absent invitee
+
+**When:** 2026-12-03.
+
+**Why:**
+- A check of a proposed rule turned up a live wrong-name bug in `ScreenSpeakerNames.byAddress`. The proposed rule named the only far-side voice from the owner's "Daniel, …" with no calendar (PR #253). It was dropped after it named Grace "Rahul".
+- The check ran `byAddress` over the eval scripts with the owner and one other person alone. With the calendar passed, the existing code made the same mistake: in s3-four-people with Rahul away, the owner's "Rahul, how did the onboarding email test go?" is answered by Grace, and she was named Rahul Mehta.
+
+**What changed:**
+- An address names the voice that answers only when the person addressed is known to be there. Either the call window shows their name, or every invitee has a voice.
+- An answer with he, she, him, her, his or hers names nobody, since it talks about someone else ("He's on mute").
+- New test: `testAThirdPersonAnsweringAnAbsentInviteeIsNotNamed`.
+- `testTheEvalMeetingsNameNoVoiceWrongly` reads every eval/meetings script with its true speakers, with and without the calendar. It covers the whole meeting and the owner alone with each other person, and fails on any wrong name.
+- Existing tests that relied on one voice answering with two people invited now pass one invitee or a call window, so each still checks its own guard.
+
+**Cost:** fewer names when someone invited never joins, or declined without being dropped from the event, unless the call window shows the name. The full eval meetings keep the names they had: every address in them is answered by the person addressed, everyone invited is there, and no answer uses he or she.
+
+**Rollback:** revert the PR. Nothing is stored differently.

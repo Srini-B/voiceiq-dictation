@@ -273,16 +273,25 @@ public enum ScreenSpeakerNames {
         let people = names
         for name in (screen?.seen ?? []).filter({ !isUIText($0) })
         where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
+        // An invitee may not have come, and whoever answers their name is then
+        // someone else (Grace answering "Rahul," while Rahul is away). A name
+        // counts when the call window shows it, or when every invitee has a voice.
+        let shown = (screen?.seen ?? []).filter { !isUIText($0) }
+        let everyoneCame = MeetingSpeaker.others(in: transcript).count == invited.count
         var votes: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
             guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
+                  everyoneCame || shown.contains(where: { sameName($0, name) }),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
                   answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,
                   // Speech that overlaps the address is an interjection, not the answer.
                   (answer.start ?? .infinity) >= (turn.end ?? 0) - lag,
                   // "Sara is out today": an answer about the person is not from them.
-                  !answer.text.split(whereSeparator: { !$0.isLetter }).contains(where: { heard(String($0), as: name) }) else { continue }
+                  // "She's on mute": nor is an answer about someone else.
+                  case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),
+                  !words.contains(where: { heard($0, as: name) }),
+                  words.allSatisfy({ !thirdPerson.contains($0.lowercased()) }) else { continue }
             votes[answer.speaker, default: []].insert(name)
         }
         var out = screen ?? ScreenNames(seen: [], speakers: [:])
@@ -296,6 +305,8 @@ public enum ScreenSpeakerNames {
         }
         return screen == nil && out.speakers.isEmpty ? nil : out
     }
+
+    static let thirdPerson: Set<String> = ["he", "she", "him", "her", "his", "hers"]
 
     nonisolated(unsafe) private static let introduction = #/(?:I['’]m|I am|[Tt]his is|[Mm]y name is) (\p{Lu}[\p{L}'’-]+)/#
 
