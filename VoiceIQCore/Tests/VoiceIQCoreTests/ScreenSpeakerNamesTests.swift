@@ -122,7 +122,8 @@ final class ScreenSpeakerNamesTests: XCTestCase {
             TranscriptSegment(speaker: turn.0, text: turn.1, chunkIndex: 0, start: Double(index * 5), end: Double(index * 5 + 4))
         }
         let invited = ["Sara Lindqvist", "Rahul Mehta", "Grace O'Neill"]
-        let named = ScreenSpeakerNames.byAddress(nil, transcript: call, invited: invited)
+        // The call window shows who is there; only those people can be named.
+        let named = ScreenSpeakerNames.byAddress(ScreenNames(seen: invited, speakers: [:]), transcript: call, invited: invited)
         XCTAssertEqual(named?.speakers["s1"]?.name, "Sara Lindqvist")
         XCTAssertEqual(named?.speakers["s2"]?.name, "Rahul Mehta")
         XCTAssertNil(named?.speakers["s3"])
@@ -131,26 +132,28 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let interjected = [TranscriptSegment(speaker: "you", text: "Lots to cover. Sara, can you give the update?", chunkIndex: 0, start: 0, end: 20),
                            TranscriptSegment(speaker: "s2", text: "Sorry, one second.", chunkIndex: 0, start: 2, end: 4),
                            TranscriptSegment(speaker: "s1", text: "Signups were up eight percent.", chunkIndex: 0, start: 21, end: 24)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: interjected, invited: ["Sara Lindqvist", "Rahul Mehta"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:]), transcript: interjected,
+                                                  invited: ["Sara Lindqvist", "Rahul Mehta"]))
 
         // Addressed by first name only, against a two-word invitee; a name on
         // screen already given to another voice is not given again.
+        let muhammed = ScreenNames(seen: ["Muhammed Hafeed"], speakers: [:]), sara = ScreenNames(seen: ["Sara Lindqvist"], speakers: [:])
         let short = [TranscriptSegment(speaker: "you", text: "Muhammed, where are we with the screenshots?", chunkIndex: 0, start: 0, end: 3),
                      TranscriptSegment(speaker: "s1", text: "I have four of the six done.", chunkIndex: 0, start: 3, end: 6)]
-        XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: short, invited: ["Muhammed Hafeed"])?.speakers["s1"]?.name,
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(muhammed, transcript: short, invited: ["Muhammed Hafeed"])?.speakers["s1"]?.name,
                        "Muhammed Hafeed")
         // Transcription's spelling of the name counts; a different name does not.
         let spelt = [TranscriptSegment(speaker: "you", text: "Muhammad, where are we?", chunkIndex: 0, start: 0, end: 3),
                      TranscriptSegment(speaker: "s1", text: "I have four of the six done.", chunkIndex: 0, start: 3, end: 6)]
-        XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: spelt, invited: ["Muhammed Hafeed"])?.speakers["s1"]?.name,
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(muhammed, transcript: spelt, invited: ["Muhammed Hafeed"])?.speakers["s1"]?.name,
                        "Muhammed Hafeed")
         // Spelt the transcription's way in the answer too: still about Sara, so nobody's.
         let sarah = [TranscriptSegment(speaker: "you", text: "Sarah, can you give the update?", chunkIndex: 0, start: 0, end: 2),
                      TranscriptSegment(speaker: "s1", text: "Sarah is out today, I can cover.", chunkIndex: 0, start: 2, end: 5)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: sarah, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: sarah, invited: ["Sara Lindqvist"])?.speakers["s1"])
         // A reply that says the name, "I'm Sarah" included, is left to the notes, which read introductions.
         let hiSarah = [sarah[0], TranscriptSegment(speaker: "s1", text: "Hi, I'm Sarah. Signups were up.", chunkIndex: 0, start: 2, end: 5)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: hiSarah, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: hiSarah, invited: ["Sara Lindqvist"])?.speakers["s1"])
         // Words that sound like a surname are not addresses (Codex on #129).
         XCTAssertNil(ScreenSpeakerNames.addressed(in: "Right, let us move on.", among: ["Chris Wright"]))
         XCTAssertNil(ScreenSpeakerNames.addressed(in: "Thanks, that helps.", among: ["Tom Hanks"]))
@@ -158,15 +161,15 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(ScreenSpeakerNames.addressed(in: "Next, let's check the budget.", among: ["Next Steps"]))
         XCTAssertNil(ScreenSpeakerNames.addressed(in: "Well, you first.", among: ["Tom Wells"]))
         let mary = [TranscriptSegment(speaker: "you", text: "Mary, where are we?", chunkIndex: 0, start: 0, end: 3), spelt[1]]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: mary, invited: ["Mark Stone"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Mark Stone"], speakers: [:]), transcript: mary, invited: ["Mark Stone"])?.speakers["s1"])
         // A gallery showing the invitees too is still one person per name.
         let gallery = ScreenNames(seen: ["Muhammed Hafeed", "Nihal", "Google Meet"], speakers: [:])
         XCTAssertEqual(ScreenSpeakerNames.byAddress(gallery, transcript: short, invited: ["Nihal", "Muhammed Hafeed"])?.speakers["s1"]?.name,
                        "Muhammed Hafeed")
         // A voice that may be two people is named by nobody's answer.
-        let merged = ScreenNames(seen: [], speakers: [:], probablyMerged: true)
+        let merged = ScreenNames(seen: ["Muhammed Hafeed"], speakers: [:], probablyMerged: true)
         XCTAssertNil(ScreenSpeakerNames.byAddress(merged, transcript: short, invited: ["Muhammed Hafeed"])?.speakers["s1"])
-        let screen = ScreenNames(seen: [], speakers: ["s2": .init(name: "Muhammed Hafeed", seen: 9, of: 10)])
+        let screen = ScreenNames(seen: ["Muhammed Hafeed"], speakers: ["s2": .init(name: "Muhammed Hafeed", seen: 9, of: 10)])
         XCTAssertNil(ScreenSpeakerNames.byAddress(screen, transcript: short, invited: ["Muhammed Hafeed"])?.speakers["s1"])
 
         // One voice answering two names keeps neither.
@@ -191,15 +194,15 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // Someone covering for the person addressed is not named after them.
         let covering = [TranscriptSegment(speaker: "you", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 2),
                         TranscriptSegment(speaker: "s1", text: "I'm Rahul, covering the update today.", chunkIndex: 0, start: 2, end: 5)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: covering, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: covering, invited: ["Sara Lindqvist"])?.speakers["s1"])
         let curly = [covering[0], TranscriptSegment(speaker: "s1", text: "I’m Rahul, covering the update today.", chunkIndex: 0, start: 2, end: 5)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: curly, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: curly, invited: ["Sara Lindqvist"])?.speakers["s1"])
         let mentioned = [covering[0], TranscriptSegment(speaker: "s1", text: "Sara is out, I can cover.", chunkIndex: 0, start: 2, end: 5)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: mentioned, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: mentioned, invited: ["Sara Lindqvist"])?.speakers["s1"])
         // The addresser going on before anyone answers leaves the address unanswered.
         let movedOn = [covering[0], TranscriptSegment(speaker: "you", text: "Never mind, let us move on to the budget.", chunkIndex: 0, start: 2, end: 5),
                        TranscriptSegment(speaker: "s1", text: "The budget is on track.", chunkIndex: 0, start: 5, end: 7)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: movedOn, invited: ["Sara Lindqvist"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(sara, transcript: movedOn, invited: ["Sara Lindqvist"])?.speakers["s1"])
         // "Sara" and "Sara Smith" invited, in either order, are two people.
         let askBoth = ask + [TranscriptSegment(speaker: "s2", text: "Same here.", chunkIndex: 0, start: 4, end: 6)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: askBoth, invited: ["Sara", "Sara Smith"])?.speakers["s1"])
@@ -209,8 +212,7 @@ final class ScreenSpeakerNamesTests: XCTestCase {
     /// An invitee who did not come can still be addressed, and whoever answers
     /// is then someone else: Grace answering "Rahul," while Rahul is away
     /// (s3-four-people with Rahul absent). An invitee's name counts only when
-    /// every invitee has a voice or the call window shows the name, and never
-    /// for an answer about someone else.
+    /// the call window shows it, and never for an answer about someone else.
     func testAThirdPersonAnsweringAnAbsentInviteeIsNotNamed() {
         let absent = [TranscriptSegment(speaker: "you", text: "Rahul, how did the onboarding email test go?", chunkIndex: 0, start: 0, end: 3),
                       TranscriptSegment(speaker: "s1", text: "Before we do, can we check it with the Spanish users first?", chunkIndex: 0, start: 3, end: 6)]
@@ -225,29 +227,17 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // Shown on screen, he is there, and the voice answering is his.
         let shown = ScreenNames(seen: ["Rahul Mehta", "Sara Lindqvist"], speakers: [:])
         XCTAssertEqual(ScreenSpeakerNames.byAddress(shown, transcript: two, invited: invited)?.speakers["s1"]?.name, "Rahul Mehta")
-        // Everyone invited has a voice: the one answering is Rahul.
+        // As many voices as invitees, but one may be a guest in Rahul's place:
+        // without the window, nobody (CodeRabbit on #255).
         let all = two + [TranscriptSegment(speaker: "s3", text: "Fair point.", chunkIndex: 0, start: 9, end: 11)]
-        XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: all, invited: invited)?.speakers["s1"]?.name, "Rahul Mehta")
-        // Everyone has a voice but the answer is about someone else.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: all, invited: invited))
+        // Shown on screen, but the answer is about someone else.
         for reply in ["He is on mute, he says the short one won.", "She has the numbers, give her a second.", "He's on mute.",
                       "She’s on mute.", "The numbers are hers."] {
             let about = [absent[0], TranscriptSegment(speaker: "s1", text: reply, chunkIndex: 0, start: 3, end: 6)] + Array(all.dropFirst(2))
-            XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: about, invited: invited)?.speakers["s1"], reply)
+            XCTAssertNil(ScreenSpeakerNames.byAddress(shown, transcript: about, invited: invited)?.speakers["s1"], reply)
         }
-        // With no owner track (a mic-only or in-room recording) the owner is
-        // one of the voices, so three voices are not the three invitees.
-        let roomOnly = all.map { segment in
-            TranscriptSegment(speaker: segment.speaker == MeetingSpeaker.you ? "s9" : segment.speaker, text: segment.text,
-                              chunkIndex: 0, start: segment.start, end: segment.end)
-        }.filter { $0.speaker != "s3" }
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: roomOnly, invited: ["Rahul Mehta", "Grace O'Neill", "Sara Lindqvist"]))
-        // A voice the window named as someone uninvited is not an invitee, so
-        // three voices hold at most two invitees.
-        let guest = ScreenNames(seen: [], speakers: ["s3": .init(name: "Dan Chen", seen: 9, of: 10)])
-        XCTAssertNil(ScreenSpeakerNames.byAddress(guest, transcript: all, invited: invited)?.speakers["s1"])
-        // The window counts two other people: one invitee is missing, whatever the voices say.
-        let counted = ScreenNames(seen: [], speakers: [:], remote: 2)
-        XCTAssertNil(ScreenSpeakerNames.byAddress(counted, transcript: all, invited: invited)?.speakers["s1"])
+        let pair = ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:])
         // A reply set aside for its pronoun still shows the voice answering a
         // second name, so the first is not left standing (Codex on #255).
         let twoNames = [TranscriptSegment(speaker: "you", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 2),
@@ -255,15 +245,15 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                         TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 4, end: 6),
                         TranscriptSegment(speaker: "s1", text: "I sent him the report yesterday.", chunkIndex: 0, start: 6, end: 8),
                         TranscriptSegment(speaker: "s2", text: "Thanks, both.", chunkIndex: 0, start: 8, end: 10)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: twoNames, invited: ["Sara Lindqvist", "Rahul Mehta"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(pair, transcript: twoNames, invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers["s1"])
         // A name another voice answered is nobody's, even when that answer was set aside.
         let both = [TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 0, end: 2),
                     TranscriptSegment(speaker: "s1", text: "I sent him the report.", chunkIndex: 0, start: 2, end: 4),
                     TranscriptSegment(speaker: "you", text: "Rahul, and the numbers?", chunkIndex: 0, start: 4, end: 6),
                     TranscriptSegment(speaker: "s2", text: "They are up eight percent.", chunkIndex: 0, start: 6, end: 8)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: both, invited: ["Sara Lindqvist", "Rahul Mehta"]))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(pair, transcript: both, invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers["s2"])
         // Someone cutting in after an address to a person already named keeps their own name.
-        let named = ScreenNames(seen: [], speakers: ["s2": .init(name: "Sara Lindqvist", seen: 9, of: 10)])
+        let named = ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: ["s2": .init(name: "Sara Lindqvist", seen: 9, of: 10)])
         let cutIn = [TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 0, end: 2),
                      TranscriptSegment(speaker: "s1", text: "The shorter email won.", chunkIndex: 0, start: 2, end: 4),
                      TranscriptSegment(speaker: "you", text: "Sara, did you send the deck?", chunkIndex: 0, start: 4, end: 6),
@@ -278,10 +268,11 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(ScreenSpeakerNames.byAddress(tile, transcript: saras, invited: ["Sara Jones", "Sara Smith"])?.speakers["s1"])
     }
 
-    /// The meetings eval scripts, read with their true speakers: no voice gets
-    /// another person's name, with or without the calendar, in the whole
-    /// meeting or with the owner and any one other person alone, where
-    /// addresses to the people left out go unanswered or meet someone else.
+    /// The meetings eval scripts, read with their true speakers and a call
+    /// window showing the people there: no voice gets another person's name,
+    /// with or without the calendar, in the whole meeting or with the owner
+    /// and any one other person alone, where addresses to the people left out
+    /// go unanswered or meet someone else. Without a window nobody is named.
     func testTheEvalMeetingsNameNoVoiceWrongly() throws {
         let scripts = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../eval/meetings/scripts").standardizedFileURL
@@ -301,12 +292,16 @@ final class ScreenSpeakerNamesTests: XCTestCase {
             let meeting = turns.enumerated().map { index, turn in
                 TranscriptSegment(speaker: ids[turn[0]]!, text: turn[1], chunkIndex: 0, start: Double(index * 6), end: Double(index * 6 + 5))
             }
-            let whole = ScreenSpeakerNames.byAddress(nil, transcript: meeting, invited: calendar)?.speakers.values.map(\.name) ?? []
+            func window(_ transcript: [TranscriptSegment]) -> ScreenNames {
+                ScreenNames(seen: MeetingSpeaker.others(in: transcript).map { person[$0]! }, speakers: [:])
+            }
+            let whole = ScreenSpeakerNames.byAddress(window(meeting), transcript: meeting, invited: calendar)?.speakers.values.map(\.name) ?? []
             XCTAssertEqual(Set(whole), Set(kept[file.lastPathComponent] ?? []), file.lastPathComponent)
             let pairs = person.keys.filter { $0 != MeetingSpeaker.you }.map { far in meeting.filter { [MeetingSpeaker.you, far].contains($0.speaker) } }
             for transcript in [meeting] + pairs {
                 for invited in [calendar, []] {
-                    for (speaker, match) in ScreenSpeakerNames.byAddress(nil, transcript: transcript, invited: invited)?.speakers ?? [:] {
+                    XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: transcript, invited: invited), file.lastPathComponent)
+                    for (speaker, match) in ScreenSpeakerNames.byAddress(window(transcript), transcript: transcript, invited: invited)?.speakers ?? [:] {
                         XCTAssertTrue(ScreenSpeakerNames.sameName(match.name, person[speaker]!),
                                       "\(file.lastPathComponent): \(person[speaker]!) named \(match.name)")
                     }

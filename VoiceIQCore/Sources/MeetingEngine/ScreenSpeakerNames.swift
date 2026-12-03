@@ -274,17 +274,12 @@ public enum ScreenSpeakerNames {
         let shown = (screen?.seen ?? []).filter { !isUIText($0) }
         for name in shown where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
         // An invitee may not have come, and whoever answers their name is then
-        // someone else (Grace answering "Rahul," while Rahul is away). A name
-        // counts when the call window shows it, or when every invitee has a
-        // voice: the owner on their own track (as `byElimination` needs), one
-        // far-side voice per invitee, no voice the window named as someone
-        // uninvited, and the window's own count, when it shows one, agreeing.
-        let far = MeetingSpeaker.others(in: transcript)
-        let everyoneCame = transcript.contains { $0.speaker == MeetingSpeaker.you } && far.count == invited.count
-            && (screen?.remote ?? invited.count) == invited.count
-            && far.compactMap { screen?.speakers[$0]?.name }.allSatisfy { name in invited.contains { sameName($0, name) } }
-        // A window name vouches for the person it can only be: "Sara" on a
-        // tile, with Sara Jones and Sara Smith invited, vouches for neither.
+        // someone else (Grace answering "Rahul," while Rahul is away), so a
+        // name counts only when the call window shows it. Counting voices
+        // against invitees proves nothing: a guest can fill an absent
+        // invitee's place (CodeRabbit on #255). A window name vouches for the
+        // person it can only be: "Sara" on a tile, with Sara Jones and Sara
+        // Smith invited, vouches for neither.
         let present = { (name: String) in
             shown.contains { tile in sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) } }
         }
@@ -302,7 +297,7 @@ public enum ScreenSpeakerNames {
                   // Speech that overlaps the address is an interjection, not the answer.
                   (answer.start ?? .infinity) >= (turn.end ?? 0) - lag else { continue }
             answered[answer.speaker, default: []].insert(name)
-            guard everyoneCame || present(name),
+            guard present(name),
                   // "Sara is out today": an answer about the person is not from them.
                   // "She's on mute": nor is an answer about someone else.
                   case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),

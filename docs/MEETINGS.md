@@ -528,17 +528,15 @@ Then `ScreenSpeakerNames.byElimination` gives the last unnamed voice the last
 unmatched invitee.
 
 `ScreenSpeakerNames.byAddress` makes the answer-after-address naming before
-the notes request, and only when the person addressed is known to be there:
-the call window shows their name, or every invitee has a voice (the owner
-on their own track, one far-side voice per invitee, none of them named on
-screen as someone uninvited, and the call's participant count, when shown,
-agreeing). A one-word tile ("Sara") vouches only for the one invitee it can
-be. An invitee
-who did not come can still be addressed, and the person who answers is then
+the notes request, and only for a name the call window shows. An invitee who
+did not come can still be addressed, and the person who answers is then
 someone else ("Rahul, how did the test go?" answered by Grace while Rahul is
-away). An answer about someone else ("He's on mute") names nobody either.
-Invitees who declined still count, so in a meeting with one, only names the
-call window shows count.
+away). Counting voices against invitees cannot rule that out, since a guest
+can take an absent invitee's place, so with no names in the window (a Slack
+huddle, a phone call) nobody is named this way. A one-word tile ("Sara")
+vouches only for the one person it can be. An answer about someone else
+("He's on mute") names nobody, and a voice that answered two names, or a name
+two voices answered, is nobody's.
 
 ## The notes request
 
