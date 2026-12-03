@@ -307,8 +307,11 @@ final class DraftCheckTests: XCTestCase {
         }
         field.endTurn()
         let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
-        XCTAssertNotEqual(run(check, in: field), .refusedAndRecovered)
+        guard case .stopped = run(check, in: field) else { return XCTFail("not stopped") }
         XCTAssertEqual(field.string, "好.好.")
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string, "好.好.!", "the cursor is at the end")
     }
 
     /// What a check teaches. A kept draft that checks clean says nothing
