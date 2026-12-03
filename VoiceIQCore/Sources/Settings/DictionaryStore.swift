@@ -301,7 +301,9 @@ public struct DictionaryStore: Sendable {
         let learned = Set(entry.learnedFrom.map { $0.lowercased() })
         entry.term = trimmed
         entry.misspellings = forms.filter { !learned.contains($0.lowercased()) }
-        entry.learnedFrom = forms.filter { learned.contains($0.lowercased()) }
+        // A learned form spelled as the word itself teaches nothing, as in
+        // `take`. A typed one stays: it is a casing rule.
+        entry.learnedFrom = forms.filter { learned.contains($0.lowercased()) && $0.lowercased() != trimmed.lowercased() }
         entry.starred = starred
         guard let other = current.firstIndex(where: { $0.id != id && $0.term.lowercased() == trimmed.lowercased() }) else {
             current[index] = entry
@@ -311,7 +313,7 @@ public struct DictionaryStore: Sendable {
         // A pair repeated as it is (typed as typed, or learned at all) is
         // refused; a typed form the word had only learned becomes typed.
         let target = current[other]
-        guard !forms.isEmpty,
+        guard !entry.heardAs.isEmpty,
               !entry.misspellings.contains(where: { form in target.misspellings.contains { $0.lowercased() == form.lowercased() } }),
               !entry.learnedFrom.contains(where: target.hears) else { return false }
         current[other].take(typed: entry.misspellings, learned: entry.learnedFrom)
