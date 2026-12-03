@@ -17,6 +17,12 @@ final class CallAppsTests: XCTestCase {
     /// A page found only by its window title gets the meeting's name.
     func testTitleOnlyMatchIsNamedByTheService() {
         XCTAssertEqual(CallApps.meetingName(match: "Meet - ", in: ["Meet - abc-defg-hij"]), "Google Meet")
+        // A scheduled Meet call titles its tab with an en or em dash (Hex detection.rs).
+        for title in ["Meet – Design sync", "Meet — Design sync"] {
+            let match = CallApps.meetingPages.first { title.localizedCaseInsensitiveContains($0) }
+            XCTAssertEqual(match.map { CallApps.meetingName(match: $0, in: [title]) }, "Google Meet", title)
+        }
+        XCTAssertEqual(CallApps.meetingName(match: ".daily.co/", in: ["https://acme.daily.co/standup"]), "acme.daily.co")
         XCTAssertEqual(CallApps.meetingName(match: "| Microsoft Teams", in: ["Weekly sync | Microsoft Teams"]), "Microsoft Teams")
     }
 
@@ -38,6 +44,8 @@ final class CallAppsTests: XCTestCase {
         }
         // Titles count only when no address could be read; any video can carry one.
         XCTAssertTrue(CallApps.isCallRoom(titles: ["Meet - abc-defg-hij"]))
+        XCTAssertTrue(CallApps.isCallRoom(titles: ["Meet – abc-defg-hij"]))
+        XCTAssertFalse(CallApps.isCallRoom(titles: ["Meet – Design sync"]))
         XCTAssertTrue(CallApps.isCallRoom(titles: ["Zoom Meeting"]))
         XCTAssertFalse(CallApps.isCallRoom(titles: ["Google Meet"]))
         XCTAssertFalse(CallApps.isCallRoom(addresses: ["https://www.youtube.com/watch?v=x", "Zoom Meeting recap - YouTube"]))
