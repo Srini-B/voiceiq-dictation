@@ -103,23 +103,23 @@ public enum DictionaryTermGuard {
     /// Whether a whole heard run, hesitations and fillers aside, says `term`, its words joined,
     /// though it's spelled far from it. Only for the spellings it reads as said: an Irish name with
     /// "iobh", "eibh", "aobh", "iamh" or "eamh" ("Siobhan" heard as "shivawn", "Niamh" as "neev"),
-    /// or a Spanish name that starts with j and has "ge" or "gi" ("Jorge" heard as "horhay" or
-    /// "yorhay"). The name must be plain (one capital, then lower case), the heard words about its
-    /// length, start with a sound its spelling can, and have the same consonants once read as said.
+    /// or a Spanish name that starts "Jorg" ("Jorge" heard as "horhay" or "yorhay"). The name must
+    /// be plain (one capital, then lower case), the heard words about its length, start with a sound
+    /// its spelling can, and have the same consonants once read as said.
     /// Other names ("John" over "Hannah", "Sujay" over "she") are left to `soundsLike`.
     private static func saidAsSpelledFar(_ run: [String], _ term: String) -> Bool {
         guard let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
         let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
         let irish = ["iobh", "eibh", "aobh", "iamh", "eamh"].contains { spelled.contains($0) }
-        let spanish = spelled.hasPrefix("j") && (spelled.contains("ge") || spelled.contains("gi"))
+        let spanish = spelled.hasPrefix("jorg")
         guard irish || spanish else { return false }
         // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
         // left out of the comparison; they never count as the name.
-        var words: [String] = []
-        for word in run.map({ $0.lowercased() }) where !hesitations.contains(word) && !fillers.contains(word) {
-            if word == "know", words.last == "you" { words.removeLast(); continue }
-            words.append(word)
+        var spoken = run.map { $0.lowercased() }.filter { !hesitations.contains($0) }
+        while let pair = spoken.indices.dropLast().first(where: { spoken[$0] == "you" && spoken[$0 + 1] == "know" }) {
+            spoken.removeSubrange(pair...(pair + 1))
         }
+        let words = spoken.filter { !fillers.contains($0) }
         // A name the speech model split ("shi vawn") is compared joined; the consonants must still match.
         let heard = words.joined().folding(options: .diacriticInsensitive, locale: nil)
         guard (1...maxHeardWords).contains(words.count), heard.count >= 3, abs(heard.count - spelled.count) <= 2,

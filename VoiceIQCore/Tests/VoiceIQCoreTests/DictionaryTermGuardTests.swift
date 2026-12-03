@@ -84,6 +84,11 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Ajay to review it.", "ask ohio to review it", "Ajay", "Ask Ohio to review it."),
             ("Ask Abhay to review it.", "ask eva to review it", "Abhay", "Ask Eva to review it."),
             ("Ask Regina to review it.", "ask rohan to review it", "Regina", "Ask Rohan to review it."),
+            // Fourth #279 gate: Lows.
+            ("Ask Jogi to review it.", "ask haha to review it", "Jogi", "Ask Haha to review it."),
+            ("Ask Sujit to review it.", "ask shot to review it", "Sujit", "Ask Shot to review it."),
+            ("Ask AWS to review it.", "ask Nkechi uh to review it", "AWS", "Ask Nkechi to review it."),
+            ("Ask AWS to review it.", "ask uh to review it", "AWS", "Ask Uh to review it."),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
         }
