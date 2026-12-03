@@ -543,7 +543,8 @@ can take an absent invitee's place, so with no names in the window (a Slack
 huddle, a phone call) nobody is named this way. A one-word tile ("Sara")
 vouches only for the one person it can be. An answer about someone else
 ("He's on mute") names nobody, and a voice that answered two names, or a name
-two voices answered, is nobody's.
+two voices answered, is nobody's. Voices already known, the window's and the
+user's, count among those who answered.
 
 ## The notes request
 

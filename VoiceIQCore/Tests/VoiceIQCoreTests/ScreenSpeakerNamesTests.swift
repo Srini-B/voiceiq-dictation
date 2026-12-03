@@ -135,6 +135,14 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertEqual(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:]), transcript: interjected,
                                                     invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers, [:])
 
+        // The user answered "Sara" first, so a voice answering her later is not alone.
+        let userFirst = [TranscriptSegment(speaker: "s1", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 4),
+                         TranscriptSegment(speaker: "you", text: "Signups were up eight percent.", chunkIndex: 0, start: 5, end: 9),
+                         TranscriptSegment(speaker: "s1", text: "Sara, and the email test?", chunkIndex: 0, start: 10, end: 14),
+                         TranscriptSegment(speaker: "s2", text: "The shorter email won.", chunkIndex: 0, start: 15, end: 19)]
+        XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist"], speakers: [:]), transcript: userFirst,
+                                                  invited: ["Sara Lindqvist"])?.speakers["s2"])
+
         // Addressed by first name only, against a two-word invitee; a name on
         // screen already given to another voice is not given again.
         let muhammed = ScreenNames(seen: ["Muhammed Hafeed"], speakers: [:]), sara = ScreenNames(seen: ["Sara Lindqvist"], speakers: [:])
