@@ -30,6 +30,10 @@ final class DictionaryTermGuardTests: XCTestCase {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review it, then ask VoiceiQ again.",
                                                  transcript: "ask kiki to review it, then ask kiki again", terms: ["VoiceiQ"]),
                        "Ask Kiki to review it, then ask Kiki again.")
+        // A place with a short run is weighed on it alone, not on a longer run that reaches a later term.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review VoiceiQ to deploy.",
+                                                 transcript: "ask kiki to review voice IQ to deploy", terms: ["VoiceiQ"]),
+                       "Ask Kiki to review VoiceiQ to deploy.")
         // A closing single quote stays where it is.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
                        "Ask ‘Kiki’ to review.")
