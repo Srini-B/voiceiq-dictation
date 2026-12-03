@@ -271,17 +271,27 @@ public enum ScreenSpeakerNames {
         var names: [String] = []
         for name in known + invited where !names.contains(where: { $0.lowercased() == name.lowercased() }) { names.append(name) }
         let people = names
-        for name in (screen?.seen ?? []).filter({ !isUIText($0) })
-        where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
+        let shown = (screen?.seen ?? []).filter { !isUIText($0) }
+        for name in shown where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
         // An invitee may not have come, and whoever answers their name is then
         // someone else (Grace answering "Rahul," while Rahul is away). A name
-        // counts when the call window shows it, or when every invitee has a voice.
-        let shown = (screen?.seen ?? []).filter { !isUIText($0) }
-        let everyoneCame = MeetingSpeaker.others(in: transcript).count == invited.count
+        // counts when the call window shows it, or when every invitee has a
+        // voice: the owner on their own track (as `byElimination` needs), one
+        // far-side voice per invitee, no voice the window named as someone
+        // uninvited, and the window's own count, when it shows one, agreeing.
+        let far = MeetingSpeaker.others(in: transcript)
+        let everyoneCame = transcript.contains { $0.speaker == MeetingSpeaker.you } && far.count == invited.count
+            && (screen?.remote ?? invited.count) == invited.count
+            && far.compactMap { screen?.speakers[$0]?.name }.allSatisfy { name in invited.contains { sameName($0, name) } }
+        // A window name vouches for the person it can only be: "Sara" on a
+        // tile, with Sara Jones and Sara Smith invited, vouches for neither.
+        let present = { (name: String) in
+            shown.contains { tile in sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) } }
+        }
         var votes: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
             guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
-                  everyoneCame || shown.contains(where: { sameName($0, name) }),
+                  everyoneCame || present(name),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
                   answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,

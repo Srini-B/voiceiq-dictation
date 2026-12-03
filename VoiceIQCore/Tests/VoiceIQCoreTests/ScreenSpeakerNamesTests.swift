@@ -190,9 +190,9 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(ScreenSpeakerNames.byAddress(saras, transcript: ask, invited: ["Sara Jones", "Sara Smith", "Lee Park"])?.speakers["s1"])
         // Someone covering for the person addressed is not named after them.
         let covering = [TranscriptSegment(speaker: "you", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 2),
-                        TranscriptSegment(speaker: "s1", text: "She is out today. I'm Rahul, covering for her.", chunkIndex: 0, start: 2, end: 5)]
+                        TranscriptSegment(speaker: "s1", text: "I'm Rahul, covering the update today.", chunkIndex: 0, start: 2, end: 5)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: covering, invited: ["Sara Lindqvist"]))
-        let curly = [covering[0], TranscriptSegment(speaker: "s1", text: "She is out today. I’m Rahul, covering for her.", chunkIndex: 0, start: 2, end: 5)]
+        let curly = [covering[0], TranscriptSegment(speaker: "s1", text: "I’m Rahul, covering the update today.", chunkIndex: 0, start: 2, end: 5)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: curly, invited: ["Sara Lindqvist"]))
         let mentioned = [covering[0], TranscriptSegment(speaker: "s1", text: "Sara is out, I can cover.", chunkIndex: 0, start: 2, end: 5)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: mentioned, invited: ["Sara Lindqvist"]))
@@ -229,10 +229,30 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let all = two + [TranscriptSegment(speaker: "s3", text: "Fair point.", chunkIndex: 0, start: 9, end: 11)]
         XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: all, invited: invited)?.speakers["s1"]?.name, "Rahul Mehta")
         // Everyone has a voice but the answer is about someone else.
-        for reply in ["He is on mute, he says the short one won.", "She has the numbers, give her a second."] {
+        for reply in ["He is on mute, he says the short one won.", "She has the numbers, give her a second.", "He's on mute.",
+                      "She’s away, the numbers are hers."] {
             let about = [absent[0], TranscriptSegment(speaker: "s1", text: reply, chunkIndex: 0, start: 3, end: 6)] + Array(all.dropFirst(2))
             XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: about, invited: invited)?.speakers["s1"], reply)
         }
+        // With no owner track (a mic-only or in-room recording) the owner is
+        // one of the voices, so three voices are not the three invitees.
+        let roomOnly = all.map { segment in
+            TranscriptSegment(speaker: segment.speaker == MeetingSpeaker.you ? "s9" : segment.speaker, text: segment.text,
+                              chunkIndex: 0, start: segment.start, end: segment.end)
+        }.filter { $0.speaker != "s3" }
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: roomOnly, invited: ["Rahul Mehta", "Grace O'Neill", "Sara Lindqvist"]))
+        // A voice the window named as someone uninvited is not an invitee, so
+        // three voices hold at most two invitees.
+        let guest = ScreenNames(seen: [], speakers: ["s3": .init(name: "Dan Chen", seen: 9, of: 10)])
+        XCTAssertNil(ScreenSpeakerNames.byAddress(guest, transcript: all, invited: invited)?.speakers["s1"])
+        // The window counts two other people: one invitee is missing, whatever the voices say.
+        let counted = ScreenNames(seen: [], speakers: [:], remote: 2)
+        XCTAssertNil(ScreenSpeakerNames.byAddress(counted, transcript: all, invited: invited)?.speakers["s1"])
+        // A one-word tile vouches only for the person it can only be.
+        let saras = [TranscriptSegment(speaker: "you", text: "Sara Smith, status?", chunkIndex: 0, start: 0, end: 2),
+                     TranscriptSegment(speaker: "s1", text: "All green.", chunkIndex: 0, start: 2, end: 4)]
+        let tile = ScreenNames(seen: ["Sara"], speakers: [:])
+        XCTAssertNil(ScreenSpeakerNames.byAddress(tile, transcript: saras, invited: ["Sara Jones", "Sara Smith"])?.speakers["s1"])
     }
 
     /// The meetings eval scripts, read with their true speakers: no voice gets
@@ -242,7 +262,12 @@ final class ScreenSpeakerNamesTests: XCTestCase {
     func testTheEvalMeetingsNameNoVoiceWrongly() throws {
         let scripts = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../eval/meetings/scripts").standardizedFileURL
-        for file in try FileManager.default.contentsOfDirectory(at: scripts, includingPropertiesForKeys: nil) where file.pathExtension == "json" {
+        let files = try FileManager.default.contentsOfDirectory(at: scripts, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+        XCTAssertEqual(files.count, 4)
+        // The whole meetings keep the names their addresses give.
+        let kept = ["s2-three-people.json": ["Nihal", "Muhammed Hafeed"], "s3-four-people.json": ["Sara Lindqvist", "Rahul Mehta"],
+                    "s4-names-unsaid.json": ["Dana Whitfield"]]
+        for file in files {
             let script = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
             let owner = try XCTUnwrap(script["owner"] as? String)
             let turns = try XCTUnwrap(script["turns"] as? [[String]])
@@ -253,6 +278,8 @@ final class ScreenSpeakerNamesTests: XCTestCase {
             let meeting = turns.enumerated().map { index, turn in
                 TranscriptSegment(speaker: ids[turn[0]]!, text: turn[1], chunkIndex: 0, start: Double(index * 6), end: Double(index * 6 + 5))
             }
+            let whole = ScreenSpeakerNames.byAddress(nil, transcript: meeting, invited: calendar)?.speakers.values.map(\.name) ?? []
+            XCTAssertEqual(Set(whole), Set(kept[file.lastPathComponent] ?? []), file.lastPathComponent)
             let pairs = person.keys.filter { $0 != MeetingSpeaker.you }.map { far in meeting.filter { [MeetingSpeaker.you, far].contains($0.speaker) } }
             for transcript in [meeting] + pairs {
                 for invited in [calendar, []] {

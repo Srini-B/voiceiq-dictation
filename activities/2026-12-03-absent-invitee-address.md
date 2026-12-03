@@ -7,11 +7,17 @@
 - The check ran `byAddress` over the eval scripts with the owner and one other person alone. With the calendar passed, the existing code made the same mistake: in s3-four-people with Rahul away, the owner's "Rahul, how did the onboarding email test go?" is answered by Grace, and she was named Rahul Mehta.
 
 **What changed:**
-- An address names the voice that answers only when the person addressed is known to be there. Either the call window shows their name, or every invitee has a voice.
+- An address names the voice that answers only when the person addressed is known to be there. Either the call window shows their name (a one-word tile only for the one person it can be), or every invitee has a voice. "Every invitee has a voice" needs all of these:
+  - the owner on their own track, as `byElimination` needs;
+  - one far-side voice per invitee;
+  - no voice the window named as someone uninvited;
+  - the window's participant count, when it shows one, equal to the invitees.
+  These conditions came from Neon's review at 78 (findings 1, 3 and 4).
 - An answer with he, she, him, her, his or hers names nobody, since it talks about someone else ("He's on mute").
 - New test: `testAThirdPersonAnsweringAnAbsentInviteeIsNotNamed`.
 - `testTheEvalMeetingsNameNoVoiceWrongly` reads every eval/meetings script with its true speakers, with and without the calendar. It covers the whole meeting and the owner alone with each other person, and fails on any wrong name.
-- Existing tests that relied on one voice answering with two people invited now pass one invitee or a call window, so each still checks its own guard.
+- Existing tests that relied on one voice answering with two people invited now pass one invitee or a call window. The covering-for-Sara replies no longer say "she" or "her", so they still reach the self-introduction guard (Neon finding 2).
+- The eval-scripts test also checks that all four scripts were read, and that the whole meetings keep their names: Nihal and Muhammed Hafeed in s2, Sara Lindqvist and Rahul Mehta in s3, Dana Whitfield in s4.
 
 **Cost:** fewer names when someone invited never joins, or declined without being dropped from the event, unless the call window shows the name. The full eval meetings keep the names they had: every address in them is answered by the person addressed, everyone invited is there, and no answer uses he or she.
 
