@@ -233,8 +233,11 @@ final class TypingBridge: ObservableObject {
         AdaptiveTouch.current?.save()
     }
 
+    /// Since Hex `dd50a9f2`, the journal saves at most every 2 s off the main thread; it is
+    /// written out now, as Hex's keyboard does, in case iOS ends the extension.
     func handleMemoryWarning() {
         keyboard?.handleMemoryWarning()
+        keyboard?.engine.journal?.flush()
     }
 
     private func applyLexicon() {

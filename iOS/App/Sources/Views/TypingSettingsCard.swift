@@ -67,5 +67,9 @@ struct TypingSettingsCard: View {
         defaults.set(max(now, defaults.double(forKey: "adaptiveTouch.resetAt") + 0.001), forKey: "adaptiveTouch.resetAt")
         defaults.removeObject(forKey: "adaptiveTouch.summary.taps")
         defaults.removeObject(forKey: "adaptiveTouch.summary.active")
+        // Since Hex `e1f334b4` the keyboard keeps them in the App Group, where the app can remove them.
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupID) {
+            try? FileManager.default.removeItem(at: group.appendingPathComponent("adaptive-touch-v2.bin"))
+        }
     }
 }
