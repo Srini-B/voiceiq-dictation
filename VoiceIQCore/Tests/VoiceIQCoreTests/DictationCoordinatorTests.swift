@@ -104,14 +104,22 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     /// Holds a fake call open until the test releases it.
+    /// A finish before the hold, or a second hold, never leaves a call stuck.
     @MainActor final class HeldCall {
         private(set) var started = false
-        private var release: CheckedContinuation<Void, Never>?
+        private var finished = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
         func hold() async {
             started = true
-            await withCheckedContinuation { release = $0 }
+            guard !finished else { return }
+            await withCheckedContinuation { waiters.append($0) }
         }
-        func finish() { release?.resume(); release = nil }
+        func finish() {
+            finished = true
+            let pending = waiters
+            waiters.removeAll()
+            pending.forEach { $0.resume() }
+        }
     }
 
     final class FakeInserter: TextInserting {
@@ -130,9 +138,12 @@ final class DictationCoordinatorTests: XCTestCase {
         private var replies: [(text: String, delayNanos: UInt64)]
         /// The pill note a reply's result carries, by its text.
         var notices: [String: String] = [:]
+        /// A reply held open until the test releases it, by its text.
+        var held: [String: HeldCall] = [:]
         init(_ replies: [(text: String, delayNanos: UInt64)]) { self.replies = replies }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             let reply = await MainActor.run { replies.removeFirst() }
+            if let call = held[reply.text] { await call.hold() }
             try? await Task.sleep(nanoseconds: reply.delayNanos)
             return TranscriptionResult(rawTranscript: reply.text, cleanedTranscript: reply.text, modelID: "test",
                                        notice: notices[reply.text])
@@ -190,6 +201,15 @@ final class DictationCoordinatorTests: XCTestCase {
         for _ in 0..<8 {
             await Task.yield()
             try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+    }
+
+    /// Polls until `condition` holds, for up to about 10 s on a loaded machine.
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<5000 {
+            if condition() { return }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 2_000_000)
         }
     }
 
@@ -527,8 +547,10 @@ final class DictationCoordinatorTests: XCTestCase {
     // destroyed recordings of any length.
 
     func testEscDuringTranscribingKeepsLongRecording() async {
+        let call = HeldCall() // still in flight when cancel lands
+        defer { call.finish() }
         var t = FakeTranscription()
-        t.delayNanos = 2_000_000_000 // still in flight when cancel lands
+        t.during = { await call.hold() }
         let c = makeCoordinator(transcription: t)
         capture.result = AudioCaptureResult(framesWritten: 16_000 * 60, durationSeconds: 60)
         var discarded: UUID?
@@ -538,7 +560,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
         c.handle(.begin)
         c.handle(.finalize)
-        await pump()
+        await waitUntil { call.started }
         XCTAssertEqual(c.state, .transcribing)
         c.handle(.cancel)
 
@@ -562,10 +584,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(c.state, .cancelled)
         // The keep-or-discard decision waits for the engine stop.
-        for _ in 0..<200 where discarded == nil {
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 2_000_000)
-        }
+        await waitUntil { discarded != nil }
         XCTAssertNotNil(discarded, "a 3s deliberate cancel still discards")
     }
 
@@ -576,6 +595,7 @@ final class DictationCoordinatorTests: XCTestCase {
         // The call stays in flight until the test releases it, so the second
         // finalize always lands mid-call, however slow the machine is.
         let call = HeldCall()
+        defer { call.finish() }
         var t = FakeTranscription()
         t.during = { await call.hold() }
         let c = makeCoordinator(transcription: t)
@@ -584,10 +604,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
         c.handle(.begin)
         c.handle(.finalize)
-        for _ in 0..<5000 where !call.started {
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 2_000_000)
-        }
+        await waitUntil { call.started }
         XCTAssertTrue(call.started, "the transcription call started")
         XCTAssertEqual(c.state, .transcribing)
         c.handle(.finalize) // pill Stop double-click / second voiceiq://stop
@@ -624,14 +641,20 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     func testAccidentalChordIgnoredWhileInFlight() async {
+        // The call stays in flight until the test releases it, so the state
+        // is checked mid-call however slow the machine is.
+        let call = HeldCall()
+        defer { call.finish() }
         var t = FakeTranscription()
-        t.delayNanos = 60_000_000
+        t.during = { await call.hold() }
         let c = makeCoordinator(transcription: t)
         c.handle(.begin)
         c.handle(.finalize)
         c.handle(.abortAccidental)
-        await pump() // capture teardown (tail drain) completes off the main path
+        // Capture teardown (tail drain) completes off the main path.
+        await waitUntil { call.started }
         XCTAssertEqual(c.state, .transcribing, "transcript is sacred")
+        call.finish()
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
     }
@@ -674,15 +697,20 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     private func assertDetachedFirstJob(notice: String?, reports expected: DictationCoordinator.DetachedResult) async {
-        let transcription = SequencedTranscription([("first", 300_000_000), ("second", 10_000_000)])
+        // The first job is held until the second has been finalized, so the
+        // two always overlap, however slow the machine is.
+        let first = HeldCall()
+        defer { first.finish() }
+        let transcription = SequencedTranscription([("first", 0), ("second", 10_000_000)])
         transcription.notices["first"] = notice
+        transcription.held["first"] = first
         let c = makeCoordinator(transcription: transcription)
         var detachedResults: [DictationCoordinator.DetachedResult] = []
         c.onDetachedResult = { detachedResults.append($0) }
         c.handle(.begin)
         await pump()
         c.handle(.finalize)
-        for _ in 0..<100 where c.state != .transcribing { await pump() }
+        await waitUntil { first.started }
         XCTAssertEqual(c.state, .transcribing)
 
         XCTAssertTrue(c.handle(.begin), "accepted: the first job moves to the background")
@@ -690,6 +718,8 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .recording(locked: false))
         XCTAssertTrue(c.hasBackgroundJobs)
         c.handle(.finalize)
+        await waitUntil { c.state != .recording(locked: false) }
+        first.finish()
         await settle()
 
         XCTAssertEqual(c.state, .done(.inserted))
