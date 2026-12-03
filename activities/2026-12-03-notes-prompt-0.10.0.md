@@ -85,7 +85,7 @@ ES2004a fault classes, counted as runs out of 6 (v0.8.0 → head):
 - repeated fact 1 → 2
 - missing step, non-task action, "first year" stated as fact, invented decision: 0 → 0
 
-No class is worse by 2 or more. The no-action retry fired in 0 of the 23 head runs.
+No class is worse by 2 or more. The no-action retry fired in 0 of the 17 head runs.
 
 ES2008a head notes:
 - Run 2 has no group step (−2).
@@ -125,7 +125,10 @@ The release owner chose (a) for 0.10.0, then (c) for the next release, and rejec
 
 The actions bullet gains two clauses. The examples are not taken from the eval.
 
-1. Work handed out to named people or roles for after the meeting ("Maya, you'll take the budget, and design does the mockups") is one action per part, owned by the person it was handed to, alongside any group step.
-2. A standing reminder with no end ("keep an eye on the shared folder") is not an action.
+1. Work handed out to named people or roles for after the meeting ("Maya, you'll take the budget, and design does the mockups") is one action per part, alongside any separate group step. Its owner is the person it was handed to, or null with the role named in "text" when only a role was named.
+2. An ongoing reminder with no concrete task to finish ("keep an eye on the shared folder") is not an action.
+3. The recap rule's "named person" also covers a named role, because ES2008a hands out its role tasks in the closing wrap-up.
+
+At 7dac7640, Neon's review scored 82 (3 Medium). The role owner was undefined, the recap rule would have dropped role tasks, and the PR description was stale. The fixes above were made before any runs at that head were used.
 
 The group-step sentence itself is not changed, because rewriting it is what broke #210.

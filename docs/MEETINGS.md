@@ -567,8 +567,11 @@ task by name ("Priya, can you send the invoice?") owns it under that name,
 even when no speaker label is named for them.
 Also added to the actions bullet: work handed out to named people or roles
 for after the meeting ("Maya, you'll take the budget, and design does the
-mockups") is one action per part, alongside any group step; and a standing
-reminder with no end ("keep an eye on the shared folder") is not an action.
+mockups") is one action per part, alongside any separate group step, owned
+by that person, or null with the role in the text when only a role was named;
+an ongoing reminder with no concrete task to finish ("keep an eye on the
+shared folder") is not an action; and the recap rule's "named person" also
+covers a named role.
 
 Rules added 2026-11-29 after the AMI baseline
 ([activities/2026-11-29-ami-baseline-notes-prompt.md](../activities/2026-11-29-ami-baseline-notes-prompt.md)):
