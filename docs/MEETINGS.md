@@ -500,17 +500,29 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    page also says who is speaking. Meet animates the speaker's tile while
    they talk: an equalizer inside it changes its classes about every 100 ms.
    - Once the sampler finds such a room, it keeps `AXEnhancedUserInterface`
-     on for the rest of the recording and ticks every 1 s instead of 3 s. It
-     switches the setting off when the room closes and at Stop.
+     on and starts each tick 1 s after the last one ended, about every 2 s
+     (MEASURED 2026-12-03 on the Mac mini) instead of every 3 s. It switches
+     the setting off at Stop, when the room closes, when the call moves to
+     another browser process, and for the rest of the recording when a
+     tick's reads take over 0.6 s on 3 ticks in a row. Holding the tree
+     open costs Chrome work the whole call; that cut-off bounds it.
    - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
-     name tag, so no Meet class names are hard-coded. The tiles are found
-     again every 5th tick, and the snapshot is read every 3rd.
+     name tag, so no Meet class names are hard-coded. The user's own tile
+     ("(You)") is left out. A subtree over half the page is no tile: with one
+     name on the page (a call with one other person, a spotlight view) it is
+     the whole window, and the snapshot's active-speaker tag names the voice.
+     The tiles are found again every 5th tick and whenever a tile's name tag
+     stops showing its name (Meet moved the tiles; that tick counts nothing).
+     The snapshot is read every 3rd tick.
    - Each tick reads every tile's `AXDOMClassList` six times, 110 to 190 ms
-     apart. A tile is speaking when its look changes at least twice. The
-     gaps are uneven because even ones alias with a mark that cycles on a
-     fixed period: reads 250 ms apart (about 262 ms with the reads) saw the
-     mock's 300 ms cycle on 7 of some 45 speaking ticks.
-   - The marked names go into the sample as `speaking`.
+     apart, each element with a 0.1 s timeout and each read within 0.25 s. A
+     tile is speaking when its look changes at least 3 times: a hover is 2
+     changes (in and out), a mute toggle 1. The gaps are uneven because even
+     ones alias with a mark that cycles on a fixed period: reads 250 ms apart
+     (about 262 ms with the reads) saw the mock's 300 ms cycle on 7 of some
+     45 speaking ticks.
+   - The tile names and the marked names go into one sample stamped at the
+     middle of the reads: names as `names`, marks as `speaking`.
    - When something else already holds the setting on (VoiceOver, an
      Accessibility inspector), the page is read as before and nothing is
      marked.
@@ -533,10 +545,15 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      participant count doesn't say one other person: "Dan" may be beside
      "Dana Smith".
    - Spellings within 0.8 Levenshtein similarity fold into the most frequent one.
-   - When any sample has Meet's speaking marks, only those samples count,
-     with each mark as the sample's names and no lag; the rest of this list
-     applies to them unchanged. A gallery shows every name all the time, so
-     the marks are the only signal there.
+   - When at least 10 samples carry Meet's speaking marks and one of them
+     marks someone, only those samples count, with each mark as the
+     sample's names and no lag. The owner's own name, UI words and cut tags
+     are no one's mark. A gallery shows every name all the time, so the
+     marks are the only signal there. Lift is then a name's share against
+     how often it is marked while other voices talk alone, not against its
+     overall rate: a voice that talks most of the call is marked most of the
+     time. The rest of this list applies unchanged. With fewer marked
+     samples (a hold that ended early), the snapshots count as before.
    - For each speaker other than "you", it counts snapshots taken while only
      that speaker talked (1 s lag for the tile switch).
    - A name wins a speaker when it is in ≥50 % of those snapshots, ≥1.5× its
@@ -555,9 +572,13 @@ then the screen match, then the notes model's
 suggestion, then "Speaker N".
 `MeetingMeta.knownNames` lists every name from those sources for Assign speakers.
 
-Limits: a gallery view with every tile always visible gives no signal (a name
-that is always on screen has no lift); banners covering a tag lose it; the
-owner is named only when the call app marks their tile or row.
+Limits: outside a Meet room, a gallery view with every tile always visible
+gives no signal (a name that is always on screen has no lift); banners
+covering a tag lose it; the owner is named only when the call app marks their
+tile or row. In Meet, the speaking reader is measured only on the mock
+(eval/live-call/meetmock): its Chrome cost on a large real call and Meet's
+real tile layouts are unmeasured, and an Accessibility tool that holds the
+page tree open (VoiceOver, an inspector) turns the reader off.
 
 In a gallery view the names come from the notes request instead. Its
 `speakers` answer names a voice that introduces itself, that others address

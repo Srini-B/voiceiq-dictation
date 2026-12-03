@@ -235,27 +235,58 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(unmarked?.speakers["s2"])
     }
 
+    /// Marks follow the voice with no delay: in quick turns a lag would put
+    /// each mark in the previous speaker's turn. A voice that talks most of
+    /// the call is still named, and snapshots without marks do not count.
+    func testSpeakingMarksNameQuickTurnsAndTheMostTalkativeVoice() {
+        // Turns of 1 s, s1 and s2 by turns; s1 also talks alone from 40 to
+        // 100 s. With any lag from 0.5 s on, every quick-turn mark lands in
+        // the other voice's turn.
+        var call: [TranscriptSegment] = (0..<40).map { index in
+            TranscriptSegment(speaker: index % 2 == 0 ? "s1" : "s2", text: "turn", chunkIndex: 0, start: Double(index), end: Double(index + 1))
+        }
+        call.append(TranscriptSegment(speaker: "s1", text: "long", chunkIndex: 0, start: 40, end: 100))
+        let mark = { (time: Double) -> [String] in time >= 40 || Int(time) % 2 == 0 ? ["Maya Patel"] : ["Daniel Okafor"] }
+        var samples = stride(from: 0.25, to: 100, by: 0.5).map { ScreenNameSample(time: $0, names: ["Maya Patel", "Daniel Okafor"], speaking: mark($0)) }
+        // A snapshot that shows only Daniel's tile while Maya talks is no mark.
+        samples += stride(from: 41.0, to: 100, by: 3).map { ScreenNameSample(time: $0, names: ["Daniel Okafor"]) }
+        samples.sort { $0.time < $1.time }
+
+        let names = ScreenSpeakerNames.match(samples: samples, transcript: call)
+
+        XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
+        XCTAssertEqual(names?.speakers["s2"]?.name, "Daniel Okafor")
+        // Fewer than ten marked samples are no evidence on their own.
+        let few = samples.filter { $0.speaking == nil || $0.time < 4 }
+        XCTAssertNil(ScreenSpeakerNames.match(samples: few, transcript: call)?.speakers["s2"])
+    }
+
     /// A Meet-like page: a grid of two tiles, each a name and an equalizer,
     /// and a participants list naming both. Each name's tile is its whole
     /// grid cell, not the list row; the grid holding both is no tile.
     func testTilesAreTheLargestOneNameSubtreeAndSpeakingNeedsRepeatedChanges() {
         typealias N = SpeakingTiles.Node
-        let nodes = [N(parent: nil, text: "", classes: "root"),
-                     N(parent: 0, text: "", classes: "grid"),
-                     N(parent: 1, text: "", classes: "tile"), N(parent: 2, text: "Maya Patel", classes: "name"), N(parent: 2, text: "", classes: "eq a"),
-                     N(parent: 1, text: "", classes: "tile"), N(parent: 5, text: "Daniel Okafor", classes: "name"), N(parent: 5, text: "", classes: "eq a"),
-                     N(parent: 0, text: "", classes: "list"),
-                     N(parent: 8, text: "Maya Patel", classes: "row"), N(parent: 8, text: "Daniel Okafor", classes: "row")]
+        let nodes = [N(parent: nil, text: ""),
+                     N(parent: 0, text: ""),
+                     N(parent: 1, text: ""), N(parent: 2, text: "Maya Patel"), N(parent: 2, text: ""),
+                     N(parent: 1, text: ""), N(parent: 5, text: "Daniel Okafor"), N(parent: 5, text: ""),
+                     N(parent: 0, text: ""),
+                     N(parent: 8, text: "Maya Patel"), N(parent: 8, text: "Daniel Okafor")]
         let tiles = SpeakingTiles.tiles(nodes) { $0.contains(" ") }
 
-        XCTAssertEqual(tiles["Maya Patel"].map(Set.init), [2, 3, 4])
-        XCTAssertEqual(tiles["Daniel Okafor"].map(Set.init), [5, 6, 7])
+        XCTAssertEqual(tiles["Maya Patel"], .init(tag: 3, members: [2, 4, 3]))
+        XCTAssertEqual(tiles["Daniel Okafor"].map { Set($0.members) }, [5, 6, 7])
+        // With one name on the page, the page is no tile.
+        XCTAssertEqual(SpeakingTiles.tiles(Array(nodes.prefix(5))) { $0.contains(" ") }, [:])
 
-        // Maya's equalizer changes on every read; Daniel's tile changes once (a hover).
-        let reads = [["Maya Patel": "tile|name|eq a", "Daniel Okafor": "tile|name|eq a"],
-                     ["Maya Patel": "tile|name|eq b", "Daniel Okafor": "tile hover|name|eq a"],
-                     ["Maya Patel": "tile|name|eq a", "Daniel Okafor": "tile hover|name|eq a"],
-                     ["Maya Patel": "tile|name|eq c", "Daniel Okafor": "tile hover|name|eq a"]]
-        XCTAssertEqual(SpeakingTiles.speaking(reads), ["Maya Patel"])
+        // Maya's equalizer changes on every read; Daniel's tile changes twice
+        // (a hover in and out); Lena's three times.
+        let looks = [("a", "x", "1"), ("b", "y", "2"), ("a", "y", "1"), ("c", "x", "1"), ("b", "x", "2"), ("a", "x", "2")]
+        let reads = looks.map { ["Maya Patel": $0.0, "Daniel Okafor": $0.1, "Lena Fischer": $0.2] }
+        XCTAssertEqual(SpeakingTiles.speaking(reads), ["Lena Fischer", "Maya Patel"])
+        // A tile missing from a read has no change counted there.
+        var gaps = reads
+        for index in [1, 3] { gaps[index]["Lena Fischer"] = nil }
+        XCTAssertEqual(SpeakingTiles.speaking(gaps), ["Maya Patel"])
     }
 }

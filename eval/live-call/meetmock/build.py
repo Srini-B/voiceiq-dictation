@@ -5,7 +5,7 @@ Writes, into OUT:
   far.ogg      the far side: 5 s of silence, then each turn is one guest's
                own headset while it holds the floor (others' words cover at
                most 5 % of the turn), 1.5 s apart
-  truth.json   [{"name", "start", "end", "ami"}] in seconds of far.wav
+  truth.json   [{"name", "start", "end", "ami"}] in seconds of far.ogg
   index.html   a page shaped like Google Meet's grid (tiles with
                data-participant-id, span.notranslate, equalizer jsname=QgSmzd)
                that plays far.ogg and animates the speaking guest's equalizer

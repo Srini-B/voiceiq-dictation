@@ -3,16 +3,18 @@
 
 Usage: score.py MEETING_FOLDER truth.json
 
-The mock's first turn (truth[0].start in its own clock) is the last sound on
-the far track that follows at least 4 s of quiet: the page plays 5 s of
-silence before it, and its turns are 1.5 s apart. That fixes the offset
-between the two clocks. The first sound would not do: audio from the page's
-load before the README's reload reaches the recording too (Mac mini,
-2026-12-03: 0.4 s in one run and 9 s in another, which turned two right
-names into wrong ones). Each
-far-side speaker in transcript.json is the truth name its segments overlap
-most. A speaker is right when VoiceiQ named it that name, wrong when it named
-it anything else, unnamed otherwise. Prints JSON; exit 1 on any wrong name.
+The offset between the mock's clock and the recording's is the shift that
+best lines up truth.json's turns with sound on the far track: +1 for each
+0.1 s that is loud inside a turn, -1 for each that is loud between turns.
+The first sound would not do: the page's first load before the README's
+reload reaches the recording too (Mac mini, 2026-12-03: 0.4 s in one run
+and 9 s in another, which turned two right names into wrong ones), and a
+chime after the audio, or a quiet stretch inside it, misleads any rule
+about silence (Neon on #239). Each far-side speaker in transcript.json is
+the truth name its segments overlap most. A speaker is right when VoiceiQ
+named it that name, wrong when it named it anything else, unnamed
+otherwise. Prints JSON; exits 1 on any wrong name, and 2 when no far-side
+speech lines up with the truth at all.
 """
 import array, json, math, os, subprocess, sys
 
@@ -22,19 +24,18 @@ pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(folder, "syste
 samples = array.array("h"); samples.frombytes(pcm)
 window = 800  # 100 ms
 levels = [math.sqrt(sum(v * v for v in samples[i:i + window]) / window) for i in range(0, len(samples) - window, window)]
+if not levels:
+    sys.exit("no audio on the far track")
 floor = sorted(levels)[len(levels) // 10]
-loud = max(floor * 8, 100)
-onset, quiet = None, 40  # the recording's start counts as quiet
-for i, x in enumerate(levels):
-    if x <= loud:
-        quiet += 1
-        continue
-    if quiet >= 40:
-        onset = i * 0.1
-    quiet = 0
-if onset is None:
-    sys.exit("no sound after 4 s of quiet on the far track")
-offset = onset - truth[0]["start"]
+loud = [x > max(floor * 8, 100) for x in levels]
+turn = [False] * int(math.ceil(truth[-1]["end"] * 10))
+for row in truth:
+    for i in range(int(row["start"] * 10), int(row["end"] * 10)):
+        turn[i] = True
+def fit(shift):
+    return sum((1 if inside else -1) for i, inside in enumerate(turn) if 0 <= i + shift < len(loud) and loud[i + shift])
+best = max(range(-len(turn), len(loud)), key=fit)
+offset = best * 0.1
 
 transcript = json.load(open(os.path.join(folder, "transcript.json")))
 meta = json.load(open(os.path.join(folder, "meta.json")))
@@ -43,7 +44,7 @@ named.update({k: v for k, v in (meta.get("speakerNames") or {}).items() if v})
 
 overlap = {}
 for seg in transcript:
-    if seg.get("speaker") == "you" or seg.get("start") is None:
+    if seg.get("speaker") == "you" or seg.get("start") is None or seg.get("end") is None:
         continue
     s, e = seg["start"] - offset, seg["end"] - offset
     for row in truth:
@@ -59,6 +60,9 @@ for speaker, by in sorted(overlap.items()):
     verdict = "unnamed" if got is None else "right" if got == true else "wrong"
     wrong += verdict == "wrong"
     rows.append({"speaker": speaker, "truth": true, "share": round(by[true] / sum(by.values()), 2), "named": got, "verdict": verdict})
+if not rows:
+    print("no far-side speech overlaps the truth", file=sys.stderr)
+    sys.exit(2)
 print(json.dumps({"offset": round(offset, 2), "speakers": rows, "right": sum(r["verdict"] == "right" for r in rows),
                   "wrong": wrong, "unnamed": sum(r["verdict"] == "unnamed" for r in rows),
                   "screen": meta.get("screenNames")}, indent=1))

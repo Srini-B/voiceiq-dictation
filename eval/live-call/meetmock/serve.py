@@ -7,12 +7,13 @@ is upgraded).
 
 Usage: serve.py PORT   (run in this folder; makes cert.pem/key.pem if missing)
 """
-import http.server, os, ssl, subprocess, sys
+import http.server, os, ssl, subprocess, sys, time
 
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8443
 here = os.path.dirname(os.path.abspath(__file__))
 os.chdir(here)
-if not os.path.exists("cert.pem"):
+# The certificate lasts 2 days; an older one is made again.
+if not os.path.exists("cert.pem") or time.time() - os.path.getmtime("cert.pem") > 86400:
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=meet.google.com",
                     "-keyout", "key.pem", "-out", "cert.pem"], check=True, capture_output=True)
 

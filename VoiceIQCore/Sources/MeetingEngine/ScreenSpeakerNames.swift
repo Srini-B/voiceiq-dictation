@@ -68,6 +68,9 @@ public enum ScreenSpeakerNames {
     static let minimumLift = 1.5
     static let minimumSeen = 2
     static let seenLimit = 30
+    /// Speaking marks replace the snapshots only once there are this many:
+    /// a few marked ticks before a hold ended say too little on their own.
+    static let minimumMarked = 10
 
     /// Name tags in OCR'd or Accessibility lines: "Priya Raman", "Priya Raman - Product",
     /// "Max Woolf | Staff …", "Alvise | Frontend", Zoom's tile "Priya Raman, Computer audio muted".
@@ -179,15 +182,22 @@ public enum ScreenSpeakerNames {
         })
         var total: [String: Int] = [:]
         for sample in samples { for name in sample.names { total[name, default: 0] += 1 } }
+        var mine: [String: Int] = [:]
+        for sample in samples { for name in Set(sample.me ?? []) { mine[name, default: 0] += 1 } }
 
         // Where the page marked who was speaking, a voice is paired with the
         // names marked while only it talked, not with every name on screen:
         // a gallery shows everyone all the time. The marks follow the voice
-        // with almost no delay, so they take no `lag`.
+        // with almost no delay, so they take no `lag`. The owner's own name,
+        // UI words and cut tags are no one's mark.
         let marked = samples.filter { $0.speaking != nil }
-        let evidence = marked.isEmpty ? samples : marked
-        let lag = marked.isEmpty ? Self.lag : 0
-        let evidenceNames = { (sample: ScreenNameSample) in sample.speaking.map { $0.filter { !isUIText($0) } } ?? sample.names }
+        let marks = marked.count >= minimumMarked && marked.contains { $0.speaking?.isEmpty == false }
+        let evidence = marks ? marked : samples
+        let lag = marks ? 0 : Self.lag
+        let evidenceNames = { (sample: ScreenNameSample) -> [String] in
+            guard marks, let speaking = sample.speaking else { return sample.names }
+            return speaking.filter { !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
+        }
         var shown: [String: Int] = [:]
         for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }
 
@@ -201,11 +211,19 @@ public enum ScreenSpeakerNames {
 
         struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double }
         var candidates: [Candidate] = []
+        let aloneTotal = alone.values.reduce(0, +)
+        var shownAlone: [String: Int] = [:]
+        for names in together.values { for (name, seen) in names { shownAlone[name, default: 0] += seen } }
         for (speaker, names) in together {
             let of = alone[speaker] ?? 0
             for (name, seen) in names {
                 let share = Double(seen) / Double(of)
-                let lift = share / (Double(shown[name] ?? 0) / Double(evidence.count))
+                // With marks, against how often the name is marked while
+                // other voices talk alone: a voice that talks most of the
+                // meeting is marked most of the time, so its overall rate
+                // says nothing (Neon on #239).
+                let elsewhere = Double((shownAlone[name] ?? 0) - seen) / Double(max(1, aloneTotal - of))
+                let lift = marks ? share / max(elsewhere, 0.01) : share / (Double(shown[name] ?? 0) / Double(evidence.count))
                 guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
                 candidates.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen)))
             }
@@ -214,8 +232,6 @@ public enum ScreenSpeakerNames {
         // The owner's name only from the owner marker: active-speaker views never
         // show the owner their own tile, so a name on screen while they talk is
         // someone else's.
-        var mine: [String: Int] = [:]
-        for sample in samples { for name in Set(sample.me ?? []) { mine[name, default: 0] += 1 } }
         if let (name, count) = mine.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
            count >= minimumSeen, transcript.contains(where: { $0.speaker == MeetingSpeaker.you }) {
             speakers[MeetingSpeaker.you] = .init(name: name, seen: count, of: samples.count)
