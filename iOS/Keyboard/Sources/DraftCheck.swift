@@ -275,9 +275,11 @@ struct DraftCheck: FieldCheck {
         case .forth(let purpose):
             if let sawBack { return settled(sawBack, for: purpose) }
             if let news { return settled(news, for: purpose) }
-            // A refusal was pushed and nothing since says otherwise: the
-            // written text goes in rather than being lost.
-            if purpose == .cleared {
+            // A refusal was pushed and an empty field (where no move can
+            // show anything) says nothing since: the written text goes in
+            // rather than being lost. With text around, no report could
+            // mean an accepted insert, and a second one would double it.
+            if purpose == .cleared, before.isEmpty, after.isEmpty {
                 phase = .inserting
                 return write(.insert(typed))
             }
@@ -363,12 +365,18 @@ struct DraftCheck: FieldCheck {
     /// Whether `before` and `after` were read from the field instead.
     private var rebased = false
 
-    /// Whether a copy's text and the field's are the same text, case aside,
-    /// or, where a report may be a window cut from a longer text, one holds
-    /// the other.
-    static func sameText(_ copy: String, _ field: String, windowed: Bool) -> Bool {
-        let copy = copy.lowercased(), field = field.lowercased()
-        return copy == field || (windowed && (copy.contains(field) || field.contains(copy)))
+    /// Whether a copy's text and the field's are the same text, case aside.
+    /// One may run past the other only on a side where the shorter was cut
+    /// (a report of `window` characters or more on that side): text the
+    /// field has past an uncut edge of the copy was never in the copy, such
+    /// as a draft left before the written text.
+    static func sameText(copy: (String, String), field: (String, String), fieldCut: (Bool, Bool)) -> Bool {
+        let c = (copy.0 + copy.1).lowercased(), f = (field.0 + field.1).lowercased()
+        let copyCut = (copy.0.count >= window, copy.1.count >= window)
+        func within(_ short: String, _ long: String, _ cut: (Bool, Bool)) -> Bool {
+            (cut.0 && cut.1 && long.contains(short)) || (cut.0 && long.hasSuffix(short)) || (cut.1 && long.hasPrefix(short))
+        }
+        return c == f || within(c, f, copyCut) || within(f, c, fieldCut)
     }
 
     /// The text around what the write left, read from the field instead of
@@ -390,7 +398,6 @@ struct DraftCheck: FieldCheck {
         if let first = reading.after.first {
             shifted.append(Reading(before: reading.before + String(first), after: String(reading.after.dropFirst())))
         }
-        let windowed = [reading.before, reading.after, before, after].contains { $0.count >= Self.window }
         var found: [(String, String)] = []
         for (ends, starts) in shapes where !(ends + starts).isEmpty {
             for candidate in shifted {
@@ -398,7 +405,8 @@ struct DraftCheck: FieldCheck {
                 guard before.lowercased().hasSuffix(ends.lowercased()),
                       after.lowercased().hasPrefix(starts.lowercased()) else { continue }
                 let around = (String(before.dropLast(ends.count)), String(after.dropFirst(starts.count)))
-                guard Self.sameText(self.before + self.after, around.0 + around.1, windowed: windowed),
+                let fieldCut = (reading.before.count >= Self.window, reading.after.count >= Self.window)
+                guard Self.sameText(copy: (self.before, self.after), field: around, fieldCut: fieldCut),
                       !found.contains(where: { $0 == around }) else { continue }
                 found.append(around)
             }
@@ -469,7 +477,10 @@ struct DraftCheck: FieldCheck {
     /// so: its private reading 50 ms after an accepted insert is unmeasured,
     /// and a false refusal would type the text a second time.
     private func refused(_ reading: Reading) -> Bool {
-        Self.endsLike(reading.before, before) && !Self.endsLike(reading.before, before + typed)
+        // A full report equal to the text before the draft is a refusal even
+        // where that text already ends with the written words.
+        let exact = !typed.isEmpty && before.count < Self.window && reading.before.lowercased() == before.lowercased()
+        return Self.endsLike(reading.before, before) && (exact || !Self.endsLike(reading.before, before + typed))
             && Self.startsLike(reading.after, after)
     }
 
@@ -529,7 +540,8 @@ struct DraftCheck: FieldCheck {
         // and reports the halves of the split pair as two characters, one
         // each side (Simulator, 2026-12-02).
         for state in states(for: purpose) {
-            guard let pair = state.before.last, pair.utf16.count > 1 else { continue }
+            guard let pair = state.before.last, pair.utf16.count > 1,
+                  reading.before.last == "\u{FFFD}", reading.after.first == "\u{FFFD}" else { continue }
             let restored = Reading(before: String(reading.before.dropLast()) + String(pair),
                                    after: String(reading.after.dropFirst()), marked: reading.marked)
             if fits(restored, state.before, state.after) { return restored }

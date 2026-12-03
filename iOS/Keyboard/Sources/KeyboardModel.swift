@@ -644,6 +644,12 @@ final class KeyboardModel: ObservableObject {
         let skip: String? = if !fieldTakesProse { "not a prose field" }
             else if failedSessions.contains(documentID) { "a draft failed in this field" }
             else if let place, store.draftPlaces.skipsDrafts(place) { "drafts failed in this kind of field lately" }
+            // What `KeyboardDraft.type` declines, decided before the copy
+            // check moves the cursor (which would collapse a selection).
+            else if draft == nil, !(proxy.selectedText ?? "").isEmpty { "text is selected" }
+            else if draft == nil, (proxy.documentContextBeforeInput ?? "").isEmpty,
+                    (proxy.documentContextAfterInput ?? "").isEmpty, proxy.hasText { "the field shows no text around the cursor" }
+            else if !KeyboardDraft.canType(offered.text) { "the transcript has a line break" }
             else { nil }
         // A new draft goes in only on a copy of the field the host confirmed.
         if skip == nil, draft == nil, confirmedDraftID != offered.id {
@@ -686,7 +692,7 @@ final class KeyboardModel: ObservableObject {
         let started = Date()
         let checker = DraftChecker(DraftCopyCheck(copy: copy), in: controller, documentID: documentID) { [weak self] outcome in
             guard let self else { return }
-            let left = self.copyChecker?.abandoned == true
+            let left = self.copyChecker?.abandoned == true || self.documentID != documentID
             let trace = self.copyChecker?.trace.joined(separator: ", ") ?? ""
             self.copyChecker = nil
             let took = Int(Date().timeIntervalSince(started) * 1000)

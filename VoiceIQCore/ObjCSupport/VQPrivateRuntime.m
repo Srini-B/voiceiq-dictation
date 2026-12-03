@@ -120,7 +120,7 @@ static Ivar VQIvar(id target, NSString *name, const char *types) {
         }
         free(ivars);
     }
-    if (offset < 0 || end < (size_t)offset + sizeof(uint32_t)) return nil;
+    if (offset < 0 || end < (size_t)offset || end - (size_t)offset < sizeof(uint32_t)) return nil;
     uint32_t value;
     memcpy(&value, (const char *)(__bridge const void *)target + offset, sizeof value);
     return @(value);
@@ -132,7 +132,9 @@ static Ivar VQIvar(id target, NSString *name, const char *types) {
     if (method == NULL) return @"no-method";
     char code = VQReturnCode(method);
     if (method_getNumberOfArguments(method) != 2 || (code != 'B' && code != 'c')) return @"wrong-type";
-    method_setImplementation(method, imp_implementationWithBlock(^BOOL(id _self) { return YES; }));
+    // On the class itself, never on a superclass it inherits the method from.
+    class_replaceMethod(object_getClass(cls), method_getName(method),
+                        imp_implementationWithBlock(^BOOL(id _self) { return YES; }), method_getTypeEncoding(method));
     return @"installed";
 }
 

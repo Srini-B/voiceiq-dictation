@@ -274,10 +274,22 @@ final class DraftCheckTests: XCTestCase {
     /// The check never calls that clean: the copy's text `Hi` does not
     /// join to the field's `Hi yes`.
     func testWrittenTextAfterAPlainDraftIsNotClean() throws {
-        let field = rewrittenField("Hi")
-        field.leavesCursorAfterCommit = true
-        guard case .stopped = try dictate("yes", written: "Yes.", into: field) else { return XCTFail("not stopped") }
-        XCTAssertEqual(field.string, "Hi yes Yes.")
+        let long = "This is a fairly long paragraph that is at least sixty four characters"
+        for start in ["Hi", long] {
+            let field = rewrittenField(start)
+            field.leavesCursorAfterCommit = true
+            guard case .stopped = try dictate("yes", written: "Yes.", into: field) else { return XCTFail("not stopped: \(start)") }
+            XCTAssertEqual(field.string, start + " yes Yes.")
+        }
+    }
+
+    /// A refusing field whose text already ends with the dictated word: the
+    /// refusal is still seen, and the written text goes in once.
+    func testARefusalAfterTheSameWordIsStillARefusal() throws {
+        let field = nativeField("Hi ok")
+        field.refusesInsertsOverMarkedText = true
+        XCTAssertEqual(try dictate("ok", written: "ok", into: field), .refusedAndRecovered)
+        XCTAssertEqual(field.string, "Hi ok ok")
     }
 
     /// What a check teaches. A kept draft that checks clean says nothing

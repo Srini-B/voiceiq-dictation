@@ -170,4 +170,22 @@ final class PrivateRuntimeTests: XCTestCase {
         XCTAssertEqual(VQPrivateRuntime.replaceClassMethodWithYES("enabled", of: cls), "installed")
         XCTAssertTrue(enabled())
     }
+
+    /// A subclass that inherits the method gets the override; its superclass keeps its own.
+    func testReplaceClassMethodWithYESLeavesTheSuperclassAlone() {
+        let no: @convention(block) (AnyObject) -> Bool = { _ in false }
+        let base = makeClass(classMethods: [("enabled", no, "B@:")])
+        let name = "VQPrivateRuntimeSub_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        let sub: AnyClass = objc_allocateClassPair(base, name, 0)!
+        objc_registerClassPair(sub)
+        typealias Enabled = @convention(c) (AnyObject, Selector) -> Bool
+        func enabled(_ cls: AnyClass) -> Bool {
+            let selector = NSSelectorFromString("enabled")
+            return unsafeBitCast(method_getImplementation(class_getClassMethod(cls, selector)!), to: Enabled.self)(cls, selector)
+        }
+
+        XCTAssertEqual(VQPrivateRuntime.replaceClassMethodWithYES("enabled", of: sub), "installed")
+        XCTAssertTrue(enabled(sub))
+        XCTAssertFalse(enabled(base))
+    }
 }
