@@ -1,13 +1,14 @@
 // Adapted from Dictus (github.com/getdictus/dictus-ios, MIT License,
 // Copyright (c) 2026 PIVI Solutions). See THIRD_PARTY_NOTICES.md.
 
-import ObjectiveC
 import os
 import UIKit
+import VoiceIQObjC
 
 /// Which app the keyboard is typing into, so the app can send the user back
-/// there after the one-time bounce. Uses private UIKit surfaces, all resolved at
-/// runtime and guarded: a missing surface means no answer, never a crash.
+/// there after the one-time bounce. Uses private UIKit surfaces, all read
+/// through `VQPrivateRuntime`: a missing, changed or raising surface means no
+/// answer, never a crash.
 ///
 /// Two facts are joined:
 /// 1. `_UIKeyboardArbiterClient.currentClientState` names a (bundle ID, pid)
@@ -33,8 +34,8 @@ enum HostAppResolver {
     /// Record what the arbiter says now. Cheap; call on every text change.
     static func harvest() {
         guard let state = currentClientState(),
-              let bundleID = read("sourceBundleIdentifier", from: state) as? String,
-              let pid = (read("processIdentifier", from: state) as? NSNumber)?.intValue
+              let bundleID = VQPrivateRuntime.object("sourceBundleIdentifier", of: state) as? String,
+              let pid = VQPrivateRuntime.integer("processIdentifier", of: state)?.intValue
         else { return }
         table.record(bundleId: bundleID, forPid: pid)
     }
@@ -42,7 +43,7 @@ enum HostAppResolver {
     /// The host's bundle ID, or nil when it cannot be known for certain.
     static func currentHost(for controller: UIInputViewController) -> String? {
         harvest()
-        guard let pid = (read("_hostProcessIdentifier", from: controller) as? NSNumber)?.intValue, pid > 0 else {
+        guard let pid = VQPrivateRuntime.integer("_hostProcessIdentifier", of: controller)?.intValue, pid > 0 else {
             log.info("host unresolved: no host pid")
             KeyboardLog.note("host unresolved: no host pid")
             return nil
@@ -57,30 +58,17 @@ enum HostAppResolver {
 
     private static func ensureArbiterConnection() -> String {
         guard let client = sharedClient() else { return "no-client" }
-        guard read("connection", from: client) == nil else { return "connected" }
-        let selector = NSSelectorFromString("startConnection")
-        guard client.responds(to: selector) else { return "no-selector" }
-        _ = client.perform(selector)
-        return "started"
+        guard VQPrivateRuntime.object("connection", of: client) == nil else { return "connected" }
+        return VQPrivateRuntime.perform("startConnection", on: client) ? "started" : "not-started"
     }
 
-    private static func currentClientState() -> NSObject? {
-        sharedClient().flatMap { read("currentClientState", from: $0) as? NSObject }
+    private static func currentClientState() -> Any? {
+        sharedClient().flatMap { VQPrivateRuntime.object("currentClientState", of: $0) }
     }
 
-    private static func sharedClient() -> NSObject? {
-        guard let cls = arbiterClassNames.lazy.compactMap({ NSClassFromString($0) as? NSObject.Type }).first else {
-            return nil
-        }
-        let selector = NSSelectorFromString(sharedClientSelector)
-        let classObject = cls as AnyObject
-        guard classObject.responds(to: selector) else { return nil }
-        return classObject.perform(selector)?.takeUnretainedValue() as? NSObject
-    }
-
-    private static func read(_ key: String, from object: NSObject) -> Any? {
-        guard object.responds(to: NSSelectorFromString(key)) else { return nil }
-        return object.value(forKey: key)
+    private static func sharedClient() -> Any? {
+        guard let cls = arbiterClassNames.lazy.compactMap({ NSClassFromString($0) }).first else { return nil }
+        return VQPrivateRuntime.object(sharedClientSelector, of: cls as AnyObject)
     }
 }
 

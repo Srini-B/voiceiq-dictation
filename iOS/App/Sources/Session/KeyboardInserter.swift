@@ -78,17 +78,13 @@ final class KeyboardInserter: TextInserting {
     /// dictation and typed text with it (2026-11-28).
     static let offersDrafts = true
 
-    /// A draft when the dictation goes back to a keyboard's input session in
-    /// an app the swap was tried in (`Delivery.takesDrafts`). Elsewhere no
-    /// draft is offered, so the written text is not held back by the wait
-    /// for one, and is typed once, as before drafts. Whether a keyboard is
-    /// still there to type it is the keyboard's call
-    /// (`KeyboardModel.typeDraftIfNeeded`); when none does, the written text
-    /// is typed as a plain result, as before.
+    /// A draft when the dictation goes back to a keyboard's input session,
+    /// in any app. Whether it goes in is the keyboard's call
+    /// (`KeyboardModel.typeDraftIfNeeded`): where it won't type one, it says
+    /// so at once (`SharedStore.declinedDraftID`) and the written text is
+    /// typed once, as a plain result.
     func draft(context: DictationContext) async -> TextDraft? {
-        guard Self.offersDrafts, let destination = destination?(), destination.documentID != nil,
-              let host = destination.hostBundleID,
-              Delivery.takesDrafts(host, trying: SharedStore.shared.triesMoreDraftHosts) else { return nil }
+        guard Self.offersDrafts, let destination = destination?(), destination.documentID != nil else { return nil }
         return KeyboardTextDraft(inserter: self, sessionID: context.sessionID)
     }
 }
@@ -124,9 +120,16 @@ private final class KeyboardTextDraft: TextDraft {
         if let sessionID { inserter.noteOffered(draft.id, .init(sessionID: sessionID, heard: text)) }
         inserter.onDraft?(draft)
         let deadline = draft.createdAt.addingTimeInterval(Delivery.draftWait)
-        while !ended, Date() < deadline, store.typedDraftID != draft.id {
-            try? await Task.sleep(for: .milliseconds(50))
+        while !ended, Date() < deadline, store.typedDraftID != draft.id, store.declinedDraftID != draft.id {
+            try? await Task.sleep(for: .milliseconds(20))
             store.reloadFromDisk()
+        }
+        if store.declinedDraftID == draft.id {
+            // The keyboard won't type it here: the written text goes in once,
+            // by the dictation's own insert.
+            SessionDiagnostics.note("draft declined by the keyboard after \(Int(Date().timeIntervalSince(draft.createdAt) * 1000)) ms")
+            withdraw()
+            return .notInserted
         }
         // Before the offer goes, so a keyboard that typed it never sees the
         // draft as neither offered nor being written.

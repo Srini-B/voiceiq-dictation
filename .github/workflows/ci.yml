@@ -8,7 +8,7 @@ on:
 # A new push to a pull request cancels that pull request's older run, so stale
 # pushes don't hold the few macOS runners. Every push to main still runs.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Same runner image as release.yml, so a PR builds with the Xcode that ships it

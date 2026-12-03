@@ -272,6 +272,26 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
+    /// A loop whose end is not back on its start point: the start point's departure stays
+    /// before the next point's arrival (`0018-voiceiq-loop-times.patch`).
+    func testALoopLeavesItsStartBeforeTheNextPointArrives() {
+        // From (0, 0), seven eighths of a turn around (0, 0.2) in pitches, then straight right.
+        var raw = [SwipeDecoder.Vec(x: 0, y: 0)]
+        for k in 1...7 {
+            let t = -Double.pi / 2 + Double(k) * Double.pi / 4
+            raw.append(SwipeDecoder.Vec(x: 0.2 * cos(t), y: 0.2 + 0.2 * sin(t)))
+        }
+        for k in 1...7 { raw.append(SwipeDecoder.Vec(x: raw[7].x + 0.3 * Double(k), y: raw[7].y)) }
+        let arrivals = raw.indices.map { 0.05 * Double($0) }
+        let departures = arrivals.map { $0 + 0.02 }
+        let out = SwipeDecoder.extractLoops(raw, arrivals: arrivals, departures: departures)
+        XCTAssertEqual(out.loops.count, 1)
+        XCTAssertEqual(out.clean.count, out.departures.count)
+        for k in 1..<out.clean.count {
+            XCTAssertLessThanOrEqual(out.departures[k - 1], out.arrivals[k], "point \(k - 1)")
+        }
+    }
+
     /// The swipe decoder credits a loop or hold on a doubled letter's key even when that key is
     /// also earlier in the word ("pepper": p e p p e r), where the earlier vertex sits at the
     /// same centre (`0014-voiceiq-retype-undo-and-double-letters.patch`).

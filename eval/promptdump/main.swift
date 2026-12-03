@@ -13,7 +13,9 @@ import VoiceIQBridge
 // "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
 // "before" and "after" in a field of "kind" (SurroundingText.fitted), and
-// "field", the field's text afterwards.
+// "field", the field's text afterwards. With "asHeard": true the reply is
+// the tidied transcript, which the app inserts fitted but without the
+// writer's post-processing.
 // With "pages", "switches" and "keyUp" (eval/dictation/windows.py), the
 // screen text is what the app would have read during that dictation: the
 // app's own ScreenReads decides which window is read and kept, on a clock
@@ -21,6 +23,10 @@ import VoiceIQBridge
 // prints those texts as a JSON array instead of the prompt.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
+// With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
+// keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
+// With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
+// when no writer answer can go in (Tidy, the default style, and "vocabulary"'s sound-alike spellings).
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -43,6 +49,9 @@ struct Spec: Decodable {
     var readSeconds: Double?
     var captures: Bool?
     var again: String?
+    var accepted: String?
+    var tidy: String?
+    var asHeard: Bool?
 
     /// One view of a window: its number and title, as the window server
     /// reports them, and the lines on it.
@@ -96,7 +105,9 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
-    let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(output), before: spec.before ?? "",
+    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: spec.transcript ?? "",
+                                            terms: spec.vocabulary ?? [])
+    let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: spec.transcript ?? "", start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
@@ -116,11 +127,26 @@ if let again = spec.again {
     print(retry ? "1" : "0", terminator: "")
     exit(0)
 }
+if let accepted = spec.accepted {
+    let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
+    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
+    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: spec.transcript ?? "") ? "1" : "0",
+          terminator: "")
+    exit(0)
+}
+if let tidy = spec.tidy {
+    let style = TidyStyle.sentences
+    // Dictionary names spelled another way take the Dictionary's spelling, as in the app's tidied().
+    let corrected = SoundAlikeSpelling.apply(spec.vocabulary ?? [], to: Tidy.spoken(tidy, style: style, language: "en"), language: "en")
+    print(Tidy.styled(corrected, style: style, language: "en"), terminator: "")
+    exit(0)
+}
 if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let text = answer.map { postProcessed($0.text, start: $0.start) } ?? ""
-    let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
-                                            transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
+    let asHeard = spec.asHeard == true
+    let text = asHeard ? answer?.text ?? "" : answer.map { postProcessed($0.text, start: $0.start) } ?? ""
+    let start = asHeard ? .sameLine : ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
+                                                                  transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)
