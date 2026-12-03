@@ -13,6 +13,8 @@
 # OWNER is the thread ID. A ticket is dropped after 3 hours, so a thread that
 # died doesn't hold a slot; run `wait` again to refresh a longer job.
 # Shut down your simulators before `done`.
+# Take the slot before the app lock (scripts/app-lock.sh): `wait` refuses an
+# owner that holds the app lock and has no running job, so the two can't deadlock.
 set -euo pipefail
 
 dir=${VOICEIQ_MAC_QUEUE:-/Users/lobster/.mac-mini-queue}
@@ -53,11 +55,26 @@ run_locked() {
 # the 9-digit sequence carry a 10-digit timestamp there; they match too, so
 # `done` clears them.
 tickets_of() {
-  local f
-  for f in $(ls "$dir" 2>/dev/null); do
+  local p f
+  for p in "$dir"/*; do
+    [[ -e $p ]] || continue
+    f=${p##*/}
     [[ $f =~ ^(0-)?[0-9]-[0-9]+-(.*)$ && ${BASH_REMATCH[2]} == "$1" ]] && echo "$f"
   done
   return 0
+}
+# Never wait for a slot while holding the app lock: a job holding a slot may
+# be waiting for that lock, and both would wait forever (2026-12-03). Checked
+# when joining and on every poll, so taking the lock while queued is caught
+# too. Exits 4 when OWNER holds the lock; an app-lock.sh error aborts.
+refuse_if_locked() {
+  local rc=0
+  "$(dirname "$0")/app-lock.sh" holds "$1" || rc=$?
+  case $rc in
+    1) return 0 ;;
+    0) echo "mac queue: $1 holds the app lock; release it, take a queue slot, then take the lock again" >&2; exit 4 ;;
+    *) echo "mac queue: app-lock.sh holds failed ($rc)" >&2; exit 5 ;;
+  esac
 }
 ahead() { ls "$dir" 2>/dev/null | sort | grep -n -x -F -- "$1" | cut -d: -f1; }
 
@@ -67,6 +84,8 @@ _join)  # under the lock: prints the ticket; exits 3 if it is already running
   owner=$2 class=$3 note=${4:-}
   prune
   t=$(tickets_of "$owner" | head -1)
+  # Only refreshing a job that still runs after the prune may hold the lock.
+  [[ $t == 0-* ]] || refuse_if_locked "$owner"
   if [[ -z $t ]]; then
     n=$(( $(cat "$dir.seq" 2>/dev/null || echo 0) + 1 )); echo $n > "$dir.seq"
     t="$(rank "$class")-$(printf %09d $n)-$owner"
@@ -79,8 +98,10 @@ _join)  # under the lock: prints the ticket; exits 3 if it is already running
   exit 0
   ;;
 _turn)  # under the lock: starts the ticket if it is in a slot, else prints its position
-  t=$2 class=$3 note=${4:-}
+  t=$2 class=$3 owner=$4 note=${5:-}
   prune
+  rc=0; ( refuse_if_locked "$owner" ) || rc=$?
+  (( rc == 0 )) || { rm -f "$dir/$t"; exit $rc; }
   # A live waiter keeps its ticket fresh, and a job that starts gets a full
   # 3-hour lease from its start, not from when it joined.
   if [[ -e $dir/$t ]]; then touch "$dir/$t"; else printf '%s\n%s\n' "$class" "$note" > "$dir/$t"; fi
@@ -96,17 +117,16 @@ wait)
   (( rc == 3 )) && exit 0  # already running: refreshed
   (( rc == 0 )) || exit $rc
   while :; do
-    if pos=$(run_locked _turn "$t" "$class" "$note"); then
-      echo "mac queue: your turn ($class)" >&2
-      exit 0
-    fi
+    rc=0; pos=$(run_locked _turn "$t" "$class" "$owner" "$note") || rc=$?
+    if (( rc == 0 )); then echo "mac queue: your turn ($class)" >&2; exit 0; fi
+    (( rc == 1 )) || exit $rc
     echo "mac queue: position $pos ($((pos - slots)) ahead of a free slot); waiting" >&2
     sleep "$poll"
   done
   ;;
 done)
   owner=${2:?owner (thread ID)}
-  for t in $(tickets_of "$owner"); do rm -f "$dir/$t"; done
+  tickets_of "$owner" | while IFS= read -r t; do rm -f "$dir/$t"; done
   exit 0
   ;;
 _prune)  # under the lock

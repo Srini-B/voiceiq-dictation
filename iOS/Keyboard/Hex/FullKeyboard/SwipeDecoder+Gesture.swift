@@ -182,11 +182,13 @@ nonisolated extension SwipeDecoder {
             if bestJ > i {
                 let strength = min(1.0, max(0.35, (bestTurn - 3.0) / 2.2))
                 loops.append(RepeatSite(point: bestAnchor, strength: strength, isLoop: true))
-                if hasTimes {
-                    cleanDep[cleanDep.count - 1] = max(cleanDep[cleanDep.count - 1], departures[bestJ])
-                }
                 i = bestJ
                 if distance(clean[clean.count - 1], raw[bestJ]) <= 1e-4 {
+                    // VoiceiQ: only a loop end merged into the point before it extends that
+                    // point's stay; otherwise it would leave after the next point's arrival.
+                    if hasTimes {
+                        cleanDep[cleanDep.count - 1] = max(cleanDep[cleanDep.count - 1], departures[bestJ])
+                    }
                     i += 1
                     continue
                 }
@@ -214,7 +216,7 @@ nonisolated extension SwipeDecoder {
         for i in 1..<raw.count {
             let ds = distance(raw[i - 1], raw[i])
             let dt = arrivals[i] - departures[i - 1]
-            if ds > 0.02, dt >= 0 { paces.append(dt / ds) }
+            if ds > 0.02, dt > 0 { paces.append(dt / ds) } // VoiceiQ: a zero-time step is no pace
         }
         guard !paces.isEmpty else { return }
         paces.sort()

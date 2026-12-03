@@ -185,7 +185,8 @@ struct MeetingTranscriptColumn: View {
                 // Someone else's short reply stays in the run under a small muted name, unlike a heading;
                 // the run's speaker is named again where they go on after it.
                 if entry.aside {
-                    words.append(NSAttributedString(string: meeting.displayName(segment.speaker, notes: notes) + "  ", attributes: [
+                    // An em space parts the name from the words, as on iPhone.
+                    words.append(NSAttributedString(string: meeting.displayName(segment.speaker, notes: notes) + "\u{2003}", attributes: [
                         .font: asideNameFont, .foregroundColor: NSColor(VQ.Colors.muted),
                         .paragraphStyle: style, Self.segmentKey: segment.id,
                     ]))

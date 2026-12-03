@@ -57,7 +57,9 @@ def run(case: dict, model: str, promptdump: str) -> dict:
                "transcript": case["transcript"]}
     raw, seconds, usage = written(promptdump, request, model)
     post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
-    final = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
+    # The tidied transcript goes in without the writer's post-processing, as in the app.
+    final = raw if usage.get("as_heard") else subprocess.run(
+        [promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
     return {"id": case["id"], "raw": raw, "written": final, "echo_raw": echoed(case, raw),
             "echo": echoed(case, final), "usd": usage["writer_usd"]}
 

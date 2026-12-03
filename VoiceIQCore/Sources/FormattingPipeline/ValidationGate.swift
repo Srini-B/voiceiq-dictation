@@ -166,6 +166,16 @@ public enum ValidationGate {
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
+    /// Whether the answer written again without the field can go in: it has
+    /// words and passes the same check. When it doesn't, neither answer is
+    /// what was said, and the app inserts the transcript tidied.
+    /// Seen 2026-12-03 (0.10.0 pass 2, TextEdit): with an email in the
+    /// field, "reply to this email saying yes" came back "Yes." both times.
+    public static func acceptedWithoutField(_ again: String, before: String, transcript: String) -> Bool {
+        let text = stripArtifacts(again)
+        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript)
+    }
+
     /// The writer let the field's text change what was said, so the app asks
     /// again without the field and joins that answer the same way. The signs:
     /// words the speaker took back ("on the whole repo, scratch that, only on
