@@ -132,3 +132,38 @@ The actions bullet gains two clauses and the recap rule covers roles. The exampl
 At 7dac7640, Neon's review scored 82 (3 Medium). The role owner was undefined, the recap rule would have dropped role tasks, and the PR description was stale. The fixes above were made before any runs at that head were used. At e23294d5 Neon scored 96 with no High or Medium. One Low, ending the recap sentence at "is a new action" so the wording pulls less toward a role owner, is left open: a prompt change would void the re-gate runs at e23294d5, and the owner rule already says a role-only owner is null.
 
 The group-step sentence itself is not changed, because rewriting it is what broke #210.
+
+## Second re-gate result (e23294d5, one blind Neon sitting, 2026-12-03 18:18 UTC)
+
+Every note from both builds was scored again with the ledgers fixed in the packet (the same text as the first re-gate). The rules were set before the result.
+
+| Set | v0.8.0 | #251 at e23294d5 | Bar | Result |
+|---|---|---|---|---|
+| AMI ES2004a ×6 | 88, 92, 89, 91, 92, 91 (90.50) | 91, 89, 92, 92, 91, 92 (91.17) | 90.00 | pass |
+| AMI ES2008a ×6 | 92, 91, 92, 92, 92, 90 (91.50) | 92, 92, 92, 91, 92, 92 (91.83) | not lower than 91.50 | pass |
+| s3 ×3 | 98, 98, 100 (98.67) | 99, 98.5, 100 (99.17) | 98.17 | pass |
+| s3-echo ×6 | 99.5, 99, 98, 98, 97, 99.5 (98.50) | 99.5, 99.5, 99.5, 99.5, 99, 100 (99.50) | 98.00 | pass |
+
+ES2004a fault classes, as runs out of 6 (v0.8.0 → head):
+
+| Fault class | v0.8.0 | head |
+|---|---|---|
+| vague group step | 3 | 1 |
+| brainstorm | 2 | 0 |
+| wrong credit | 2 | 1 |
+| repeated fact | 1 | 1 |
+| reconvene/liaise | 1 | 2 |
+| missing step, non-task action, "first year" stated as fact, invented decision | 0 | 0 |
+
+No class is worse by 2 or more.
+
+On ES2008a, every head note keeps the group step, and none lists a "keep checking" reminder. Two v0.8.0 notes leave out the role tasks. The no-action retry fired in 0 of the 21 head runs. "then" deadlines appear in 0 of the 9 head s3 and s3-echo notes, against 2 of 9 on v0.8.0.
+
+Neon's departures from the ledger:
+- It charged "for one more week" as a deadline twice.
+- It counted the missing role tasks as omissions rather than as the group-step class.
+- One omission it charged in B07 is arguable.
+
+All three fall on v0.8.0 notes. Reading each one the other way leaves every verdict a pass: v0.8.0's s3 mean would rise to 99.17 and its s3-echo mean to 98.75, both still within the bar.
+
+Neon's code review at e23294d5 scored 96, with no High or Medium. #251 passes its gate and merges for the release after 0.10.0.
