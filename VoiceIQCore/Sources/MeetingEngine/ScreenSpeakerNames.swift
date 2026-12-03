@@ -289,14 +289,19 @@ public enum ScreenSpeakerNames {
             shown.contains { tile in sameName(tile, name) && !names.contains { $0 != name && sameName(tile, $0) } }
         }
         var votes: [String: Set<String>] = [:]
+        // Every name a voice answered, votes or not: a reply set aside below
+        // ("I sent him the report") still shows the voice answering a second
+        // name, so it must not leave the other name standing (Codex on #255).
+        var answered: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
-            guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
-                  everyoneCame || present(name),
+            guard let name = addressed(in: turn.text, among: names),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
                   answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,
                   // Speech that overlaps the address is an interjection, not the answer.
-                  (answer.start ?? .infinity) >= (turn.end ?? 0) - lag,
+                  (answer.start ?? .infinity) >= (turn.end ?? 0) - lag else { continue }
+            answered[answer.speaker, default: []].insert(name)
+            guard !known.contains(where: { sameName($0, name) }), everyoneCame || present(name),
                   // "Sara is out today": an answer about the person is not from them.
                   // "She's on mute": nor is an answer about someone else.
                   case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),
@@ -305,9 +310,9 @@ public enum ScreenSpeakerNames {
             votes[answer.speaker, default: []].insert(name)
         }
         var out = screen ?? ScreenNames(seen: [], speakers: [:])
-        for (speaker, answered) in votes where answered.count == 1 {
-            // Every vote counts, a voice that answered two names included.
-            guard let name = answered.first, !votes.contains(where: { $0.key != speaker && $0.value.contains(name) }) else { continue }
+        for (speaker, given) in votes where given.count == 1 && answered[speaker] == given {
+            // A name another voice also answered is nobody's.
+            guard let name = given.first, !answered.contains(where: { $0.key != speaker && $0.value.contains(name) }) else { continue }
             // A voice that introduced itself by another name is left to the notes.
             let introduced = transcript.filter { $0.speaker == speaker }.flatMap { introductions(in: $0.text) }
             guard introduced.allSatisfy({ heard($0, as: name) }) else { continue }

@@ -248,6 +248,14 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // The window counts two other people: one invitee is missing, whatever the voices say.
         let counted = ScreenNames(seen: [], speakers: [:], remote: 2)
         XCTAssertNil(ScreenSpeakerNames.byAddress(counted, transcript: all, invited: invited)?.speakers["s1"])
+        // A reply set aside for its pronoun still shows the voice answering a
+        // second name, so the first is not left standing (Codex on #255).
+        let twoNames = [TranscriptSegment(speaker: "you", text: "Sara, can you give the update?", chunkIndex: 0, start: 0, end: 2),
+                        TranscriptSegment(speaker: "s1", text: "I can cover the update today.", chunkIndex: 0, start: 2, end: 4),
+                        TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 4, end: 6),
+                        TranscriptSegment(speaker: "s1", text: "I sent him the report yesterday.", chunkIndex: 0, start: 6, end: 8),
+                        TranscriptSegment(speaker: "s2", text: "Thanks, both.", chunkIndex: 0, start: 8, end: 10)]
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: twoNames, invited: ["Sara Lindqvist", "Rahul Mehta"]))
         // A one-word tile vouches only for the person it can only be.
         let saras = [TranscriptSegment(speaker: "you", text: "Sara Smith, status?", chunkIndex: 0, start: 0, end: 2),
                      TranscriptSegment(speaker: "s1", text: "All green.", chunkIndex: 0, start: 2, end: 4)]
