@@ -10,7 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface VIQHostArbiterActivation : NSObject
 
 /// Installs the swizzle if it is not installed yet. Returns "installed",
-/// "already", "no-class" or "no-method".
+/// "already", "no-class", "no-method" or "wrong-type".
 + (NSString *)activate;
 
 /// What the load-time attempt returned.
