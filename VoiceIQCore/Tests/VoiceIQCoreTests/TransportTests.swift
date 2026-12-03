@@ -79,8 +79,6 @@ final class TransportTests: XCTestCase {
         let client = AssemblyAIClient(apiKey: { "test" })
         let url = server.url.appendingPathComponent("v1/chat/completions")
         await client.warmUpWriter(url: url)
-        for _ in 0..<100 where server.requests.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
-        try await Task.sleep(nanoseconds: 200_000_000) // the warm-up's answer frees its connection
         for _ in 0..<2 {
             _ = try await client.send(url: url, body: Data("{}".utf8), deadline: 10, modelLabel: "m", stage: .cleanup)
         }
