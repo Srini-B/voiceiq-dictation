@@ -124,7 +124,10 @@ public final class FieldDraft: TextDraft {
         // value, or a caret the text marker puts on an empty line under
         // text, can't be swapped exactly: the written text goes in once
         // (#245).
-        if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) { return nil }
+        if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) {
+            Log.insertion.info("draft: none here — the field's offsets can't place one")
+            return nil
+        }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
                                usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
                                    || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
@@ -243,6 +246,7 @@ public final class FieldDraft: TextDraft {
         // An Accessibility insert doesn't scroll the field: a single-line
         // field would hide the draft past its right edge.
         await ScrollToCaret.ensureVisible(element, context: context)
+        Log.insertion.info("draft: shown in the field")
         drawUnderline()
         tracking = Task { [weak self] in
             while !Task.isCancelled {
