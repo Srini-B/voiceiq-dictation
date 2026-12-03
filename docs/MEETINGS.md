@@ -559,8 +559,9 @@ They stay listed as the record for 0.10.0.
 
 **Restored 2026-12-03 (0.10.0):** the Risks rule (and the planning type's
 "Risks" description), the credit rule, and the guessed-answer rule below are
-back in the app, on top of v0.8.0's action rules, which stay unchanged. The
-group-step and retry rules stay reverted. Also new: a person asked to do a
+back in the app, on top of v0.8.0's actions bullet, deadline rule and retry
+text, which stay unchanged. The group-step, pointed-back deadline and retry
+rules stay reverted. Also new: a person asked to do a
 task by name ("Priya, can you send the invoice?") owns it under that name,
 even when their speaker label has no name.
 
