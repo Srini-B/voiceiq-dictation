@@ -41,6 +41,9 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
             // A layout command the writer rendered is not part of the words in the term's place.
             ("Please ask\n\nVoiceiQ to review.", "please ask new paragraph voice IQ to review"),
+            // The writer dropped a self-correction or fillers in the term's place: the words kept sound like it.
+            ("Ask Brindha to review.", "ask Alexander sorry Brenda to review"),
+            ("Please ask Brindha to review.", "please ask uh you know Brenda to review"),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }

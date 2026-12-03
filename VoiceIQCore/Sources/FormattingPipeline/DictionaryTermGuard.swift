@@ -33,13 +33,17 @@ public enum DictionaryTermGuard {
                 guard let at = firstIndex(of: termWords, in: written.map(\.key), from: searchedFrom) else { break }
                 let end = at + termWords.count
                 // Every run of the transcript that fits the term's neighbours: the term stays when any
-                // of them sounds like it ("end to end" for "EndToEnd", though "end" also fits), or when the
-                // shortest runs from different places hold different words (the place is ambiguous).
+                // of them, or any stretch of one, sounds like it ("end to end" for "EndToEnd", though "end"
+                // also fits; "Brenda" in "Alexander sorry Brenda", whose correction and fillers the writer
+                // rightly dropped), or when the shortest runs from different places hold different words
+                // (the place is ambiguous).
                 let runs = heardSpans(before: at > 0 ? written[at - 1].key : nil,
                                       after: end < written.count ? written[end].key : nil, in: heard)
                 let shortest = runs.compactMap(\.first)
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
-                      !runs.joined().contains(where: { soundsLike($0.map(\.key), term) }) else {
+                      !runs.joined().contains(where: { run in
+                          run.indices.contains { i in (i..<run.endIndex).contains { j in soundsLike(run[i...j].map(\.key), term) } }
+                      }) else {
                     searchedFrom = end
                     continue
                 }
