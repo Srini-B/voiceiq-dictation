@@ -13,6 +13,8 @@
 # OWNER is the thread ID. A ticket is dropped after 3 hours, so a thread that
 # died doesn't hold a slot; run `wait` again to refresh a longer job.
 # Shut down your simulators before `done`.
+# Take the slot before the app lock (scripts/app-lock.sh): `wait` refuses an
+# owner that holds the app lock and has no running job, so the two can't deadlock.
 set -euo pipefail
 
 dir=${VOICEIQ_MAC_QUEUE:-/Users/lobster/.mac-mini-queue}
@@ -92,6 +94,13 @@ _turn)  # under the lock: starts the ticket if it is in a slot, else prints its 
 wait)
   owner=${2:?owner (thread ID)}; class=${3:?release, merge or other}; note=${4:-}
   rank "$class" >/dev/null
+  # Never wait for a slot while holding the app lock: a job holding a slot
+  # may be waiting for that lock, and both would wait forever (2026-12-03).
+  # Refreshing a job that already runs doesn't wait, so it is allowed.
+  if ! tickets_of "$owner" | grep -q '^0-' && "$(dirname "$0")/app-lock.sh" holds "$owner"; then
+    echo "mac queue: $owner holds the app lock; release it, take a queue slot, then take the lock again" >&2
+    exit 4
+  fi
   rc=0; t=$(run_locked _join "$owner" "$class" "$note") || rc=$?
   (( rc == 3 )) && exit 0  # already running: refreshed
   (( rc == 0 )) || exit $rc
