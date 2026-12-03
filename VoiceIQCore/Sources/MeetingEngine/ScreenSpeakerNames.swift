@@ -473,11 +473,16 @@ public enum ScreenSpeakerNames {
             if head == nil { heads.append(name) }
             canonical[name] = head ?? name
         }
+        // Marks fold with the names: a tag that OCR spells another way more
+        // often would otherwise match no kept name (Codex on #239).
+        let fold = { (list: [String]) -> [String] in
+            var out: [String] = []
+            for name in list { let head = canonical[withoutStatus(name)] ?? withoutStatus(name); if !out.contains(head) { out.append(head) } }
+            return out
+        }
         return samples.map { sample in
-            var names: [String] = []
-            for name in sample.names { let head = canonical[name] ?? name; if !names.contains(head) { names.append(head) } }
-            return ScreenNameSample(time: sample.time, names: names, me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single,
-                                    count: sample.count, speaking: sample.speaking)
+            ScreenNameSample(time: sample.time, names: fold(sample.names), me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single,
+                             count: sample.count, speaking: sample.speaking.map(fold))
         }
     }
 

@@ -269,6 +269,9 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let cutNames = ScreenSpeakerNames.match(samples: cut, transcript: call)
         XCTAssertNil(cutNames?.speakers["s1"])
         XCTAssertEqual(cutNames?.speakers["s2"]?.name, "Daniel Okafor")
+        // Snapshots spelling Maya another way more often fold her marks with her name.
+        let misread = samples + stride(from: 0.1, to: 100, by: 0.4).map { ScreenNameSample(time: $0, names: ["Maya Pate1"]) }
+        XCTAssertEqual(ScreenSpeakerNames.match(samples: misread, transcript: call)?.speakers["s1"]?.name, "Maya Pate1")
     }
 
     /// A Meet-like page: a grid of two tiles, each a name and an equalizer,
