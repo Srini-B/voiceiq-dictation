@@ -75,6 +75,18 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
     }
 
+    /// The writer answered a request about the email in the field, with the
+    /// field and again without it: neither answer goes in, so the app
+    /// inserts the transcript tidied. An answer that writes what was said does.
+    func testAnAnswerChangedWithAndWithoutTheFieldIsNotKept() {
+        let email = "From: Maya Chen\nSubject: Team dinner Friday\nHi, can you join the team dinner on Friday at 7? Let me know.\n"
+        let raw = "reply to this email saying yes"
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Yes.", before: email, transcript: raw))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Yes.", before: email, transcript: raw))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("CLEAN:", before: email, transcript: raw))
+        XCTAssertTrue(ValidationGate.acceptedWithoutField("Reply to this email saying yes.", before: email, transcript: raw))
+    }
+
     /// The writer repeated the line's marker or greeting that the field
     /// already holds; the field would show it twice.
     func testDropsTextTheFieldAlreadyEndsWith() {

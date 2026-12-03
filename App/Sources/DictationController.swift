@@ -790,20 +790,7 @@ final class DictationController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] flowing in
                 self?.hud.model.micReady = flowing
-                guard let self, flowing, self.coordinator.audioFlowing,
-                      case .recording = self.coordinator.state,
-                      let pressedAt = self.startTone.firstAudio() else { return }
-                let session = self.startTone.session
-                let elapsed = ProcessInfo.processInfo.systemUptime - pressedAt
-                let grace = max(0, Self.chordGrace - elapsed)
-                let scheduled = self.earcons.playStart(after: grace) { [weak self] length in
-                    self?.muteAfterStartTone(session: session, length: length)
-                }
-                if scheduled {
-                    Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
-                } else {
-                    self.muteAfterStartTone(session: session, length: nil)
-                }
+                if flowing { self?.playStartToneOnFirstAudio() }
             }
             .store(in: &cancellables)
 
@@ -814,6 +801,24 @@ final class DictationController {
                 self?.showNotice(hint, for: 3.0, sound: nil)
             }
             .store(in: &cancellables)
+    }
+
+    /// Plays the start tone once the session is recording and its audio flows,
+    /// whichever comes second; `startTone.firstAudio()` lets it play once.
+    private func playStartToneOnFirstAudio() {
+        guard coordinator.audioFlowing, case .recording = coordinator.state,
+              let pressedAt = startTone.firstAudio() else { return }
+        let session = startTone.session
+        let elapsed = ProcessInfo.processInfo.systemUptime - pressedAt
+        let grace = max(0, Self.chordGrace - elapsed)
+        let scheduled = earcons.playStart(after: grace) { [weak self] length in
+            self?.muteAfterStartTone(session: session, length: length)
+        }
+        if scheduled {
+            Log.audio.info("start tone: \((elapsed + grace) * 1000, format: .fixed(precision: 1))ms after press")
+        } else {
+            muteAfterStartTone(session: session, length: nil)
+        }
     }
 
     /// Mutes other audio once the start tone of `session` has sounded for
@@ -848,6 +853,8 @@ final class DictationController {
             if startTone.recording(muteDue: settings.muteOtherAudioWhileDictating && !meetingIsRecording) {
                 outputMute.mute()
             }
+            // Audio that flowed while warming had no tone yet.
+            playStartToneOnFirstAudio()
             if settings.pauseMediaWhileDictating, !meetingIsRecording {
                 mediaPause.pause()
             }
