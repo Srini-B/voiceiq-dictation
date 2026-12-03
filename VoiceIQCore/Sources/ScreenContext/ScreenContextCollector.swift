@@ -5,143 +5,148 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-/// Reads the screen while the user speaks: the frontmost window at the start
-/// and after each app switch, as text from Vision OCR. Only that window, so
-/// other apps on the display (a password manager, a chat) are never read.
-/// The OCR runs during the recording, so key-up does not wait for it; a
-/// capture still being read at key-up is left out. Text replaced screenshots
+/// Reads the screen while the user speaks, as text from Vision OCR: the
+/// window in front at the start, then each window, tab or channel that comes
+/// to the front and stays. Only the frontmost window, so other apps on the
+/// display (a password manager, a chat) are never read. `ScreenReads` decides
+/// which window is read when and which pages are kept. The OCR runs during
+/// the recording, so key-up does not wait for it. Text replaced screenshots
 /// because any image attached to the dictation call made gemini-3.8-flash
 /// think on almost every call (2026-11-26).
 @MainActor
 public final class ScreenContextCollector {
-    public private(set) var texts: [String] = []
+    /// What has been read, for the dictation's context.
+    public let capture = ScreenTextCapture()
 
-    private let maxCaptures: Int
     private let maxDimension: Int
     private let vocabulary: [String]
-    private var activationObserver: NSObjectProtocol?
-    private var debounceTask: Task<Void, Never>?
-    private var readTasks: [Task<Void, Never>] = []
-    private var isRunning = false
+    private var reads = ScreenReads()
+    private var watch: Task<Void, Never>?
+    private var read: Task<Void, Never>?
+    private var skipping = false
 
     /// `vocabulary`: Dictionary terms, so OCR spells them as listed.
-    public init(maxCaptures: Int = 4, maxDimension: Int = 3200, vocabulary: [String] = []) {
-        self.maxCaptures = max(1, maxCaptures)
+    public init(maxDimension: Int = 3200, vocabulary: [String] = []) {
         self.maxDimension = max(1, maxDimension)
         self.vocabulary = vocabulary
     }
 
     public func start() {
-        guard !isRunning else { return }
-        texts = []
+        guard watch == nil else { return }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             Log.screen.info("screen context unavailable because Screen Recording access was denied")
             return
         }
-
-        isRunning = true
-        capture()
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
-                    as? NSRunningApplication else { return }
-            Task { @MainActor [weak self] in
-                guard let self, application.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-                self.debounceTask?.cancel()
-                self.debounceTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    guard !Task.isCancelled else { return }
-                    self?.capture()
-                }
+        // A timer, not a notification: no notification tells of a new tab or
+        // of another window of the same app coming to the front.
+        watch = Task { [weak self] in
+            while !Task.isCancelled, self?.look() != nil {
+                try? await Task.sleep(for: .milliseconds(250))
             }
         }
     }
 
-    public func stop() -> [String] {
-        isRunning = false
-        if let activationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
-            self.activationObserver = nil
+    /// Key-up: nothing new is read. A window being read for the first time
+    /// is still finished, since the prompt is built only once the transcript
+    /// is there (`ScreenTextCapture.settle`), and stopped when that wait is
+    /// over. Any other read, and one that has run too long to arrive in
+    /// time, is stopped now so its OCR does not compete with the dictation.
+    public func stop() {
+        watch?.cancel()
+        watch = nil
+        guard reads.waitsForRead(at: Self.now) else { return cancel() }
+        capture.ended()
+        Task {
+            try? await Task.sleep(for: .seconds(ScreenReads.lastReadWait))
+            self.cancel()
         }
-        debounceTask?.cancel()
-        debounceTask = nil
-        // A capture still being read at key-up is left out; stop its OCR so it
-        // does not compete with the dictation.
-        readTasks.forEach { $0.cancel() }
-        readTasks = []
-        return texts
     }
 
-    private func capture() {
-        guard isRunning, Self.mayRead() else { return }
-        guard let windowID = Self.frontmostWindowID() else { return }
+    /// The dictation was dropped: nothing more is read.
+    public func cancel() {
+        watch?.cancel()
+        watch = nil
+        read?.cancel()
+        read = nil
+        capture.set(reads.texts, readingNewPage: false)
+    }
+
+    private func look() {
+        let allowed = Self.mayRead()
+        if !allowed, !skipping {
+            Log.screen.info("screen context skipped: VoiceiQ, a password field or a password manager is in front")
+        }
+        skipping = !allowed
+        guard let window = reads.tick(front: allowed ? Self.frontWindow() : nil, at: Self.now) else { return }
+        capture.set(reads.texts, readingNewPage: reads.waitsForRead(at: Self.now))
+        // Holds the collector until the text is in, so a read still running
+        // at key-up is kept after the coordinator lets the collector go.
+        read = Task {
+            let started = Self.now
+            let text = await self.text(of: window)
+            guard !Task.isCancelled else { return }
+            self.reads.finished(window, text: text, at: Self.now)
+            self.capture.set(self.reads.texts, readingNewPage: false)
+            if !text.isEmpty {
+                Log.screen.info("read screen context (\(text.count, privacy: .public) characters in \(Int((Self.now - started) * 1000), privacy: .public) ms, \(self.reads.texts.count, privacy: .public) kept)")
+            }
+        }
+    }
+
+    /// The window's text, empty when it could not or may not be read.
+    private func text(of front: FrontWindow) async -> String {
         let pixelsPerPoint = NSScreen.main?.backingScaleFactor ?? 2
         let maxDimension = CGFloat(maxDimension)
-        let vocabulary = vocabulary
-
-        readTasks.append(Task { [weak self] in
-            do {
-                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-                guard !Task.isCancelled,
-                      let window = content.windows.first(where: { $0.windowID == windowID }) else { return }
-                // OCR reads small text only at the display's own pixels.
-                let longest = max(window.frame.width, window.frame.height) * pixelsPerPoint
-                let scale = pixelsPerPoint * min(1, maxDimension / max(1, longest))
-                let configuration = SCStreamConfiguration()
-                configuration.width = max(1, Int(window.frame.width * scale))
-                configuration.height = max(1, Int(window.frame.height * scale))
-                configuration.showsCursor = false
-                let image = try await SCScreenshotManager.captureImage(
-                    contentFilter: SCContentFilter(desktopIndependentWindow: window),
-                    configuration: configuration
-                )
-                // Checked again: the app in front can change during the awaits.
-                guard !Task.isCancelled, Self.mayRead(), Self.frontmostWindowID() == windowID else { return }
-                let started = Date()
-                let text = await ScreenText.read(image, vocabulary: vocabulary)
-                guard !Task.isCancelled, let self, self.isRunning, !text.isEmpty else { return }
-                self.append(text)
-                Log.screen.info("read screen context (\(text.count, privacy: .public) characters in \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public) ms, \(self.texts.count, privacy: .public) kept)")
-            } catch is CancellationError {
-            } catch {
-                Log.screen.info("screen context capture failed: \(String(describing: error), privacy: .public)")
-            }
-        })
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            guard !Task.isCancelled,
+                  let window = content.windows.first(where: { $0.windowID == front.id }) else { return "" }
+            // OCR reads small text only at the display's own pixels.
+            let longest = max(window.frame.width, window.frame.height) * pixelsPerPoint
+            let scale = pixelsPerPoint * min(1, maxDimension / max(1, longest))
+            let configuration = SCStreamConfiguration()
+            configuration.width = max(1, Int(window.frame.width * scale))
+            configuration.height = max(1, Int(window.frame.height * scale))
+            configuration.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                configuration: configuration
+            )
+            // Checked again: the app, the window or the tab in front can
+            // change during the awaits, and the picture is of what is there now.
+            guard !Task.isCancelled, Self.mayRead(), reads.isReading(Self.frontWindow()) else { return "" }
+            return await ScreenText.read(image, vocabulary: vocabulary)
+        } catch is CancellationError {
+        } catch {
+            Log.screen.info("screen context capture failed: \(String(describing: error), privacy: .public)")
+        }
+        return ""
     }
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Never a password field's screen, a password manager, the system's
     /// password sheet, or VoiceiQ itself.
     private static func mayRead() -> Bool {
-        guard !PasswordField.isFocused else {
-            Log.screen.info("screen context skipped: a password field or a password manager is in front")
-            return false
-        }
-        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier
+        !PasswordField.isFocused && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier
     }
 
-    private func append(_ text: String) {
-        if texts.count >= maxCaptures {
-            texts.remove(at: texts.count == 1 ? 0 : 1)
-        }
-        texts.append(text)
-    }
-
-    /// The frontmost app's front window, the one being dictated into.
-    private static func frontmostWindowID() -> CGWindowID? {
+    /// The frontmost app's front window, the one being dictated into or
+    /// looked at, with the title the window server gives it.
+    private static func frontWindow() -> FrontWindow? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                         kCGNullWindowID) as? [[String: Any]] else { return nil }
         // Layer 0, visible and big enough to be a document, not a helper window.
-        return windows.first(where: {
+        let window = windows.first(where: {
             let bounds = $0[kCGWindowBounds as String] as? [String: CGFloat]
             return ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
                 && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
                 && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
                 && (bounds?["Width"] ?? 0) >= 200 && (bounds?["Height"] ?? 0) >= 100
-        })?[kCGWindowNumber as String].flatMap { ($0 as? NSNumber)?.uint32Value }
+        })
+        guard let id = (window?[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+        return FrontWindow(id: id, title: window?[kCGWindowName as String] as? String ?? "")
     }
 }
 

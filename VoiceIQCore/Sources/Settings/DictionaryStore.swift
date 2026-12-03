@@ -9,15 +9,19 @@ public enum DictionarySource: String, Codable, Sendable {
 /// explicit wrong→right rules (enforced deterministically post-model).
 /// UserDefaults-backed — entries are small and this keeps v1 dependency-free.
 /// `DictionarySync` keeps it the same on every device on the iCloud account.
+///
+/// One entry per word. A word can be heard several ways; each heard form is
+/// one pair with the word, and no pair appears twice (case-insensitively).
 public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     /// The correct term ("Kubernetes", "Ammaar", "gRPC"). 1–60 chars.
     public var term: String
-    /// Optional misspelling the model tends to produce ("cooper netties").
-    public var misspelling: String?
-    /// For auto-learned words: the transcript wording the user replaced with
-    /// `term`. Informational only; never a replacement rule.
-    public var learnedFrom: String?
+    /// What the speech model hears instead, as the user typed it ("cooper
+    /// netties"). Each one is a wrong→right rule.
+    public var misspellings: [String]
+    /// Transcript wordings the user replaced with `term`, learned from fixes.
+    /// Informational only; never replacement rules.
+    public var learnedFrom: [String]
     public var starred: Bool
     public var createdAt: Date
     public var source: DictionarySource {
@@ -32,14 +36,14 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
 
     public init(
         term: String,
-        misspelling: String? = nil,
-        learnedFrom: String? = nil,
+        misspellings: [String] = [],
+        learnedFrom: [String] = [],
         starred: Bool = false,
         source: DictionarySource = .manual
     ) {
         self.id = UUID()
         self.term = term
-        self.misspelling = misspelling
+        self.misspellings = misspellings
         self.learnedFrom = learnedFrom
         self.starred = starred
         self.createdAt = Date()
@@ -47,16 +51,38 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         self.updatedAt = createdAt
     }
 
+    /// Every way the word is heard, typed forms first.
+    public var heardAs: [String] { misspellings + learnedFrom }
+
+    /// Whether `form` is already one of the word's heard forms.
+    public func hears(_ form: String) -> Bool {
+        heardAs.contains { $0.lowercased() == form.lowercased() }
+    }
+
+    /// Adds the forms it doesn't have. A typed form it had only learned
+    /// becomes typed; a learned form spelled as the word itself is skipped.
+    mutating func take(typed: [String], learned: [String]) {
+        for form in typed where !form.isEmpty && !misspellings.contains(where: { $0.lowercased() == form.lowercased() }) {
+            learnedFrom.removeAll { $0.lowercased() == form.lowercased() }
+            misspellings.append(form)
+        }
+        for form in learned where !form.isEmpty && !hears(form) && form.lowercased() != term.lowercased() {
+            learnedFrom.append(form)
+        }
+    }
+
+    /// `misspelling` and `learnedFrom` hold the first of each list for builds
+    /// from before the lists, which read only those.
     private enum CodingKeys: String, CodingKey {
-        case id, term, misspelling, learnedFrom, starred, createdAt, source, updatedAt
+        case id, term, misspelling, misspellings, learnedFrom, learnedFromList, starred, createdAt, source, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         term = try container.decode(String.self, forKey: .term)
-        misspelling = try container.decodeIfPresent(String.self, forKey: .misspelling)
-        learnedFrom = try container.decodeIfPresent(String.self, forKey: .learnedFrom)
+        let misspelling = try container.decodeIfPresent(String.self, forKey: .misspelling)
+        let learned = try container.decodeIfPresent(String.self, forKey: .learnedFrom)
         starred = try container.decode(Bool.self, forKey: .starred)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         // A missing or non-string source reads as manual; one from a newer
@@ -65,11 +91,17 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         source = rawSource.flatMap(DictionarySource.init) ?? .manual
         if let rawSource, DictionarySource(rawValue: rawSource) == nil { unknownSource = rawSource }
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        // Without a list (written before the lists, or saved since by such a
+        // build, which drops them): its single string.
+        let misspellingList = try container.decodeIfPresent([String].self, forKey: .misspellings)
+        let learnedList = try container.decodeIfPresent([String].self, forKey: .learnedFromList)
+        misspellings = (misspellingList ?? [misspelling].compactMap { $0 }).filter { !$0.isEmpty }
+        learnedFrom = (learnedList ?? [learned].compactMap { $0 }).filter { !$0.isEmpty }
         // Auto-learned entries used to be stored as wrong→right rules. Demote
         // them to plain words so an old edit cannot rewrite unrelated text.
-        if source == .auto, let rule = misspelling {
-            learnedFrom = learnedFrom ?? rule
-            misspelling = nil
+        if misspellingList == nil, source == .auto, !misspellings.isEmpty {
+            if learnedFrom.isEmpty { learnedFrom = misspellings }
+            misspellings = []
         }
     }
 
@@ -79,8 +111,10 @@ public struct DictionaryEntry: Codable, Equatable, Identifiable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(term, forKey: .term)
-        try container.encodeIfPresent(misspelling, forKey: .misspelling)
-        try container.encodeIfPresent(learnedFrom, forKey: .learnedFrom)
+        try container.encodeIfPresent(misspellings.first, forKey: .misspelling)
+        try container.encode(misspellings, forKey: .misspellings)
+        try container.encodeIfPresent(learnedFrom.first, forKey: .learnedFrom)
+        try container.encode(learnedFrom, forKey: .learnedFromList)
         try container.encode(starred, forKey: .starred)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(unknownSource ?? source.rawValue, forKey: .source)
@@ -173,30 +207,50 @@ public struct DictionaryStore: Sendable {
         NotificationCenter.default.post(name: .gtDictionaryDidChange, object: origin)
     }
 
-    @discardableResult
-    public func add(term: String, misspelling: String? = nil) -> Bool {
-        add(term: term, misspelling: misspelling, source: .manual)
-    }
-
+    /// Adds `term`, or new heard forms to the entry already spelled `term`.
+    /// Refused only when nothing is new: every given pair is there already,
+    /// or no heard form is given and the word is. A typed form the word had
+    /// only learned becomes typed. Also refused for a term outside 1–60 chars.
     @discardableResult
     public func add(
         term: String,
         misspelling: String? = nil,
         learnedFrom: String? = nil,
-        source: DictionarySource
+        source: DictionarySource = .manual
+    ) -> Bool {
+        var current = entries()
+        guard Self.add(term: term, misspelling: misspelling, learnedFrom: learnedFrom, source: source, to: &current) else {
+            return false
+        }
+        save(current)
+        return true
+    }
+
+    private static func add(
+        term: String,
+        misspelling: String?,
+        learnedFrom: String?,
+        source: DictionarySource,
+        to entries: inout [DictionaryEntry]
     ) -> Bool {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...60).contains(trimmed.count) else { return false }
-        var current = entries()
-        guard !current.contains(where: { $0.term.lowercased() == trimmed.lowercased() }) else { return false }
-        current.append(DictionaryEntry(
-            term: trimmed,
-            misspelling: misspelling?.trimmingCharacters(in: .whitespacesAndNewlines),
-            learnedFrom: learnedFrom?.trimmingCharacters(in: .whitespacesAndNewlines),
-            source: source
-        ))
-        save(current)
+        let typed = misspelling.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        let learned = learnedFrom.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        let index = entries.firstIndex { $0.term.lowercased() == trimmed.lowercased() }
+        var entry = index.map { entries[$0] } ?? DictionaryEntry(term: trimmed, source: source)
+        entry.take(typed: typed.map { [$0] } ?? [], learned: learned.map { [$0] } ?? [])
+        guard let index else {
+            entries.append(entry)
+            return true
+        }
+        guard entry != entries[index] else { return false }
+        entries[index] = entry
         return true
+    }
+
+    private static func clean(_ form: String) -> String {
+        form.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func autoLearned() -> [DictionaryEntry] {
@@ -208,16 +262,63 @@ public struct DictionaryStore: Sendable {
     }
 
     /// Renames an entry in place. The id and origin survive so sync treats it
-    /// as an edit, not a removal plus an addition; `learnedFrom` survives too
-    /// unless a new one is given.
+    /// as an edit, not a removal plus an addition. A given `learnedFrom`
+    /// replaces the wordings it was learned from.
     public func update(id: UUID, term: String, learnedFrom: String? = nil) {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...60).contains(trimmed.count) else { return }
         var current = entries()
         guard let index = current.firstIndex(where: { $0.id == id }) else { return }
         current[index].term = trimmed
-        if let learnedFrom { current[index].learnedFrom = learnedFrom }
+        if let learnedFrom {
+            current[index].learnedFrom = []
+            current[index].take(typed: [], learned: [Self.clean(learnedFrom)])
+        } else {
+            current[index].learnedFrom.removeAll { $0.lowercased() == trimmed.lowercased() }
+        }
         save(current)
+    }
+
+    /// The user's edit of an entry: its word, every way it is heard, and its
+    /// star. The id and source survive; heard forms it learned and still has
+    /// stay learned, and the rest are typed. Refused (false) for a term
+    /// outside 1–60 chars, or when another entry for the same word already
+    /// has one of these pairs (with no heard forms: when it exists at all).
+    /// Otherwise an edit onto another entry's word joins that entry, as
+    /// adding the same pairs would.
+    @discardableResult
+    public func edit(id: UUID, term: String, heardAs: [String], starred: Bool) -> Bool {
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...60).contains(trimmed.count) else { return false }
+        var current = entries()
+        guard let index = current.firstIndex(where: { $0.id == id }) else { return false }
+        var forms: [String] = []
+        for form in heardAs.map(Self.clean) where !form.isEmpty
+            && !forms.contains(where: { $0.lowercased() == form.lowercased() }) {
+            forms.append(form)
+        }
+        var entry = current[index]
+        let learned = Set(entry.learnedFrom.map { $0.lowercased() })
+        entry.term = trimmed
+        entry.misspellings = forms.filter { !learned.contains($0.lowercased()) }
+        entry.learnedFrom = forms.filter { learned.contains($0.lowercased()) }
+        entry.starred = starred
+        guard let other = current.firstIndex(where: { $0.id != id && $0.term.lowercased() == trimmed.lowercased() }) else {
+            current[index] = entry
+            save(current)
+            return true
+        }
+        // A pair repeated as it is (typed as typed, or learned at all) is
+        // refused; a typed form the word had only learned becomes typed.
+        let target = current[other]
+        guard !forms.isEmpty,
+              !entry.misspellings.contains(where: { form in target.misspellings.contains { $0.lowercased() == form.lowercased() } }),
+              !entry.learnedFrom.contains(where: target.hears) else { return false }
+        current[other].take(typed: entry.misspellings, learned: entry.learnedFrom)
+        current[other].starred = target.starred || starred
+        current.remove(at: index)
+        save(current)
+        return true
     }
 
     public func toggleStar(id: UUID) {
@@ -283,7 +384,7 @@ public struct DictionaryStore: Sendable {
         return out
     }
 
-    /// Spelling hints for the prompt (top 10 with misspellings) — starred first,
+    /// Spelling hints for the prompt (the first 10 typed heard-as pairs) — starred first,
     /// matching vocabulary(): "Prioritize" in the Dictionary must be true for
     /// both prompt inputs, not just one.
     public func spellings() -> [(wrong: String, right: String)] {
@@ -292,28 +393,27 @@ public struct DictionaryStore: Sendable {
                 if $0.starred != $1.starred { return $0.starred }
                 return $0.createdAt > $1.createdAt
             }
-            .compactMap { entry in
-                entry.misspelling.flatMap { $0.isEmpty ? nil : (wrong: $0, right: entry.term) }
-            }
+            .flatMap { entry in entry.misspellings.map { (wrong: $0, right: entry.term) } }
             .prefix(10)
             .map { $0 }
     }
 
-    /// Deterministic rules for the ReplacementEngine (ALL entries with misspellings).
+    /// Deterministic rules for the ReplacementEngine: every typed heard-as pair.
     public func replacementRules() -> [ReplacementEngine.Rule] {
-        entries().compactMap { entry in
-            entry.misspelling.flatMap { $0.isEmpty ? nil : ReplacementEngine.Rule(wrong: $0, right: entry.term) }
-        }
+        entries().flatMap { entry in entry.misspellings.map { ReplacementEngine.Rule(wrong: $0, right: entry.term) } }
     }
 
     // MARK: - CSV (data portability)
 
     public func exportCSV() -> String {
         var lines = ["term,misspelling"]
+        // One row per typed heard-as pair, as `importCSV` reads them back.
         for entry in entries() {
             let term = entry.term.replacingOccurrences(of: "\"", with: "\"\"")
-            let misspelling = (entry.misspelling ?? "").replacingOccurrences(of: "\"", with: "\"\"")
-            lines.append("\"\(term)\",\"\(misspelling)\"")
+            for misspelling in entry.misspellings.isEmpty ? [""] : entry.misspellings {
+                let misspelling = misspelling.replacingOccurrences(of: "\"", with: "\"\"")
+                lines.append("\"\(term)\",\"\(misspelling)\"")
+            }
         }
         return lines.joined(separator: "\n")
     }
@@ -354,18 +454,16 @@ public struct DictionaryStore: Sendable {
         }
         // Batch: one load + one save. Per-row add() re-decodes the whole store
         // from UserDefaults every time — O(n²) and a visible hitch at the cap.
+        // Each row adds what `add` would: a word, or a heard-as pair to it.
         var current = entries()
-        var seen = Set(current.map { $0.term.lowercased() })
         var imported = 0
         for line in lines where imported < 1000 {
             let columns = parseCSVLine(line)
-            guard let rawTerm = columns.first else { continue }
-            let term = rawTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (1...60).contains(term.count), !seen.contains(term.lowercased()) else { continue }
-            let misspelling = columns.count > 1 && !columns[1].isEmpty ? columns[1] : nil
-            current.append(DictionaryEntry(term: term, misspelling: misspelling))
-            seen.insert(term.lowercased())
-            imported += 1
+            guard let term = columns.first else { continue }
+            let misspelling = columns.count > 1 ? columns[1] : nil
+            if Self.add(term: term, misspelling: misspelling, learnedFrom: nil, source: .manual, to: &current) {
+                imported += 1
+            }
         }
         if imported > 0 {
             save(current)

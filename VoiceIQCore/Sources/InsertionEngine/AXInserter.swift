@@ -123,7 +123,40 @@ public enum AXInserter {
               let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
         guard AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) else { return nil }
+        // A caret on an empty line under text reads in Chromium as the end of
+        // the line above ("Hi Priya,\n", caret 9): its text then starts after
+        // that line break. Only in web content, where it was measured; a
+        // native app's caret at a line's end is left as it reads.
+        if PasteCheck.endsALineOfText(PasteCheck.Reading(value: value, caret: range.location,
+                                                            selectionLength: range.length)),
+           FieldDraft.isInWebArea(element), caretStartsEmptyLine(element) {
+            range.location += 1
+        }
         return SurroundingText(value: value, selectionLocation: range.location, selectionLength: range.length)
+    }
+
+    /// Whether the caret is at the start of its line with nothing before it
+    /// there, by the caret's own text marker: Chromium's offsets give a
+    /// paragraph's end and an empty line below it one number, and its line
+    /// and bounds answers are the same for both; the marker's line, from
+    /// its start to the caret, is empty only on the new line (measured in
+    /// Gmail and a contenteditable in Chrome, 2026-12-02; a textarea's
+    /// caret at a line's end reads the line's text).
+    nonisolated static func caretStartsEmptyLine(_ element: AXUIElement) -> Bool {
+        var selected: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, &selected) == .success,
+              let selected, CFGetTypeID(selected) == AXTextMarkerRangeGetTypeID() else { return false }
+        let caret = AXTextMarkerRangeCopyStartMarker(selected as! AXTextMarkerRange)
+        var line: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, "AXLineTextMarkerRangeForTextMarker" as CFString,
+                                                         caret, &line) == .success,
+              let line, CFGetTypeID(line) == AXTextMarkerRangeGetTypeID() else { return false }
+        let lineStart = AXTextMarkerRangeCopyStartMarker(line as! AXTextMarkerRange)
+        let toCaret = AXTextMarkerRangeCreate(kCFAllocatorDefault, lineStart, caret)
+        var text: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, "AXStringForTextMarkerRange" as CFString,
+                                                         toCaret, &text) == .success else { return false }
+        return (text as? String)?.isEmpty == true
     }
 
     public static func insert(_ text: String, targetPID: pid_t?, bundleID: String?, startField: AnyObject? = nil) async -> Result {

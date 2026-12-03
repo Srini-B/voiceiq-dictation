@@ -122,10 +122,17 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    KakaoTalk, Zalo, Mattermost) count only while they also play sound, so a
    voice note does not raise the offer. Each bundle ID added on 2026-11-17 was
    read from the vendor's installer or the App Store, not guessed; Whereby is
-   browser-only;
+   browser-only. VooV Meeting, WeCom, Aircall, Quo, Nextcloud Talk and Roam
+   were added on 2026-12-03 with Hex's bundle IDs (`bac83123e`); WeCom,
+   Nextcloud Talk and Roam are voice-note apps;
 3. a browser (`CallApps.browsers`, which includes Dia, Comet, Orion, Aside,
    Safari Technology Preview and Edge Beta, Dev and Canary, or any app named
-   Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`,
+   Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`
+   (since 2026-12-03 also Cal.com Video, Brave Talk, LiveKit Meet,
+   SimplePractice, Element Call and FaceTime on the web, on their call pages
+   only, and Meet titles with an en or em dash, "Meet – Design sync"; Meet's
+   title entries count only at the start of a title, so "Google Meet – Help"
+   is no call),
    or plays sound while its front page is a joined call room
    (`CallApps.isCallRoom`, by address: a Meet code, a Zoom web-client
    meeting, a Whereby, Jitsi, Talky or 8x8 room, a Slack huddle, a vdo.ninja
@@ -526,6 +533,17 @@ by one name in two or more turns, or that answers in the very next turn after
 someone addresses a calendar invitee or on-screen name ("Sarah, you first.").
 Then `ScreenSpeakerNames.byElimination` gives the last unnamed voice the last
 unmatched invitee.
+
+`ScreenSpeakerNames.byAddress` makes the answer-after-address naming before
+the notes request, and only for a name the call window shows. An invitee who
+did not come can still be addressed, and the person who answers is then
+someone else ("Rahul, how did the test go?" answered by Grace while Rahul is
+away). Counting voices against invitees cannot rule that out, since a guest
+can take an absent invitee's place, so with no names in the window (a Slack
+huddle, a phone call) nobody is named this way. A one-word tile ("Sara")
+vouches only for the one person it can be. An answer about someone else
+("He's on mute") names nobody, and a voice that answered two names, or a name
+two voices answered, is nobody's.
 
 ## The notes request
 
