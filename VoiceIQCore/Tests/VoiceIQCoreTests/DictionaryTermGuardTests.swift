@@ -96,6 +96,7 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Jorge to review.", "ask horhay to review"),
             ("Ask Jorge to review.", "ask yorhay to review"),
             ("Ask Siobhan to review.", "ask well shivawn to review"),
+            ("Ask Siobhan to review.", "ask shi vawn to review"),
             ("Ask Áine to review.", "ask onya to review"),
             ("Ask Siobhan to review.", "ask shivawn you know to review"),
             ("Ask Niamh to review.", "ask neev to review"),

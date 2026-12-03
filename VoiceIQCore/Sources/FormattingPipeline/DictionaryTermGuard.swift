@@ -98,7 +98,7 @@ public enum DictionaryTermGuard {
         return !ca.isEmpty && ca == cb
     }
 
-    /// Whether a whole heard run, hesitations and fillers aside, is one word that says `term` though it's
+    /// Whether a whole heard run, hesitations and fillers aside, says `term`, its words joined, though it's
     /// spelled far from it: an Irish or Spanish name ("Siobhan" heard as "shivawn", "Niamh" as
     /// "neev", "Jorge" as "horhay" or "yorhay"). Only for a plain name (one capital, then lower
     /// case), a heard word of three letters or more and about its length, a first sound its spelling
@@ -108,7 +108,9 @@ public enum DictionaryTermGuard {
         // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
         // left out of the comparison; they never count as the name.
         let words = run.map { $0.lowercased() }.filter { !hesitations.contains($0) && !fillers.contains($0) }
-        guard words.count == 1, let word = words.first, word.count >= 3,
+        // A name the speech model split ("shi vawn") is compared joined; the consonants must still match.
+        let word = words.joined()
+        guard (1...maxHeardWords).contains(words.count), word.count >= 3,
               let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
         let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
         let heard = word.folding(options: .diacriticInsensitive, locale: nil)
