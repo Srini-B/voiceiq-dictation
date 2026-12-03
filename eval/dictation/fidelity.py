@@ -7,7 +7,7 @@ LLM Gateway, the reply goes through the app's own parsing and post-processing
 (promptdump's "reply" mode), and the inserted text is checked against the
 case. Sets are scored apart, because turning rewriting down raises "keep" and
 lowers "rewrite": "rewrite", "keep", "heldout", "continuation",
-"dictionary" and "control" (see the cases file's "about").
+"dictionary", "spelling" and "control" (see the cases file's "about").
 
 The Dictionary goes in as the app sends it: every term, the user's own
 words first, then auto-learned ones, newest first. --cap 100 sends what

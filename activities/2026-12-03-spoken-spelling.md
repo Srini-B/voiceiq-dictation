@@ -6,7 +6,16 @@ When the speaker says how a word is spelled ("web with two Bs", "Smith with a Y"
 
 ## What changed
 
-`PromptV1.spellingNotesSection` looks for a spelling note in the transcript: letters said one by one, "with / without a / the / two <letter>", or ", two <letter>s" after a word. "Spell your name with a Y" doesn't count. Only when it finds one does the prompt get a short SPELLING NOTES section that quotes the note and asks for the word as spelled, without the note. Every other dictation gets the same prompt as before, byte for byte: 83 of 83 non-spelling fidelity cases, checked with promptdump against main.
+`PromptV1.spellingNotesSection` looks for a spelling note in the transcript:
+- four or more single capital letters said one by one ("S A R F R A Z", "S, A, R, F");
+- "with" or "without", then "a", "the", "two", "no", "double" and the like, then a letter ("with two Bs", "without the H", "with a capital K", "with two B’s");
+- ", two" or ", double" and a letter after a word ("Aron, two As", "Web, double B").
+
+A letter that runs on into a compound ("an A/B test", "a T-shirt", "a U.S. passport", "a C++ app", "two o'clock") doesn't count. Without "capital" or the like, the note must end its clause, so "with the A team", "with an A in math" and "double A batteries" don't count either. "Spell your name with a Y" asks someone to spell, so it isn't a note; "spelled with a Y" is one. Notes are whitespace-collapsed, deduplicated and capped at 8.
+
+Only when it finds one does the prompt get a SPELLING NOTES section. For each note it names the word before it and, where the rule leaves no doubt, the word as spelled (`PromptV1.spelling`): letters said one by one are joined, "two Bs" doubles the letter, "without the H" drops it, "one L" undoubles it, "a capital K" capitalizes, and "with a Y" or "with a K" replaces the one letter that sounds the same (Smith → Smyth, Catherine → Katherine). Otherwise the writer is asked to spell the word as described. Every other dictation gets main's prompt byte for byte.
+
+The writer could not be trusted to work out the spelling itself: with the note quoted and an instruction to apply it, the new cases (whose transcripts hold the misheard word) scored 61.5–64.6; with the word worked out in code, 100.
 
 ## Why not a standing rule
 
@@ -21,8 +30,16 @@ A rule in the fixed prompt, next to the one for letters spelled out, was tried f
 
 Each one made the writer carry out edits the speaker only described ("Number 5 should say …" became the new text; "Change the twelfth to the fourteenth" became "the fourteenth"). Saying it only when a note is there avoids that.
 
+## Neon review
+
+Gemini 4 Neon scored 9e72e33 at 62. The detector fired on ordinary phrases ("with an A/B test", "with the A team", "graduated with an A"); its "spell" guard also caught "spelled with a Y"; it missed "With the H" after a period, "double B", comma-separated letters and curly apostrophes; the prompt's examples were three of the eval's cases; and most eval transcripts already held the right spelling. Fixed after 9e72e33: the detector above, new prompt examples, and an eval whose transcripts hold the misheard spelling.
+
 ## Measured
 
-- Spelling set (10 synthetic cases, 5 with screen text, 10 rounds): 99.0 (main 62.0). The one miss wrote "Aaron (A A)".
-- Controls ("a room with two beds", "plan B", "the A team", "with a capital letter", "spell your name with a Y"): 100.
-- The detector fires on no other eval case (fidelity, echo, sentence, linebreak, audio cases) and on none of the owner's 121 transcripts from 29 Nov–2 Dec (checked privately, not copied here). So the other gates can't change.
+10 rounds, GPT-6 Luna, effort none, 4 Dec:
+
+- Spelling set (13 synthetic cases, 4 with screen text; each transcript holds the misheard word, such as "Web center", "Lee", "Jeff", "Quick Print"): **100** (main 38.5).
+- Controls, 6 new ones included ("with an A/B test", "a T-shirt", "a U.S. passport", "the A team", "an A in math", "double A batteries"): 100.
+- The detector fires on no other eval case (89 non-spelling fidelity cases get main's prompt byte for byte) and on none of 297 other transcripts: the echo, sentence, linebreak and audio cases and the owner's 121 recent dictations (checked privately, not copied here). So those gates can't change.
+- Not covered: a spelled note in a continuation with field text, where `ValidationGate.writesAgainWithoutField` may count spelled letters as dropped words and ask again. Left for a follow-up.
+

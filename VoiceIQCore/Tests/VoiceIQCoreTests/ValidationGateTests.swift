@@ -236,15 +236,35 @@ final class ValidationGateTests: XCTestCase {
     }
 
     func testOnlyASpellingNoteAddsTheSpellingSection() {
-        for (raw, note) in [("Book the Webb center, web with two Bs.", "\"with two Bs\""),
-                            ("The client is Sarfraz, S A R F R A Z, add him.", "\"S A R F R A Z\""),
-                            ("Thanks John, that's Jon without the H.", "\"without the H\""),
-                            ("Meet Aaron, two As, at six.", "\"two As\"")] {
-            XCTAssertTrue(PromptV1.dictationPrompt(transcript: raw).contains("SPELLING NOTES: in RAW the speaker says how a word is spelled: \(note)."), raw)
+        for (raw, note) in [("Book the Web center, web with two Bs.", "with two Bs"),
+                            ("The client is Sarfaraz, S A R F R A Z, add him.", "S A R F R A Z"),
+                            ("The client is Sarfaraz, S, A, R, F, R, A, Z.", "S, A, R, F, R, A, Z"),
+                            ("Thanks John, that's Jon without the H.", "without the H"),
+                            ("Jon. Without the H.", "Without the H"),
+                            ("Meet Aron, two As, at six.", "two As"),
+                            ("Book it under Web, double B, for Friday.", "double B"),
+                            ("Send it to Dana Smith, spelled with a Y.", "with a Y"),
+                            ("Ask Kiran, with a capital K, to join.", "with a capital K"),
+                            ("Her name is Sarah, with no H, she joins Monday.", "with no H"),
+                            ("Meet Aron, two A’s, at six.", "two A’s")] {
+            XCTAssertTrue(PromptV1.dictationPrompt(transcript: raw).contains("with \"\(note)\""), raw)
         }
-        for raw in ["Book a room with two beds.", "We go with plan B.", "Put the A team on it.",
+        for (word, note, written) in [("Web", "web with two Bs", "webb"), ("quick", "quick, K W I K", "kwik"),
+                                      ("John", "John without the H", "jon"), ("Aron", "Aron, two As", "aaron"),
+                                      ("Smith", "Smith with a Y", "smyth"), ("Catherine", "Catherine with a K", "katherine"),
+                                      ("Phillips", "Phillips with one L", "philips"), ("kiran", "kiran with a capital K", "Kiran")] {
+            XCTAssertEqual(PromptV1.spelling(of: word, by: String(note.dropFirst(word.count)).trimmingCharacters(in: .init(charactersIn: ", "))),
+                           written, note)
+        }
+        XCTAssertNil(PromptV1.spelling(of: "Anna", by: "with a K"))
+        XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Smith with a Y, yes, Smith with a Y.")
+            .components(separatedBy: "is written \"Smyth\"").count, 2)
+        for raw in ["Book a room with two beds.", "We go with plan B.", "Put the A team on it.", "We'll go with the A team.",
                     "Start every heading with a capital letter.", "Spell your name with a Y on the form.",
-                    "Number 5 should say Harbor's list first."] {
+                    "Number 5 should say Harbor's list first.", "Run it with an A/B test first.", "Ship it with a T-shirt.",
+                    "She travels with a U.S. passport.", "He graduated with an A in math.", "It comes with double A batteries.",
+                    "Rewrite it with a C++ service.", "Meet with two o'clock slots.", "Pick options A B C.",
+                    "Check the A P I logs.", "Set it with a 2 s timeout."] {
             XCTAssertFalse(PromptV1.dictationPrompt(transcript: raw).contains("SPELLING NOTES"), raw)
         }
     }
