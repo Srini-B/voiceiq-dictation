@@ -264,7 +264,8 @@ private struct DictionaryEntryEditor: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // Full height: at half height Prioritize sat under the sheet's edge.
+        .presentationDetents([.large])
     }
 }
 
