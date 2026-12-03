@@ -104,22 +104,25 @@ public enum DictionaryTermGuard {
     /// case), a heard word of three letters or more and about its length, a first sound its spelling
     /// can start with, and the same consonants once those spellings are read as said. A product name
     /// ("VoiceiQ"), a word the writer dropped ("well"), or another name ("Vikram", "Sarah") doesn't.
-    static func saidAsSpelledFar(_ run: [String], _ term: String) -> Bool {
+    private static func saidAsSpelledFar(_ run: [String], _ term: String) -> Bool {
         // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
         // left out of the comparison; they never count as the name.
-        let words = run.filter { !hesitations.contains($0) && !fillers.contains($0) }
+        let words = run.map { $0.lowercased() }.filter { !hesitations.contains($0) && !fillers.contains($0) }
         guard words.count == 1, let word = words.first, word.count >= 3,
               let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
         let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
         let heard = word.folding(options: .diacriticInsensitive, locale: nil)
         guard abs(heard.count - spelled.count) <= 2, let heardStart = heard.first, let spelledStart = spelled.first,
               canStartAlike(spelled: spelledStart, heard: heardStart) else { return false }
-        return consonantsAsSaid(spelled, name: true) == consonantsAsSaid(heard, name: false)
+        // A name of vowels and glides only ("Joe", "Ajay") has nothing to compare past its first sound.
+        let said = consonantsAsSaid(spelled, name: true)
+        return !said.isEmpty && said == consonantsAsSaid(heard, name: false)
     }
 
     /// The consonants a word is said with: in a name's spelling, Irish "bh" and "mh" are v and "sio"
-    /// is sh, and Spanish "j", "ge" and "gi" are h; c and q are k; h, w and y, which only colour a
-    /// vowel here, and doubled letters drop out.
+    /// is sh, and Spanish "j", "ge" and "gi" are h; c and q are k. An h counts after s or before a
+    /// vowel, not first (`canStartAlike` weighs the first sound) or silent after one ("Sarah"); w and
+    /// y, which only colour a vowel here, drop out, and so does a letter doubled in place ("nn").
     private static func consonantsAsSaid(_ word: String, name: Bool) -> String {
         var w = word
         if name {
@@ -127,10 +130,16 @@ public enum DictionaryTermGuard {
                 w = w.replacingOccurrences(of: from, with: to)
             }
         }
+        let letters = w.map { $0 == "c" || $0 == "q" ? Character("k") : $0 }
         var out = ""
-        for c in w {
-            let k: Character = c == "c" || c == "q" ? "k" : c
-            guard !"aeiouhwy".contains(k), out.last != k else { continue }
+        for (i, k) in letters.enumerated() {
+            if i > 0, letters[i - 1] == k { continue }
+            if "aeiouwy".contains(k) { continue }
+            if k == "h" {
+                let afterS = i > 0 && letters[i - 1] == "s"
+                let beforeVowel = i + 1 < letters.count && "aeiou".contains(letters[i + 1])
+                guard i > 0, afterS || beforeVowel else { continue }
+            }
             out.append(k)
         }
         return out
