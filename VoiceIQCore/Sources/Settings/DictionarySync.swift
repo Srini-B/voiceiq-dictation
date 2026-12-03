@@ -28,7 +28,8 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
     /// Combines two copies. The same result on every device, whatever the
     /// order: the newer version of each entry wins, a deletion wins over any
     /// version it postdates, and two entries for the same word (added
-    /// separately on two devices) become the older one, starred if either was.
+    /// separately on two devices) become the older one, starred if either was
+    /// and heard every way either was.
     public static func merge(_ a: DictionarySnapshot, _ b: DictionarySnapshot, now: Date = Date()) -> DictionarySnapshot {
         var tombstones = a.tombstones.merging(b.tombstones) { max($0, $1) }
         tombstones = tombstones.filter { now.timeIntervalSince($0.value) < tombstoneLifetime }
@@ -57,7 +58,8 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
             }
             var survivor = result[index]
             if entry.starred, !survivor.starred { survivor.starred = true }
-            if survivor.misspelling == nil, let misspelling = entry.misspelling { survivor.misspelling = misspelling }
+            for form in entry.misspellings where !survivor.hears(form) { survivor.misspellings.append(form) }
+            for form in entry.learnedFrom where !survivor.hears(form) { survivor.learnedFrom.append(form) }
             if survivor != result[index] {
                 survivor.updatedAt = max(survivor.updatedAt, entry.updatedAt)
                 result[index] = survivor

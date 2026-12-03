@@ -26,7 +26,7 @@ final class EditLearnerTests: XCTestCase {
         learner.learn([.revise(replacing: [first], with: fix("wizpor flowqast", "Wyzpr Flowq", 2..<4))], stillTaught: ["wyzpr flowq": 1])
         XCTAssertEqual(store.entries().map(\.term), ["Wyzpr Flowq"])
         XCTAssertEqual(store.entries().first?.id, id)
-        XCTAssertEqual(store.entries().first?.learnedFrom, "wizpor flowqast")
+        XCTAssertEqual(store.entries().first?.learnedFrom, ["wizpor flowqast"])
     }
 
     func testAWordAnotherFixStillTeachesIsKept() {
@@ -60,9 +60,28 @@ final class EditLearnerTests: XCTestCase {
         XCTAssertFalse(store.learn(LearnedCorrection(original: "Sory", replacement: "Sorry", words: 0..<0, startsSentence: true)))
         // Something was already learned from this wording.
         XCTAssertFalse(store.learn(LearnedCorrection(original: "sharon", replacement: "Shaaron", words: 0..<0)))
+        // The same word heard another way is one more pair; the same pair again is not.
+        XCTAssertTrue(store.learn(LearnedCorrection(original: "Sarin", replacement: "saran", words: 0..<0)))
+        XCTAssertFalse(store.learn(LearnedCorrection(original: "sarin", replacement: "Saran", words: 0..<0)))
         XCTAssertEqual(store.entries().map(\.term), ["Saran"])
         XCTAssertEqual(store.entries().first?.source, .auto)
-        XCTAssertEqual(store.entries().first?.learnedFrom, "Sharon")
+        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarin"])
+        XCTAssertEqual(store.entries().first?.misspellings, [])
+    }
+
+    /// Undoing the fix that taught an older word one more heard form leaves
+    /// the word: only a word learned moments ago goes with the fix.
+    func testUndoingANewHeardFormOfAnOlderWordKeepsTheWord() {
+        XCTAssertTrue(store.learn(LearnedCorrection(original: "Sharon", replacement: "Saran", words: 0..<0)))
+        var entries = store.entries()
+        entries[0].createdAt = Date(timeIntervalSinceNow: -3600)
+        store.save(entries)
+        let learner = EditLearner(dictionary: store)
+        let sarin = fix("Sarin", "Saran", 1..<2)
+        learner.learn([.learn(sarin)], stillTaught: ["saran": 1])
+        XCTAssertEqual(store.entries().first?.learnedFrom, ["Sharon", "Sarin"])
+        learner.learn([.forget(sarin)], stillTaught: [:])
+        XCTAssertEqual(store.entries().map(\.term), ["Saran"])
     }
 
     func testAKeptWordHeardAsItsOwnLowercaseDoesNotBlockTheNewSpelling() {

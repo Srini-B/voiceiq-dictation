@@ -14,6 +14,7 @@ struct DictionaryView: View {
     @State private var search = ""
     @State private var feedback: String?
     @State private var importing = false
+    @State private var editing: DictionaryEntry?
     @State private var exporting = false
 
     var body: some View {
@@ -79,6 +80,13 @@ struct DictionaryView: View {
                       contentType: .commaSeparatedText, defaultFilename: "voiceiq-dictionary") { result in
             if case .success = result { show("Exported \(entries.count) \(entries.count == 1 ? "word" : "words")") }
         }
+        .sheet(item: $editing) { entry in
+            DictionaryEntryEditor(entry: entry) { term, heardAs, starred in
+                guard store.edit(id: entry.id, term: term, heardAs: heardAs, starred: starred) else { return false }
+                reload()
+                return true
+            }
+        }
         .onAppear(perform: reload)
         // Words added from the keyboard or synced from the Mac arrive while
         // the page is open.
@@ -93,7 +101,7 @@ struct DictionaryView: View {
         guard !search.isEmpty else { return sorted }
         return sorted.filter {
             $0.term.localizedCaseInsensitiveContains(search)
-                || ($0.misspelling?.localizedCaseInsensitiveContains(search) ?? false)
+                || $0.heardAs.contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
@@ -104,10 +112,9 @@ struct DictionaryView: View {
         HStack {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(entry.term).font(Theme.Fonts.body()).foregroundStyle(Theme.Colors.ink)
-                if let wrong = entry.misspelling, !wrong.isEmpty {
-                    Text("“\(wrong)” → \(entry.term)").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.muted)
-                } else if let heard = entry.learnedFrom, !heard.isEmpty {
-                    Text("Heard as “\(heard)”").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.muted)
+                if !entry.heardAs.isEmpty {
+                    Text("Heard as " + entry.heardAs.map { "“\($0)”" }.joined(separator: ", "))
+                        .font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.muted)
                 }
             }
             Spacer()
@@ -115,8 +122,8 @@ struct DictionaryView: View {
                 Text("Prioritized").font(Theme.Fonts.caption()).foregroundStyle(Theme.Colors.accent)
             }
         }
-        // Every row action is a swipe (as Home and Notes): prioritizing on
-        // the leading edge, deleting on the trailing one.
+        // Every row action is a swipe (as Home and Notes): prioritizing and
+        // editing on the leading edge, deleting on the trailing one.
         .swipeActions(edge: .leading) {
             // A prioritized word goes first in the list sent with each dictation.
             Button(entry.starred ? "Don't Prioritize" : "Prioritize",
@@ -125,6 +132,8 @@ struct DictionaryView: View {
                 reload()
             }
             .tint(Theme.Colors.swipeAccent)
+            Button("Edit", systemImage: "pencil") { editing = entry }
+                .tint(Theme.Colors.swipeNeutral)
         }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) {
@@ -137,12 +146,16 @@ struct DictionaryView: View {
     }
 
     private func add() {
+        let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         let wrong = misspelling.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard store.add(term: newTerm, misspelling: wrong.isEmpty ? nil : wrong) else {
-            let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-            show(trimmed.count > 60 ? "Keep terms under 60 characters" : "Already in your dictionary")
+        let existing = entries.first { $0.term.lowercased() == trimmed.lowercased() }
+        guard store.add(term: trimmed, misspelling: wrong.isEmpty ? nil : wrong) else {
+            show(trimmed.count > 60 ? "Keep terms under 60 characters"
+                : wrong.isEmpty ? "Already in your dictionary"
+                : "\(existing?.term ?? trimmed) is already heard as “\(wrong)”")
             return
         }
+        if let existing { show("\(existing.term) is now also heard as “\(wrong)”") }
         newTerm = ""
         misspelling = ""
         reload()
@@ -171,6 +184,84 @@ struct DictionaryView: View {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if feedback == message { feedback = nil }
         }
+    }
+}
+
+/// One entry's word, each way it is heard, and its priority, as the row's
+/// Edit swipe opens it. `save` returns false when another entry already has
+/// one of the pairs; the sheet then stays open and says so.
+private struct DictionaryEntryEditor: View {
+    let save: (String, [String], Bool) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var term: String
+    @State private var heardAs: [HeardForm]
+    @State private var starred: Bool
+    @State private var refused: String?
+    @FocusState private var focused: UUID?
+
+    private struct HeardForm: Identifiable {
+        let id = UUID()
+        var text: String
+    }
+
+    init(entry: DictionaryEntry, save: @escaping (String, [String], Bool) -> Bool) {
+        self.save = save
+        _term = State(initialValue: entry.term)
+        _heardAs = State(initialValue: entry.heardAs.map { HeardForm(text: $0) })
+        _starred = State(initialValue: entry.starred)
+    }
+
+    private var trimmed: String { term.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Write it as") {
+                        TextField("Write it as", text: $term, prompt: Text("e.g. Kubernetes"))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+                Section {
+                    ForEach($heardAs) { $form in
+                        TextField("Heard as", text: $form.text, prompt: Text("e.g. cooper netties"))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focused, equals: form.id)
+                    }
+                    .onDelete { heardAs.remove(atOffsets: $0) }
+                    Button("Add Heard As", systemImage: "plus") {
+                        let form = HeardForm(text: "")
+                        heardAs.append(form)
+                        Task { @MainActor in focused = form.id }
+                    }
+                } header: { SettingsSectionHeader("Heard as") } footer: {
+                    Text("Each way the speech model mishears it. Swipe left to remove one.")
+                }
+                Section {
+                    Toggle("Prioritize", isOn: $starred)
+                } footer: {
+                    if let refused { Text(refused).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("Edit Word")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if save(trimmed, heardAs.map(\.text), starred) {
+                            dismiss()
+                        } else {
+                            let heard = heardAs.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+                            refused = trimmed.count > 60 ? "Keep terms under 60 characters"
+                                : heard ? "\(trimmed) is already heard that way" : "\(trimmed) is already in your dictionary"
+                        }
+                    }
+                    .disabled(trimmed.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -134,6 +134,81 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(snapshot.tombstones, [:])
     }
 
+    func testAWordCanBeHeardSeveralWaysButNoPairTwice() {
+        XCTAssertTrue(store.add(term: "Kubernetes", misspelling: "cooper netties"))
+        XCTAssertTrue(store.add(term: "kubernetes", misspelling: "cube or net ease"))
+        XCTAssertFalse(store.add(term: "KUBERNETES", misspelling: "Cooper Netties"))
+        XCTAssertFalse(store.add(term: "Kubernetes"))
+        XCTAssertEqual(store.entries().map(\.term), ["Kubernetes"])
+        XCTAssertEqual(store.entries().first?.misspellings, ["cooper netties", "cube or net ease"])
+        XCTAssertEqual(ReplacementEngine.apply(store.replacementRules(), to: "cooper netties and cube or net ease"),
+                       "Kubernetes and Kubernetes")
+        XCTAssertEqual(store.spellings().map(\.wrong), ["cooper netties", "cube or net ease"])
+        // A CSV row per pair, read back as the same pairs.
+        let csv = store.exportCSV()
+        clear()
+        XCTAssertEqual(store.importCSV(csv), 2)
+        XCTAssertEqual(store.entries().map(\.misspellings), [["cooper netties", "cube or net ease"]])
+    }
+
+    /// Entries saved before heard-as lists, or since by a build without
+    /// them, read as one heard form each; the first of each list is still
+    /// written where such a build reads it.
+    func testEntriesFromBeforeHeardAsListsReadAndStayReadable() throws {
+        UserDefaults.standard.set(Data("""
+        [{"id":"11111111-1111-1111-1111-111111111111","term":"Kubernetes","misspelling":"cooper netties","starred":false,"createdAt":0,"source":"manual"},
+         {"id":"22222222-2222-2222-2222-222222222222","term":"Saran","misspelling":"Sharon","starred":false,"createdAt":0,"source":"auto"},
+         {"id":"33333333-3333-3333-3333-333333333333","term":"Prayag","learnedFrom":"Pray Act","starred":false,"createdAt":0,"source":"auto"}]
+        """.utf8), forKey: "dictionaryEntries")
+        XCTAssertEqual(store.entries().map(\.misspellings), [["cooper netties"], [], []])
+        XCTAssertEqual(store.entries().map(\.learnedFrom), [[], ["Sharon"], ["Pray Act"]])
+
+        XCTAssertTrue(store.add(term: "Kubernetes", misspelling: "cube or net ease"))
+        let stored = try XCTUnwrap(UserDefaults.standard.data(forKey: "dictionaryEntries"))
+        let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
+        XCTAssertEqual(objects[0]["misspelling"] as? String, "cooper netties")
+        XCTAssertEqual(objects[0]["misspellings"] as? [String], ["cooper netties", "cube or net ease"])
+        XCTAssertEqual(objects[2]["learnedFrom"] as? String, "Pray Act")
+        XCTAssertEqual(store.entries().first?.misspellings, ["cooper netties", "cube or net ease"])
+    }
+
+    func testAnEditKeepsTheEntryAndRefusesAPairAlreadyThere() throws {
+        XCTAssertTrue(store.add(term: "Saran", learnedFrom: "Sharon", source: .auto))
+        XCTAssertTrue(store.add(term: "Prayag", misspelling: "pray act"))
+        let saran = try XCTUnwrap(store.entries().first { $0.term == "Saran" })
+
+        XCTAssertTrue(store.edit(id: saran.id, term: " Saran ", heardAs: ["Sharon", "sarin", "Sarin", ""], starred: true))
+        let edited = try XCTUnwrap(store.entries().first { $0.id == saran.id })
+        XCTAssertEqual(edited.source, .auto)
+        XCTAssertEqual(edited.learnedFrom, ["Sharon"])
+        XCTAssertEqual(edited.misspellings, ["sarin"])
+        XCTAssertTrue(edited.starred)
+
+        XCTAssertFalse(store.edit(id: saran.id, term: "prayag", heardAs: ["Pray Act"], starred: false))
+        XCTAssertFalse(store.edit(id: saran.id, term: "prayag", heardAs: [], starred: false))
+        XCTAssertEqual(store.entries().count, 2)
+
+        // Onto a word the dictionary has, with new pairs: those join it.
+        XCTAssertTrue(store.edit(id: saran.id, term: "Prayag", heardAs: ["pray egg"], starred: false))
+        XCTAssertEqual(store.entries().map(\.term), ["Prayag"])
+        XCTAssertEqual(store.entries().first?.misspellings, ["pray act", "pray egg"])
+        XCTAssertEqual(store.entries().first?.source, .manual)
+    }
+
+    /// The same word added on two devices, heard different ways, syncs to
+    /// one entry heard both ways.
+    func testSyncJoinsTheHeardFormsOfOneWordAddedOnTwoDevices() {
+        var mac = DictionaryEntry(term: "Kubernetes", misspellings: ["cooper netties"])
+        mac.createdAt = Date(timeIntervalSince1970: 100)
+        let phone = DictionaryEntry(term: "kubernetes", misspellings: ["cube or net ease", "Cooper Netties"],
+                                    learnedFrom: ["cuber nettis"])
+        let merged = DictionarySnapshot.merge(DictionarySnapshot(entries: [mac]), DictionarySnapshot(entries: [phone]))
+        XCTAssertEqual(merged.entries.map(\.id), [mac.id])
+        XCTAssertEqual(merged.entries.first?.misspellings, ["cooper netties", "cube or net ease"])
+        XCTAssertEqual(merged.entries.first?.learnedFrom, ["cuber nettis"])
+        XCTAssertNotNil(merged.tombstones[phone.id.uuidString])
+    }
+
     func testSpellingsPrioritizeStarred() {
         for i in 0..<12 {
             _ = store.add(term: "term\(i)", misspelling: "wrong\(i)")
