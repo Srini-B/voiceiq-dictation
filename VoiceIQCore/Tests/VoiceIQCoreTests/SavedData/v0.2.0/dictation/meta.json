@@ -5,7 +5,7 @@
     1.5
   ],
   "id" : "6F1C2A8E-3B7D-4E21-9A55-0C1D2E3F4A01",
-  "modelID" : "gemini-2.5-flash",
+  "modelID" : "gemini-3.5-transcribe\/smart+gemini-3.5-flash-lite",
   "noiseFloorDBFS" : -52.5,
   "pipelineSeconds" : 1.18,
   "rawTranscript" : "um send the quarterly numbers to priya by friday",

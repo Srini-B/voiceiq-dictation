@@ -41,8 +41,28 @@ final class SavedDataCompatibilityTests: XCTestCase {
 
     // MARK: - Dictations (History)
 
-    /// The oldest dictation still read: Jot's data folder moves over, so its
-    /// meta.json has no `steps` and no `keptDraft`.
+    /// The oldest dictation still read: Jot's data folder moves over. Jot
+    /// 0.1.0 wrote no `noiseFloorDBFS` or `speechPeakDBFS` (they came in 0.1.2).
+    func testDictationFromV0_1_0() throws {
+        let meta = try XCTUnwrap(SessionMeta.read(from: fixture("v0.1.0/dictation")))
+        XCTAssertEqual(meta.id, UUID(uuidString: "1A2B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C00"))
+        XCTAssertEqual(meta.startedAt, iso("2026-08-19T18:42:07Z"))
+        XCTAssertEqual(meta.status, .inserted)
+        XCTAssertEqual(meta.rawTranscript, "remind me to call the dentist tomorrow")
+        XCTAssertEqual(meta.cleanedTranscript, "Remind me to call the dentist tomorrow.")
+        XCTAssertEqual(meta.targetAppBundleID, "com.apple.TextEdit")
+        XCTAssertEqual(meta.targetAppName, "TextEdit")
+        XCTAssertEqual(meta.modelID, "gemini-3.5-transcribe+gemini-3.5-flash-lite")
+        XCTAssertEqual(meta.audioDurationSeconds, 2.6)
+        XCTAssertEqual(meta.gapMarkers, [])
+        XCTAssertEqual(meta.pipelineSeconds, 1.62)
+        XCTAssertNil(meta.noiseFloorDBFS)
+        XCTAssertNil(meta.speechPeakDBFS)
+        XCTAssertNil(meta.steps)
+        XCTAssertNil(meta.keptDraft)
+    }
+
+    /// v0.2.0's meta.json: the room levels, but no `steps` and no `keptDraft`.
     func testDictationFromV0_2_0() throws {
         let meta = try XCTUnwrap(SessionMeta.read(from: fixture("v0.2.0/dictation")))
         XCTAssertEqual(meta.id, UUID(uuidString: "6F1C2A8E-3B7D-4E21-9A55-0C1D2E3F4A01"))
@@ -50,35 +70,49 @@ final class SavedDataCompatibilityTests: XCTestCase {
         XCTAssertEqual(meta.status, .inserted)
         XCTAssertEqual(meta.rawTranscript, "um send the quarterly numbers to priya by friday")
         XCTAssertEqual(meta.cleanedTranscript, "Send the quarterly numbers to Priya by Friday.")
+        XCTAssertEqual(meta.targetAppBundleID, "com.apple.mail")
         XCTAssertEqual(meta.targetAppName, "Mail")
+        XCTAssertEqual(meta.modelID, "gemini-3.5-transcribe/smart+gemini-3.5-flash-lite")
         XCTAssertEqual(meta.audioDurationSeconds, 4.25)
         XCTAssertEqual(meta.gapMarkers, [1.5])
         XCTAssertEqual(meta.pipelineSeconds, 1.18)
         XCTAssertEqual(meta.noiseFloorDBFS, -52.5)
+        XCTAssertEqual(meta.speechPeakDBFS, -14)
         XCTAssertNil(meta.steps)
         XCTAssertNil(meta.keptDraft)
     }
 
-    /// `steps` as v0.7.10 and v0.7.11 wrote it, with `live` and `handoff`,
-    /// both gone since v0.7.12.
+    /// `steps` as v0.7.10 and v0.7.11 wrote it for an Ask Anything answer:
+    /// `live` and `handoff` (both gone since v0.7.12) and no `insert`.
     func testDictationStepsFromV0_7_10() throws {
         let meta = try XCTUnwrap(SessionMeta.read(from: fixture("v0.7.10/dictation")))
         XCTAssertEqual(meta.startedAt, iso("2026-11-19T14:05:42Z"))
-        XCTAssertEqual(meta.status, .copiedToClipboard)
-        XCTAssertEqual(meta.cleanedTranscript, "Let's move the launch review to Thursday at 3.")
+        XCTAssertEqual(meta.status, .inserted)
+        XCTAssertEqual(meta.rawTranscript, "what time is the launch review on thursday")
+        XCTAssertEqual(meta.cleanedTranscript, "The launch review is on Thursday at 3 PM.")
+        XCTAssertEqual(meta.targetAppBundleID, "com.tinyspeck.slackmacgap")
+        XCTAssertEqual(meta.modelID, "gemini-3.5-transcribe-live+gemini-3.8-flash")
+        XCTAssertEqual(meta.pipelineSeconds, 0.92)
+        XCTAssertEqual(meta.noiseFloorDBFS, -48)
+        XCTAssertEqual(meta.speechPeakDBFS, -11.5)
         let steps = try XCTUnwrap(meta.steps)
         XCTAssertEqual(steps.finishRecording, 0.31)
         XCTAssertEqual(steps.transcription, 0.44)
-        XCTAssertEqual(steps.writing, 0.1)
-        XCTAssertEqual(steps.insert, 0.05)
+        XCTAssertEqual(steps.writing, 0.15)
+        XCTAssertNil(steps.insert)
     }
 
     func testDictationKeptDraftFromV0_9_0() throws {
         let meta = try XCTUnwrap(SessionMeta.read(from: fixture("v0.9.0/dictation")))
         XCTAssertEqual(meta.startedAt, iso("2026-12-01T08:12:09Z"))
         XCTAssertEqual(meta.cleanedTranscript, "Buy oat milk and coffee filters.")
+        XCTAssertEqual(meta.targetAppBundleID, "com.apple.Notes")
+        XCTAssertEqual(meta.modelID, "assemblyai-stt-3-7-realtime+gpt-6-luna/writing-rules")
+        XCTAssertEqual(meta.noiseFloorDBFS, -55)
+        XCTAssertEqual(meta.speechPeakDBFS, -9)
         XCTAssertEqual(meta.keptDraft, KeptDraft(reason: "you were typing", heard: "buy oat milk and coffee filters"))
         XCTAssertEqual(meta.steps?.transcription, 0.9)
+        XCTAssertEqual(meta.steps?.insert, 0.2)
         XCTAssertNil(meta.steps?.writing)
     }
 
@@ -110,8 +144,9 @@ final class SavedDataCompatibilityTests: XCTestCase {
         XCTAssertEqual(transcript.map(\.text), ["Thanks for joining. Let's start with the pricing page.",
                                                 "I think the annual plan should come first.", "Agreed."])
         guard transcript.count == 3 else { return XCTFail("expected 3 turns, got \(transcript.count)") }
-        XCTAssertEqual(transcript[1].start, 6.8)
-        XCTAssertEqual(transcript[2].chunkIndex, 1)
+        XCTAssertEqual(transcript.map(\.start), [2.4, 6.8, 10.2])
+        XCTAssertEqual(transcript.map(\.end), [6.1, 9.9, 10.7])
+        XCTAssertEqual(transcript.map(\.chunkIndex), [0, 0, 1])
         XCTAssertEqual(meta.displayName("s1", notes: nil), "Priya")
     }
 
@@ -152,17 +187,38 @@ final class SavedDataCompatibilityTests: XCTestCase {
         let meeting = try XCTUnwrap(MeetingSync.meeting(from: record), "the synced meeting was dropped")
         XCTAssertEqual(meeting.meta.id, MeetingID(uuid: UUID(uuidString: uuid)!))
         XCTAssertEqual(meeting.meta.startedAt, iso("2026-11-18T16:30:00Z"))
-        XCTAssertEqual(meeting.meta.displayTitle(), "Launch sync")
+        XCTAssertEqual(meeting.meta.title, "Launch sync")
+        XCTAssertEqual(meeting.meta.status, .done)
+        XCTAssertEqual(meeting.meta.durationSeconds, 2410)
         XCTAssertEqual(meeting.meta.source, .browser(bundleID: "com.google.Chrome", host: "meet.google.com"))
         XCTAssertEqual(meeting.meta.speakerNames, ["s1": "Rohan"])
+        XCTAssertEqual(meeting.meta.notesSpeakerNames, ["s1": "Rohan"])
+        XCTAssertEqual(meeting.meta.screenNames?.seen, ["Rohan Mehta", "Dana Lee"])
         XCTAssertEqual(meeting.meta.screenNames?.speakers["s1"]?.name, "Rohan Mehta")
         XCTAssertNil(meeting.folderIDs)
-        XCTAssertEqual(meeting.notes?.summary, "Agreed to ship the beta on 2 December.")
-        XCTAssertEqual(meeting.notes?.actions.first?.owner, "Rohan")
-        XCTAssertEqual(meeting.notes?.speakers?.first?.name, "Dana")
+
+        // MeetingNotes decodes every key with a default and SpeakerSuggestion
+        // drops an unreadable `evidence`, so compare the whole value: a
+        // renamed key reads back empty instead of failing the decode.
+        let notes = try XCTUnwrap(meeting.notes)
+        XCTAssertEqual(notes, MeetingNotes(
+            type: "planning", title: "Launch sync", summary: "Agreed to ship the beta on 2 December.",
+            sections: [NoteSection(title: "Timeline", items: ["Beta on 2 December"])],
+            decisions: ["Ship the beta first"],
+            actions: [ActionItem(text: "Send the beta invite", owner: "Rohan", deadline: "Monday")],
+            notes: ["Pricing waits for the beta"],
+            speakers: [SpeakerSuggestion(label: "Speaker 2", name: "Dana", evidence: "Thanks, Dana")],
+            participants: ["Rohan Mehta", "Dana Lee"]
+        ))
+        XCTAssertEqual(meeting.meta.displayTitle(notes: notes), "Launch sync")
+        XCTAssertEqual(meeting.meta.displayName("s2", notes: notes), "Dana")
+
+        XCTAssertEqual(meeting.transcript.map(\.speaker), ["you", "s1"])
         XCTAssertEqual(meeting.transcript.map(\.text), ["Where are we on the beta?", "I'll own the launch."])
-        XCTAssertEqual(meeting.chat.first?.question, "Who owns the launch?")
-        XCTAssertEqual(meeting.chat.first?.askedAt, iso("2026-11-18T17:20:00Z"))
+        XCTAssertEqual(meeting.chat, [MeetingChatTurn(
+            id: UUID(uuidString: "ABCDEF01-2345-4678-89AB-CDEF01234508")!, question: "Who owns the launch?",
+            answer: "Rohan.", askedAt: iso("2026-11-18T17:20:00Z"), model: "gemini-3.8-flash"
+        )])
     }
 
     // MARK: - Settings stored as data

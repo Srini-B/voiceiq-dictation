@@ -9,7 +9,7 @@
     "heard" : "buy oat milk and coffee filters",
     "reason" : "you were typing"
   },
-  "modelID" : "universal-3-pro",
+  "modelID" : "assemblyai-stt-3-7-realtime+gpt-6-luna\/writing-rules",
   "noiseFloorDBFS" : -55,
   "pipelineSeconds" : 1.4,
   "rawTranscript" : "buy oat milk and coffee filters",
