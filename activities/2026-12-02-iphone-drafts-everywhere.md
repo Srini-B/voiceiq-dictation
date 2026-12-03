@@ -634,3 +634,51 @@ plain (P) and marked (H) prototypes of round 3; a one-space canary.
   measurement and fix; M2, M3, M6, M1 and the Lows, each counterexample
   as a `HostField` test; both tiers and the iPad subset on the final
   head; the Release build and symbol check; the review; CI; merge.
+
+## State on 2026-12-03: the work list closed, waiting on review
+
+Taken over on Opus 5.5 (Fable retired). Head `ef710455`.
+
+What changed:
+
+- **High, stale caret.** Fixed where the stale copy comes from. Round 8
+  (`scripts/draft-probe/round8.py`, 304 moves) measured that a -1 cursor
+  move's push shows the copy moved in every fresh host (median 6 to 47 ms)
+  and shows the true caret in the stale WKWebView page, never the copy's
+  prediction (0 of 22). A new draft is now typed only after
+  `DraftCopyCheck` confirms the copy: one move the copy says will change the
+  field, its push, the move back and that push, each within 250 ms; a stale
+  copy is confirmed once more from the host's state. Otherwise no draft,
+  and the place learns nothing. The first version did not wait for the
+  move back's push, and Safari applied it after the draft's marked text
+  (every Safari row with text before the caret failed on `bda416b0`);
+  `ef710455` waits for it. The High case is a plain passing test.
+- **Private reads.** `VQPrivateRuntime` (VoiceIQObjC) checks each method's
+  and ivar's type encoding before reading and catches raises; no key-value
+  coding is left. It covers `FieldTraits`, the check's `markedText`,
+  `HostAppResolver`, the arbiter swizzle and `AppLauncher`.
+  `PrivateRuntimeTests` (run by CI) builds classes at run time with each
+  missing, changed and raising case.
+- **M2:** a refusal whose push is late gets no nudge; the check waits for
+  the push and stops without one. **M3:** after clearing a refusal the
+  check reads the field before the plain insert and never types the
+  written text a second time. **M1:** a test (the check stops; it was
+  closed by `84c8763b`). **M6:** its stale copy no longer reaches a draft.
+  **L7:** fixed. L1 to L6 stay open as Lows.
+
+Verification on `ef710455` (Mac mini, iOS 27 Simulator):
+
+| Gate | Result |
+|---|---|
+| Core tests | 459, 1 skipped, 0 failures |
+| KeyboardTests | 77, 0 failures, no expected failure |
+| First tier, 88 rows + 9 place rows | exact text in every row but the 6 `dismiss` rows (accepted limits) |
+| Second tier, 60 rows | 60 pass; the zooweb spacing mismatch is gone |
+| Real path, 3 hosts × 3 | exact text; one Safari run had no dictation (harness: realpath.py brings back only the zoo after the first mic launch) |
+| iPad Pro 11-inch (M5), 20 rows | 20 pass |
+| Release build, symbol check | builds; no DraftProbe, SimulatedTranscription or VIQProbe in either binary |
+| Crash reports | none new (27 before and after) |
+| Copy check | 196 runs, all confirmed, median 33 to 57 ms by host; no draft declined by it |
+
+Still to do before merging: the Neon review through agy (90 or more, no
+open High or Medium), CI green on the reviewed head.
