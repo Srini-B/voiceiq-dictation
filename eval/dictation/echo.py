@@ -9,6 +9,10 @@ gets the app's post-processing. A result echoes when it starts with that
 text, or with a line marker ("[7]", "3.", "-", "10:42"), and the transcript
 does not.
 
+A case's `others` are windows looked at while speaking, read after its
+own. There a result also echoes when it starts with an earlier line of the
+field, with or without its marker, that the transcript does not have.
+
 Usage: echo.py LABEL [--rounds 3] [--model gpt-6-luna]
 Writes results/LABEL.echo.json. Needs ASSEMBLYAI_API_KEY.
 """
@@ -36,6 +40,11 @@ def echoed(case: dict, written: str) -> bool:
     line = lines[-1]
     candidates = [line] + [s for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()][-1:]
     out, heard = norm(written), norm(case["transcript"])
+    for earlier in lines[:-1]:
+        # The writer may repeat the line with its marker or without it.
+        bare = norm(MARKER.sub("", earlier.lstrip(), count=1))
+        if len(bare.split()) >= 4 and bare not in heard and (out.startswith(norm(earlier)) or out.startswith(bare)):
+            return True
     for text in candidates:
         if norm(text) and out.startswith(norm(text)) and not heard.startswith(norm(text)):
             return True
@@ -44,7 +53,8 @@ def echoed(case: dict, written: str) -> bool:
 
 def run(case: dict, model: str, promptdump: str) -> dict:
     request = {"app": case["app"], "window": case["window"], "before": case["before"],
-               "screenText": ["\n".join([case["window"]] + case["lines"])], "transcript": case["transcript"]}
+               "screenText": ["\n".join([case["window"]] + case["lines"])] + ["\n".join(o) for o in case.get("others", [])],
+               "transcript": case["transcript"]}
     raw, seconds, usage = written(promptdump, request, model)
     post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
     final = subprocess.run([promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()

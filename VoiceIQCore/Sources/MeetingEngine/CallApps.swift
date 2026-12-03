@@ -27,6 +27,9 @@ enum CallApps {
         "threema-consumer-web": "Threema", "threema-work-web": "Threema Work", "com.kakao.KakaoTalkMac": "KakaoTalk",
         "com.vng.zalo": "Zalo", "Mattermost.Desktop": "Mattermost", "com.securax.zoiper5": "Zoiper",
         "com.CounterPath_Corporation.Bria": "Bria",
+        // From Hex bac83123e (MIT, anomalyco/hex).
+        "com.tencent.tencentmeeting": "VooV Meeting", "com.tencent.WeWorkMac": "WeCom", "io.aircall.workspace": "Aircall",
+        "ca.illusive.openphone": "Quo", "com.nextcloud.talk.mac": "Nextcloud Talk", "inc.wonder.roam": "Roam",
     ]
 
     /// Known apps that also record voice notes: their mic use is a call only
@@ -37,6 +40,7 @@ enum CallApps {
         "com.tencent.xinWeChat", "com.facebook.archon",
         "com.larksuite.larkApp", "com.larksuite.macos.lark", "com.electron.lark", "com.wearezeta.zclient.mac",
         "threema-consumer-web", "threema-work-web", "com.kakao.KakaoTalkMac", "com.vng.zalo", "Mattermost.Desktop",
+        "com.tencent.WeWorkMac", "com.nextcloud.talk.mac", "inc.wonder.roam",
     ]
 
     /// System daemons that carry FaceTime audio and iPhone calls relayed to
@@ -63,8 +67,21 @@ enum CallApps {
         "v.ringcentral.com", "app.goto.com", "meet.goto.com", "app.chime.aws", "meeting.zoho", "riverside.fm",
         "streamyard.com", "talky.io", "vdo.ninja", "teams.cloud.microsoft", "pop.com/j/", "vc.larksuite.com",
         "vc.feishu.cn", "meetings.dialpad.com", "app.dialpad.com", "8x8.vc/", "meetings.vonage.com", "app.vonage.com",
-        "Meet - ", "| Microsoft Teams", "Zoom Meeting", "Huddle",
+        // Call hosts from Hex bac83123e (MIT, anomalyco/hex), only those
+        // that host nothing but calls or a call path (Neon on #259).
+        "app.cal.com/video/", "talk.brave.com", "meet.livekit.io/", "video.simplepractice.com", "call.element.io",
+        "facetime.apple.com/join",
+        // Meet titles a scheduled call with an en or em dash: "Meet – Design sync" (Hex detection.rs).
+        "Meet - ", "Meet – ", "Meet — ", "| Microsoft Teams", "Zoom Meeting", "Huddle",
     ]
+    /// Meet's title entries, which count only at the start of a title:
+    /// "Google Meet – Help" and "Making Ends Meet – Wikipedia" are no call (Neon on #259).
+    static let meetTitles: Set<String> = ["Meet - ", "Meet – ", "Meet — "]
+
+    /// Whether `string`, a page address or window title, shows the `meetingPages` entry `page`.
+    static func shows(_ string: String, page: String) -> Bool {
+        meetTitles.contains(page) ? string.hasPrefix(page) : string.localizedCaseInsensitiveContains(page)
+    }
     /// Call sites that are mostly chats: a page of theirs is the call only
     /// when the call was detected on a chat site, or not at all, and no other
     /// call page is open (Fable on #146).
@@ -92,7 +109,7 @@ enum CallApps {
     /// Titles of a joined room, read only when the browser gives no address:
     /// any video can be titled "Zoom Meeting".
     private nonisolated(unsafe) static let roomTitles: [Regex<Substring>] = [
-        #/(?i)^Meet - [a-z]{3}-[a-z]{4}-[a-z]{3}/#, #/^Zoom Meeting/#,
+        #/(?i)^Meet [-–—] [a-z]{3}-[a-z]{4}-[a-z]{3}(?![a-z0-9-])/#, #/^Zoom Meeting/#,
     ]
 
     static func isCallRoom(addresses: [String]) -> Bool {
@@ -104,14 +121,14 @@ enum CallApps {
     }
     /// What the offer calls a meeting found only by its window title.
     static let meetingTitles = [
-        "Meet - ": "Google Meet", "| Microsoft Teams": "Microsoft Teams", "Zoom Meeting": "Zoom", "Huddle": "Slack huddle",
+        "Meet - ": "Google Meet", "Meet – ": "Google Meet", "Meet — ": "Google Meet", "| Microsoft Teams": "Microsoft Teams", "Zoom Meeting": "Zoom", "Huddle": "Slack huddle",
     ]
 
     /// What the offer calls a meeting page: the host of the address that
     /// matched, else the name of a matched title, else the pattern itself.
     static func meetingName(match: String, in strings: [String]) -> String {
         // Titles come before addresses, and a title that names the site has no host.
-        let address = strings.lazy.filter { $0.localizedCaseInsensitiveContains(match) }.compactMap { URL(string: $0)?.host() }.first
+        let address = strings.lazy.filter { shows($0, page: match) }.compactMap { URL(string: $0)?.host() }.first
         return address?.replacingOccurrences(of: "www.", with: "") ?? meetingTitles[match]
             ?? match.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }

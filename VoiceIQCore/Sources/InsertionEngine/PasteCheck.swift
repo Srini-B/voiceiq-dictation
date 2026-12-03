@@ -69,6 +69,44 @@ public enum PasteCheck {
         return after == before ? .missed : .unknown
     }
 
+    /// Whether the field's selection offsets index a different text than
+    /// its value. Chromium counts a block break (a new paragraph or div) as
+    /// nothing there and a <br> as one "\n", a blank line's placeholder
+    /// included, while its AXValue writes every block break as "\n" and
+    /// drops a blank paragraph between two others (measured in Gmail, Quill,
+    /// Tiptap and a contenteditable in Chrome, 2026-12-02). AXStringForRange
+    /// shares the offsets' space and fails past its end, so at most four
+    /// calls decide it. `string(n)` is AXStringForRange(0, n). Only a value
+    /// with a line break can differ; a field that doesn't answer reads as
+    /// not differing, and so does one that answers past any end with just
+    /// its value (it clamps the range).
+    static func offsetsDiffer(value: String, string: (Int) -> String?) -> Bool {
+        guard value.contains("\n"), string(1) != nil else { return false }
+        let length = value.utf16.count
+        guard let whole = string(length) else { return true }
+        if string(length + 1) == nil { return whole != value }
+        return string(length + 64) != value
+    }
+
+    /// A collapsed caret right before a line break, in a field that holds
+    /// more than an empty body's lone "\n" (which a draft replaces whole).
+    /// In Chromium that offset may also be the start of the paragraph after
+    /// it, so a draft there can join the next line (`offsetsAreAmbiguous`).
+    static func isBeforeALineBreak(_ reading: Reading) -> Bool {
+        let units = Array(reading.value.utf16)
+        let caret = reading.caret
+        return reading.selectionLength == 0 && units != [0x0A] && caret >= 0 && caret < units.count
+            && units[caret] == 0x0A
+    }
+
+    /// `isBeforeALineBreak` where the line break ends a line of text, so the
+    /// caret may read as that line's end while it sits on the empty line
+    /// below (`AXInserter.caretStartsEmptyLine` tells which).
+    static func endsALineOfText(_ reading: Reading) -> Bool {
+        let units = Array(reading.value.utf16)
+        return isBeforeALineBreak(reading) && reading.caret > 0 && units[reading.caret - 1] != 0x0A
+    }
+
     private static func holds(_ text: String, at offset: Int, in value: String) -> Bool {
         let units = Array(value.utf16), inserted = Array(text.utf16)
         guard offset >= 0, offset + inserted.count <= units.count else { return false }
@@ -111,6 +149,26 @@ extension PasteCheck {
         var range = CFRange()
         guard AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) else { return nil }
         return Reading(value: value, caret: range.location, selectionLength: range.length)
+    }
+
+    /// Whether a browser page's field can't place a draft exactly: its
+    /// offsets don't index its value (`offsetsDiffer`), or the caret sits on
+    /// an empty line that reads as the end of the line above
+    /// (`AXInserter.caretStartsEmptyLine`; a textarea's caret at a line's
+    /// end is not). There, one offset names both the end of a
+    /// paragraph and the start of the next, so a swap's selection can take
+    /// the paragraph break with it (measured in Gmail, 2026-12-02: the swap
+    /// added blank lines, or joined the draft to the next line).
+    static func offsetsAreAmbiguous(_ element: AXUIElement, _ reading: Reading) -> Bool {
+        if isBeforeALineBreak(reading), AXInserter.caretStartsEmptyLine(element) { return true }
+        return offsetsDiffer(value: reading.value) { length in
+            var whole = CFRange(location: 0, length: length)
+            var out: CFTypeRef?
+            guard let parameter = AXValueCreate(.cfRange, &whole),
+                  AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
+                                                             parameter, &out) == .success else { return nil }
+            return out as? String
+        }
     }
 
     /// Reads the field back after the paste, returning as soon as the text is

@@ -158,7 +158,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
             // Window titles need Screen Recording; without it, Accessibility
             // reads the browser's pages, once per browser.
             if let title = window[kCGWindowName as String] as? String {
-                if CallApps.meetingPages.contains(where: { title.localizedCaseInsensitiveContains($0) }) { return id }
+                if CallApps.meetingPages.contains(where: { CallApps.shows(title, page: $0) }) { return id }
             } else if AXIsProcessTrusted(), browsersRead.insert(pid).inserted, BrowserPages.read(pid: pid).meeting != nil {
                 return id
             }
@@ -388,7 +388,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         }
         let joined = matching(known.joined)
         let meeting = !joined.isEmpty ? joined : matching(known.pages) + windows.filter { window in
-            window.title.map { title in CallApps.meetingPages.contains { title.localizedCaseInsensitiveContains($0) } } == true
+            window.title.map { title in CallApps.meetingPages.contains { CallApps.shows(title, page: $0) } } == true
         }
         let candidates = meeting.isEmpty && !CallApps.browsers.contains(bundleID) ? windows : meeting
         // On screen first (a window on another Space still counts), then the largest.

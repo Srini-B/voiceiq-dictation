@@ -125,7 +125,7 @@ public final class DictationCoordinator: ObservableObject {
             }
             if oldValue != nil, let collector = screenContextCollector {
                 screenContextCollector = nil
-                _ = collector.stop()
+                collector.cancel()
             }
             // A stream nothing used closes now: it bills while open.
             live?.cancel()
@@ -136,12 +136,22 @@ public final class DictationCoordinator: ObservableObject {
     /// recorded, until key-up hands it to the job or the session ends.
     private var live: RealtimeTranscription?
     private var capture: AudioCapturing?
+    /// The engine start running off the main actor, for the capture it starts.
+    /// A stop waits for it: stopping an engine mid-start races its build.
+    private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
+    /// Stops a capture that was cancelled or finalized mid-start. The next
+    /// start waits for it, so two voice-processing graphs never overlap.
+    private var releasing: Task<Void, Never>?
+    /// The first audio arrived before the start returned; `audioFlowing`
+    /// follows `.recording`, which the start tone and pill rely on.
+    private var firstAudioWhileWarming = false
     /// The on-device model loading for this dictation while the user speaks.
     private var localTranscriber: LocalTranscriber?
     /// When the user let go; the gap to the audio's end is the finalize stage.
     private var finalizeRequestedAt: Date?
     /// The engine stop a finalize started, until its result is used.
-    private var pendingStop: Task<AudioCaptureResult, Never>?
+    /// The stop's result, and the error of a start it waited for.
+    private var pendingStop: Task<(AudioCaptureResult, Error?), Never>?
     private var screenContextCollector: ScreenContextCollector?
     /// How loud the room is, measured for every dictation.
     private var noiseFloor = NoiseFloorEstimator()
@@ -174,7 +184,8 @@ public final class DictationCoordinator: ObservableObject {
     private let contextProvider: @MainActor () -> DictationContext
     /// The on-device transcriber for a recording, or nil when AssemblyAI transcribes it.
     private let localFactory: @MainActor (URL) -> LocalTranscriber?
-    /// Injectable clock so hold-duration classification is testable.
+    /// Injectable clock, so hold-duration classification and each
+    /// dictation's step times are testable.
     private let now: () -> Date
     /// Injectable so the noise behaviours can be exercised both ways headlessly,
     /// without a UserDefaults round-trip in the test.
@@ -277,6 +288,7 @@ public final class DictationCoordinator: ObservableObject {
         insertedNotice = nil
         pendingLockIn = false // never inherit a stale latch from a dead session
         audioFlowing = false
+        firstAudioWhileWarming = false
         apply(.hotkeyBegin)
 
         let id = UUID()
@@ -289,13 +301,12 @@ public final class DictationCoordinator: ObservableObject {
             meta.targetAppBundleID = context.targetAppBundleID
             meta.targetAppName = context.targetAppName
             meta.write(to: folder)
+            let collector = SettingsStore().screenContextEnabled
+                ? ScreenContextCollector(vocabulary: DictionaryStore().vocabulary()) : nil
+            context.screen = collector?.capture
             session = Session(id: id, folder: folder, startedAt: startedAt, context: context, meta: meta)
-
-            if SettingsStore().screenContextEnabled {
-                let collector = ScreenContextCollector(vocabulary: DictionaryStore().vocabulary())
-                screenContextCollector = collector
-                collector.start()
-            }
+            screenContextCollector = collector
+            collector?.start()
 
             noiseFloor = NoiseFloorEstimator()
 
@@ -313,7 +324,11 @@ public final class DictationCoordinator: ObservableObject {
             capture.onFirstAudio = { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self, self.session?.id == id, self.capture != nil else { return }
-                    self.audioFlowing = true
+                    if self.state == .warming {
+                        self.firstAudioWhileWarming = true
+                    } else {
+                        self.audioFlowing = true
+                    }
                 }
             }
             capture.onDeviceChange = { [weak self] message in
@@ -343,7 +358,7 @@ public final class DictationCoordinator: ObservableObject {
             // mode), and the pill cannot paint until this function returns —
             // the key press must be acknowledged instantly (dogfood).
             Task { @MainActor [weak self] in
-                self?.startCaptureIfStillWarming(capture, sessionID: id, folder: folder)
+                await self?.startCaptureIfStillWarming(capture, sessionID: id, folder: folder)
             }
             return true
         } catch {
@@ -371,7 +386,10 @@ public final class DictationCoordinator: ObservableObject {
     /// The deferred half of beginSession. The session may already be gone by
     /// the time this runs (Esc during warming, a blip release) — starting the
     /// mic for a dead session would record with no session to own the audio.
-    private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) {
+    private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) async {
+        if let releasing {
+            await releasing.value
+        }
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
@@ -385,9 +403,29 @@ public final class DictationCoordinator: ObservableObject {
             live = stream
             if let stream { capture.onSamples = { samples in stream.append(samples) } }
         }
+        // Off the main actor: with Voice isolation on, start() blocks about
+        // 1.2 s in setVoiceProcessingEnabled, and the listening pill (dimmed
+        // until the first audio) could not draw until it returned (Mac mini,
+        // 3 Dec 2026).
+        let url = FileLayout.audioCAF(in: folder)
+        let task = Task.detached(priority: .userInitiated) { () -> Error? in
+            do { try capture.start(writingTo: url); return nil } catch { return error }
+        }
+        starting = (capture, task)
+        let failure = await task.value
+        if starting?.capture === capture { starting = nil }
+        // A cancel or stop during the start took the capture over and stops it.
+        guard session?.id == sessionID, self.capture === capture, state == .warming else {
+            Log.audio.info("engine started after the session moved on — its stop releases it")
+            return
+        }
         do {
-            try capture.start(writingTo: FileLayout.audioCAF(in: folder))
+            if let failure { throw failure }
             apply(.engineStarted)
+            if firstAudioWhileWarming {
+                firstAudioWhileWarming = false
+                audioFlowing = true
+            }
             if pendingLockIn {
                 pendingLockIn = false
                 apply(.lockIn)
@@ -410,6 +448,11 @@ public final class DictationCoordinator: ObservableObject {
             discardSessionArtifacts()
             self.session = nil
         }
+    }
+
+    private func startTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
+        guard let capture, let starting, starting.capture === capture else { return nil }
+        return starting.task
     }
 
     // MARK: - Disk failure (F22)
@@ -448,39 +491,56 @@ public final class DictationCoordinator: ObservableObject {
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
         guard apply(.finalize) else { return }
-        finalizeRequestedAt = Date()
+        finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
-        finishScreenContext()
+        screenContextCollector?.stop()
+        screenContextCollector = nil
         // Recording ends at key-up: no listening past it, even mid-word. stop()
         // only collects the buffer the HAL already holds (audio from before
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
         let engine = capture
+        let start = startTask(of: engine)
         capture = nil
         micRMS = 0
         audioFlowing = false
+        // Held until key-up, not until the stop returns: a stop that waits for
+        // a slow start (Voice isolation) must not turn a blip into an error.
+        let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
         let stop = Task { @MainActor in
+            let startError = await start?.value ?? nil
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
             // The tail is streamed; a warm engine reused later must not feed this stream.
             engine?.onSamples = nil
-            return result
+            return (result, startError)
         }
         pendingStop = stop
+        if start != nil { releasing = Task { _ = await stop.value } }
         Task { @MainActor [weak self] in
-            let result = await stop.value
+            let (result, startError) = await stop.value
             // A cancel while the engine was stopping took the result over.
             guard let self, self.pendingStop == stop else { return }
             self.pendingStop = nil
             guard self.session?.id == sessionID else { return }
-            self.completeFinalize(result: result)
+            self.completeFinalize(result: result, heldFor: heldFor, startError: startError)
         }
     }
 
-    private func completeFinalize(result: AudioCaptureResult) {
+    private func completeFinalize(result: AudioCaptureResult, heldFor: TimeInterval, startError: Error?) {
         guard var session else { return }
 
-        let heldFor = now().timeIntervalSince(session.startedAt)
         guard result.framesWritten > 0 else {
+            // The stop came during the start, and the start then failed: say
+            // why, as a start that failed on its own would.
+            if let startError {
+                Log.audio.error("audio engine failed to start: \(startError)")
+                let failure: DictationFailure =
+                    (startError as? AudioCaptureEngine.CaptureError) == .noInputDevice ? .noMicrophone : .audio
+                apply(.engineFailed(failure))
+                discardSessionArtifacts()
+                self.session = nil
+                return
+            }
             if heldFor < Self.blipHoldThreshold {
                 // Accidental blip: released before the first buffer landed. Not an
                 // error — and not worth storing (pill feedback only).
@@ -554,7 +614,7 @@ public final class DictationCoordinator: ObservableObject {
         let ticket = insertTurns.take()
         self.session?.turn = ticket
         let sessionID = session.id
-        let finalizeStartedAt = Date()
+        let finalizeStartedAt = now()
         let requestedAt = finalizeRequestedAt ?? finalizeStartedAt
         let finalizeSeconds = finalizeStartedAt.timeIntervalSince(requestedAt)
         let usageScope = UsageScope(activity: .dictation, sessionID: sessionID.uuidString)
@@ -588,11 +648,11 @@ public final class DictationCoordinator: ObservableObject {
                 var stages: DictationSteps
                 if let local, let decoded = await local.finish(framesWritten: result.framesWritten) {
                     try Task.checkCancellation()
-                    let decodedAt = Date()
+                    let decodedAt = self.now()
                     outcome = try await self.transcription.write(decoded, context: session.context)
                     stages = DictationSteps(finishRecording: finalizeSeconds,
                                             transcription: decodedAt.timeIntervalSince(finalizeStartedAt))
-                    if outcome.modelID != decoded.modelID { stages.writing = Date().timeIntervalSince(decodedAt) }
+                    if outcome.modelID != decoded.modelID { stages.writing = self.now().timeIntervalSince(decodedAt) }
                 } else {
                     // The streamed transcript (or the recording, when the stream
                     // failed) and the writing step, counted from the
@@ -605,9 +665,9 @@ public final class DictationCoordinator: ObservableObject {
                         live: stream, onHeard: heard
                     )
                     stages = DictationSteps(finishRecording: finalizeSeconds,
-                                            transcription: Date().timeIntervalSince(finalizeStartedAt))
+                                            transcription: self.now().timeIntervalSince(finalizeStartedAt))
                 }
-                let readyAt = Date()
+                let readyAt = self.now()
                 guard !Task.isCancelled else {
                     await stage?.withdraw()
                     return
@@ -685,7 +745,7 @@ public final class DictationCoordinator: ObservableObject {
         }
         if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
         let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice
-        let insertedAt = Date()
+        let insertedAt = now()
         let pipelineSeconds = insertedAt.timeIntervalSince(startedAt)
         // From the text being ready, so saving it to History counts here too.
         stages.insert = insertedAt.timeIntervalSince(readyAt)
@@ -750,7 +810,7 @@ public final class DictationCoordinator: ObservableObject {
     /// typing. History shows the same steps.
     private func reportStageTimes(_ stages: DictationSteps, sessionID: UUID, requestedAt: Date) {
         func ms(_ seconds: TimeInterval?) -> String { seconds.map { "\(Int($0 * 1000))ms" } ?? "-" }
-        let total: TimeInterval? = Date().timeIntervalSince(requestedAt)
+        let total: TimeInterval? = now().timeIntervalSince(requestedAt)
         Log.session.notice("timing \(sessionID.uuidString, privacy: .public): finalize \(ms(stages.finishRecording), privacy: .public), upload \(ms(stages.transcription), privacy: .public), insert \(ms(stages.insert), privacy: .public), key-up to done \(ms(total), privacy: .public)")
         onStageTimes?(stages)
     }
@@ -865,7 +925,8 @@ public final class DictationCoordinator: ObservableObject {
             coachingHint = hint
             return
         }
-        finishScreenContext()
+        screenContextCollector?.cancel()
+        screenContextCollector = nil
         if let local = localTranscriber {
             let scope = session.map { UsageScope(activity: .dictation, sessionID: $0.id.uuidString) }
             localTranscriber = nil
@@ -887,12 +948,15 @@ public final class DictationCoordinator: ObservableObject {
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
         if let engine = capture {
+            let start = startTask(of: engine)
             capture = nil
-            Task { @MainActor [weak self] in
+            let stop = Task { @MainActor [weak self] in
+                _ = await start?.value
                 let result = await engine.stop()
                 engine.onSamples = nil
                 self?.completeCancel(cancelled, result: result)
             }
+            if start != nil { releasing = stop }
             return
         }
         // ⌘Esc with a Command trigger: the ⌘ press already began finalizing,
@@ -900,7 +964,7 @@ public final class DictationCoordinator: ObservableObject {
         if let stop = pendingStop {
             pendingStop = nil
             Task { @MainActor [weak self] in
-                let result = await stop.value
+                let (result, _) = await stop.value
                 self?.completeCancel(cancelled, result: result)
             }
             return
@@ -933,15 +997,6 @@ public final class DictationCoordinator: ObservableObject {
             onSessionDiscard?(target.id)
         }
         if isCurrent { session = nil }
-    }
-
-    private func finishScreenContext() {
-        guard let collector = screenContextCollector else { return }
-        screenContextCollector = nil
-        let texts = collector.stop()
-        guard var session else { return }
-        session.context.screenText = texts
-        self.session = session
     }
 
     /// Removes the session folder and asks the app to drop its History row.

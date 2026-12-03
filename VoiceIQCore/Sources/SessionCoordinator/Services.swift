@@ -116,14 +116,52 @@ public final class FocusedFieldCapture: @unchecked Sendable, Equatable {
     public static func == (lhs: FocusedFieldCapture, rhs: FocusedFieldCapture) -> Bool { lhs === rhs }
 }
 
+/// The screen's text for one dictation: the window dictated into first, then
+/// the windows looked at, oldest to newest. `ScreenContextCollector` fills it
+/// while the user speaks, and a window turned to just before key-up may
+/// arrive a moment after it, so the prompt reads this when the transcript is
+/// ready, not at key-up.
+public final class ScreenTextCapture: Equatable, @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: (texts: [String], readingNewPage: Bool) = ([], false)
+    private var waitsUntil: ContinuousClock.Instant?
+
+    public init(_ texts: [String] = []) {
+        held = (texts, false)
+    }
+
+    public var texts: [String] { lock.withLock { held.texts } }
+
+    func set(_ texts: [String], readingNewPage: Bool) {
+        lock.withLock { held = (texts, readingNewPage) }
+    }
+
+    /// Key-up: a window still being read for the first time is waited for
+    /// until `ScreenReads.lastReadWait` from now.
+    func ended() {
+        lock.withLock { waitsUntil = .now + .seconds(ScreenReads.lastReadWait) }
+    }
+
+    /// Returns once no window is being read for the first time, and at the
+    /// time `ended` set at the latest. That time is counted from key-up, so
+    /// a transcript that takes as long leaves nothing to wait for.
+    public func settle() async {
+        while let until = lock.withLock({ held.readingNewPage ? waitsUntil : nil }), ContinuousClock.now < until, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    public static func == (lhs: ScreenTextCapture, rhs: ScreenTextCapture) -> Bool { lhs === rhs }
+}
+
 /// Snapshot of where the user was dictating, captured at hotkey-down.
 public struct DictationContext: Equatable, Sendable {
     public var targetAppBundleID: String?
     public var targetAppName: String?
     public var targetPID: pid_t?
     public var focusedField: FocusedFieldCapture?
-    /// The screen's text, one entry per capture, when screen context is on.
-    public var screenText: [String]
+    /// The screen's text, when screen context is on.
+    public var screen: ScreenTextCapture?
     /// The dictation's id, which names its History row. Set by
     /// `DictationCoordinator`; nil in a context built anywhere else.
     public var sessionID: UUID?
@@ -136,13 +174,13 @@ public struct DictationContext: Equatable, Sendable {
         targetAppName: String? = nil,
         targetPID: pid_t? = nil,
         focusedField: FocusedFieldCapture? = nil,
-        screenText: [String] = []
+        screen: ScreenTextCapture? = nil
     ) {
         self.targetAppBundleID = targetAppBundleID
         self.targetAppName = targetAppName
         self.targetPID = targetPID
         self.focusedField = focusedField
-        self.screenText = screenText
+        self.screen = screen
     }
 }
 

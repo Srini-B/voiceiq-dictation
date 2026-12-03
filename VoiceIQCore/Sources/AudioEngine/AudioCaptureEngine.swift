@@ -508,6 +508,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Turns on Apple's voice processing on the input, with the least ducking
     /// of other audio the system offers. A refusal falls back to raw capture.
     private func enableVoiceProcessing(on input: AVAudioInputNode) -> Bool {
+        let enableStart = DispatchTime.now()
         do {
             var failure: Error?
             try Self.catchingException("voice processing") {
@@ -516,6 +517,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                     AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: true, duckingLevel: .min)
             }
             if let failure { throw failure }
+            // Most of a voice-isolation start: about 1.0 s of the 1.15 s to the
+            // first buffer on the Mac mini (probe, 3 Dec 2026). It cannot be done
+            // ahead: once enabled, the input's layout doubles for every client.
+            Log.audio.info("voice processing enabled in \(Double(DispatchTime.now().uptimeNanoseconds - enableStart.uptimeNanoseconds) / 1_000_000, format: .fixed(precision: 1))ms")
             return true
         } catch {
             abandonVoiceProcessing(String(describing: error))

@@ -142,6 +142,9 @@ public enum DictationStateMachine {
             return .done(.silent)
         case (.finalizing, .cancel):
             return .cancelled
+        // A stop during the mic's start, and the start then failed.
+        case (.finalizing, .engineFailed(let failure)):
+            return .failed(failure)
 
         // transcribing
         case (.transcribing, .transcriptReady):
