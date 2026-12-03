@@ -203,4 +203,44 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: ask, invited: ["Sara", "Sara Smith", "Lee Park"])?.speakers["s1"])
         XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: ask, invited: ["Sara Smith", "Sara", "Lee Park"])?.speakers["s1"])
     }
+
+    /// With one far-side voice, no calendar and no window names (the
+    /// 2026-12-01 smoke), the owner's "Hi Daniel," names the voice that answers
+    /// for itself next. Someone absent, a second far voice, two names, or a
+    /// word that is no name, names nobody.
+    func testTheOwnersAddressNamesTheOnlyFarVoice() {
+        func call(_ turns: [(String, String)]) -> [TranscriptSegment] {
+            turns.enumerated().map { index, turn in
+                TranscriptSegment(speaker: turn.0, text: turn.1, chunkIndex: 0, start: Double(index * 5), end: Double(index * 5 + 4))
+            }
+        }
+        let ask = ("you", "Hi Daniel, thanks for joining. Let's plan the office move. Can you book the movers by next Friday?")
+        let movers = ("s1", "Sure, I'll book the movers by Friday. I'll also send the new seating plan to the team on Monday.")
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: call([ask, movers]), invited: [])?.speakers["s1"]?.name, "Daniel")
+        // Greeted by first name, the invitee's full name stands for it.
+        let tom = call([("you", "Hi Tom, thanks for making time."), ("s1", "Sure. I looked at the draft this morning.")])
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(nil, transcript: tom, invited: ["Tom Fletcher"])?.speakers["s1"]?.name, "Tom Fletcher")
+
+        // Daniel is absent and the one voice there answers about him, or not for itself.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("you", "Daniel, are you there?"),
+                                                                           ("s1", "He's running late, I can take notes.")]), invited: []))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("you", "Daniel, are you there?"), ("s1", "Not yet.")]), invited: []))
+        // A third person answers: with two far voices only listed names count.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("s2", "Morning."), ask, movers]), invited: []))
+        // The voice answering two names keeps neither, nor does a turn addressing two.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([ask, movers, ("you", "Maya, can you check the parking?"),
+                                                                         ("s1", "I can do that.")]), invited: []))
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("you", "Daniel, thanks. Maya, can you book the movers?"), movers]),
+                                                  invited: []))
+        // The far voice's own "Daniel," is no address to it.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("s1", "Daniel, I'll book the movers."), ("you", "Thanks.")]),
+                                                  invited: []))
+        // Words that are no name.
+        for opener in ["Monday, I'll send the plan.", "Hi Team, quick update.", "Honestly, can you book the movers?"] {
+            XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("you", opener), movers]), invited: []), opener)
+        }
+        // An ambiguous listed name is not made free by the greeting.
+        XCTAssertNil(ScreenSpeakerNames.byAddress(nil, transcript: call([("you", "Hi Sara, status?"), ("s1", "I'm all green.")]),
+                                                  invited: ["Sara Jones", "Sara Smith"]))
+    }
 }

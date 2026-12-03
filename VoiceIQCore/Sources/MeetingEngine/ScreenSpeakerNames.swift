@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Name-like text read off the screen at one moment of a recording.
 public struct ScreenNameSample: Codable, Equatable, Sendable {
@@ -273,16 +274,20 @@ public enum ScreenSpeakerNames {
         let people = names
         for name in (screen?.seen ?? []).filter({ !isUIText($0) })
         where !people.contains(where: { sameName($0, name) }) && !names.contains(name) { names.append(name) }
+        let alone = MeetingSpeaker.others(in: transcript).count == 1
         var votes: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
-            guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
+            let listed = addressed(in: turn.text, among: names)
+            let spoken = listed == nil && alone && turn.speaker == MeetingSpeaker.you ? greeted(in: turn.text, among: names) : nil
+            guard let name = listed ?? spoken, !known.contains(where: { sameName($0, name) }),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
                   answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,
                   // Speech that overlaps the address is an interjection, not the answer.
                   (answer.start ?? .infinity) >= (turn.end ?? 0) - lag,
                   // "Sara is out today": an answer about the person is not from them.
-                  !answer.text.split(whereSeparator: { !$0.isLetter }).contains(where: { heard(String($0), as: name) }) else { continue }
+                  !answer.text.split(whereSeparator: { !$0.isLetter }).contains(where: { heard(String($0), as: name) }),
+                  spoken == nil || speaksForItself(answer.text) else { continue }
             votes[answer.speaker, default: []].insert(name)
         }
         var out = screen ?? ScreenNames(seen: [], speakers: [:])
@@ -322,6 +327,48 @@ public enum ScreenSpeakerNames {
             found.formUnion(matches)
         }
         return found.count == 1 ? found.first : nil
+    }
+
+    /// With one far-side voice, the owner's "Daniel, …" or "Hi Daniel, …" to
+    /// a first name nobody listed (2026-12-01 smoke: no calendar, no window
+    /// names). NLTagger must read it as a person's name, so "Monday," and
+    /// "Team," are not. A listed name it matches stands for it; a turn
+    /// greeting two names, or one matching two listed names, is nobody's.
+    static func greeted(in text: String, among names: [String]) -> String? {
+        var found: Set<String> = []
+        for sentence in text.split(whereSeparator: { ".?!".contains($0) }) {
+            let trimmed = sentence.trimmingCharacters(in: .whitespaces)
+            let head = trimmed.prefix { $0 != "," }
+            guard head.count < trimmed.count else { continue }
+            var words = head.split(separator: " ").map(String.init)
+            if words.count == 2, greetings.contains(words[0].lowercased()) { words.removeFirst() }
+            guard words.count == 1, let word = words.first, word.first?.isUppercase == true, word.allSatisfy(\.isLetter),
+                  !openers.contains(word.lowercased()), !groups.contains(word.lowercased()),
+                  isPersonalName(word, in: trimmed) else { continue }
+            let matches = names.filter { heard(word, as: $0) }
+            if matches.count > 1 { return nil }
+            found.insert(matches.first ?? word)
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
+    static let greetings: Set<String> = ["hi", "hey", "hello", "morning", "afternoon", "evening"]
+    static let groups: Set<String> = ["all", "everyone", "everybody", "team", "folks", "guys", "there", "both", "you"]
+
+    static func isPersonalName(_ word: String, in sentence: String) -> Bool {
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = sentence
+        guard let range = sentence.range(of: word) else { return false }
+        return tagger.tag(at: range.lowerBound, unit: .word, scheme: .nameType).0 == .personalName
+    }
+
+    /// An answer to a name nobody listed counts only when it speaks for
+    /// itself ("I'll book the movers") and not about someone else ("He's
+    /// running late"), the answer someone covering for an absent person gives.
+    static func speaksForItself(_ text: String) -> Bool {
+        let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return !words.isDisjoint(with: ["i", "me", "my", "we", "us", "our"])
+            && words.isDisjoint(with: ["he", "she", "him", "her", "his", "hers"])
     }
 
     /// Words that open a sentence before a comma and are not names: "Next,"
