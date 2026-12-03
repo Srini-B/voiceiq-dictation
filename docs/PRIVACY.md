@@ -61,7 +61,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    the frontmost app changes during that dictation, reads its text on the Mac
    with Apple's Vision framework, and sends that text (up to 6,000 characters)
    in the same writing request. Nothing is captured while a password field
-   has secure input on or while a password manager (1Password, Passwords,
+   is focused or while a password manager (1Password, Passwords,
    Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Keychain Access) or VoiceiQ itself is in front. No image leaves the Mac; the captures stay in memory
    only until they are read and are never stored on disk. macOS asks for
    Screen Recording permission the first time this feature runs. If you deny
@@ -264,9 +264,13 @@ AssemblyAI's [terms](https://www.assemblyai.com/legal/terms-of-service) and
 
 ## Secure input
 
-When a password field is focused (secure input), dictation refuses to start, and
-a transcript in flight is held in History only — never inserted, never placed on
-the clipboard.
+When a password field is focused, dictation refuses to start, and a transcript
+in flight is held in History only — never inserted, never placed on the
+clipboard. A password field is told by the focused field itself (its
+Accessibility role or subrole is `AXSecureTextField`), not by macOS's
+system-wide secure-input flag: any app can leave that flag on (Terminal's
+Secure Keyboard Entry, a password manager, a stuck login window), so it doesn't
+block dictation anywhere else.
 
 ## Verify it
 

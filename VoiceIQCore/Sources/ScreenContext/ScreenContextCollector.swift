@@ -115,8 +115,8 @@ public final class ScreenContextCollector {
     /// Never a password field's screen, a password manager, or VoiceiQ itself.
     private static func mayRead() -> Bool {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        guard !SecureInput.isActive, !(front.map(passwordManagers.contains) ?? false) else {
-            Log.screen.info("screen context skipped: secure input or a password manager is in front")
+        guard !PasswordField.isFocused, !(front.map(passwordManagers.contains) ?? false) else {
+            Log.screen.info("screen context skipped: a password field is focused or a password manager is in front")
             return false
         }
         return front != Bundle.main.bundleIdentifier

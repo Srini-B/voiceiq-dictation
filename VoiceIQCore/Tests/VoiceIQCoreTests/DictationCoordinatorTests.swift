@@ -103,8 +103,7 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     private func makeCoordinator(
-        transcription: TranscriptionServicing = FakeTranscription(),
-        secureInput: Bool = false
+        transcription: TranscriptionServicing = FakeTranscription()
     ) -> DictationCoordinator {
         capture = FakeCapture()
         inserter = FakeInserter()
@@ -114,10 +113,8 @@ final class DictationCoordinatorTests: XCTestCase {
             transcription: transcription,
             insertion: inserter,
             now: { [weak self] in self?.fakeNow ?? Date() },
-            // Never read the host's real secure-input state: it is system-wide,
-            // and a stuck loginwindow or Terminal's Secure Keyboard Entry would
-            // fail every begin-a-session test for reasons unrelated to the code.
-            secureInputActive: { secureInput }
+            // Never read the host's focused field.
+            passwordFieldFocused: { false }
         )
         lastCoordinator = coordinator
         return coordinator

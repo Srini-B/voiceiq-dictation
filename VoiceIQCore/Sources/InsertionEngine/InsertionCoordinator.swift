@@ -8,7 +8,8 @@ import VoiceIQBridge
 ///   guard 1: frontmost app changed since dictation started, or focus moved to
 ///            another text field of it → NEVER paste blind (text goes to the
 ///            clipboard; the HUD offers it — F17)
-///   guard 2: secure input active → refuse entirely, no clipboard leak (F18)
+///   guard 2: a password field is focused → refuse entirely, no clipboard
+///            leak (F18)
 ///
 ///   tier 1: AX kAXSelectedTextAttribute with read-back verification
 ///   tier 2: pasteboard + synthesized ⌘V with guarded restore, or typed key
@@ -74,9 +75,9 @@ public struct InsertionCoordinator: TextInserting {
         func copy(_ text: String) {
             if announcesMiss { paster.copyOnly(text) }
         }
-        // Guard 2: secure input — the transcript stays in History only.
-        if SecureInput.isActive {
-            Log.insertion.warning("secure input active at insert time — refusing (text in History only)")
+        // Guard 2: a password field — the transcript stays in History only.
+        if PasswordField.isFocused {
+            Log.insertion.warning("password field focused at insert time — refusing (text in History only)")
             return (.blockedSecureField, false)
         }
 
