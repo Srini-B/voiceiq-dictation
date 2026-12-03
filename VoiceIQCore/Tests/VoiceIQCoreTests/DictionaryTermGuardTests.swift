@@ -34,6 +34,9 @@ final class DictionaryTermGuardTests: XCTestCase {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask VoiceiQ to review VoiceiQ to deploy.",
                                                  transcript: "ask kiki to review voice IQ to deploy", terms: ["VoiceiQ"]),
                        "Ask Kiki to review VoiceiQ to deploy.")
+        // A symbol inside a term is spoken as a word its letters don't show: left alone.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask R&D to review it.", transcript: "ask ar and dee to review it", terms: ["R&D"]),
+                       "Ask R&D to review it.")
         // A closing single quote stays where it is.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
                        "Ask ‘Kiki’ to review.")
