@@ -132,8 +132,8 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let interjected = [TranscriptSegment(speaker: "you", text: "Lots to cover. Sara, can you give the update?", chunkIndex: 0, start: 0, end: 20),
                            TranscriptSegment(speaker: "s2", text: "Sorry, one second.", chunkIndex: 0, start: 2, end: 4),
                            TranscriptSegment(speaker: "s1", text: "Signups were up eight percent.", chunkIndex: 0, start: 21, end: 24)]
-        XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:]), transcript: interjected,
-                                                  invited: ["Sara Lindqvist", "Rahul Mehta"]))
+        XCTAssertEqual(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: [:]), transcript: interjected,
+                                                    invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers, [:])
 
         // Addressed by first name only, against a two-word invitee; a name on
         // screen already given to another voice is not given again.
