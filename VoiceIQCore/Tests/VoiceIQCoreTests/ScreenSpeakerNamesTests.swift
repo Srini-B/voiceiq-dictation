@@ -142,6 +142,9 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                          TranscriptSegment(speaker: "s2", text: "The shorter email won.", chunkIndex: 0, start: 15, end: 19)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist"], speakers: [:]), transcript: userFirst,
                                                   invited: ["Sara Lindqvist"])?.speakers["s2"])
+        // Answering alone, the user earns no name (Neon on #275).
+        XCTAssertNil(ScreenSpeakerNames.byAddress(ScreenNames(seen: ["Sara Lindqvist"], speakers: [:]), transcript: Array(userFirst.prefix(2)),
+                                                  invited: ["Sara Lindqvist"])?.speakers["you"])
 
         // Addressed by first name only, against a two-word invitee; a name on
         // screen already given to another voice is not given again.
@@ -387,9 +390,11 @@ final class ScreenSpeakerNamesTests: XCTestCase {
 
         XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
         XCTAssertEqual(names?.speakers["s2"]?.name, "Daniel Okafor")
-        // Fewer than ten marked samples are no evidence on their own.
-        let few = ticks.filter { $0.speaking == nil || $0.time < 4 }
-        XCTAssertNil(ScreenSpeakerNames.match(samples: few, transcript: call)?.speakers["s2"])
+        // Fewer than ten marked samples are no evidence on their own: the
+        // eight below would name both voices, but as snapshots they show
+        // both names all the time.
+        let few = ticks.filter { $0.speaking != nil && $0.time < 4 }
+        XCTAssertEqual(ScreenSpeakerNames.match(samples: few, transcript: call)?.speakers ?? [:], [:])
         // Maya's tile tag cut to "May" is no one's name, marked or not.
         let cut = ticks.map { sample in
             var out = sample
