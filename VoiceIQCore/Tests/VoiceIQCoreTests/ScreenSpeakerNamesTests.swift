@@ -269,6 +269,16 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let cutNames = ScreenSpeakerNames.match(samples: cut, transcript: call)
         XCTAssertNil(cutNames?.speakers["s1"])
         XCTAssertEqual(cutNames?.speakers["s2"]?.name, "Daniel Okafor")
+        // Marks only in the first 20 s (the hold ended): Daniel, who talks
+        // only after, is named from the active-speaker snapshots.
+        let early = [TranscriptSegment(speaker: "s1", text: "a", chunkIndex: 0, start: 0, end: 20),
+                     TranscriptSegment(speaker: "s2", text: "b", chunkIndex: 0, start: 20, end: 60),
+                     TranscriptSegment(speaker: "s1", text: "c", chunkIndex: 0, start: 60, end: 100)]
+        let ended = stride(from: 0.25, to: 20, by: 0.5).map { ScreenNameSample(time: $0, names: ["Maya Patel", "Daniel Okafor"], speaking: ["Maya Patel"]) }
+            + stride(from: 25.0, to: 100, by: 3).map { ScreenNameSample(time: $0, names: [$0 < 60 ? "Daniel Okafor" : "Maya Patel"]) }
+        let endedNames = ScreenSpeakerNames.match(samples: ended, transcript: early)
+        XCTAssertEqual(endedNames?.speakers["s1"]?.name, "Maya Patel")
+        XCTAssertEqual(endedNames?.speakers["s2"]?.name, "Daniel Okafor")
         // Snapshots spelling Maya another way more often fold her marks with her name.
         let misread = samples + stride(from: 0.1, to: 100, by: 0.4).map { ScreenNameSample(time: $0, names: ["Maya Pate1"]) }
         XCTAssertEqual(ScreenSpeakerNames.match(samples: misread, transcript: call)?.speakers["s1"]?.name, "Maya Pate1")

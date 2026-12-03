@@ -71,6 +71,9 @@ public enum ScreenSpeakerNames {
     /// Speaking marks replace the snapshots only once there are this many:
     /// a few marked ticks before a hold ended say too little on their own.
     static let minimumMarked = 10
+    /// A snapshot within this many seconds of a marked sample is inside the
+    /// marks' reach and left to them; ticks run about 2 s apart while held.
+    static let markCoverage: TimeInterval = 4
 
     /// Name tags in OCR'd or Accessibility lines: "Priya Raman", "Priya Raman - Product",
     /// "Max Woolf | Staff …", "Alvise | Frontend", Zoom's tile "Priya Raman, Computer audio muted".
@@ -194,42 +197,52 @@ public enum ScreenSpeakerNames {
         // dropped from the names above (Codex on #239).
         let marked = samples.filter { $0.speaking != nil }
         let marks = marked.count >= minimumMarked && marked.contains { $0.speaking?.isEmpty == false }
-        let evidence = marks ? marked : samples
-        let lag = marks ? 0 : Self.lag
-        let evidenceNames = { (sample: ScreenNameSample) -> [String] in
-            guard marks, let speaking = sample.speaking else { return sample.names }
-            return speaking.filter { total[$0] != nil && !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
-        }
-        var shown: [String: Int] = [:]
-        for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }
+        // Snapshots still count where no marks were read: before the reader
+        // started, after a hold ended (reads too slow, a spotlight view with
+        // no tiles), so a voice that talks only then can still be named
+        // (Codex on #239).
+        let unmarked = marks ? samples.filter { sample in
+            sample.speaking == nil && !marked.contains { abs($0.time - sample.time) <= markCoverage }
+        } : samples
 
-        var alone: [String: Int] = [:]
-        var together: [String: [String: Int]] = [:]
-        for sample in evidence {
-            guard let speaker = onlySpeaker(at: sample.time, in: transcript, lag: lag), speaker != MeetingSpeaker.you else { continue }
-            alone[speaker, default: 0] += 1
-            for name in Set(evidenceNames(sample)) { together[speaker, default: [:]][name, default: 0] += 1 }
-        }
-
-        struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double }
-        var candidates: [Candidate] = []
-        let aloneTotal = alone.values.reduce(0, +)
-        var shownAlone: [String: Int] = [:]
-        for names in together.values { for (name, seen) in names { shownAlone[name, default: 0] += seen } }
-        for (speaker, names) in together {
-            let of = alone[speaker] ?? 0
-            for (name, seen) in names {
-                let share = Double(seen) / Double(of)
-                // With marks, against how often the name is marked while
-                // other voices talk alone: a voice that talks most of the
-                // meeting is marked most of the time, so its overall rate
-                // says nothing (Neon on #239).
-                let elsewhere = Double((shownAlone[name] ?? 0) - seen) / Double(max(1, aloneTotal - of))
-                let lift = marks ? share / max(elsewhere, 0.01) : share / (Double(shown[name] ?? 0) / Double(evidence.count))
-                guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
-                candidates.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen)))
+        struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double, marked: Bool }
+        func namings(from evidence: [ScreenNameSample], marks: Bool) -> [Candidate] {
+            let lag = marks ? 0 : Self.lag
+            let evidenceNames = { (sample: ScreenNameSample) -> [String] in
+                guard marks, let speaking = sample.speaking else { return sample.names }
+                return speaking.filter { total[$0] != nil && !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
             }
+            var shown: [String: Int] = [:]
+            for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }
+            var alone: [String: Int] = [:]
+            var together: [String: [String: Int]] = [:]
+            for sample in evidence {
+                guard let speaker = onlySpeaker(at: sample.time, in: transcript, lag: lag), speaker != MeetingSpeaker.you else { continue }
+                alone[speaker, default: 0] += 1
+                for name in Set(evidenceNames(sample)) { together[speaker, default: [:]][name, default: 0] += 1 }
+            }
+            let aloneTotal = alone.values.reduce(0, +)
+            var shownAlone: [String: Int] = [:]
+            for names in together.values { for (name, seen) in names { shownAlone[name, default: 0] += seen } }
+            var out: [Candidate] = []
+            for (speaker, names) in together {
+                let of = alone[speaker] ?? 0
+                for (name, seen) in names {
+                    let share = Double(seen) / Double(of)
+                    // With marks, against how often the name is marked while
+                    // other voices talk alone: a voice that talks most of the
+                    // meeting is marked most of the time, so its overall rate
+                    // says nothing (Neon on #239).
+                    let elsewhere = Double((shownAlone[name] ?? 0) - seen) / Double(max(1, aloneTotal - of))
+                    let lift = marks ? share / max(elsewhere, 0.01) : share / (Double(shown[name] ?? 0) / Double(evidence.count))
+                    guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
+                    out.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen), marked: marks))
+                }
+            }
+            return out
         }
+        // Marks first: where both name a voice, the marks are the closer reading.
+        let found = (marks ? namings(from: marked, marks: true) : []) + namings(from: unmarked, marks: false)
         var speakers: [String: ScreenNames.Match] = [:], used = Set<String>()
         // The owner's name only from the owner marker: active-speaker views never
         // show the owner their own tile, so a name on screen while they talk is
@@ -239,7 +252,7 @@ public enum ScreenSpeakerNames {
             speakers[MeetingSpeaker.you] = .init(name: name, seen: count, of: samples.count)
             used.insert(name)
         }
-        for candidate in candidates.sorted(by: { $0.score > $1.score }) {
+        for candidate in found.sorted(by: { $0.marked != $1.marked ? $0.marked : $0.score > $1.score }) {
             guard speakers[candidate.speaker] == nil, !used.contains(candidate.name) else { continue }
             speakers[candidate.speaker] = .init(name: candidate.name, seen: candidate.seen, of: candidate.of)
             used.insert(candidate.name)

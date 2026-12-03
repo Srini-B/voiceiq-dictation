@@ -554,8 +554,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      marks are the only signal there. Lift is then a name's share against
      how often it is marked while other voices talk alone, not against its
      overall rate: a voice that talks most of the call is marked most of the
-     time. The rest of this list applies unchanged. With fewer marked
-     samples (a hold that ended early), the snapshots count as before.
+     time. The rest of this list applies unchanged. Snapshots more than
+     4 s from any marked sample (before the reader started, after a hold
+     ended) are matched on their own as below, for voices and names the
+     marks left free. With fewer marked samples, the snapshots count as
+     before.
    - For each speaker other than "you", it counts snapshots taken while only
      that speaker talked (1 s lag for the tile switch).
    - A name wins a speaker when it is in ≥50 % of those snapshots, ≥1.5× its
