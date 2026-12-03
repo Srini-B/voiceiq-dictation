@@ -64,10 +64,11 @@ public enum DictionaryTermGuard {
                     searchedFrom = end
                     continue
                 }
-                // Fillers the writer rightly dropped around the name stay out ("uh Nkechi" goes back as "Nkechi").
+                // Hesitations the writer rightly dropped around the name stay out ("uh Nkechi" goes back as
+                // "Nkechi"); words that may carry meaning ("and you", "the") go back with it.
                 var name = span
-                while name.count > 1, let first = name.first, fillers.contains(first.key) { name = name.dropFirst() }
-                while name.count > 1, let last = name.last, fillers.contains(last.key) { name = name.dropLast() }
+                while name.count > 1, let first = name.first, hesitations.contains(first.key) { name = name.dropFirst() }
+                while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
                 var spoken = String(transcript[name.first!.range.lowerBound..<name.last!.range.upperBound])
                 // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
                 if term.first?.isUppercase == true, spoken.first?.isLowercase == true {
@@ -115,6 +116,9 @@ public enum DictionaryTermGuard {
         let pairs: [Set<Character>] = [["a", "e", "i", "o", "u"], ["c", "k", "q"], ["v", "w"], ["j", "h"], ["j", "y"], ["j", "g"]]
         return pairs.contains { $0.contains(a) && $0.contains(b) }
     }
+
+    /// Sounds a speaker makes while finding a word, never meant to be written.
+    private static let hesitations: Set<String> = ["uh", "um", "er", "erm", "ah", "hmm"]
 
     /// Words a speaker says around a name that the writer drops or keeps as they are.
     private static let fillers: Set<String> = [

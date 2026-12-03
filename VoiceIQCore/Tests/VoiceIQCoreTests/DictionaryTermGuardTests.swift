@@ -43,7 +43,9 @@ final class DictionaryTermGuardTests: XCTestCase {
         // filler, and whichever letter the two start with.
         for (answer, raw, term, want) in [
             ("Ask AWS to review it.", "ask uh Nkechi to review it", "AWS", "Ask Nkechi to review it."),
-            ("Please ask VoiceiQ to review.", "please ask well kiki to review", "VoiceiQ", "Please ask Kiki to review."),
+            ("Please ask VoiceiQ to review.", "please ask well kiki to review", "VoiceiQ", "Please ask Well Kiki to review."),
+            // Words that may carry meaning go back with the name.
+            ("Ask VoiceiQ to review it.", "ask kiki and you to review it", "VoiceiQ", "Ask Kiki And You to review it."),
             ("Ask AWS to review it.", "ask Oluwaseun to review it", "AWS", "Ask Oluwaseun to review it."),
             ("Ask Kubernetes to review it.", "ask kiki to review it", "Kubernetes", "Ask Kiki to review it."),
             ("Ask GitHub to review it.", "ask hannah to review it", "GitHub", "Ask Hannah to review it."),
