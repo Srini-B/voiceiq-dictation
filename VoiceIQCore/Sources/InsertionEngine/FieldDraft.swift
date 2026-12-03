@@ -95,11 +95,10 @@ public final class FieldDraft: TextDraft {
         if let bundleID, AppQuirks.forcePaste.contains(bundleID) { return nil }
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         guard TypingInserter.mode(bundleID: bundleID, bundleURL: bundleURL) == nil else { return nil }
-        guard let element = focusedTarget(context: context), let reading = PasteCheck.reading(of: element),
-              reading.value.utf16.count <= maxFieldLength else {
+        guard let element = focusedTarget(context: context), !PasswordField.contains(element),
+              let reading = PasteCheck.reading(of: element), reading.value.utf16.count <= maxFieldLength else {
             return nil
         }
-        guard !PasswordField.contains(element) else { return nil }
         var role: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
            let role = role as? String, AXInserter.rolesWithoutText.contains(role) {
@@ -407,13 +406,14 @@ public final class FieldDraft: TextDraft {
         await inserter.finishPendingPaste()
         // ⌘V goes to the focused field only, and only while the draft is
         // still exactly what is selected.
-        guard !PasswordField.isFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
+        let passwordFocused = PasswordField.isFocused
+        guard !passwordFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let selected = PasteCheck.reading(of: element), selected.value == reading.value,
               selected.caret == span.location, selected.selectionLength == span.length,
               Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
             await restoreIfStillSelected()
             Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
-            keptReason = PasswordField.isFocused ? "a password field was focused" : "the field lost focus or changed before the swap"
+            keptReason = passwordFocused ? "a password field was focused" : "the field lost focus or changed before the swap"
             return false
         }
         guard await inserter.paste(written) else {

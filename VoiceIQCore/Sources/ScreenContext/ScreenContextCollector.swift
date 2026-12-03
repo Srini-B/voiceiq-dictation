@@ -112,21 +112,15 @@ public final class ScreenContextCollector {
         })
     }
 
-    /// Never a password field's screen, a password manager, or VoiceiQ itself.
+    /// Never a password field's screen, a password manager, the system's
+    /// password sheet, or VoiceiQ itself.
     private static func mayRead() -> Bool {
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        guard !PasswordField.isFocused, !(front.map(passwordManagers.contains) ?? false) else {
-            Log.screen.info("screen context skipped: a password field is focused or a password manager is in front")
+        guard !PasswordField.isFocused else {
+            Log.screen.info("screen context skipped: a password field or a password manager is in front")
             return false
         }
-        return front != Bundle.main.bundleIdentifier
+        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier
     }
-
-    private static let passwordManagers: Set<String> = [
-        "com.1password.1password", "com.agilebits.onepassword7", "com.apple.Passwords",
-        "com.bitwarden.desktop", "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal",
-        "org.keepassxc.keepassxc", "in.sinew.Enpass-Desktop", "com.apple.keychainaccess",
-    ]
 
     private func append(_ text: String) {
         if texts.count >= maxCaptures {

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Carbon.HIToolbox
 import Combine
 import VoiceIQCore
 
@@ -270,6 +271,12 @@ final class DictationController {
             ) { [weak self] note in
                 guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                       app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+                // With secure input on, a Chromium app whose focus can't be
+                // read counts as a password field (`PasswordField`), so its
+                // tree is woken before the first key press, not after it.
+                if IsSecureEventInputEnabled() {
+                    AccessibilityWaker.wakeIfNeeded(bundleID: app.bundleIdentifier, pid: app.processIdentifier)
+                }
                 Task { @MainActor in self?.previousFrontmostApp = app }
             },
         ]

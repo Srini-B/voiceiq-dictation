@@ -176,8 +176,6 @@ public final class DictationCoordinator: ObservableObject {
     private let localFactory: @MainActor (URL) -> LocalTranscriber?
     /// Injectable clock so hold-duration classification is testable.
     private let now: () -> Date
-    /// Injectable so the noise behaviours can be exercised both ways headlessly,
-    /// without a UserDefaults round-trip in the test.
     /// Injectable because the real check reads whatever field the host
     /// machine has focused.
     private let passwordFieldFocused: @MainActor () -> Bool

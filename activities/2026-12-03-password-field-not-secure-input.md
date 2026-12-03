@@ -12,6 +12,14 @@ Begin, insert, drafts and screen context all asked `IsSecureEventInputEnabled()`
 
 A real password field still refuses ("Can't dictate into a password field"). Dictating there would send the password to AssemblyAI and the writing model and keep it in History, which syncs to iCloud. The writer also reformats text, so a dictated password would rarely be right.
 
+## Neon review (62/100 at 4237405) and fixes
+
+- Focus moving to a password field during insertion: Accessibility now checks role and subrole and answers `.passwordField` before its focus checks (no copy), and guard 2 runs again before the paste and typing tiers.
+- Fail-open cases: `PasswordField` walks up to four parents; the system's password sheet (`com.apple.SecurityAgent`) and password managers in front count as a password field; with secure input on, a focus that can't be read or is only a window or app (a Chromium app before its tree is built) counts too, and that app is woken so the next press can tell. With secure input on, apps are woken on activation. Trade-off: a VM or remote desktop that reports only its window refuses while another app holds secure input.
+- Field text: the focused-field capture, the learning snapshot and the draft no longer read a password field's text.
+- Screen context uses the same check and list.
+- A coordinator test for the refusal; History and Settings say "password field".
+
 ## Verified on the Mac mini (signed, notarized branch build, test mode)
 
 Secure input was held by a background process calling `EnableSecureEventInput()`. Dictation was driven by posted fn presses and `DebugDictationAudioFiles`.

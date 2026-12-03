@@ -112,6 +112,9 @@ public struct InsertionCoordinator: TextInserting {
         case .notATextField:
             copy(text)
             return (.fellBackToClipboard, false)
+        case .passwordField:
+            Log.insertion.warning("password field focused at insert time — refusing (text in History only)")
+            return (.blockedSecureField, false)
         case .notPossible:
             break
         }
@@ -129,6 +132,11 @@ public struct InsertionCoordinator: TextInserting {
             Log.insertion.info("frontmost changed during AX attempt — no blind paste")
             copy(text)
             return (.frontmostChanged, false)
+        }
+        // Guard 2 re-check: Tab to the password field during the attempt.
+        if PasswordField.isFocused {
+            Log.insertion.warning("password field focused after the AX attempt — refusing (text in History only)")
+            return (.blockedSecureField, false)
         }
 
         // Tier 2a: apps where ⌘V fails get the text typed instead.

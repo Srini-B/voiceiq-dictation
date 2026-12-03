@@ -23,6 +23,8 @@ public enum AXInserter {
         /// Focus is on a control that never takes text (a button, a menu, a
         /// slider), so a ⌘V would do nothing and the words would look pasted.
         case notATextField
+        /// Focus is on a password field: nothing goes in, nothing is copied.
+        case passwordField
     }
 
     /// Roles that can't take a paste. Windows, groups, web areas and the
@@ -50,6 +52,7 @@ public enum AXInserter {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
+        guard !PasswordField.contains(element) else { return nil }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else { return nil }
@@ -142,6 +145,9 @@ public enum AXInserter {
             return .notPossible
         }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        // Before the focus checks, so a password field that took focus is
+        // never answered with a copy.
+        if PasswordField.contains(element) { return .passwordField }
 
         // The system-wide focused element must belong to the app the user was
         // dictating into — not whatever stole focus a frame ago (audit L24).
@@ -159,11 +165,9 @@ public enum AXInserter {
             return .focusElsewhere
         }
 
-        // Never write into secure fields.
         var roleRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
            let role = roleRef as? String {
-            if role == "AXSecureTextField" { return .notPossible }
             if rolesWithoutText.contains(role) {
                 Log.insertion.info("AXInserter: focus is on a \(role, privacy: .public), not a text field — no blind paste")
                 return .notATextField
@@ -213,6 +217,7 @@ public enum AXInserter {
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success,
               targetPID == nil || targetPID == pid,
+              !PasswordField.contains(element),
               fieldText(of: element) != nil else { return nil }
         return FieldSnapshot(element: element, pid: pid, bundleID: bundleID)
     }

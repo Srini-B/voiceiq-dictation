@@ -84,6 +84,7 @@ final class DictationCoordinatorTests: XCTestCase {
     private var capture: FakeCapture!
     private var inserter: FakeInserter!
     private var fakeNow = Date()
+    private var inPasswordField = false
     private var sandbox: URL!
 
     override func setUp() async throws {
@@ -103,7 +104,8 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     private func makeCoordinator(
-        transcription: TranscriptionServicing = FakeTranscription()
+        transcription: TranscriptionServicing = FakeTranscription(),
+        passwordFieldFocused: @escaping @MainActor () -> Bool = { false }
     ) -> DictationCoordinator {
         capture = FakeCapture()
         inserter = FakeInserter()
@@ -114,7 +116,7 @@ final class DictationCoordinatorTests: XCTestCase {
             insertion: inserter,
             now: { [weak self] in self?.fakeNow ?? Date() },
             // Never read the host's focused field.
-            passwordFieldFocused: { false }
+            passwordFieldFocused: passwordFieldFocused
         )
         lastCoordinator = coordinator
         return coordinator
@@ -152,6 +154,23 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(capture.stopCount, 1)
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
+    }
+
+    /// A focused password field refuses the dictation before anything is
+    /// recorded; once focus leaves it, the next press records.
+    func testPasswordFieldRefusesBeginUntilFocusLeaves() async {
+        inPasswordField = true
+        let c = makeCoordinator(passwordFieldFocused: { [unowned self] in inPasswordField })
+        XCTAssertFalse(c.handle(.begin))
+        await pump()
+        XCTAssertFalse(capture.started)
+        XCTAssertEqual(c.coachingHint, "Can't dictate into a password field")
+
+        inPasswordField = false
+        XCTAssertTrue(c.handle(.begin))
+        await pump()
+        XCTAssertTrue(capture.started)
+        XCTAssertEqual(c.state, .recording(locked: false))
     }
 
     /// The engine reporting started is not audio: the session says it is
