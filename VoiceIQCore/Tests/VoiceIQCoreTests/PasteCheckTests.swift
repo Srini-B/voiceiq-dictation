@@ -44,4 +44,44 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertFalse(ReturnAfterPaste.applies(to: nil, apps: ["com.tinyspeck.slackmacgap"]))
     }
     #endif
+
+    /// Chromium's offsets skip block breaks and count a blank line's <br>;
+    /// AXStringForRange shares their space and fails past its end. Modelled
+    /// on Gmail, measured 2026-12-02: "Hi Priya," Return Return "Thanks,"
+    /// Return "Sam".
+    func testAFieldsOffsetsDifferFromItsValue() {
+        func field(_ text: String, clamps: Bool = false) -> (Int) -> String? {
+            { length in
+                let units = Array(text.utf16)
+                guard length <= units.count || clamps else { return nil }
+                return String(decoding: units.prefix(length), as: UTF16.self)
+            }
+        }
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "Hi Priya,\nThanks,\nSam", string: field("Hi Priya,\nThanks,Sam")),
+                      "fewer offsets: block breaks count nothing")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\n\n\nB")), "more: blank lines' <br>s")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A" + String(repeating: "\n", count: 66) + "B")),
+                      "64 or more units more")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB\nC", string: field("A\nBC\n")), "same length, other text")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "Line one\nLine two", string: field("Line one\nLine two")))
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\nB", clamps: true)), "a field that clamps")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: { _ in nil }), "a field that doesn't answer")
+        XCTAssertFalse(PasteCheck.offsetsDiffer(value: "AB", string: { _ in XCTFail("not read"); return nil }))
+    }
+
+    /// "Hi Priya," then Return reads "Hi Priya,\n" with the caret at 9; an
+    /// empty body's lone "\n" is not a line's edge.
+    func testACaretBeforeALineBreakIsALinesEdge() {
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("Hi Priya,\n", caret: 9)))
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("\n", caret: 0)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 2)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 3)))
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("A\n\nB", caret: 2)), "a blank line above text")
+        XCTAssertTrue(PasteCheck.isBeforeALineBreak(reading("\nSam", caret: 0)), "an empty first line above text")
+        XCTAssertTrue(PasteCheck.endsALineOfText(reading("Hi Priya,\n", caret: 9)))
+        XCTAssertFalse(PasteCheck.endsALineOfText(reading("A\n\nB", caret: 2)), "already on an empty line")
+        XCTAssertFalse(PasteCheck.endsALineOfText(reading("\nSam", caret: 0)))
+        XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1, selected: 1)), "a selection")
+    }
 }

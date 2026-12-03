@@ -75,6 +75,18 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "I'm going to be late, maybe twenty minutes, the train's stuck, start without me, scratch that, wait for me, I've got the keys."))
     }
 
+    /// The writer answered a request about the email in the field, with the
+    /// field and again without it: neither answer goes in, so the app
+    /// inserts the transcript tidied. An answer that writes what was said does.
+    func testAnAnswerChangedWithAndWithoutTheFieldIsNotKept() {
+        let email = "From: Maya Chen\nSubject: Team dinner Friday\nHi, can you join the team dinner on Friday at 7? Let me know.\n"
+        let raw = "reply to this email saying yes"
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Yes.", before: email, transcript: raw))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Yes.", before: email, transcript: raw))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("CLEAN:", before: email, transcript: raw))
+        XCTAssertTrue(ValidationGate.acceptedWithoutField("Reply to this email saying yes.", before: email, transcript: raw))
+    }
+
     /// The writer repeated the line's marker or greeting that the field
     /// already holds; the field would show it twice.
     func testDropsTextTheFieldAlreadyEndsWith() {
@@ -95,6 +107,85 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("Notes: Rahul wants to move teams, per my notes.", before: "1:1\nNotes: ",
                                                    transcript: "rahul wants to move teams per my notes"),
                        "Rahul wants to move teams, per my notes.")
+    }
+
+    /// After a line that holds only its number, another line's number is
+    /// the field's too, and so is a whole earlier line written again.
+    func testDropsAnotherLinesMarkerAndAnEarlierLine() {
+        XCTAssertEqual(ValidationGate.droppingEcho("[5] Quick update on the invoice.", before: "[3] Renew the domain.\n[4] ",
+                                                   transcript: "quick update on the invoice"),
+                       "Quick update on the invoice.")
+        XCTAssertEqual(ValidationGate.droppingEcho("4. Quick update.", before: "2. Eggs\n[90] ", transcript: "quick update"), "Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
+                                                   before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
+                       "Please call me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("The invoice is due Friday. Please call me. Then send it to me.",
+                                                   before: "The invoice is due Friday. Please call me.\nNext: ", transcript: "Then send it to me."),
+                       "Then send it to me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("3.5 million signed up.", before: "Totals\n[4] ", transcript: "about three point five million signed up"),
+                       "3.5 million signed up.")
+        XCTAssertEqual(ValidationGate.droppingEcho("[14] Note to self, renew the domain. Okay, so I checked the invoice.",
+                                                   before: "[14] Note to self, renew the domain.\n[101] ",
+                                                   transcript: "okay so I checked the invoice"),
+                       "Okay, so I checked the invoice.")
+        // A line the speaker said again stays, without the number the writer copied with it.
+        XCTAssertEqual(ValidationGate.droppingEcho("[1] Ask Kalaivani for the invoice. Then send it to me.",
+                                                   before: "[1] Ask Kalaivani for the invoice.\n[2] ",
+                                                   transcript: "Ask Kalaivani for the invoice. Then send it to me."),
+                       "Ask Kalaivani for the invoice. Then send it to me.")
+        // The next item of a list on a new line keeps the number the writer gave it.
+        XCTAssertEqual(ValidationGate.droppingEcho("[4] Quick update.", before: "[3] Renew the domain.\n", transcript: "quick update"),
+                       "[4] Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("5. Rent a car.", before: "3. Eggs\n4. ", transcript: "five, rent a car"), "5. Rent a car.")
+        XCTAssertEqual(ValidationGate.droppingEcho("3) of the options is cheapest.", before: "Options\n[4] ", transcript: "three of the options is cheapest"),
+                       "3) of the options is cheapest.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Note to self, renew the domain. It expires on Friday.",
+                                                   before: "Note to self, renew the domain.\nCall the bank.\n",
+                                                   transcript: "note to self renew the domain it expires on Friday"),
+                       "Note to self, renew the domain. It expires on Friday.")
+    }
+
+    /// An earlier line or a number that can be the speaker's stays.
+    func testKeepsALineSaidAgainAndANumberThatWasSaid() {
+        let notes = "Ask Kalaivani for the invoice.\nSend invoice to Kalaivani\nThe invoice is due Friday.\nVersion 2.31.0 is ready.\nCall the bank.\n"
+        for (text, transcript) in [
+            ("Ask Kalaivani for the invoice. Then send it to me.", "Ask Kalivani for the invoice. Then send it to me."),
+            ("Ask Kalaivani for the invoice. Then send it to me.", "Okay so here is the thing for today. Ask Kalaivani for the invoice. Then send it to me."),
+            ("Send invoice to Kalaivani before Friday, and copy the bank.", "send invoice to Kalivani before Friday and copy the bank"),
+            ("The invoice is due Friday. Please call me.", "Invoice due Friday. Please call me."),
+            ("Version 2.31.0 is ready. Ship it.", "Okay so here is the thing for today. Version 2.31.0 is ready. Ship it."),
+        ] {
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: notes, transcript: transcript), text)
+        }
+        XCTAssertEqual(ValidationGate.droppingEcho("The total is $125.50 today. Please call me.", before: "The total is $125.50 today.\nNext: ",
+                                                   transcript: "The total is one hundred twenty five dollars and fifty cents today. Please call me."),
+                       "The total is $125.50 today. Please call me.", "an amount the writer put in digits was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("The total is $125.50 today. Please call me.", before: "The total is $125.50 today.\nNext: ",
+                                                   transcript: "Please call me."),
+                       "Please call me.", "a line with an amount that nobody said is still the field's")
+        XCTAssertEqual(ValidationGate.droppingEcho("Ask Kalaivani for the invoice. Quick update.", before: notes, transcript: "quick update"),
+                       "Quick update.", "a line nobody said is still the field's")
+        XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
+                                                   before: "I'll sign in to the dashboard with my work email.\nNext: ",
+                                                   transcript: "I'll sign in with my work email to the dashboard. Please call me."),
+                       "I'll sign in to the dashboard with my work email. Please call me.", "a line said in another order was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("The invoice is due Friday. Please call me. Then send it to me.",
+                                                   before: "The invoice is due Friday. Please call me.\nNext: ",
+                                                   transcript: "Invoice due Friday. Please call me. Then send it to me."),
+                       "The invoice is due Friday. Please call me. Then send it to me.", "a line of two sentences was said")
+        XCTAssertEqual(ValidationGate.droppingEcho("Open the dashboard and sign in with your work email. Then call me.",
+                                                   before: "Open the dashboard and sign in with your work email.\nNext: ",
+                                                   transcript: "Open the dashboard. Sign in with your work email. Then call me."),
+                       "Open the dashboard and sign in with your work email. Then call me.", "two sentences said as one line")
+
+        for (text, transcript) in [
+            ("1. Call the bank.\n2. Renew the domain.\n3. Email Priya.", "call the bank renew the domain and email Priya"),
+            ("100. That is how many signed up.", "One hundred. That is how many signed up."),
+            ("25. That is how many signed up.", "Twenty five. That is how many signed up."),
+            ("100. That is how many signed up.", "Okay, one hundred. That is how many signed up."),
+        ] {
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: "[3] Renew the domain.\n[4] ", transcript: transcript), text)
+        }
     }
 
     /// Words the speaker said, or that only look like the field's end, stay.

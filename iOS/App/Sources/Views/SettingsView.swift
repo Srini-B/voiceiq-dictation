@@ -138,6 +138,7 @@ struct DictationSettingsView: View {
     private var calendarDenied: Bool { !calendar && CalendarMeetings.isDenied }
     @State private var microphone = MobileSettings.microphoneChoice
     @State private var voiceIsolation = SettingsStore().voiceIsolation
+    @State private var showIsolationDelay = false
     @State private var language = SettingsStore().dictationLanguage
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
@@ -168,10 +169,18 @@ struct DictationSettingsView: View {
                     ForEach(MobileSettings.MicrophoneChoice.allCases) { Text($0.label).tag($0) }
                 }
                 .onChange(of: microphone) { _, value in MobileSettings.microphoneChoice = value }
-                Toggle("Voice isolation", isOn: $voiceIsolation)
+                Toggle("Voice isolation", isOn: Binding(get: { voiceIsolation }, set: { on in
+                    voiceIsolation = on
+                    if on { showIsolationDelay = true }
+                }))
                     .onChange(of: voiceIsolation) { _, value in settings.setVoiceIsolation(value) }
+                    .alert("Recording starts a little later", isPresented: $showIsolationDelay) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("With Voice isolation on, the mic takes a moment longer to start. Speak once VoiceiQ shows it's recording.")
+                    }
             } footer: {
-                Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate. Voice isolation turns down background noise while you dictate; it can switch Bluetooth headphones to call-quality sound too.")
+                Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate. Voice isolation turns down background noise while you dictate; it can switch Bluetooth headphones to call-quality sound too, and recording takes a moment longer to start.")
             }
             Section {
                 Picker("Language", selection: $language) {
@@ -329,7 +338,6 @@ struct AdvancedView: View {
     private let settings = SettingsStore()
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""
     @State private var debugLog = DebugLog.isEnabled
-    @State private var moreDraftHosts = SharedStore.shared.triesMoreDraftHosts
 
     var body: some View {
         Form {
@@ -342,12 +350,6 @@ struct AdvancedView: View {
                 NavigationLink("Debug log") { DebugLogView() }
             } footer: {
                 Text("While this is on, VoiceiQ and its keyboard write down everything they do: dictation, transcription, meetings, settings changes, sync, network requests and errors. Share the file with a bug report. API keys and tokens are removed, and transcripts are never written. VoiceiQ keeps the last \(DebugLog.keepDays) days, up to \(DebugLog.maxTotalBytes / 1_000_000) MB, and deletes older entries on its own.")
-            }
-            Section {
-                Toggle("Try drafts in Notes, Mail and WhatsApp", isOn: $moreDraftHosts)
-                    .onChange(of: moreDraftHosts) { _, on in SharedStore.shared.triesMoreDraftHosts = on }
-            } footer: {
-                Text("In Messages, Reminders, Contacts and Calendar the keyboard types what you said, underlined, and swaps in the written text when it's ready. This also tries it in Notes, Mail and WhatsApp, which haven't been tested yet. If a dictation shows up more than once there, turn this off. History always has the written text.")
             }
             Section {
                 field("Writing model", text: $writingModel, prompt: AssemblyAIConfig.defaultWritingModel) { settings.setWritingModelOverride($0) }

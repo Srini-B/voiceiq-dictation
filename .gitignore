@@ -25,3 +25,6 @@ __pycache__/
 eval/hard-audio/results/
 eval/hard-audio/ondevice/out/
 .amp/in/
+
+# Draft probe: the page's rich editor, fetched by probe.py setup
+scripts/draft-probe/web/vendor/

@@ -41,6 +41,10 @@ final class PillModel: ObservableObject {
     /// The transcript is in the field as a draft and the writing model is
     /// rewriting it (`DictationCoordinator.writingDraft`).
     @Published var writing = false
+    /// The microphone has delivered its first audio (`DictationCoordinator.audioFlowing`).
+    /// Until then the listening pill's waveform is dimmed: with Voice isolation
+    /// on, the mic takes about a second to start after the key press.
+    @Published var micReady = false
     /// `SettingsStore.pillAnchor`, mirrored so the pill hugs the panel edge
     /// the anchor points at instead of floating in the panel's middle.
     @Published var anchor: Double = SettingsStore().pillAnchor
