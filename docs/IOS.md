@@ -481,7 +481,7 @@ records in the `.voiceChat` session mode; the warm session goes back to
 `.default` with the iPhone's mic. The mode alone does not process the mic
 (Apple applies voice processing only with Voice-Processing I/O). Voice chat enables hands-free Bluetooth by
 itself, so with AirPods connected a dictation can switch them to call audio
-whatever the Microphone choice. From Hex `492d8c28` (MIT).
+whatever the Microphone choice. From Hex `492d8c28` (MIT). Enabling voice processing takes about 1 s on a Mac (activities/2026-12-03-voice-isolation-start-delay.md; not measured on an iPhone), so turning the setting on shows an alert that recording starts a little later.
 
 A session that the keyboard started shows a Live Activity (Settings ›
 Dictation › "Show in the Dynamic Island", `MobileSettings.showsSessionActivity`,

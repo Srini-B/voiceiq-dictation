@@ -789,6 +789,7 @@ final class DictationController {
         coordinator.$audioFlowing
             .receive(on: DispatchQueue.main)
             .sink { [weak self] flowing in
+                self?.hud.model.micReady = flowing
                 if flowing { self?.playStartToneOnFirstAudio() }
             }
             .store(in: &cancellables)
