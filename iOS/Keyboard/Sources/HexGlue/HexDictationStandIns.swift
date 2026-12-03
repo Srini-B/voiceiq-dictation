@@ -12,6 +12,12 @@ enum KeyboardBridge {
     static let appGroup = SharedStore.appGroupID
 }
 
+/// Hex's live in-field dictation typing stays out (VoiceiQ's keyboard never records);
+/// `RetroactiveWordRepair` only reads its list of private fields.
+enum LiveFieldTyping {
+    static let privateContent: Set<UITextContentType> = [.password, .newPassword, .oneTimeCode, .creditCardNumber]
+}
+
 nonisolated struct KeyboardDictationBlock: Equatable, Sendable {
     var line: String = ""
     var opensHex: Bool = false
