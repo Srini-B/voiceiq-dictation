@@ -255,7 +255,8 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    says will change the field (-1, or +1 where the copy has nothing before
    the cursor), alone in a turn, and waits up to 250 ms for a push equal to
    the copy so moved; a push that repeats the state before the move does not
-   count. A push of another state means the copy was stale (an in-app web
+   count. The move back waits for its own push too, up to 250 ms: Safari
+   applied it after the draft's marked text when the draft followed at once. A push of another state means the copy was stale (an in-app web
    view whose page set the caret by script): the cursor goes back and the
    copy is confirmed once more from that state. A stale push that shows the
    cursor at an end, where the move may not have happened, ends it without
