@@ -103,6 +103,27 @@ were rejected and removed on 2026-12-01; `swap.py` and `round3.py` to
 `round7.py` are kept as the record of rounds 2 to 7 (`activities/2026-12-01-*`).
 Groups that used the prototype ops no longer run.
 
+## Round 8: confirming the copy (`round8.py`)
+
+Can the keyboard confirm its copy of the field before it types a draft? A
+nudge (one move, then the move back, each alone in a run-loop turn), with
+every report the host sends after each move and the field's own caret, next
+to the field's ground truth. Kept as the record of the 2026-12-03 run
+(PR #242, the stale-caret finding).
+
+```sh
+DRAFT_PROBE_RESET_SYNC=none DRAFT_ROUND8_OUT=r8.jsonl scripts/draft-probe/round8.py nudge zooweb:textarea middle 8
+scripts/draft-probe/round8.py nudge zoo:textView start 5 +-        # +1 first
+scripts/draft-probe/round8.py nudge safari:textarea empty 5 -+ 2000 # 2 s per move
+DRAFT_PROBE_RESET_SYNC=none scripts/draft-probe/round8.py script zooweb:textarea reset 5
+scripts/draft-probe/round8.py summary r8.jsonl
+```
+
+Cases: `end` and `middle` (`Hi there`, caret 8 or 3), `start` (caret 0),
+`empty`. `script` opens `Hi there|` at 3, confirms it with a nudge, then has
+the page or zoo app edit the field (`reset` to `Ok yes there` at 2,
+`rewrite`, `caretStart`) before measuring. `summary` rescores stored rows.
+
 ## Drafts everywhere (`everywhere.py`)
 
 Whole dictations through the shipped draft, swap, check and place memory,
