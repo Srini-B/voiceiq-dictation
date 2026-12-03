@@ -39,6 +39,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
             // The term's neighbours fit two places that hold different words: one of them is it.
             ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),
+            // A layout command the writer rendered is not part of the words in the term's place.
+            ("Please ask\n\nVoiceiQ to review.", "please ask new paragraph voice IQ to review"),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }

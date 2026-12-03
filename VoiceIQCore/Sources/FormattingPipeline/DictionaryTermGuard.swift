@@ -139,9 +139,39 @@ public enum DictionaryTermGuard {
         let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
         return starts.map { from in
             let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
-            return ends.filter { $0 - from >= 1 && $0 - from <= maxHeardWords }.map { heard[from..<$0] }
+            return ends.filter { $0 - from >= 1 }.compactMap { to in
+                let run = withoutCommands(heard[from..<to])
+                return run.isEmpty || run.count > maxHeardWords ? nil : run
+            }
         }.filter { !$0.isEmpty }
     }
+
+    /// The run without the spoken punctuation and layout commands at its ends, which the writer
+    /// renders as marks (`PromptV1`: "comma", "new paragraph" ...), not as words in the term's place.
+    private static func withoutCommands(_ run: ArraySlice<Token>) -> ArraySlice<Token> {
+        var run = run
+        var trimmed = true
+        while trimmed {
+            trimmed = false
+            for command in commands {
+                if run.count >= command.count, run.prefix(command.count).map(\.key) == command {
+                    run = run.dropFirst(command.count)
+                    trimmed = true
+                }
+                if run.count >= command.count, run.suffix(command.count).map(\.key) == command {
+                    run = run.dropLast(command.count)
+                    trimmed = true
+                }
+            }
+        }
+        return run
+    }
+
+    private static let commands: [[String]] = [
+        ["new", "paragraph"], ["new", "line"], ["next", "paragraph"], ["next", "line"], ["comma"], ["period"],
+        ["full", "stop"], ["question", "mark"], ["exclamation", "mark"], ["open", "quote"], ["close", "quote"],
+        ["colon"],
+    ]
 
     private static func contains(_ words: [String], _ phrase: [String]) -> Bool {
         firstIndex(of: phrase, in: words, from: 0) != nil
