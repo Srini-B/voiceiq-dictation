@@ -22,6 +22,7 @@ final class CallAppsTests: XCTestCase {
             let match = CallApps.meetingPages.first { CallApps.shows(title, page: $0) }
             XCTAssertEqual(match.map { CallApps.meetingName(match: $0, in: [title]) }, "Google Meet", title)
         }
+        XCTAssertEqual(CallApps.meetingName(match: "| Microsoft Teams", in: ["Weekly sync | Microsoft Teams"]), "Microsoft Teams")
     }
 
     /// Meet's title entries count only at the start of a title, and the
@@ -34,13 +35,12 @@ final class CallAppsTests: XCTestCase {
                      "https://facetime.apple.com/join#v=1&p=abc"] {
             XCTAssertNotNil(page(call), call)
         }
-        for other in ["Google Meet – Help", "Making Ends Meet – Wikipedia", "Google Meet - Sign in", "Meetups - Google Chrome",
-                      "https://app.cal.com/bookings/upcoming", "https://cal.com/pricing", "https://meet.livekit.io",
+        for other in ["Google Meet – Help", "Google Meet — Help", "Making Ends Meet — Wikipedia", "Google Meet - Sign in", "Meetups - Google Chrome",
+                      "https://app.cal.com/bookings/upcoming", "https://cal.com/pricing", "https://livekit.io/",
                       "https://www.daily.co/products/", "https://doxy.me/sign-in", "https://app.coderpad.io/dashboard",
                       "https://web.groupme.com/chats", "https://facetime.apple.com/", "https://www.apple.com/facetime/"] {
             XCTAssertNil(page(other), other)
         }
-        XCTAssertEqual(CallApps.meetingName(match: "| Microsoft Teams", in: ["Weekly sync | Microsoft Teams"]), "Microsoft Teams")
     }
 
     /// Sound alone is a call only in a joined room: not on a site's home
