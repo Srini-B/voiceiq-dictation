@@ -1157,10 +1157,24 @@ final class FullKeyboardEngine {
         swipedWord = nil
         let now = clock()
         if let before = suggestionSpaceBefore {
-            suggestionSpaceBefore = spacePending ? before : nil
+            let held = spacePending
+            suggestionSpaceBefore = nil
             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
-            if before == typingContext, before.last == " " || suggestionSpaceBefore != nil {
-                // Typed or held (`spacePending`) already; it counts, so a quick second press types ". ".
+            if before == typingContext, before.last == " " || held {
+                // VoiceiQ: a held space (`spacePending`) goes in now, so the press shows; a mark
+                // next still goes against the word, as after a suggestion's typed space.
+                if held {
+                    retroactiveRepair.clearTransient()
+                    typingLog?.edit("insert", [
+                        TypingLogField("inserted", .string(" ")),
+                        TypingLogField("src", .string("held_space")),
+                    ])
+                    rememberTypingContext(before: typingContext, inserted: " ")
+                    target.insertText(" ")
+                    suggestionSpaceBefore = typingContext
+                    if shift.state == .off { refreshAutoCapitalization() }
+                }
+                // Typed already; it counts, so a quick second press types ". ".
                 typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                 lastSpaceAt = now
                 tokenTaps.removeAll()
@@ -1188,8 +1202,9 @@ final class FullKeyboardEngine {
             typingLog?.context("space")
             return
         }
-        let ending = holdsTypedSpace ? "" : " "
-        defer { if ending.isEmpty { holdSpaceAfterWord(spaceBar: true) } }
+        // VoiceiQ: the space bar always types its space, mid-text too (cyron, 0.9.0: a held space
+        // before the next word looked like a press that typed nothing).
+        let ending = " "
         let token = AutocorrectEngine.currentToken(in: textBefore)
         let taps = currentTokenTaps
         learning?.didFinish(word: token, language: autocorrect.language.rawValue)
