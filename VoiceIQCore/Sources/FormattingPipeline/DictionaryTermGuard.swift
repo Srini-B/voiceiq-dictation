@@ -22,10 +22,10 @@ public enum DictionaryTermGuard {
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
         // letters don't show, and its symbols sit outside the words this compares: left alone.
         // A term with a digit ("GPT-4") is spoken with number words its letters don't show: left alone too,
-        // as is one with a symbol inside other than a hyphen, apostrophe, period or space ("R&D").
+        // as is one with a symbol inside other than a hyphen, apostrophe or space ("R&D", "Vue.js").
         for term in terms where term.first.map(isWordCharacter) == true && term.last.map(isWordCharacter) == true
             && !term.contains(where: \.isNumber)
-            && term.allSatisfy({ $0.isLetter || " -'’.".contains($0) }) {
+            && term.allSatisfy({ $0.isLetter || " -'’".contains($0) }) {
             let termWords = tokens(term).map(\.key)
             guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
             // Whether the heard words from index i through j sound like the term, worked out once:
