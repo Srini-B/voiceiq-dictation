@@ -193,6 +193,10 @@ SOFTWARE.
   `src/dictation/yolo_mode.rs`), the calendar reader
   (`VoiceIQCore/Sources/MeetingEngine/CalendarMeetings.swift`, from
   `src/calendar.rs`) and the sound volume setting (`src/feedback.rs`)
+- Also, from Hex at `bac83123e`: the call apps, call pages and dashed Meet
+  titles added to `VoiceIQCore/Sources/MeetingEngine/CallApps.swift` on
+  2026-12-03 (`src/meeting/detection/catalog.rs`,
+  `src/microphone_activity/catalog.rs`, `src/meeting/detection.rs`)
 - Also, from Hex at `db515bda`: `VoiceIQCore/Speech/SpokenNumbers.swift`
   (numbers as digits, from `ios/HEXShared/Formatting/SpokenNumbers.swift`,
   added in `06ac30af` and `339a5caa`) and
@@ -314,7 +318,7 @@ SOFTWARE.
   `en.spellings`), copied unchanged by
   `scripts/sync-hex-keyboard.sh` except for the patches in
   `iOS/Keyboard/Hex/patches`. The commit is in `iOS/Keyboard/Hex/UPSTREAM`
-  (`aba95a8f`, 2026-11-30).
+  (`5a9d956c`, 2026-12-03).
 - Source: [anomalyco/hex](https://github.com/anomalyco/hex)
   (`ios/HEXShared/FullKeyboard`, `ios/HEXKeyboard`), MIT, the licence above;
   its text is also in `iOS/Keyboard/Hex/LICENSE`.

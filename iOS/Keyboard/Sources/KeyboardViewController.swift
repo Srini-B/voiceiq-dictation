@@ -45,6 +45,7 @@ final class KeyboardViewController: UIInputViewController {
         editor.onExternalEdit = { [weak typing] in typing?.textDidChange(fromKeys: true) }
         editor.willEdit = { [weak model] in model?.userWillEdit() }
         editor.markedTextThisTurn = { [weak model] in model?.markedTextThisTurn ?? false }
+        editor.holdsEdits = { [weak model] in model?.checksDraft ?? false }
         typing.controller = self
         typing.editor = editor
         typing.textBeforeWithDraft = { [weak model] in model?.textBeforeWithDraft }
@@ -146,6 +147,11 @@ final class KeyboardViewController: UIInputViewController {
         // screen edges, so outer keys respond late (azooKey, giellakbd-ios).
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         editor.textChanged()
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.attach(self, key: { [weak typing] in typing?.insertText($0) },
+                                 backspace: { [weak typing] in typing?.deleteBackward() },
+                                 mic: { [weak model] in model?.micTapped() })
+        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -164,18 +170,36 @@ final class KeyboardViewController: UIInputViewController {
         typing.disappeared()
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    override func textWillChange(_ textInput: UITextInput?) {
+        super.textWillChange(textInput)
+        DraftProbe.shared.callback("textWillChange")
+    }
+
+    override func selectionWillChange(_ textInput: UITextInput?) {
+        super.selectionWillChange(textInput)
+        DraftProbe.shared.callback("selectionWillChange")
+    }
+    #endif
+
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.callback("textDidChange")
+        #endif
         HostAppResolver.harvest()
         Self.onScreen.moved(keyboardID, to: TypingLogTraits.documentIdentifier(of: textDocumentProxy))
         updateBackdrop()
-        model.hostChanged()
+        model.hostChanged(text: true)
         editor.textChanged()
         typing.textDidChange()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.callback("selectionDidChange")
+        #endif
         HostAppResolver.harvest()
         model.hostChanged()
         editor.textChanged()

@@ -317,7 +317,7 @@ public enum MeetingKind: String, CaseIterable, Sendable {
         case .planning: return [("Goals", "what the plan is meant to achieve"),
                                 ("Scope and priorities", "what is in, out, and first"),
                                 ("Timeline", "dates and milestones"),
-                                ("Risks", "risks and dependencies")]
+                                ("Risks", "what might go wrong, and dependencies; a price, cost, budget, or target only when someone doubted it or called it a problem")]
         case .statusUpdate: return [("Progress", "what moved forward"),
                                     ("Risks and blockers", "what is late, at risk, or stuck"),
                                     ("Coming up", "upcoming events and dates; tasks belong in actions")]

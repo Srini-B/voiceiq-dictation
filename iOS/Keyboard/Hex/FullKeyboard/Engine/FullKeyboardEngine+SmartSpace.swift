@@ -15,6 +15,10 @@ import Foundation
 /// word, corrected or not ("black  fox"); a picked suggestion steps over the space after the
 /// cursor, and a word typed next then joins the one after it ("black catfox"). Hex holds the
 /// space instead, which reads right both ways.
+///
+/// VoiceiQ: the space bar never holds. Its space goes in at once, a held one included, as
+/// Apple's does ("black  fox" until "cat" reads "black cat fox"): a press that typed nothing
+/// visible read as a broken space bar (cyron, 0.9.0). Picks and swipes still hold.
 @MainActor
 extension FullKeyboardEngine {
     /// Marks a space never goes before: closing punctuation, quotes and apostrophes.
@@ -32,13 +36,6 @@ extension FullKeyboardEngine {
         return !(french && Self.frenchSpacedMarks.contains(first))
     }
 
-    /// Whether the space bar holds its space rather than typing it: right after a word or a
-    /// mark, before a space, or right after a word, before a closing mark.
-    var holdsTypedSpace: Bool {
-        guard let last = textBefore?.last, !last.isWhitespace, textAfterSeparates else { return false }
-        return target.documentContextAfterInput?.first?.isWhitespace == true || last.isLetter || last.isNumber
-    }
-
     /// Whether a held space waits for the next key: nothing has changed since it was held.
     var spacePending: Bool {
         guard let held = suggestionSpaceBefore, held.last?.isWhitespace == false else { return false }
@@ -51,21 +48,19 @@ extension FullKeyboardEngine {
         spacePending ? textBefore.map { $0 + " " } : textBefore
     }
 
-    /// Holds the space after the word just finished, until the next key. The space bar's
-    /// counts as a space for the keys' page too: 123 goes back to ABC.
-    func holdSpaceAfterWord(spaceBar: Bool = false) {
+    /// Holds the space after the word just finished, until the next key.
+    func holdSpaceAfterWord() {
         suggestionSpaceBefore = typingContext
-        if spaceBar {
-            layerState.didInsert(" ")
-            rebuildLayoutIfNeeded()
-        }
         refreshSuggestions()
     }
 
     /// Types the held space before a pick from the strip, which then offers the next word:
     /// the pick goes in after it, as after a typed space, never in the finished word's place.
     func typeHeldSpace(before suggestion: KeyboardSuggestion) {
-        guard spacePending, suggestion.kind != .revert, suggestions.contains(suggestion) else { return }
+        guard spacePending,
+              suggestion.kind != .revert,
+              !isRetroactiveReapplySuggestion(suggestion),
+              suggestions.contains(suggestion) else { return }
         suggestionSpaceBefore = nil
         typingLog?.edit("insert", [
             TypingLogField("inserted", .string(" ")),
@@ -78,6 +73,7 @@ extension FullKeyboardEngine {
     /// Types a picked suggestion's word and the space after it, held where the text after the
     /// cursor separates it already (`textAfterSeparates`).
     func insertPicked(_ word: String) {
+        retroactiveRepair.clearTransient()
         let holds = textAfterSeparates
         insert(holds ? word : word + " ", source: nil)
         if holds {
@@ -94,6 +90,7 @@ extension FullKeyboardEngine {
         guard spacePending, let first = text.first, !Self.swipeJoiners.contains(first) else {
             return spaceAfterSwipedWord(before: text)
         }
+        retroactiveRepair.clearTransient()
         suggestionSpaceBefore = nil
         typingLog?.edit("insert", [
             TypingLogField("inserted", .string(" ")),
@@ -107,6 +104,7 @@ extension FullKeyboardEngine {
     /// Delete right after a held space takes it back and deletes nothing. True when it did.
     func dropsHeldSpace() -> Bool {
         guard spacePending else { return false }
+        retroactiveRepair.clearTransient()
         suggestionSpaceBefore = nil
         typingLog?.edit("delete", [
             TypingLogField("deletedCount", .int(0)),

@@ -1,0 +1,243 @@
+import Foundation
+
+/// Puts back a spoken word the writer replaced with a Dictionary term that sounds nothing like
+/// it. The writer is told to spell misheard words as the Dictionary does, and with the whole
+/// Dictionary in the prompt (#226) it sometimes swaps a name it doesn't know for a term: SEEN
+/// 2026-12-03 (0.10.0 pass 2, TextEdit, Dictionary "VoiceiQ"): "Please ask Nkechi to review the
+/// budget" went in as "Please ask VoiceiQ to review the budget".
+///
+/// A term the answer has and the transcript doesn't is checked against the words it stands in
+/// for: the transcript's words between the answer's words on either side of it. When those
+/// heard words sound like the term (`soundsLike`, looser than `SoundAlikeSpelling`, so a
+/// misheard "Pray Act" may still become "Prayag"), the term stays; otherwise they go back in.
+/// A term whose place can't be found in the transcript, or could be more than one place holding
+/// different words, stays as written.
+public enum DictionaryTermGuard {
+    /// Heard words a term may stand in for: a term the speech model split into this many words.
+    private static let maxHeardWords = 4
+
+    public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
+        let heard = tokens(transcript)
+        var output = text
+        // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
+        // letters don't show, and its symbols sit outside the words this compares: left alone.
+        // A term with a digit ("GPT-4") is spoken with number words its letters don't show: left alone too,
+        // as is one with a symbol inside other than a hyphen, apostrophe or space ("R&D", "Vue.js").
+        for term in terms where term.first.map(isWordCharacter) == true && term.last.map(isWordCharacter) == true
+            && !term.contains(where: \.isNumber)
+            && term.allSatisfy({ $0.isLetter || " -'’".contains($0) }) {
+            let termWords = tokens(term).map(\.key)
+            guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
+            // Whether the heard words from index i through j sound like the term, worked out once:
+            // a dictation that repeats the term's neighbours weighs the same stretches again.
+            var heardSounds: [Int: Bool] = [:]
+            func sounds(_ i: Int, _ j: Int) -> Bool {
+                let key = i * heard.count + j
+                if let known = heardSounds[key] { return known }
+                let result = soundsLike(heard[i...j].map(\.key), term)
+                heardSounds[key] = result
+                return result
+            }
+            // Each pass reverts one occurrence; the reverted text no longer holds it there.
+            var searchedFrom = 0
+            while true {
+                let written = tokens(output)
+                guard let at = firstIndex(of: termWords, in: written.map(\.key), from: searchedFrom) else { break }
+                let end = at + termWords.count
+                // Every run of the transcript that fits the term's neighbours: the term stays when any
+                // of them, or any stretch of one, sounds like it ("end to end" for "EndToEnd", though "end"
+                // also fits; "Brenda" in "Alexander sorry Brenda", whose correction and fillers the writer
+                // rightly dropped), or when the shortest runs from different places hold different words
+                // (the place is ambiguous).
+                let before = at > 0 ? written[at - 1].key : nil, after = end < written.count ? written[end].key : nil
+                let places = heardSpans(before: before, after: after, in: heard)
+                // A place with no run short enough to be the term's alone (only its longest run is
+                // kept) still keeps the term when it holds words that sound like it ("uh you know voice
+                // IQ"), so another place doesn't look like the only one; it has no shortest run.
+                let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
+                guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
+                      !places.flatMap(\.runs).contains(where: { run in
+                          run.indices.contains { i in
+                              (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
+                          }
+                      }) else {
+                    searchedFrom = end
+                    continue
+                }
+                var spoken = String(transcript[span.first!.range.lowerBound..<span.last!.range.upperBound])
+                // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
+                if term.first?.isUppercase == true, spoken.first?.isLowercase == true {
+                    spoken = spoken.split(separator: " ", omittingEmptySubsequences: false)
+                        .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+                }
+                let range = written[at].range.lowerBound..<written[end - 1].range.upperBound
+                output.replaceSubrange(range, with: spoken)
+                searchedFrom = at + span.count
+            }
+        }
+        return output
+    }
+
+    /// Whether the heard words (letters only) sound like `term`: spelled out letter by letter
+    /// ("ay double you ess" for "AWS"), or, joined, after `SoundAlikeSpelling.folded` evens out
+    /// interchangeable spellings, at most half the longer one's letters differ, or their
+    /// consonants are the same.
+    static func soundsLike(_ words: [String], _ term: String) -> Bool {
+        if let spelled = spelledOut(words), spelled == SoundAlikeSpelling.letters(term) { return true }
+        let heard = words.joined()
+        let a = SoundAlikeSpelling.folded(heard, romanized: true)
+        let b = SoundAlikeSpelling.folded(term, romanized: true)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if distance(a, b) <= max(1, max(a.count, b.count) / 2) { return true }
+        let ca = SoundAlikeSpelling.SoundKey(heard).consonants, cb = SoundAlikeSpelling.SoundKey(term).consonants
+        if !ca.isEmpty && ca == cb { return true }
+        // A name spelled far from how it's said ("Siobhan" heard as "shivawn", "Jorge" as "horhay",
+        // "Niamh" as "neev") still starts with a sound its spelling can: the writer's spelling stays.
+        // The swap this guard undoes put a term over a name that starts unlike it ("Nkechi", "Kiki").
+        return onset(a) == onset(b)
+    }
+
+    /// The sound a folded word starts with, letters that can spell one sound taken as one.
+    private static func onset(_ folded: String) -> Character? {
+        guard let first = folded.first else { return nil }
+        for group in ["aeiou", "ckq", "jhyg", "vw"] where group.contains(first) { return group.first }
+        return first
+    }
+
+    /// The letters the words name when each is a letter or a letter's English name, else nil.
+    private static func spelledOut(_ words: [String]) -> String? {
+        var out = ""
+        var index = 0
+        while index < words.count {
+            let word = words[index]
+            if word == "double", index + 1 < words.count, ["you", "u"].contains(words[index + 1]) {
+                out += "w"
+                index += 2
+                continue
+            }
+            guard let letter = word.count == 1 ? word : letterNames[word] else { return nil }
+            out += letter
+            index += 1
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private static let letterNames: [String: String] = [
+        "ay": "a", "bee": "b", "see": "c", "cee": "c", "dee": "d", "ee": "e", "ef": "f", "eff": "f",
+        "gee": "g", "aitch": "h", "eye": "i", "jay": "j", "kay": "k", "el": "l", "ell": "l", "em": "m",
+        "en": "n", "oh": "o", "pee": "p", "cue": "q", "queue": "q", "are": "r", "ar": "r", "ess": "s",
+        "tee": "t", "you": "u", "vee": "v", "ex": "x", "why": "y", "wye": "y", "zee": "z", "zed": "z",
+    ]
+
+    private static func isWordCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+
+    private struct Token {
+        let key: String
+        let range: Range<String.Index>
+    }
+
+    /// Words as letters only, lowercased, with a possessive "'s" dropped from the key.
+    private static func tokens(_ text: String) -> [Token] {
+        var out: [Token] = []
+        var start: String.Index?
+        var index = text.startIndex
+        func close(at end: String.Index) {
+            guard let from = start else { return }
+            start = nil
+            // An apostrophe ends a word only as a closing quote ('VoiceiQ'), which stays outside it.
+            var end = end
+            while end > from, ["'", "’"].contains(text[text.index(before: end)]) { end = text.index(before: end) }
+            guard end > from else { return }
+            var word = String(text[from..<end])
+            for suffix in ["'s", "’s"] where word.lowercased().hasSuffix(suffix) { word.removeLast(2) }
+            let key = SoundAlikeSpelling.letters(word) + String(word.filter(\.isNumber))
+            if !key.isEmpty { out.append(Token(key: key, range: from..<end)) }
+        }
+        while index < text.endIndex {
+            let c = text[index]
+            if c.isLetter || c.isNumber || ((c == "'" || c == "’") && start != nil) {
+                if start == nil { start = index }
+            } else {
+                close(at: index)
+            }
+            index = text.index(after: index)
+        }
+        close(at: text.endIndex)
+        return out
+    }
+
+    /// The runs of the transcript's words that could stand where the answer has a term, one entry
+    /// per place they start (each place `before` is heard): its runs of one to `maxHeardWords`
+    /// words up to an `after`, in order of their end (`short`), or, when it has none, only its longest run
+    /// (the transcript's start and end stand in for a missing neighbour).
+    private static func heardSpans(before: String?, after: String?,
+                                   in heard: [Token]) -> [(runs: [ArraySlice<Token>], short: Bool)] {
+        let keys = heard.map(\.key)
+        let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
+        return starts.compactMap { from in
+            let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
+            var short: [ArraySlice<Token>] = []
+            for to in ends {
+                let run = withoutCommands(heard[from..<to])
+                if !run.isEmpty, run.count <= maxHeardWords { short.append(run) }
+                // Commands trimmed from its ends can't bring a longer run under the cap.
+                if to - from > maxHeardWords + 8 { break }
+            }
+            if !short.isEmpty { return (short, true) }
+            guard let last = ends.last else { return nil }
+            let run = withoutCommands(heard[from..<last])
+            return run.isEmpty ? nil : ([run], false)
+        }
+    }
+
+    /// The run without the spoken punctuation and layout commands at its ends, which the writer
+    /// renders as marks (`PromptV1`: "comma", "new paragraph" ...), not as words in the term's place.
+    private static func withoutCommands(_ run: ArraySlice<Token>) -> ArraySlice<Token> {
+        var run = run
+        var trimmed = true
+        while trimmed {
+            trimmed = false
+            for command in commands {
+                if run.count >= command.count, run.prefix(command.count).map(\.key) == command {
+                    run = run.dropFirst(command.count)
+                    trimmed = true
+                }
+                if run.count >= command.count, run.suffix(command.count).map(\.key) == command {
+                    run = run.dropLast(command.count)
+                    trimmed = true
+                }
+            }
+        }
+        return run
+    }
+
+    private static let commands: [[String]] = [
+        ["new", "paragraph"], ["new", "line"], ["next", "paragraph"], ["next", "line"], ["comma"], ["period"],
+        ["full", "stop"], ["question", "mark"], ["exclamation", "mark"], ["open", "quote"], ["close", "quote"],
+        ["colon"],
+    ]
+
+    private static func contains(_ words: [String], _ phrase: [String]) -> Bool {
+        firstIndex(of: phrase, in: words, from: 0) != nil
+    }
+
+    private static func firstIndex(of phrase: [String], in words: [String], from: Int) -> Int? {
+        guard phrase.count <= words.count, from <= words.count - phrase.count else { return nil }
+        return (from...(words.count - phrase.count)).first { Array(words[$0..<($0 + phrase.count)]) == phrase }
+    }
+
+    private static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var previous = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let current = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+                previous = current
+            }
+        }
+        return row[b.count]
+    }
+}

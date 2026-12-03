@@ -101,7 +101,7 @@ final class SwipeTyping {
         guard revision != ownWordsRevision else { return }
         ownWordsRevision = revision
         let model = decoder.model
-        decoder.neverSuggest = TypingDecoder.NeverSuggest(
+        let blocked = TypingDecoder.NeverSuggest(
             autocorrect.offensiveWords.blocked(allowSwearing: autocorrect.allowsSwearing), model: model
         )
         var extra = SwipeDecoder.ExtraWords()
@@ -109,7 +109,7 @@ final class SwipeTyping {
             extra.add(AutocorrectEngine.englishContractions, cost: { SwipeDecoder.costOfContraction($0) }, model: model, contractions: true)
         }
         extra.add(autocorrect.ownWords, cost: SwipeDecoder.ownWordCost, model: model)
-        decoder.extraWords = extra
+        decoder.configureWords(neverSuggest: blocked, extraWords: extra)
     }
 
     // MARK: - Touches (from `KeyboardKeyPlaneView`)
@@ -232,7 +232,7 @@ final class SwipeTyping {
         }
         let candidates = decoder.decode(
             stroke.points.map(layout.joinedForSwipe), times: stroke.times, keys: engine.swipeKeys,
-            previous: engine.swipePreviousWord, limit: 8
+            previous: engine.swipePreviousWord, startsSentence: engine.swipeStartsSentence, limit: 8
         )
         let words = engine.autocorrect.readingsOfferingOwnCapitals(ranked(candidates), capsLock: engine.shift.state == .locked, model: model)
         let elapsed = clock() - started
@@ -247,9 +247,10 @@ final class SwipeTyping {
             return
         }
         if isMicroRoll(stroke, layout: layout), let start = stroke.points.first,
-           let first = words.first, isRareMicroRollWord(first) {
+           words.first.map({ isRareMicroRollWord($0) }) ?? true {
             // Two adjacent keys and a couple of frames are a thumb rolling, not a swipe: type
             // the letter it went down on rather than a rare reading the path happened to spell.
+            // VoiceiQ: also when the path spelled nothing; the roll would otherwise type nothing.
             engine.endSwipe(typing: [], points: stroke.points.count, decodeTime: elapsed)
             engine.touchBegan(id: id, at: start)
             engine.touchEnded(id: id, at: start)
@@ -360,10 +361,10 @@ final class SwipeTyping {
         guard now - lastPreviewAt >= Self.previewInterval else { return }
         previewInFlight = true
         lastPreviewAt = now
-        let decoder = decoder, keys = engine.swipeKeys, previous = engine.swipePreviousWord
+        let decoder = decoder, keys = engine.swipeKeys, previous = engine.swipePreviousWord, startsSentence = engine.swipeStartsSentence
         let points = swipe.stroke.points.map(engine.layout.joinedForSwipe), times = swipe.stroke.times, generation = generation
         Self.previewQueue.async { [weak self] in
-            let candidates = decoder.decode(points, times: times, keys: keys, previous: previous, limit: 3)
+            let candidates = decoder.decode(points, times: times, keys: keys, previous: previous, startsSentence: startsSentence, limit: 3)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }

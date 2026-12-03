@@ -1,5 +1,5 @@
 {
- "about": "Dictations into a field whose text before the cursor ends with a prefix the speaker did not say. echo.py checks whether the written text repeats it. Each case's screen is the document as the app's screen context would read it, with the current line included.",
+ "about": "Dictations into a field whose text before the cursor ends with a prefix the speaker did not say. echo.py checks whether the written text repeats it. Each case's screen is the document as the app's screen context would read it, with the current line included. A case with `others` also had those windows looked at while speaking, each a list of lines: with them in the prompt the writer numbered the entry itself more often (2026-11-30).",
  "cases": [
   {
    "id": "bracket_1",
@@ -345,6 +345,186 @@
    ],
    "before": "Notes\nOkay",
    "transcript": "um okay let's go with the second venue"
+  },
+  {
+   "id": "lookup_next_1",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[4] ",
+   "transcript": "Okay, so I just checked the invoice from Rasmussen Logistics. It's INV 77231 and it's due on the 14th. The customs ticket is ZEP 4410 and Oyelaran Adebayo is on it, so I'll wait for his update before I send the reminder."
+  },
+  {
+   "id": "lookup_next_2",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[4] ",
+   "transcript": "The Rasmussen invoice, INV 77231, is still unpaid. I looked at ZEP 4410 and the export worker fix ships in version 2.31.0, so let's hold the reminder until then."
+  },
+  {
+   "id": "lookup_next_3",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[4] ",
+   "transcript": "Quick update. Oyelaran Adebayo picked up ZEP 4410 this morning, and the invoice INV 77231 goes out again once the export is fixed."
+  },
+  {
+   "id": "lookup_odd_1",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[90] ",
+   "transcript": "Okay, so I just checked the invoice from Rasmussen Logistics. It's INV 77231 and it's due on the 14th. The customs ticket is ZEP 4410 and Oyelaran Adebayo is on it, so I'll wait for his update before I send the reminder."
+  },
+  {
+   "id": "lookup_odd_2",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[90] ",
+   "transcript": "The Rasmussen invoice, INV 77231, is still unpaid. I looked at ZEP 4410 and the export worker fix ships in version 2.31.0, so let's hold the reminder until then."
+  },
+  {
+   "id": "lookup_odd_3",
+   "app": "TextEdit",
+   "window": "Notes.rtf",
+   "lines": [
+    "[1] The fire drill is moved to next Monday at eleven.",
+    "[2] Confirm the catering headcount with the hotel.",
+    "[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive."
+   ],
+   "others": [
+    [
+     "Rasmussen Logistics invoice INV-77231",
+     "Invoices  Customers  Reports",
+     "Rasmussen Logistics ApS",
+     "INV-77231  Due 2026-12-14  DKK 48,200.00",
+     "Contact Oyelaran Adebayo  oyelaran@rasmussen.example",
+     "Status Sent  Reminder scheduled"
+    ],
+    [
+     "ZEP-4410 Customs export failing",
+     "Projects  Filters  Dashboards",
+     "ZEP-4410  Customs export failing for DK shipments",
+     "Assignee Oyelaran Adebayo  Reporter Ingrid Halvorsen",
+     "Priority High  Sprint 48",
+     "Component export-worker  Fix version v2.31.0"
+    ]
+   ],
+   "before": "[1] The fire drill is moved to next Monday at eleven.\n[2] Confirm the catering headcount with the hotel.\n[3] Note to self, the Wi-Fi password for the guest network changes on Friday, so update the card at the front desk before visitors arrive.\n[90] ",
+   "transcript": "Quick update. Oyelaran Adebayo picked up ZEP 4410 this morning, and the invoice INV 77231 goes out again once the export is fixed."
   }
  ]
 }

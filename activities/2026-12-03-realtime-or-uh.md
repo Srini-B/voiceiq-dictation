@@ -27,7 +27,7 @@ The cuts come through the confident end-of-turn path (`min_turn_silence`, server
 
 - `RealtimeTranscription` sends `mode=max_accuracy` and `min_turn_silence=1000`. Key-up still ends the last turn at once (ForceEndpoint).
 - `eval/dictation/stt37.py` defaults to `--mode max_accuracy --min-turn-silence 1000`, as the app now streams; `--mode none --min-turn-silence 0` sends neither, as builds before did.
-- Four controls (X14–X17) where "All right", "auto" and "R" are meant as words.
+- Four controls (X18–X21) where "All right", "auto" and "R" are meant as words.
 
 ## Measured
 
