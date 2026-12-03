@@ -1610,6 +1610,49 @@
    "must_not": [
     "Pillai"
    ]
+  },
+  {
+   "id": "X14",
+   "set": "control",
+   "app": "Amp",
+   "window": "Tests",
+   "transcript": "All right. Let's start with the API tests and then run the linter.",
+   "must": [
+    "All right"
+   ]
+  },
+  {
+   "id": "X15",
+   "set": "control",
+   "app": "Slack",
+   "window": "#hardware",
+   "transcript": "Set the screen brightness to auto. It adjusts itself at night.",
+   "must": [
+    "auto"
+   ]
+  },
+  {
+   "id": "X16",
+   "set": "control",
+   "app": "Slack",
+   "window": "#launch",
+   "transcript": "Is the deck ready? All right, it looks good, ship it.",
+   "must": [
+    [
+     "All right",
+     "Alright"
+    ]
+   ]
+  },
+  {
+   "id": "X17",
+   "set": "control",
+   "app": "Slack",
+   "window": "#data",
+   "transcript": "We should learn R. It's great for statistics.",
+   "must": [
+    "learn R"
+   ]
   }
  ],
  "screens": {
