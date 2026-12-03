@@ -290,7 +290,7 @@ public actor AssemblyAIClient {
     /// reconnects while the transcript is finalized. Sends a GET without the
     /// key, which the gateway refuses with 405 before any model: nothing of
     /// the dictation leaves early and nothing counts against the account.
-    public func warmUpWriter(url: URL = AssemblyAIConfig.gateway.appendingPathComponent("v1/chat/completions")) {
+    public func warmUpWriter(url: URL? = nil) {
         guard apiKey() != nil else { return }
         if let warm = warmWriter, Date().timeIntervalSince(warm.warmedAt) > Self.warmWriterMaxIdle {
             warm.session.invalidateAndCancel()
@@ -298,7 +298,8 @@ public actor AssemblyAIClient {
         }
         let session = warmWriter?.session ?? Self.makeSession()
         warmWriter = (session, Date())
-        var request = URLRequest(url: url, timeoutInterval: 10)
+        var request = URLRequest(url: url ?? AssemblyAIConfig.gateway.appendingPathComponent("v1/chat/completions"),
+                                 timeoutInterval: 10)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         session.dataTask(with: request).resume()
     }
