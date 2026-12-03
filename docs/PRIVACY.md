@@ -53,7 +53,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
 2. **Your dictionary terms**, in the writing request only. They are not
    sent to the speech model as keyterms: on our eval that pulled
    similar-sounding names toward Dictionary words (Karen became Karan). The
-   writing request carries up to 100 words and up to 10 "heard as" spellings (the
+   writing request carries up to 400 words and up to 10 "heard as" spellings (the
    misspelling and its correction).
 3. **Screen context**, while "Screen context" is on in Settings → Dictation — off
    by default since 2026-10-13. VoiceiQ captures the frontmost window (only

@@ -149,20 +149,31 @@ public final class PasteInserter {
         return true
     }
 
-    private static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+    /// File promises (Hex `e45e2a34`, `src/paste/macos.rs`): reading one makes
+    /// the source app write the file, which can be slow or open a dialog, and a
+    /// restored copy can't fulfil the promise anyway.
+    private static let filePromiseTypes: Set<NSPasteboard.PasteboardType> = [
+        NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
+        NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type"),
+        NSPasteboard.PasteboardType("com.apple.pasteboard.promised-suggested-file-name"),
+        NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData"),
+    ]
+
+    static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
         (pasteboard.pasteboardItems ?? [])
             // Never chain-snapshot our own transient transcript from a previous
             // rapid-fire dictation whose restore hasn't run yet (audit L23).
             .filter { $0.string(forType: sessionMarker) == nil }
             .map { item in
                 var entry: [NSPasteboard.PasteboardType: Data] = [:]
-                for type in item.types {
+                for type in item.types where !filePromiseTypes.contains(type) {
                     if let data = item.data(forType: type) {
                         entry[type] = data
                     }
                 }
                 return entry
             }
+            .filter { !$0.isEmpty }
     }
 
     private static func restore(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {

@@ -29,7 +29,11 @@ public enum ValidationGate {
     /// GPT-6 Luna repeated a line marker in 5 of 90 dictations, 1 of 90 with
     /// the FIELD rule against it; this drops each of those and changed no
     /// other output of 270 (0 of 99 inserted on the final 33-case set).
-    public static func droppingEcho(_ text: String, before: String, transcript: String) -> String {
+    public static func droppingEcho(_ text: String, before: String, transcript: String,
+                                    start: LineStart = .sameLine) -> String {
+        if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
+            return restarted
+        }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -133,6 +137,166 @@ public enum ValidationGate {
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
+    /// The writer let the field's text change what was said, so the app asks
+    /// again without the field and joins that answer the same way. The signs:
+    /// words the speaker took back ("on the whole repo, scratch that, only on
+    /// the changed files") are still written; a name the speaker said is gone
+    /// while the field already holds it (the field's "Devika" made the writer
+    /// drop the spoken one, or turn it into "she"); most of what was said is
+    /// gone; or a new sentence lost a first word the field's last sentence
+    /// ends with. MEASURED 2026-12-01 (eval/dictation/fidelity.py, R9, R13,
+    /// C5, C12): with field text the writer did these in 5 to 10 of 10 calls;
+    /// without the field, 0 of 4 each.
+    public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
+        let field = Set(words(before))
+        guard !field.isEmpty else { return false }
+        let output = words(written)
+        let spoken = tokens(transcript)
+        let said = spoken.map(\.word)
+        var taken = Set<Int>()
+        for phrase in retractions {
+            var index = 0
+            while let at = said[index...].firstRange(of: phrase)?.lowerBound {
+                index = at + phrase.count
+                // "She said no. Wait for her reply." takes nothing back.
+                guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
+                let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
+                let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
+                let after = Array(said[index...].drop { fillers.contains($0) })
+                if span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                taken.formUnion(clauseStart..<index)
+            }
+        }
+        // Most of what was said is gone (the field made a reply look like a
+        // continuation), or a new sentence lost its first word because the
+        // field's finished sentence ends with it ("Deploy to staging." then
+        // "Staging needs a new key").
+        let restart = restartFragment(before: before, transcript: transcript)
+        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
+        // Number words are written as digits, so they don't count.
+        let kept = said.indices.filter {
+            !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
+                && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
+        }
+        let distinct = Set(kept.map { said[$0] })
+        if distinct.count >= 6, distinct.filter(output.contains).count * 2 < distinct.count { return true }
+        // A finished sentence, or a line of its own, ends the field.
+        let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
+        if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
+           words(trimmed).last == said[opening], output.first != said[opening] { return true }
+        for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
+            && !token.startsSentence && token.word != "i"
+            && field.contains(token.word) && !restart.contains(token.word) && !output.contains(token.word) {
+            return true
+        }
+        return false
+    }
+
+    private static let retractions = [["scratch", "that"], ["strike", "that"], ["on", "second", "thought"],
+                                      ["no", "wait"], ["wait", "no"], ["never", "mind"], ["start", "over"],
+                                      ["delete", "that"], ["forget", "that"], ["changed", "my", "mind"],
+                                      ["actually", "no"]]
+
+    private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
+
+    /// The same words as `words`, each marked when it opens a clause (after
+    /// a comma, a sentence end or a line break), when it opens a sentence,
+    /// and when it is capitalized.
+    private static func tokens(_ text: String) -> [Token] {
+        var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
+        func flush() {
+            if !current.isEmpty {
+                out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
+                clause = false
+                sentence = false
+            }
+            current = ""
+        }
+        for c in text {
+            if c.isLetter || c.isNumber {
+                if current.isEmpty { capital = c.isUppercase }
+                current.append(c)
+            } else {
+                flush()
+                if ",.;:!?—…".contains(c) || c.isNewline { clause = true }
+                if ".!?…".contains(c) || c.isNewline { sentence = true }
+            }
+        }
+        flush()
+        return out
+    }
+
+    private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {
+        guard needle.count <= haystack.count else { return false }
+        return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
+    }
+
+    /// The field's unfinished sentence when the transcript opens with it again, else none.
+    /// A greeting the field ends with ("Hi Priya,") counts too: said again,
+    /// it is a restart, and the written text rightly leaves it out.
+    private static func restartFragment(before: String, transcript: String) -> [String] {
+        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))
+        guard let last = field.last, last.isLetter || last.isNumber else { return [] }
+        let fragment = words(lastFragment(of: field))
+        let said = Array(words(transcript).drop { fillers.contains($0) })
+        return said.starts(with: fragment) ? fragment : []
+    }
+
+    /// A restart: the field stops mid-sentence ("Can you send me") and the
+    /// transcript opens with that unfinished sentence again, so its words
+    /// are in the field already. A written text that starts with them, or
+    /// with their last two or more, goes on after them instead. nil when it
+    /// isn't a restart. MEASURED 2026-12-01 (Fable 5.2 review of #226):
+    /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
+    private static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
+        // Only spaces: a cursor on a fresh line starts a new entry, not a restart.
+        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        guard let last = field.last, last.isLetter || last.isNumber else { return nil }
+        let fragment = words(lastFragment(of: field))
+        guard (1...12).contains(fragment.count) else { return nil }
+        let said = Array(words(transcript).drop { fillers.contains($0) })
+        guard said.starts(with: fragment) else { return nil }
+        // A written text that opens with a sentence end (". No problem.") joins a finished thought.
+        guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
+        let written = words(text)
+        for count in stride(from: fragment.count, through: 1, by: -1)
+            where (count == fragment.count || count > 1) && written.starts(with: fragment.suffix(count)) {
+            var seen = 0, index = text.startIndex
+            while index < text.endIndex, seen < count {
+                guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+                seen += 1
+            }
+            // Never inside a word: "that" before "that's", "user" before "user-facing".
+            if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
+            let rest = text[index...].drop { $0.isWhitespace }
+            return rest.isEmpty ? nil : String(rest)
+        }
+        return nil
+    }
+
+    /// The text after the field's last sentence end, line break, colon or
+    /// semicolon. A mark counts only before a space or the end, and a period
+    /// after a title ("Dr. Patel") doesn't, so "1.2", "3:30" and "Fly.io" stay whole.
+    private static func lastFragment(of field: String) -> String {
+        var index = field.endIndex
+        while index > field.startIndex {
+            let mark = field.index(before: index)
+            defer { index = mark }
+            let c = field[mark]
+            if c.isNewline { return String(field[index...]) }
+            guard ".!?…:;".contains(c), index == field.endIndex || field[index].isWhitespace else { continue }
+            if c == ".", let title = field[..<mark].split(separator: " ").last,
+               titles.contains(title.lowercased()) { continue }
+            return String(field[index...])
+        }
+        return field
+    }
+
+    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
+
+    private static let fillers: Set<String> = ["um", "uh", "uhm", "erm", "so", "okay", "ok"]
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript's first word is that number

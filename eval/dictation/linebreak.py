@@ -29,10 +29,9 @@ import concurrent.futures
 import json
 import statistics
 import subprocess
-import time
 from pathlib import Path
 
-from writer import call
+from writer import written
 
 HERE = Path(__file__).parent
 
@@ -71,16 +70,7 @@ def run(case: dict, round_: int, args) -> dict:
     request = {"app": case["app"], "window": case["window"], "page": case.get("page"),
                "before": case["before"], "after": case["after"], "transcript": case["transcript"],
                "screenText": ["\n".join(filter(None, [case["window"], case["before"], case["after"]]))]}
-    prompt = subprocess.run([args.prompt_from or args.promptdump], input=json.dumps(request).encode(), capture_output=True,
-                            check=True).stdout.decode()
-    for attempt in range(6):
-        try:
-            _, seconds, usage = call(prompt, args.model, "none" if args.model.startswith("gpt-6") else None, "gateway")
-            break
-        except RuntimeError as error:  # the gateway's per-minute limit, after writer.call's own retries
-            if not str(error).startswith("429") or attempt == 5:
-                raise
-            time.sleep(20)
+    _, seconds, usage = written(args.promptdump, request, args.model, args.prompt_from)
     post = {"reply": usage["content"], "before": case["before"], "after": case["after"],
             "transcript": case["transcript"], "kind": case["kind"]}
     out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,

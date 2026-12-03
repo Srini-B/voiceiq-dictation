@@ -12,7 +12,7 @@ extension Notification.Name {
 @MainActor
 final class EarconPlayer {
     enum Earcon: String, CaseIterable {
-        case start, stop, lock, success, cancel, error, celebration
+        case start, stop, success, cancel, error, celebration
     }
 
     private var players: [Earcon: AVAudioPlayer] = [:]
@@ -20,7 +20,7 @@ final class EarconPlayer {
     var enabled: Bool { SettingsStore().soundsEnabled }
 
     init() {
-        // Loading 7 players blocks the caller (~120ms measured) — never on the
+        // Loading 6 players blocks the caller (~120ms measured) — never on the
         // main thread at launch, and never in front of the first key press.
         loadInBackground()
         NotificationCenter.default.addObserver(forName: .voiceIQPreviewSound, object: nil, queue: .main) { [weak self] _ in
@@ -84,19 +84,27 @@ final class EarconPlayer {
     /// Plays the start sound after `grace`, unless `retractStart` comes
     /// first. The wait runs off the main thread, which `engine.start()` can
     /// block for hundreds of ms on a Bluetooth mic right after the press.
-    func playStart(after grace: TimeInterval) {
-        guard enabled, let player = players[.start] else { return }
+    /// `onPlayed` gets the sound's length once `play()` has returned (its
+    /// first call can block 45-475 ms while the route spins up), or nil when
+    /// it did not play. False when nothing was scheduled and `onPlayed`
+    /// will not be called.
+    func playStart(after grace: TimeInterval, onPlayed: @escaping @MainActor @Sendable (TimeInterval?) -> Void) -> Bool {
+        guard enabled, let player = players[.start] else { return false }
         nonisolated(unsafe) let start = player
         let token = startGate.arm()
         DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + grace) { [startGate] in
+            var played: TimeInterval?
             // Under the gate's lock, so a cancel either comes before this and
             // stops it, or after it and sees the sound playing.
             startGate.fire(token) {
                 start.volume = Self.volume
                 start.currentTime = 0
-                start.play()
+                if start.play() { played = start.duration }
             }
+            let length = played
+            Task { @MainActor in onPlayed(length) }
         }
+        return true
     }
 
     /// Drops a start sound still waiting out its grace, and fades one that
