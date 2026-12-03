@@ -325,7 +325,7 @@ final class DictationCoordinatorTests: XCTestCase {
             transcription: FakeTranscription(),
             insertion: FakeInserter(),
             now: { Date() },
-            secureInputActive: { false }
+            passwordFieldFocused: { false }
         )
         c.handle(.begin)
         await pump()
