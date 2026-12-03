@@ -22,25 +22,60 @@ final class DictationCoordinatorTests: XCTestCase {
         var onWriteFailure: (@Sendable () -> Void)?
         var onEngineDied: (@Sendable (String) -> Void)?
         var onSamples: (@Sendable ([Int16]) -> Void)?
-        var startError: Error?
-        /// How long start() blocks, as voice processing does (about 1 s).
-        var startDuration: TimeInterval = 0
-        var result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
-        private(set) var started = false
-        private(set) var stopCount = 0
-        private(set) var stoppedWhileStarting = false
+        /// Guards the state below: start runs off the main actor.
+        private let lock = NSLock()
+        private var _startError: Error?
+        private var _startDuration: TimeInterval = 0
+        private var _started = false
+        private var _stopCount = 0
+        private var _stoppedWhileStarting = false
         private var inStart = false
+        nonisolated(unsafe) private static var _inStartCount = 0
+        nonisolated(unsafe) private static var _overlappingStarts = false
+        var result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
+
+        private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+        var startError: Error? {
+            get { locked { _startError } }
+            set { locked { _startError = newValue } }
+        }
+        /// How long start() blocks, as voice processing does (about 1 s).
+        var startDuration: TimeInterval {
+            get { locked { _startDuration } }
+            set { locked { _startDuration = newValue } }
+        }
+        var started: Bool { locked { _started } }
+        var stopCount: Int { locked { _stopCount } }
+        var stoppedWhileStarting: Bool { locked { _stoppedWhileStarting } }
+        /// Two captures were starting at once, across every FakeCapture.
+        static var overlappingStarts: Bool {
+            get { startsLock.lock(); defer { startsLock.unlock() }; return _overlappingStarts }
+            set { startsLock.lock(); _overlappingStarts = newValue; startsLock.unlock() }
+        }
+        private static let startsLock = NSLock()
 
         func start(writingTo url: URL) throws {
-            inStart = true
-            defer { inStart = false }
-            if startDuration > 0 { Thread.sleep(forTimeInterval: startDuration) }
-            if let startError { throw startError }
-            started = true
+            let (duration, error) = locked { () -> (TimeInterval, Error?) in
+                inStart = true
+                return (_startDuration, _startError)
+            }
+            Self.startsLock.lock()
+            Self._inStartCount += 1
+            if Self._inStartCount > 1 { Self._overlappingStarts = true }
+            Self.startsLock.unlock()
+            defer {
+                Self.startsLock.lock(); Self._inStartCount -= 1; Self.startsLock.unlock()
+                locked { inStart = false }
+            }
+            if duration > 0 { Thread.sleep(forTimeInterval: duration) }
+            if let error { throw error }
+            locked { _started = true }
         }
         func stop() async -> AudioCaptureResult {
-            if inStart { stoppedWhileStarting = true }
-            stopCount += 1
+            locked {
+                if inStart { _stoppedWhileStarting = true }
+                _stopCount += 1
+            }
             return result
         }
     }
@@ -194,8 +229,8 @@ final class DictationCoordinatorTests: XCTestCase {
     /// A slow mic start (Voice isolation) leaves the main actor free, and a
     /// cancel during it stops the engine only once the start has returned.
     func testCancelDuringASlowStartWaitsForIt() async {
-        capture.startDuration = 0.3
         let c = makeCoordinator()
+        capture.startDuration = 0.3
         c.handle(.begin)
         await pump()
         XCTAssertEqual(c.state, .warming, "the main actor runs while the mic starts")
@@ -206,6 +241,73 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertFalse(capture.stoppedWhileStarting)
         XCTAssertNotEqual(c.state, .recording(locked: false), "a cancelled session never starts recording")
+    }
+
+    /// Polls the main actor until `condition` holds or about 2 s pass.
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    /// A quick tap during a slow start is a blip, not "no audio": the time
+    /// the stop spends waiting for the start does not count as holding.
+    func testQuickTapDuringASlowStartIsSilentNotAnError() async {
+        let c = makeCoordinator()
+        capture.startDuration = 0.3
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await pump()
+        fakeNow = fakeNow.addingTimeInterval(0.4)
+        c.handle(.finalize)
+        // The fake clock stands still, so let it move as a real one would
+        // while the stop waits for the start.
+        fakeNow = fakeNow.addingTimeInterval(1.0)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(c.state, .done(.silent))
+        XCTAssertFalse(capture.stoppedWhileStarting)
+    }
+
+    /// A start that fails while a stop waits for it reports the start's
+    /// failure, as a start that failed on its own does.
+    func testStopDuringAStartThatFailsReportsTheFailure() async {
+        let c = makeCoordinator()
+        capture.startDuration = 0.2
+        capture.startError = AudioCaptureEngine.CaptureError.noInputDevice
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await pump()
+        c.handle(.finalize)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(c.state, .failed(.noMicrophone))
+    }
+
+    /// Cancel during a slow start, then press again at once: the second
+    /// start waits until the first capture has started and stopped.
+    func testBeginAfterCancelDuringAStartDoesNotOverlapStarts() async {
+        FakeCapture.overlappingStarts = false
+        var made: [FakeCapture] = []
+        let c = DictationCoordinator(
+            audioFactory: {
+                let next = FakeCapture()
+                next.startDuration = 0.2
+                made.append(next)
+                return next
+            },
+            transcription: FakeTranscription(),
+            insertion: FakeInserter(),
+            now: { Date() },
+            secureInputActive: { false }
+        )
+        c.handle(.begin)
+        await pump()
+        c.handle(.cancel)
+        c.handle(.begin)
+        await waitUntil { c.state == .recording(locked: false) }
+        XCTAssertEqual(c.state, .recording(locked: false))
+        XCTAssertEqual(made.count, 2)
+        XCTAssertEqual(made.first?.stopCount, 1)
+        XCTAssertFalse(FakeCapture.overlappingStarts, "two mic starts ran at once")
     }
 
     func testHappyPathInserts() async {

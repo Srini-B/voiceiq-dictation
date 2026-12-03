@@ -283,7 +283,7 @@ struct PillView: View {
     private var accessibilityDescription: String {
         switch model.state {
         case .hidden, .idleDot: return "VoiceiQ — ready"
-        case .listening(true): return "Listening — hands-free locked"
+        case .listening(true): return model.micReady ? "Listening — hands-free locked" : "Starting the microphone — hands-free locked"
         case .listening(false): return model.micReady ? "Listening" : "Starting the microphone"
         case .processing: return "Processing"
         case .success(let words): return "Inserted\(words.map { " \($0) words" } ?? "")"
