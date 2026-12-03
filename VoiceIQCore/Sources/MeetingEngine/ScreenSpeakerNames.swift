@@ -189,14 +189,16 @@ public enum ScreenSpeakerNames {
         // names marked while only it talked, not with every name on screen:
         // a gallery shows everyone all the time. The marks follow the voice
         // with almost no delay, so they take no `lag`. The owner's own name,
-        // UI words and cut tags are no one's mark.
+        // UI words and partial names are no one's mark, nor is a name the
+        // samples never kept: a tag cut short ("May" of "Maya Patel") is
+        // dropped from the names above (Codex on #239).
         let marked = samples.filter { $0.speaking != nil }
         let marks = marked.count >= minimumMarked && marked.contains { $0.speaking?.isEmpty == false }
         let evidence = marks ? marked : samples
         let lag = marks ? 0 : Self.lag
         let evidenceNames = { (sample: ScreenNameSample) -> [String] in
             guard marks, let speaking = sample.speaking else { return sample.names }
-            return speaking.filter { !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
+            return speaking.filter { total[$0] != nil && !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
         }
         var shown: [String: Int] = [:]
         for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }

@@ -259,6 +259,16 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         // Fewer than ten marked samples are no evidence on their own.
         let few = samples.filter { $0.speaking == nil || $0.time < 4 }
         XCTAssertNil(ScreenSpeakerNames.match(samples: few, transcript: call)?.speakers["s2"])
+        // Maya's tile tag cut to "May" is no one's name, marked or not.
+        let cut = samples.map { sample in
+            var out = sample
+            out.single = ["May"]
+            out.speaking = sample.speaking.map { $0.map { $0 == "Maya Patel" ? "May" : $0 } }
+            return out
+        }
+        let cutNames = ScreenSpeakerNames.match(samples: cut, transcript: call)
+        XCTAssertNil(cutNames?.speakers["s1"])
+        XCTAssertEqual(cutNames?.speakers["s2"]?.name, "Daniel Okafor")
     }
 
     /// A Meet-like page: a grid of two tiles, each a name and an equalizer,
