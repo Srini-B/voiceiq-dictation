@@ -1105,6 +1105,29 @@
    ]
   },
   {
+   "id": "C16",
+   "set": "continuation",
+   "app": "TextEdit",
+   "window": "Untitled",
+   "screen": [
+    "Untitled",
+    "From: Maya Chen",
+    "Subject: Team dinner Friday",
+    "Hi, can you join the team dinner on Friday at 7? Let me know."
+   ],
+   "before": "From: Maya Chen\nSubject: Team dinner Friday\n\nHi, can you join the team dinner on Friday at 7? Let me know.\n\n",
+   "transcript": "Reply to this email saying yes.",
+   "must": [
+    "reply to this email",
+    "yes"
+   ],
+   "must_not": [
+    "Maya",
+    "dinner"
+   ],
+   "max_dropped": 1
+  },
+  {
    "id": "D1",
    "set": "dictionary",
    "app": "Slack",

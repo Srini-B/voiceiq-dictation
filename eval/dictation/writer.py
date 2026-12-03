@@ -62,7 +62,8 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
     """The writer's answer for an eval request, as the app gets it: when the
     first answer lets the field's text change what was said
     (ValidationGate.writesAgainWithoutField), the app asks once more without
-    the field and keeps that answer unless it does the same. Seconds and cost
+    the field and keeps that answer unless it does the same; when it does,
+    the transcript goes in tidied ("as_heard" in usage). Seconds and cost
     cover both calls. Waits out the gateway's per-minute limit."""
     def dump(spec: dict) -> str:
         return subprocess.run([promptdump], input=json.dumps(spec).encode(), capture_output=True, check=True).stdout.decode()
@@ -90,6 +91,10 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
         cost = usage["writer_usd"] + usage2["writer_usd"]
         if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
             text, usage = text2, usage2
+        else:
+            # Neither answer can go in: the app inserts the transcript tidied.
+            text = dump({"tidy": request.get("transcript", "")})
+            usage = dict(usage, content=json.dumps({"text": text}), as_heard=True)
         usage = dict(usage, writer_usd=cost, asked_again=True)
     return text, seconds, usage
 

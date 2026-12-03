@@ -16,6 +16,8 @@ import VoiceIQBridge
 // "field", the field's text afterwards.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
+// With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
+// when no writer answer can go in (Tidy, the default style, without the Dictionary).
 
 struct Spec: Decodable {
     var vocabulary: [String]?
@@ -33,6 +35,7 @@ struct Spec: Decodable {
     var reply: String?
     var kind: String?
     var again: String?
+    var tidy: String?
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
@@ -55,6 +58,11 @@ if let again = spec.again {
     let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
                                                        transcript: spec.transcript ?? "")
     print(retry ? "1" : "0", terminator: "")
+    exit(0)
+}
+if let tidy = spec.tidy {
+    let style = TidyStyle.sentences
+    print(Tidy.styled(Tidy.spoken(tidy, style: style, language: "en"), style: style, language: "en"), terminator: "")
     exit(0)
 }
 if let reply = spec.reply {

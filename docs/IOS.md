@@ -962,7 +962,10 @@ VoiceiQ adds no row.
   (`0016-voiceiq-delete-slide-keeps-retype.patch`). A swipe loop extends its
   start point's stay only when the loop ends back on that point, and a
   zero-time step no longer counts as a pace for hold detection
-  (`0017-voiceiq-loop-times.patch`).
+  (`0017-voiceiq-loop-times.patch`). A thumb roll over two adjacent keys
+  that the decoder reads as no word types the key it went down on, as a roll
+  read as a rare word does, instead of nothing
+  (`0018-voiceiq-micro-roll-without-readings.patch`).
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch
   to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A

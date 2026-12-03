@@ -147,18 +147,22 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
             // The field's text changed what was said: ask once more without it,
-            // and keep that answer only when it doesn't do the same.
+            // and keep that answer only when it doesn't do the same. When it
+            // does, or fails, neither answer is what was said, so the
+            // transcript goes in tidied.
             // The answer without the field keeps the first answer's line start:
             // only the field-aware prompt could judge it.
-            if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before, transcript: raw),
-               let again = try? await client.write(prompt: dictationPrompt(context: context, transcript: raw, field: false),
-                                                   model: model, deadline: 8) {
-                let text = ValidationGate.stripArtifacts(again.text)
-                if !text.isEmpty, !ValidationGate.writesAgainWithoutField(text, before: before, transcript: raw) {
-                    Log.transcription.info("writer: written again without the field")
-                    written = again.text
-                    if again.start != .sameLine { start = again.start }
+            if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before, transcript: raw) {
+                let again = try? await client.write(prompt: dictationPrompt(context: context, transcript: raw, field: false),
+                                                    model: model, deadline: 8)
+                try Task.checkCancellation()
+                guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw) else {
+                    Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
+                    return try tidied(notice: Self.changedNotice)
                 }
+                Log.transcription.info("writer: written again without the field")
+                written = again.text
+                if again.start != .sameLine { start = again.start }
             }
             try Task.checkCancellation()
             let unechoed = ValidationGate.droppingEcho(ValidationGate.stripArtifacts(written), before: before, transcript: raw,
@@ -186,6 +190,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             return try tidied(notice: Self.notice(for: error))
         }
     }
+
+    /// The pill's note when the writer changed what was said, with and without the field.
+    static let changedNotice = "Inserted as heard: the writer changed what you said"
 
     /// The pill's note for a dictation that went in without the writing rules.
     static func notice(for error: Error) -> String {

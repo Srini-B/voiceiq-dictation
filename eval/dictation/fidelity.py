@@ -137,7 +137,7 @@ def run(case: dict, round_: int, req: dict, args) -> dict:
                                     check=True).stdout.decode())
     return {"id": case["id"], "set": case["set"], "round": round_, "inserted": out["inserted"],
             "field": out["field"], "misses": misses(case, out["inserted"], out["field"]), "seconds": round(seconds, 3), "usd": usage["writer_usd"],
-            "asked_again": usage.get("asked_again", False),
+            "asked_again": usage.get("asked_again", False), "as_heard": usage.get("as_heard", False),
             "prompt_chars": len(subprocess.run([args.promptdump], input=json.dumps(req).encode(), capture_output=True,
                                                check=True).stdout)}
 
