@@ -125,7 +125,7 @@ public final class DictationCoordinator: ObservableObject {
             }
             if oldValue != nil, let collector = screenContextCollector {
                 screenContextCollector = nil
-                _ = collector.stop()
+                collector.cancel()
             }
             // A stream nothing used closes now: it bills while open.
             live?.cancel()
@@ -300,13 +300,12 @@ public final class DictationCoordinator: ObservableObject {
             meta.targetAppBundleID = context.targetAppBundleID
             meta.targetAppName = context.targetAppName
             meta.write(to: folder)
+            let collector = SettingsStore().screenContextEnabled
+                ? ScreenContextCollector(vocabulary: DictionaryStore().vocabulary()) : nil
+            context.screen = collector?.capture
             session = Session(id: id, folder: folder, startedAt: startedAt, context: context, meta: meta)
-
-            if SettingsStore().screenContextEnabled {
-                let collector = ScreenContextCollector(vocabulary: DictionaryStore().vocabulary())
-                screenContextCollector = collector
-                collector.start()
-            }
+            screenContextCollector = collector
+            collector?.start()
 
             noiseFloor = NoiseFloorEstimator()
 
@@ -493,7 +492,8 @@ public final class DictationCoordinator: ObservableObject {
         guard apply(.finalize) else { return }
         finalizeRequestedAt = Date()
         session?.context.recordingEndedAt = finalizeRequestedAt
-        finishScreenContext()
+        screenContextCollector?.stop()
+        screenContextCollector = nil
         // Recording ends at key-up: no listening past it, even mid-word. stop()
         // only collects the buffer the HAL already holds (audio from before
         // key-up, at most one I/O buffer away) and tears the graph down, off the
@@ -924,7 +924,8 @@ public final class DictationCoordinator: ObservableObject {
             coachingHint = hint
             return
         }
-        finishScreenContext()
+        screenContextCollector?.cancel()
+        screenContextCollector = nil
         if let local = localTranscriber {
             let scope = session.map { UsageScope(activity: .dictation, sessionID: $0.id.uuidString) }
             localTranscriber = nil
@@ -995,15 +996,6 @@ public final class DictationCoordinator: ObservableObject {
             onSessionDiscard?(target.id)
         }
         if isCurrent { session = nil }
-    }
-
-    private func finishScreenContext() {
-        guard let collector = screenContextCollector else { return }
-        screenContextCollector = nil
-        let texts = collector.stop()
-        guard var session else { return }
-        session.context.screenText = texts
-        self.session = session
     }
 
     /// Removes the session folder and asks the app to drop its History row.
