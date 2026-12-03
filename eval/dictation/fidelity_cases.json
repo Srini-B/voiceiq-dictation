@@ -1618,7 +1618,14 @@
    "window": "Tests",
    "transcript": "All right. Let's start with the API tests and then run the linter.",
    "must": [
-    "All right"
+    [
+     "All right",
+     "Alright"
+    ]
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
    ]
   },
   {
@@ -1629,6 +1636,10 @@
    "transcript": "Set the screen brightness to auto. It adjusts itself at night.",
    "must": [
     "auto"
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
    ]
   },
   {
@@ -1642,6 +1653,10 @@
      "All right",
      "Alright"
     ]
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
    ]
   },
   {
@@ -1652,6 +1667,10 @@
    "transcript": "We should learn R. It's great for statistics.",
    "must": [
     "learn R"
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
    ]
   }
  ],

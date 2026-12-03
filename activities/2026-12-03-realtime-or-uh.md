@@ -51,6 +51,8 @@ Second audio run, `max_accuracy` alone against `max_accuracy` + `min_turn_silenc
 
 The end-to-end p90 above 3 s in this run is the writer gateway's time that evening, the same in both arms; the speech side adds 0.3 s.
 
+Languages other than English take the same settings. With Detect (`--language none`) on six multilingual cases (Hindi, Hinglish, Tamil, Spanish, French, German), the transcripts and tails match the no-mode run: same text for Hindi, Hinglish, Spanish, French and German, STT tail 0.22–0.40 s against 0.00–0.29 s. Tamil comes out as Korean script with and without the change, a known STT-3.7 Realtime limit with Detect.
+
 ## Tried and dropped
 
-A writer rule that turns a lone "Auto", "All right", "Alright" or "R" between two options or questions into "or". It fixed the synthetic cases (16 of 16) but hurt others: as a long rule with examples, heldout fell to 82.7–83.3 (the writer carried out "Number five should say …" and "Change the twelfth to the fourteenth") and linebreak to 98.1; as one sentence, keep fell to 87.7, heldout to 84.8, and a control flipped ("Is the deck ready? All right, it looks good" became "or") in 6 of 6. The remaining two fragments need a recognizer-side fix.
+A writer rule that turns a lone "Auto", "All right", "Alright" or "R" between two options or questions into "or". It fixed the synthetic cases (16 of 16) but hurt others: as a long rule with examples, heldout fell to 82.7–83.3 (the writer carried out "Number five should say …" and "Change the twelfth to the fourteenth") and linebreak to 98.1; as one sentence, keep fell to 87.7, heldout to 84.8, and a control flipped ("Is the deck ready? All right, it looks good" became "or") in 6 of 6. The remaining fragment needs a recognizer-side fix.

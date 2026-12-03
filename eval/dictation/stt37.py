@@ -40,7 +40,7 @@ def pcm(case_id: str) -> bytes:
 
 async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str, min_turn_silence: int | None = None) -> dict:
     params = {"sample_rate": 16000, "speech_model": MODEL}
-    if min_turn_silence:
+    if min_turn_silence and min_turn_silence > 0:
         params["min_turn_silence"] = min_turn_silence
     if mode != "none":
         params["mode"] = mode
@@ -105,7 +105,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("label")
     ap.add_argument("--language", default="en", help="'none' for no steering (native code-switching)")
-    ap.add_argument("--mode", default="max_accuracy", help="'none' sends no mode (the server's preset), as builds before 2026-12-03 did")
+    ap.add_argument("--mode", default="max_accuracy", help="'none' sends no mode (the server's preset); with --min-turn-silence 0, as builds before 2026-12-03 streamed")
     ap.add_argument("--min-turn-silence", type=int, default=1000, help="ms of silence before a confident end of turn, as the app sends; 0 sends none (server default 400)")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--only", nargs="*")
@@ -134,7 +134,7 @@ async def main() -> None:
             result = await transcribe(case["id"], keyterms, language, args.mode, args.min_turn_silence)
             print(f"{case['id']:<18} tail={result['tail']}s  {result['transcript'][:90]}", flush=True)
             done[case["id"]] = result
-            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "keyterms": args.keyterms,
+            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "min_turn_silence": args.min_turn_silence, "keyterms": args.keyterms,
                                        "results": list(done.values())}, indent=1, ensure_ascii=False))
 
     await asyncio.gather(*(one(c) for c in cases if c["id"] not in done))
