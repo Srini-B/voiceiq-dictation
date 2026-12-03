@@ -81,7 +81,17 @@ struct SpokenWords {
         heardAsName = asName
         let letters = heard.map { Self.words(in: String($0)).joined() }
         heardLetters = letters
-        heardStarts = Set(letters.indices.map { String(letters[$0...].joined().prefix(2)) })
+        // The first two letters from each word on, reading into the next
+        // words only as far as two letters need: joining every suffix made
+        // this quadratic in the transcript's length.
+        heardStarts = Set(letters.indices.map { start in
+            var first = ""
+            for word in letters[start...] {
+                first += word.prefix(2 - first.count)
+                if first.count == 2 { break }
+            }
+            return first
+        })
         let lowered = heard.map { $0.lowercased() }
         spokenRuns = Set(lowered.indices.flatMap { start in
             (start..<min(lowered.count, start + 8)).map { lowered[start...$0].joined(separator: " ") }

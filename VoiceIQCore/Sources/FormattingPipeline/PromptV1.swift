@@ -178,6 +178,8 @@ public enum PromptV1 {
     /// pairing by the screen text limit. Pairing every line of four long
     /// windows took 100 to 150 ms more than the names block alone (2026-12-03).
     static func screenContext(_ captures: [String], spoken: String = "") -> String? {
+        // Nothing read (screen context off, or no window yet): no transcript to index.
+        guard !captures.isEmpty else { return nil }
         var words = SpokenWords(spoken)
         let names = screenNames(captures, words: &words, hidingNothing: [])
         if captures.count > 1 {
