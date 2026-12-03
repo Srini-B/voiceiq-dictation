@@ -21,6 +21,15 @@ cp $REPO/eval/live-call/meetmock/serve.py site/
 
 ## Run
 
+0. Run only the installed signed VoiceiQ in test mode, never the owner's
+   normal setup: a meeting recorded otherwise lands in the real data folder
+   and syncs to iCloud. Follow AGENTS.md and docs/DEBUG_LOG.md (Test mode):
+   on a shared Mac hold the app lock for the whole run; quit VoiceiQ and
+   save its settings (`defaults export io.blue.voiceiq <file>`); turn off
+   Markdown export (`defaults delete io.blue.voiceiq meetingMarkdownFolder`);
+   set `DebugDisableCloudSync` and `DebugDataFolder`; and launch it, then
+   check its menu shows "Sync off (test)" and "Data in <path> (test)" before
+   recording. Restore the settings afterwards as that section says.
 1. `python3 site/serve.py 8443` (HTTPS with a self-signed certificate).
 2. Open a throwaway Chrome. `--no-first-run` skips the Welcome and sign-in
    pages a fresh profile shows first (on 2026-12-03 they took 3 minutes):
