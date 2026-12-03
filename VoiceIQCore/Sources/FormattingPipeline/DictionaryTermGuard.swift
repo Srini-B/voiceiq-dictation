@@ -19,7 +19,9 @@ public enum DictionaryTermGuard {
     public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
         let heard = tokens(transcript)
         var output = text
-        for term in terms {
+        // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
+        // letters don't show, and its symbols sit outside the words this compares: left alone.
+        for term in terms where term.first.map(isWordCharacter) == true && term.last.map(isWordCharacter) == true {
             let termWords = tokens(term).map(\.key)
             guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
             // Each pass reverts one occurrence; the reverted text no longer holds it there.
@@ -63,6 +65,8 @@ public enum DictionaryTermGuard {
         let ca = SoundAlikeSpelling.SoundKey(heard).consonants, cb = SoundAlikeSpelling.SoundKey(term).consonants
         return !ca.isEmpty && ca == cb
     }
+
+    private static func isWordCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber }
 
     private struct Token {
         let key: String

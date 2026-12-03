@@ -38,5 +38,12 @@ final class DictionaryTermGuardTests: XCTestCase {
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: terms), answer, raw)
         }
+        // A term with symbols is spoken as words its letters don't show: left alone.
+        for (answer, raw) in [
+            ("Write this in C++ please.", "Write this in see plus plus please."),
+            ("Port it to C# first.", "Port it to see sharp first."),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["C++", "C#"]), answer, raw)
+        }
     }
 }
