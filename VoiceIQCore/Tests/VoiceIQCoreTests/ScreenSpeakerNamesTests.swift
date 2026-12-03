@@ -251,6 +251,15 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                     TranscriptSegment(speaker: "you", text: "Rahul, and the numbers?", chunkIndex: 0, start: 4, end: 6),
                     TranscriptSegment(speaker: "s2", text: "They are up eight percent.", chunkIndex: 0, start: 6, end: 8)]
         XCTAssertNil(ScreenSpeakerNames.byAddress(pair, transcript: both, invited: ["Sara Lindqvist", "Rahul Mehta"])?.speakers["s2"])
+        // A voice the window already named answering "Rahul," makes him nobody's (CodeRabbit on #255).
+        let grace = ScreenNames(seen: ["Rahul Mehta", "Grace O'Neill"], speakers: ["s1": .init(name: "Grace O'Neill", seen: 9, of: 10)])
+        let graceFirst = [TranscriptSegment(speaker: "you", text: "Rahul, status?", chunkIndex: 0, start: 0, end: 2),
+                          TranscriptSegment(speaker: "s1", text: "All green on my side.", chunkIndex: 0, start: 2, end: 4),
+                          TranscriptSegment(speaker: "you", text: "Rahul, and the numbers?", chunkIndex: 0, start: 4, end: 6),
+                          TranscriptSegment(speaker: "s2", text: "They are up eight percent.", chunkIndex: 0, start: 6, end: 8)]
+        let byGrace = ScreenSpeakerNames.byAddress(grace, transcript: graceFirst, invited: ["Rahul Mehta", "Grace O'Neill"])
+        XCTAssertNil(byGrace?.speakers["s2"])
+        XCTAssertEqual(byGrace?.speakers["s1"]?.name, "Grace O'Neill")
         // Someone cutting in after an address to a person already named keeps their own name.
         let named = ScreenNames(seen: ["Sara Lindqvist", "Rahul Mehta"], speakers: ["s2": .init(name: "Sara Lindqvist", seen: 9, of: 10)])
         let cutIn = [TranscriptSegment(speaker: "you", text: "Rahul, how did the review go?", chunkIndex: 0, start: 0, end: 2),
