@@ -26,6 +26,16 @@ public enum DictionaryTermGuard {
             && !term.contains(where: \.isNumber) {
             let termWords = tokens(term).map(\.key)
             guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
+            // Whether the heard words from index i through j sound like the term, worked out once:
+            // a dictation that repeats the term's neighbours weighs the same stretches again.
+            var heardSounds: [Int: Bool] = [:]
+            func sounds(_ i: Int, _ j: Int) -> Bool {
+                let key = i * heard.count + j
+                if let known = heardSounds[key] { return known }
+                let result = soundsLike(heard[i...j].map(\.key), term)
+                heardSounds[key] = result
+                return result
+            }
             // Each pass reverts one occurrence; the reverted text no longer holds it there.
             var searchedFrom = 0
             while true {
@@ -39,16 +49,14 @@ public enum DictionaryTermGuard {
                 // (the place is ambiguous).
                 let before = at > 0 ? written[at - 1].key : nil, after = end < written.count ? written[end].key : nil
                 let places = heardSpans(before: before, after: after, in: heard)
-                let runs = places.map { $0.filter { $0.count <= maxHeardWords } }.filter { !$0.isEmpty }
-                // A place with no run short enough to be the term's alone still keeps it when it holds
-                // words that sound like it ("uh you know voice IQ"), so another place doesn't look like
-                // the only one. A place with a short run is weighed on its short runs only.
-                let weighed = places.map { place in place.contains { $0.count <= maxHeardWords } ? place.filter { $0.count <= maxHeardWords } : place }
-                let shortest = runs.compactMap(\.first)
+                // A place with no run short enough to be the term's alone (only its longest run is
+                // kept) still keeps the term when it holds words that sound like it ("uh you know voice
+                // IQ"), so another place doesn't look like the only one; it has no shortest run.
+                let shortest = places.filter(\.short).compactMap(\.runs.first)
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
-                      !weighed.joined().contains(where: { run in
+                      !places.flatMap(\.runs).contains(where: { run in
                           run.indices.contains { i in
-                              (i..<min(run.endIndex, i + maxHeardWords)).contains { j in soundsLike(run[i...j].map(\.key), term) }
+                              (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
                           }
                       }) else {
                     searchedFrom = end
@@ -145,19 +153,28 @@ public enum DictionaryTermGuard {
         return out
     }
 
-    /// The runs of the transcript's words that could stand where the answer has a term, grouped
-    /// by where they start (each place `before` is heard), shortest first: one or more words up
-    /// to an `after` (the transcript's start and end stand in for a missing neighbour).
-    private static func heardSpans(before: String?, after: String?, in heard: [Token]) -> [[ArraySlice<Token>]] {
+    /// The runs of the transcript's words that could stand where the answer has a term, one entry
+    /// per place they start (each place `before` is heard): its runs of one to `maxHeardWords`
+    /// words up to an `after`, shortest first (`short`), or, when it has none, only its longest run
+    /// (the transcript's start and end stand in for a missing neighbour).
+    private static func heardSpans(before: String?, after: String?,
+                                   in heard: [Token]) -> [(runs: [ArraySlice<Token>], short: Bool)] {
         let keys = heard.map(\.key)
         let starts = before.map { b in keys.indices.filter { keys[$0] == b }.map { $0 + 1 } } ?? [0]
-        return starts.map { from in
+        return starts.compactMap { from in
             let ends = after.map { a in keys.indices.filter { $0 > from && keys[$0] == a } } ?? [keys.count]
-            return ends.filter { $0 - from >= 1 }.compactMap { to in
+            var short: [ArraySlice<Token>] = []
+            for to in ends {
                 let run = withoutCommands(heard[from..<to])
-                return run.isEmpty ? nil : run
+                if !run.isEmpty, run.count <= maxHeardWords { short.append(run) }
+                // Commands trimmed from its ends can't bring a longer run under the cap.
+                if to - from > maxHeardWords + 8 { break }
             }
-        }.filter { !$0.isEmpty }
+            if !short.isEmpty { return (short, true) }
+            guard let last = ends.last else { return nil }
+            let run = withoutCommands(heard[from..<last])
+            return run.isEmpty ? nil : ([run], false)
+        }
     }
 
     /// The run without the spoken punctuation and layout commands at its ends, which the writer
