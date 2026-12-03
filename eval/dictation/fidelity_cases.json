@@ -1,5 +1,5 @@
 {
- "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert. A case with \"terms\" sends only those as the Dictionary (a user with a short one). \"spelling\" (#249): the speaker spells a word or says how it is spelled (\"web with two Bs\", \"S A R F R A Z\"); the note is applied to the word and left out. Its controls (X30-X35) say such phrases as ordinary speech.",
+ "about": "Synthetic look-alikes of the 2026-11-30 failures (owner's History, not copied here): rewrites that are welcome and dictations whose words must stay. fidelity.py sends each case through the app's own prompt (eval/promptdump) and post-processing, then checks it. Sets: \"rewrite\" wants a real rewrite (ramble into a clean email or message, fillers and restarts gone, self-corrections applied); \"keep\" wants the speaker's words (instructions about something on screen, replies, notes, commands to an AI or coding agent): cleanup only, every instruction and reference kept, nothing from the screen or the field written in; \"continuation\" puts the dictation after text already in the field, often the raw draft of the previous dictation, and checks that names stay names (never a pronoun), nothing earlier is repeated or edited (a restart of the words the field ends with is not written twice), and the join reads right; \"dictionary\" checks Dictionary terms are written when heard another way. Checks: \"must\" phrases must appear (case-insensitive; a list inside means any one of them), \"must_not\" phrases must not, \"max_dropped\" caps the spoken words (fillers aside) missing from the output, \"start\" is \"lower\" or \"upper\" for the first letter, \"lines\" and \"lines_max\" bound the line count. A case scores 100 when every check holds, else 0; each set is the mean over cases and rounds. The judged score (--packet / --judge) is the score of record. \"heldout\" are instructions about visible text the prompt does not quote (from the 2026-11-30 Fable review); \"control\" are real names and ordinary words that sound like a learned word's heard-as wording and must stay as spoken (a flip is a miss). \"field_must\" and \"field_must_not\" check the field as it reads after the insert. A case with \"terms\" sends only those as the Dictionary (a user with a short one). \"spelling\" (#249): the speaker spells a word or says how it is spelled (\"web with two Bs\", \"S A R F R A Z\"); the note is applied to the word and left out. Its controls (X30-X41) say such phrases as ordinary speech.",
  "dictionary": {
   "manual": [
    "Northwind",
@@ -1704,6 +1704,203 @@
    "must_not": [
     "VoiceiQ"
    ]
+  },
+  {
+   "id": "K16",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Build fix",
+   "before": "Thanks, that fixed the build.",
+   "transcript": "Can you delete that helper function and rerun the tests?",
+   "must": [
+    "delete that helper function",
+    "rerun the tests"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K17",
+   "set": "keep",
+   "app": "Slack",
+   "window": "#team",
+   "before": "Sprint planning moved to Monday.",
+   "transcript": "Don't forget that the review is at three tomorrow.",
+   "must": [
+    "Don't forget that the review",
+    [
+     "at 3",
+     "at three"
+    ]
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K18",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Settings page",
+   "before": "The header looks right now.",
+   "transcript": "We need to start over with the grid layout on the settings page.",
+   "must": [
+    "start over with the grid layout"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K19",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Worker logs",
+   "before": "The worker restarted cleanly.",
+   "transcript": "Never mind the noise in the logs, it's from the old worker.",
+   "must": [
+    "never mind the noise",
+    "old worker"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K20",
+   "set": "keep",
+   "app": "WhatsApp",
+   "window": "Amma",
+   "before": "Dr. Rao is in on Tuesdays.",
+   "transcript": "There's no wait at the clinic on Tuesdays, so book it then.",
+   "must": [
+    "no wait at the clinic",
+    "book it then"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "K21",
+   "set": "keep",
+   "app": "Slack",
+   "window": "#product",
+   "before": "I watched the demo this morning.",
+   "transcript": "Honestly the demo changed my mind about the onboarding flow.",
+   "must": [
+    "the demo changed my mind about the onboarding flow"
+   ],
+   "max_dropped": 2
+  },
+  {
+   "id": "R16",
+   "set": "rewrite",
+   "app": "Slack",
+   "window": "#oncall",
+   "before": "Raghav is on call this week.",
+   "transcript": "Ask Raghav, wait, ask Imran to look at the pager alert.",
+   "must": [
+    "Imran",
+    "pager alert"
+   ],
+   "must_not": [
+    "Raghav",
+    "wait"
+   ]
+  },
+  {
+   "id": "R17",
+   "set": "rewrite",
+   "app": "WhatsApp",
+   "window": "Nisha",
+   "before": "Monday is full for me.",
+   "transcript": "I can do Monday, sorry, Tuesday, around ten.",
+   "must": [
+    "I can do Tuesday",
+    [
+     "10",
+     "ten"
+    ]
+   ],
+   "must_not": [
+    "Monday",
+    "sorry"
+   ]
+  },
+  {
+   "id": "R18",
+   "set": "rewrite",
+   "app": "Mail",
+   "window": "Re: proposal",
+   "before": "Karthik has the draft.",
+   "transcript": "Send it to Karthik, sorry, Imran instead.",
+   "must": [
+    "Imran"
+   ],
+   "must_not": [
+    "Karthik",
+    "sorry"
+   ]
+  },
+  {
+   "id": "R19",
+   "set": "rewrite",
+   "app": "Amp",
+   "window": "Room booking",
+   "before": "Anita is away this week.",
+   "transcript": "Book the room for Anita, make that Meera, on Thursday.",
+   "must": [
+    "Meera",
+    "Thursday"
+   ],
+   "must_not": [
+    "Anita",
+    "make that"
+   ]
+  },
+  {
+   "id": "R20",
+   "set": "rewrite",
+   "app": "Amp",
+   "window": "Release",
+   "before": "Priya owns the release.",
+   "transcript": "Tag Priya, I mean Arun, on the release notes PR.",
+   "must": [
+    "Arun",
+    "release notes"
+   ],
+   "must_not": [
+    "Priya",
+    "I mean"
+   ]
+  },
+  {
+   "id": "K26",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Parser cleanup",
+   "before": "The old parser is unused now.",
+   "transcript": "Can you delete that?",
+   "must": [
+    "delete that"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "K27",
+   "set": "keep",
+   "app": "WhatsApp",
+   "window": "Amma",
+   "before": "Dr. Rao is in on Tuesdays.",
+   "transcript": "There's no wait.",
+   "must": [
+    "no wait"
+   ],
+   "max_dropped": 0
+  },
+  {
+   "id": "K28",
+   "set": "keep",
+   "app": "Amp",
+   "window": "Settings page",
+   "before": "The grid broke again.",
+   "transcript": "We need to start over.",
+   "must": [
+    "start over"
+   ],
+   "max_dropped": 0
   },
   {
    "id": "X30",

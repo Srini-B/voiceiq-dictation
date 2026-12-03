@@ -189,21 +189,57 @@ public enum ValidationGate {
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
-        let output = words(written)
+        let output = words(written).filter { !hesitations.contains($0) }
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
+        func count(_ phrase: [String], in list: [String]) -> Int {
+            guard phrase.count <= list.count else { return 0 }
+            return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
+        }
         var taken = Set<Int>()
-        for phrase in retractions {
+        for (phrase, cue) in corrections {
             var index = 0
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
-                // "She said no. Wait for her reply." takes nothing back.
-                guard !spoken[(at + 1)..<index].contains(where: \.startsSentence) else { continue }
-                let clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
-                let span = Array(said[clauseStart..<at].drop { fillers.contains($0) })
+                // "She said no. Wait for her reply." and "Actually, no, I
+                // haven't" are two clauses, not one cue.
+                guard !spoken[(at + 1)..<index].contains(where: \.startsClause) else { continue }
+                let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
+                let closes = index == spoken.count || spoken[index].startsClause
+                // Words follow in the same sentence: "…, sorry. I'll join" ends one.
+                let continues = index < spoken.count && !spoken[index].startsSentence
+                // The writer left the cue out, so it acted on it; a cue it kept
+                // was content (", no rush though"). One kept with the word after
+                // it is content here, whatever happened to the same word elsewhere.
+                let keptWithNext = index < spoken.count && contains(output, Array(said[at...index]))
+                let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
+                let (marks, retracts): (Bool, Bool)
+                switch cue {
+                case .firm: (marks, retracts) = (opens, opens)
+                case .alone:
+                    // "Did you check? Never mind." answers; it takes nothing back.
+                    let alone = opens && closes && (midSentence || continues)
+                    (marks, retracts) = (alone, alone)
+                case .aside:
+                    let aside = midSentence && closes && continues
+                    (marks, retracts) = (midSentence && continues && dropped, aside)
+                case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
+                }
+                guard marks || retracts else { continue }
+                var clauseEnd = at
+                var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
+                // ", actually, no, scratch that," takes back the clause before
+                // the chained cue words. Only "scratch that" and its kind reach
+                // into the sentence before ("Ask Raghav. No, scratch that, …").
+                while clauseStart > 0, clauseEnd - clauseStart == 1,
+                      cue == .firm || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
+                    clauseEnd = clauseStart
+                    clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
+                }
+                let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
-                if span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
-                taken.formUnion(clauseStart..<index)
+                if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
+                if marks { taken.formUnion(clauseStart..<index) }
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -232,35 +268,71 @@ public enum ValidationGate {
         return false
     }
 
-    private static let retractions = [["scratch", "that"], ["strike", "that"], ["on", "second", "thought"],
-                                      ["no", "wait"], ["wait", "no"], ["never", "mind"], ["start", "over"],
-                                      ["delete", "that"], ["forget", "that"], ["changed", "my", "mind"],
-                                      ["actually", "no"]]
+    /// Where a correction cue must stand to take back the clause before it.
+    /// Said as content ("delete that helper function", "there's no wait",
+    /// "we need to start over") it takes nothing back. MEASURED 2026-12-01
+    /// (Fable 5.2 review of #226): counted anywhere, such phrases asked the
+    /// writer again in 36 of 36 calls with field text, all with a right answer.
+    private enum Cue {
+        /// Opens a clause: ", scratch that," or ", scratch that only…".
+        case firm
+        /// A clause of its own: ", never mind," or ". No wait, …".
+        case alone
+        /// A clause of its own inside a sentence, with words after it
+        /// (", sorry, Tuesday"), takes back; leading into the replacement
+        /// (", sorry Tuesday") only marks the clause before as replaced. At a
+        /// sentence start or end ("Sorry, I was out.", "…, sorry.") it is content.
+        case aside
+        /// Never takes back by itself. Mid-sentence with words after it, and
+        /// left out by the writer (", make that Meera", ", no, Imran"), it
+        /// marks the clause before as replaced.
+        case lead
+    }
+
+    private static let corrections: [([String], Cue)] = [
+        (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
+        (["no", "wait"], .alone), (["wait", "no"], .alone), (["actually", "no"], .alone),
+        (["actually", "wait"], .alone), (["never", "mind"], .alone), (["start", "over"], .alone),
+        (["delete", "that"], .alone), (["forget", "that"], .alone), (["i", "changed", "my", "mind"], .alone),
+        (["changed", "my", "mind"], .alone),
+        (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
+        (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead),
+    ]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
-    /// The same words as `words`, each marked when it opens a clause (after
-    /// a comma, a sentence end or a line break), when it opens a sentence,
-    /// and when it is capitalized.
+    /// The same words as `words` without hesitations (um, uh), each marked
+    /// when it opens a clause (after a comma, spaced dash, sentence end or
+    /// line break, or after a hesitation that did), when it opens a sentence, and when it is
+    /// capitalized. A period or colon counts only before a space, a closing
+    /// quote or bracket, or the end,
+    /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
+    /// in their clause.
     private static func tokens(_ text: String) -> [Token] {
         var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
         func flush() {
-            if !current.isEmpty {
+            if !current.isEmpty, !hesitations.contains(current.lowercased()) {
                 out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
                 clause = false
                 sentence = false
             }
             current = ""
         }
-        for c in text {
+        let chars = Array(text)
+        for (i, c) in chars.enumerated() {
             if c.isLetter || c.isNumber {
                 if current.isEmpty { capital = c.isUppercase }
                 current.append(c)
-            } else {
-                flush()
-                if ",.;:!?—…".contains(c) || c.isNewline { clause = true }
-                if ".!?…".contains(c) || c.isNewline { sentence = true }
+                continue
             }
+            let word = current.lowercased()
+            flush()
+            let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
+            if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
+            let dash = c == "–" && spaced && (i == 0 || chars[i - 1].isWhitespace)
+                || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
+            if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
+            if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
         flush()
         return out
@@ -335,7 +407,11 @@ public enum ValidationGate {
 
     private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
 
-    private static let fillers: Set<String> = ["um", "uh", "uhm", "erm", "so", "okay", "ok"]
+    private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
+    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm"]
+    /// Cue words that can open the clause of a following correction
+    /// (", no, scratch that,"), so that correction reaches past them.
+    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]
 
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript opens with that number

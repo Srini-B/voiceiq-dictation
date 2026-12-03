@@ -187,14 +187,9 @@ public final class DictationCoordinator: ObservableObject {
     /// Injectable clock, so hold-duration classification and each
     /// dictation's step times are testable.
     private let now: () -> Date
-    /// Injectable so the noise behaviours can be exercised both ways headlessly,
-    /// without a UserDefaults round-trip in the test.
-    /// Injectable because the real check reads SYSTEM-WIDE state. Left un-injected,
-    /// every begin-a-session test fails on any machine that happens to have secure
-    /// input held — a stuck loginwindow after a lock screen, or Terminal's Secure
-    /// Keyboard Entry — which is a coin flip for a contributor, not a bug in
-    /// their change.
-    private let secureInputActive: @MainActor () -> Bool
+    /// Injectable because the real check reads whatever field the host
+    /// machine has focused.
+    private let passwordFieldFocused: @MainActor () -> Bool
 
     public init(
         audioFactory: @escaping @MainActor () -> AudioCapturing,
@@ -203,7 +198,7 @@ public final class DictationCoordinator: ObservableObject {
         contextProvider: @escaping @MainActor () -> DictationContext = { DictationContext() },
         localFactory: @escaping @MainActor (URL) -> LocalTranscriber? = { _ in nil },
         now: @escaping () -> Date = Date.init,
-        secureInputActive: @escaping @MainActor () -> Bool = { SecureInput.isActive }
+        passwordFieldFocused: @escaping @MainActor () -> Bool = { PasswordField.isFocused }
     ) {
         self.audioFactory = audioFactory
         self.transcription = transcription
@@ -211,7 +206,7 @@ public final class DictationCoordinator: ObservableObject {
         self.contextProvider = contextProvider
         self.localFactory = localFactory
         self.now = now
-        self.secureInputActive = secureInputActive
+        self.passwordFieldFocused = passwordFieldFocused
     }
 
     // MARK: - Hotkey entry point
@@ -268,19 +263,11 @@ public final class DictationCoordinator: ObservableObject {
             Log.session.info("begin ignored: session already active (\(String(describing: self.state), privacy: .public))")
             return false
         }
-        // F18: never record over a secure input field.
-        if secureInputActive() {
-            // Name the app holding it and say what to do. The flag is SYSTEM-WIDE,
-            // so the culprit is usually not the window the user is looking at —
-            // "secure input is on" alone reads as "VoiceiQ is broken", especially
-            // during onboarding where a stuck loginwindow flag is common.
-            if let holder = SecureInput.holder() {
-                coachingHint = "\(holder.name) has secure input on. \(SecureInput.advice(forHolder: holder.name))"
-                Log.session.info("begin refused: secure input held by \(holder.name, privacy: .public) (pid \(holder.pid))")
-            } else {
-                coachingHint = "Can't dictate here — another app has secure input on"
-                Log.session.info("begin refused: secure input active, holder unknown")
-            }
+        // F18: never record a password. Only the focused field says so; the
+        // system-wide secure-input flag doesn't block dictation (`PasswordField`).
+        if passwordFieldFocused() {
+            coachingHint = "Can't dictate into a password field"
+            Log.session.info("begin refused: a password field is focused")
             return false
         }
         state = .idle

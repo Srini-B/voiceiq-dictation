@@ -18,6 +18,8 @@
 - A full-name tile vouches for its person even when a one-word invitee ("Sara") shares a word with it (Neon's third review).
 - The eval-scripts test also checks that all four scripts were read, and that the whole meetings keep their names: Nihal and Muhammed Hafeed in s2, Sara Lindqvist and Rahul Mehta in s3, Dana Whitfield in s4.
 
+- Follow-up after the merge (Neon's fourth review, Low): the user's own answer to an address also counts in `answered`, so another voice answering the same name later is not named by it.
+
 **Cost:** no address naming without names in the call window: Slack huddles, phone calls, and windows that never show a name. In the eval scripts with a window, the whole meetings keep their names. Names still come from the window itself, the notes request's own reading and `byElimination`.
 
 **Rollback:** revert the PR. Nothing is stored differently.
