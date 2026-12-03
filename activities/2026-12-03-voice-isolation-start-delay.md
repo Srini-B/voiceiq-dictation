@@ -57,6 +57,20 @@ press. `DictationCoordinator` now runs `capture.start` in a detached task,
 and a cancel or stop during the start waits for it before stopping the
 engine.
 
+Gate on 3fc6f71c (signed build, Mac mini, test mode):
+
+- The pill shows about 90 ms after key-down, dimmed, and lights up at the
+  first audio. The status menu opened 185 ms after key-down during a start.
+- Voice isolation on, key-down to first buffer: median 1324 ms (takes 2–5:
+  1262–1326 ms). The first press after launch took 2182 ms; gate 1's first
+  press was also the slowest (1518 ms). Not investigated.
+- ⌘Esc about 0.35 s into the start, and a stop tap about 0.56 s in: the start
+  finishes, the engine stops at once, the input is idle 2 s later, and the
+  next dictation works. After a stop tap during the start the pill shows
+  Processing for about 1 s before ending silent.
+- Voice isolation off: warm starts at 100–125 ms; the first press after a
+  relaunch is cold (465 ms), as before.
+
 ## Decision
 
 - Keep the cold start, about 1.3 s from key-down to the first audio. The only way to make it faster is to enable voice
