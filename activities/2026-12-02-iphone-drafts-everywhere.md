@@ -682,3 +682,25 @@ Verification on `ef710455` (Mac mini, iOS 27 Simulator):
 
 Still to do before merging: the Neon review through agy (90 or more, no
 open High or Medium), CI green on the reviewed head.
+
+### Neon review of 0cf6085f, and the fixes (2026-12-03)
+
+Neon scored `0cf6085f` at 76: H1 (the copy check ran over a selection and
+the draft went in beside the selected word), M1 past 64 characters, six
+Lows. `121391af` fixes H1, M1 and five Lows (L-new-3, a few fresh-copy
+shapes declining after 250 ms, stays: no text lost or doubled).
+
+Re-verified on `121391af` (Mac mini, iOS 27): core 460, KeyboardTests 79,
+first tier 82 of 88 (the 6 accepted `dismiss` rows), places 9 of 9, second
+tier 60 of 60, iPad 20 of 20, Release build and symbol check clean, no new
+crash report, 198 copy checks all confirmed. Selection case (`Hi there`,
+`there` selected, dictate `friend`): text view and Messages decline the
+draft with no cursor move and end `Hi Friend.`.
+
+Known gap: Safari, a selection made with the edit menu's Select. WebKit
+never tells the keyboard (`selectedText` nil, no selection event, the
+host's push says the cursor is at the end), so nothing the keyboard can
+read shows it. The copy check's move collapses the selection and the field
+ends `Hi there Friend.`; a plain insert would have replaced it, since
+WebKit applies it to the selection the keyboard can't see. No text is lost
+or doubled. Other ways of selecting in Safari were not tried.
