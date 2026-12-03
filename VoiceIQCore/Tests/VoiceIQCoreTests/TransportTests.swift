@@ -73,6 +73,27 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(try transportEvents().compactMap(\.reusedConnection), [false, false])
     }
 
+    func testTheWriterSendsOnceOnTheConnectionWarmedForIt() async throws {
+        let server = try ScriptedServer(dropFirst: 0)
+        defer { server.stop() }
+        let client = AssemblyAIClient(apiKey: { "test" })
+        let url = server.url.appendingPathComponent("v1/chat/completions")
+        await client.warmUpWriter(url: url)
+        for _ in 0..<100 where server.requests.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 200_000_000) // the warm-up's answer frees its connection
+        for _ in 0..<2 {
+            _ = try await client.send(url: url, body: Data("{}".utf8), deadline: 10, modelLabel: "m", stage: .cleanup)
+        }
+        let requests = server.requests
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertNil(requests[0].headers["authorization"], "the warm-up carries no key")
+        XCTAssertTrue(requests[0].body.isEmpty, "the warm-up carries nothing of the dictation")
+        XCTAssertEqual(requests[1].connection, requests[0].connection, "the writer sends on the warm connection")
+        XCTAssertNotEqual(requests[2].connection, requests[0].connection, "a second call gets its own connection")
+        TransportLog.flush()
+        XCTAssertEqual(try transportEvents().compactMap(\.reusedConnection), [true, false])
+    }
+
     private func transportEvents() throws -> [TransportEvent] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -84,7 +105,8 @@ final class TransportTests: XCTestCase {
 
 /// A local HTTP/1.1 server that reads each request, then closes the first
 /// `dropFirst` connections without answering (the client sees -1005) and
-/// answers the rest with `status` and `reply`.
+/// answers the rest with `status` and `reply`, keeping the connection open
+/// for the next request.
 final class ScriptedServer: @unchecked Sendable {
     static let okBody = #"{"choices":[{"message":{"content":"ok"}}]}"#
 
@@ -157,6 +179,7 @@ final class ScriptedServer: @unchecked Sendable {
         let body = Data(reply.utf8)
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: keep-alive\r\n\r\n"
         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in })
+        read(connection, number: number, buffer: Data())
     }
 
     /// Headers (lowercased names) and body once the whole request is in.
