@@ -51,6 +51,19 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask GitHub to review it.", "ask hannah to review it", "GitHub", "Ask Hannah to review it."),
             ("Ask VoiceiQ to review it.", "ask vikram to review it", "VoiceiQ", "Ask Vikram to review it."),
             ("Ask Yazhini to review it.", "ask Oluwaseun to review it", "Yazhini", "Ask Oluwaseun to review it."),
+            // PR #279 gate: a plain name over another name that starts alike, or past a word around it.
+            ("Ask Vercel to review it.", "ask vikram to review it", "Vercel", "Ask Vikram to review it."),
+            ("Ask Claude to review it.", "ask kiki to review it", "Claude", "Ask Kiki to review it."),
+            ("Ask Heroku to review it.", "ask hannah to review it", "Heroku", "Ask Hannah to review it."),
+            ("Ask Jorge to review it.", "ask hannah to review it", "Jorge", "Ask Hannah to review it."),
+            ("Ask Kubernetes to review it.", "ask kristina to review it", "Kubernetes", "Ask Kristina to review it."),
+            ("Ask Arivu to review it.", "ask eric to review it", "Arivu", "Ask Eric to review it."),
+            ("Ask Siobhan to review it.", "ask sarah to review it", "Siobhan", "Ask Sarah to review it."),
+            ("Ask Niamh to review it.", "ask nick to review it", "Niamh", "Ask Nick to review it."),
+            ("Ask Arivu to review it.", "ask umm Nkechi to review it", "Arivu", "Ask Nkechi to review it."),
+            ("Ask Arivu to review it.", "ask our Nkechi to review it", "Arivu", "Ask Our Nkechi to review it."),
+            ("Ask Jorge to review it.", "ask hey Nkechi to review it", "Jorge", "Ask Hey Nkechi to review it."),
+            ("Ask Hannah to review it.", "ask john to review it", "Hannah", "Ask John to review it."),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
         }
