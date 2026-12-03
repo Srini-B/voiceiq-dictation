@@ -25,3 +25,5 @@ These cases ran on Linux with temporary lock and queue folders:
 - After releasing the lock, `wait` gets a slot.
 - A running job takes the lock and then refreshes its ticket: exit 0.
 - Another owner still waits in the queue as before.
+- A lock holder whose running ticket is more than 3 hours old is refused, with
+  exit 4. A review found this case.

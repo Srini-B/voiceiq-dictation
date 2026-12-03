@@ -69,6 +69,13 @@ _join)  # under the lock: prints the ticket; exits 3 if it is already running
   owner=$2 class=$3 note=${4:-}
   prune
   t=$(tickets_of "$owner" | head -1)
+  # Never wait for a slot while holding the app lock: a job holding a slot
+  # may be waiting for that lock, and both would wait forever (2026-12-03).
+  # Only refreshing a job that still runs after the prune is allowed.
+  if [[ $t != 0-* ]] && "$(dirname "$0")/app-lock.sh" holds "$owner"; then
+    echo "mac queue: $owner holds the app lock; release it, take a queue slot, then take the lock again" >&2
+    exit 4
+  fi
   if [[ -z $t ]]; then
     n=$(( $(cat "$dir.seq" 2>/dev/null || echo 0) + 1 )); echo $n > "$dir.seq"
     t="$(rank "$class")-$(printf %09d $n)-$owner"
@@ -94,13 +101,6 @@ _turn)  # under the lock: starts the ticket if it is in a slot, else prints its 
 wait)
   owner=${2:?owner (thread ID)}; class=${3:?release, merge or other}; note=${4:-}
   rank "$class" >/dev/null
-  # Never wait for a slot while holding the app lock: a job holding a slot
-  # may be waiting for that lock, and both would wait forever (2026-12-03).
-  # Refreshing a job that already runs doesn't wait, so it is allowed.
-  if ! tickets_of "$owner" | grep -q '^0-' && "$(dirname "$0")/app-lock.sh" holds "$owner"; then
-    echo "mac queue: $owner holds the app lock; release it, take a queue slot, then take the lock again" >&2
-    exit 4
-  fi
   rc=0; t=$(run_locked _join "$owner" "$class" "$note") || rc=$?
   (( rc == 3 )) && exit 0  # already running: refreshed
   (( rc == 0 )) || exit $rc
