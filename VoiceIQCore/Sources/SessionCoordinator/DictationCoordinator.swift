@@ -174,7 +174,8 @@ public final class DictationCoordinator: ObservableObject {
     private let contextProvider: @MainActor () -> DictationContext
     /// The on-device transcriber for a recording, or nil when AssemblyAI transcribes it.
     private let localFactory: @MainActor (URL) -> LocalTranscriber?
-    /// Injectable clock so hold-duration classification is testable.
+    /// Injectable clock, so hold-duration classification and each
+    /// dictation's step times are testable.
     private let now: () -> Date
     /// Injectable so the noise behaviours can be exercised both ways headlessly,
     /// without a UserDefaults round-trip in the test.
@@ -448,7 +449,7 @@ public final class DictationCoordinator: ObservableObject {
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
         guard apply(.finalize) else { return }
-        finalizeRequestedAt = Date()
+        finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
         finishScreenContext()
         // Recording ends at key-up: no listening past it, even mid-word. stop()
@@ -554,7 +555,7 @@ public final class DictationCoordinator: ObservableObject {
         let ticket = insertTurns.take()
         self.session?.turn = ticket
         let sessionID = session.id
-        let finalizeStartedAt = Date()
+        let finalizeStartedAt = now()
         let requestedAt = finalizeRequestedAt ?? finalizeStartedAt
         let finalizeSeconds = finalizeStartedAt.timeIntervalSince(requestedAt)
         let usageScope = UsageScope(activity: .dictation, sessionID: sessionID.uuidString)
@@ -588,11 +589,11 @@ public final class DictationCoordinator: ObservableObject {
                 var stages: DictationSteps
                 if let local, let decoded = await local.finish(framesWritten: result.framesWritten) {
                     try Task.checkCancellation()
-                    let decodedAt = Date()
+                    let decodedAt = self.now()
                     outcome = try await self.transcription.write(decoded, context: session.context)
                     stages = DictationSteps(finishRecording: finalizeSeconds,
                                             transcription: decodedAt.timeIntervalSince(finalizeStartedAt))
-                    if outcome.modelID != decoded.modelID { stages.writing = Date().timeIntervalSince(decodedAt) }
+                    if outcome.modelID != decoded.modelID { stages.writing = self.now().timeIntervalSince(decodedAt) }
                 } else {
                     // The streamed transcript (or the recording, when the stream
                     // failed) and the writing step, counted from the
@@ -605,9 +606,9 @@ public final class DictationCoordinator: ObservableObject {
                         live: stream, onHeard: heard
                     )
                     stages = DictationSteps(finishRecording: finalizeSeconds,
-                                            transcription: Date().timeIntervalSince(finalizeStartedAt))
+                                            transcription: self.now().timeIntervalSince(finalizeStartedAt))
                 }
-                let readyAt = Date()
+                let readyAt = self.now()
                 guard !Task.isCancelled else {
                     await stage?.withdraw()
                     return
@@ -685,7 +686,7 @@ public final class DictationCoordinator: ObservableObject {
         }
         if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
         let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice
-        let insertedAt = Date()
+        let insertedAt = now()
         let pipelineSeconds = insertedAt.timeIntervalSince(startedAt)
         // From the text being ready, so saving it to History counts here too.
         stages.insert = insertedAt.timeIntervalSince(readyAt)
@@ -750,7 +751,7 @@ public final class DictationCoordinator: ObservableObject {
     /// typing. History shows the same steps.
     private func reportStageTimes(_ stages: DictationSteps, sessionID: UUID, requestedAt: Date) {
         func ms(_ seconds: TimeInterval?) -> String { seconds.map { "\(Int($0 * 1000))ms" } ?? "-" }
-        let total: TimeInterval? = Date().timeIntervalSince(requestedAt)
+        let total: TimeInterval? = now().timeIntervalSince(requestedAt)
         Log.session.notice("timing \(sessionID.uuidString, privacy: .public): finalize \(ms(stages.finishRecording), privacy: .public), upload \(ms(stages.transcription), privacy: .public), insert \(ms(stages.insert), privacy: .public), key-up to done \(ms(total), privacy: .public)")
         onStageTimes?(stages)
     }
