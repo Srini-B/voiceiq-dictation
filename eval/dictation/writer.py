@@ -187,8 +187,14 @@ def main() -> None:
                         [args.promptdump], input=json.dumps(again2).encode(), capture_output=True,
                         check=True).stdout.decode() == "0":
                     text, usage = text2, usage2
+                else:  # neither answer can go in: the app inserts the transcript tidied, as is
+                    usage = dict(usage, as_heard=True)
                 usage = dict(usage, writer_usd=cost)
-        text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
+        if usage.get("as_heard"):
+            text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"]}).encode(),
+                                  capture_output=True, check=True).stdout.decode()
+        else:
+            text = post(text, args.promptdump, case.get("before", ""), s["transcript"])
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
         return {"id": case["id"], "round": round_, "output": text, "seconds": round((s["tail"] or 0) + seconds, 3),
