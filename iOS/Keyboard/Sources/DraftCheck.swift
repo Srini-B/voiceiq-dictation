@@ -257,7 +257,11 @@ struct DraftCheck: FieldCheck {
         guard !writing else { return .listen }
         switch phase {
         case .refusal:
-            if refused(reading) { return recover() }
+            // The proxy's own copy, not a push: a refusal only while it still
+            // reads the draft as marked. A sentence-cut copy of an accepted
+            // insert in a spaceless script (`好.` after `好.`) reads like the
+            // text before the draft.
+            if refused(reading), !(reading.marked ?? "").isEmpty { return recover() }
             // A marked text read 50 ms after the insert came only with a
             // refusal (40 pushes of refused checks; nil in all 246 accepted
             // swaps): wait for its push without nudging.

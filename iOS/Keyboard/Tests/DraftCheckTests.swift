@@ -292,6 +292,25 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi ok ok")
     }
 
+    /// A spaceless script, a host that reports from the sentence's start,
+    /// and the same short sentence dictated again: the copy after the
+    /// accepted insert reads `好.`, like the text before the draft. That is
+    /// no refusal, and the written text goes in once.
+    func testTheSameSentenceAgainInASpacelessScriptIsNotDoubled() throws {
+        let field = nativeField("好.")
+        field.reportsSentence = true
+        let asIs: KeyboardDraft.Fit = { text, _, _ in text }
+        let draft = try XCTUnwrap(KeyboardDraft.type("好.", id: UUID(), documentID: UUID(), into: field, fit: asIs))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "好.", in: field, fit: asIs) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        XCTAssertNotEqual(run(check, in: field), .refusedAndRecovered)
+        XCTAssertEqual(field.string, "好.好.")
+    }
+
     /// What a check teaches. A kept draft that checks clean says nothing
     /// about the swap, so a refusing place can still be learned; a field the
     /// keyboard could not read gets no more drafts in that session, and its
