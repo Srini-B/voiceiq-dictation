@@ -127,6 +127,38 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(typed.text, "I said don't\n")
     }
 
+    /// Hex's previous-word repair (`RetroactiveWordRepair`) and a dictated word. Return never
+    /// repairs it, even after the host echoes the space, which since Hex `b9e7c48c` keeps the
+    /// finished word (`0013-voiceiq-return-typed-words.patch`). Space may, as in Hex, because
+    /// the change is shown in the strip's revert and one backspace puts the dictated word back.
+    func testPreviousWordRepairOfADictatedWord() throws {
+        let echoed = Field()
+        let echoing = try engine(echoed)
+        echoed.insertText("Well")
+        echoing.forgetTextAroundKeys()
+        echoing.textDidChange()
+        tap(.space, echoing)
+        echoing.textDidChange()
+        for letter in "see" { tap(.character(String(letter)), echoing) }
+        tap(.returnKey, echoing)
+        XCTAssertEqual(echoed.text, "Well see\n", "return after the host echoed the space")
+
+        let field = Field()
+        let keys = try engine(field)
+        field.insertText("Well")
+        keys.forgetTextAroundKeys()
+        keys.textDidChange()
+        tap(.space, keys)
+        for letter in "see" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text, "We'll see ", "space repairs it as in Hex")
+        let revert = try XCTUnwrap(keys.suggestions.first, "the strip shows the repair")
+        XCTAssertEqual(revert.kind, .revert)
+        XCTAssertEqual(revert.replacement, "Well see")
+        tap(.delete, keys)
+        XCTAssertEqual(field.text, "Well see ", "one backspace puts the dictated word back")
+    }
+
     /// Backspace-retype undo on a field's first word, where a real iPhone reports nil before the
     /// cursor once the field is empty (`0014-voiceiq-retype-undo-and-double-letters.patch`):
     /// "teh" corrected to "The", erased, typed again, stays as typed.
@@ -175,7 +207,9 @@ final class SpellingCaseTests: XCTestCase {
         let vertices = [p, e, p, e, r]
         let site = SwipeDecoder.RepeatSite(point: p, strength: 1)
         let bonus = vertices.withUnsafeBufferPointer {
-            SwipeDecoder.repeatBonus($0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6)
+            SwipeDecoder.repeatScore(
+                $0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6, unmatchedLoopCost: 0
+            )
         }
         XCTAssertEqual(bonus, 6, accuracy: 1e-9)
     }

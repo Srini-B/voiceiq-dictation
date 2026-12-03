@@ -1,0 +1,15 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
+index b10830c0..0f287c85 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
+@@ -421,8 +421,8 @@ final class AdaptiveTouch {
+             at: folder, withIntermediateDirectories: true,
+             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+         )
+-        var folderURL = folder
+-        try? folderURL.setResourceValues(excluded)
++        // VoiceiQ: the folder is the App Group's root, which holds the typing journal, logs
++        // and shared settings, so only this file is left out of backups.
+         guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+         var fileURL = url
+         try? fileURL.setResourceValues(excluded)
