@@ -50,6 +50,7 @@ struct DictationPane: View {
     @State private var calendar = SettingsStore().calendarForMeetings && CalendarMeetings.isAuthorized
     @State private var markdownFolder = SettingsStore().meetingMarkdownFolder
     @State private var voiceIsolation = SettingsStore().voiceIsolation
+    @State private var showIsolationDelay = false
     @State private var pressReturn = SettingsStore().pressReturnAfterPaste
     @State private var pressReturnApps = SettingsStore().pressReturnApps
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
@@ -78,13 +79,21 @@ struct DictationPane: View {
                     .onChange(of: preferredMicrophone) { _, uid in
                         settings.setPreferredInputDeviceUID(uid)
                     }
-                    Toggle(isOn: $voiceIsolation) {
+                    Toggle(isOn: Binding(get: { voiceIsolation }, set: { on in
+                        voiceIsolation = on
+                        if on { showIsolationDelay = true }
+                    })) {
                         Text("Voice isolation")
-                        Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it.")
+                        Text("Turns down background noise while you dictate, using Apple's voice processing. It can lower other audio a little and move a Bluetooth headset to call quality. If the mic doesn't start with it, VoiceiQ records without it. With it on, each dictation starts about a second later.")
                             .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                             .foregroundStyle(VQ.Colors.muted)
                     }
                     .onChange(of: voiceIsolation) { _, enabled in settings.setVoiceIsolation(enabled) }
+                    .alert("Dictation starts a little later", isPresented: $showIsolationDelay) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("With Voice isolation on, the mic takes about a second to start after you press the key. Start speaking at the start sound, when the waveform lights up.")
+                    }
                     Toggle("Mute other audio while dictating", isOn: $muteOtherAudio)
                         .onChange(of: muteOtherAudio) { _, enabled in
                             settings.setMuteOtherAudioWhileDictating(enabled)

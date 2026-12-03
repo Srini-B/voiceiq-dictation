@@ -100,6 +100,8 @@ struct PillView: View {
                     DictationWave(level: model.level)
                         // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
                         .frame(width: 103, height: 32)
+                        .opacity(model.micReady ? 1 : 0.35)
+                        .animation(.easeOut(duration: 0.15), value: model.micReady)
                     if expanded && locked {
                         HStack(spacing: VQ.Spacing.xs) {
                             cancelButton
@@ -282,7 +284,7 @@ struct PillView: View {
         switch model.state {
         case .hidden, .idleDot: return "VoiceiQ — ready"
         case .listening(true): return "Listening — hands-free locked"
-        case .listening(false): return "Listening"
+        case .listening(false): return model.micReady ? "Listening" : "Starting the microphone"
         case .processing: return "Processing"
         case .success(let words): return "Inserted\(words.map { " \($0) words" } ?? "")"
         case .notice(let message): return message
