@@ -20,6 +20,7 @@ import Foundation
 /// has nothing before the cursor), alone in a turn; a push equal to the copy
 /// so moved confirms it. A push of another state is the host's own: the
 /// cursor goes back and the copy is confirmed once more from that state.
+/// Each move back waits for its own push before anything else is written.
 /// Anything else, and no push within `limit`, types no draft. An empty copy
 /// needs no move: there is nothing a check could delete.
 struct DraftCopyCheck: FieldCheck {
@@ -39,6 +40,10 @@ struct DraftCopyCheck: FieldCheck {
         /// The cursor is being put back; then the outcome, or another round
         /// from the copy the host showed.
         case restoring(then: Outcome?, copy: Reading)
+        /// The cursor is put back: waiting for the push that shows it. Safari
+        /// applies a move after a later turn's marked text when the draft
+        /// follows at once (the cursor ended inside the draft, 2026-12-03).
+        case settling(then: Outcome?, copy: Reading)
         case done
     }
 
@@ -56,8 +61,14 @@ struct DraftCopyCheck: FieldCheck {
     }
 
     mutating func pushed(_ reading: Reading) -> Step {
-        guard case .waiting = phase else { return .listen }
         let reading = Reading(before: reading.before, after: reading.after)
+        if case .settling(let outcome, let fresh) = phase {
+            guard Self.same(reading, fresh) else { return .listen }
+            if let outcome { return finish(outcome) }
+            copy = fresh
+            return move()
+        }
+        guard case .waiting = phase else { return .listen }
         if Self.same(reading, copy) { return .listen }
         if let expected = Self.moved(copy, by: offset), Self.shows(reading, expected, from: copy) {
             return restore(then: .confirmed, copy: copy)
@@ -73,8 +84,14 @@ struct DraftCopyCheck: FieldCheck {
     }
 
     mutating func elapsed(_ reading: Reading) -> Step {
-        guard case .waiting = phase else { return .listen }
-        return restore(then: .unconfirmed("the field did not report the move"), copy: copy)
+        switch phase {
+        case .waiting:
+            return restore(then: .unconfirmed("the field did not report the move"), copy: copy)
+        case .settling:
+            return finish(.unconfirmed("the field did not report the cursor put back"))
+        default:
+            return .listen
+        }
     }
 
     mutating func wrote(prior: Reading) -> Step {
@@ -83,10 +100,9 @@ struct DraftCopyCheck: FieldCheck {
             phase = .waiting
             return .wait(Self.limit)
         case .restoring(let outcome, let fresh):
-            if let outcome { return finish(outcome) }
-            copy = fresh
-            return move()
-        case .waiting, .done:
+            phase = .settling(then: outcome, copy: fresh)
+            return .wait(Self.limit)
+        case .waiting, .settling, .done:
             return .listen
         }
     }

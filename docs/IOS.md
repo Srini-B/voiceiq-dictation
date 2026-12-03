@@ -247,7 +247,22 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    (`DraftPlaces`, below). There it writes the draft's ID to
    `SharedStore.declinedDraftID` (writer: keyboard) at once, and the app
    stops waiting: the written text goes in once, as a plain result
-   (`DraftShown.notInserted`), with no notice. Otherwise the app waits up to
+   (`DraftShown.notInserted`), with no notice.
+
+   Before a new draft (not one joined to a held draft) the keyboard confirms
+   its copy of the field (`DraftCopyCheck`, run by `DraftChecker`; round 8,
+   `scripts/draft-probe/round8.py`). It moves the cursor one step the copy
+   says will change the field (-1, or +1 where the copy has nothing before
+   the cursor), alone in a turn, and waits up to 250 ms for a push equal to
+   the copy so moved; a push that repeats the state before the move does not
+   count. A push of another state means the copy was stale (an in-app web
+   view whose page set the caret by script): the cursor goes back and the
+   copy is confirmed once more from that state. A stale push that shows the
+   cursor at an end, where the move may not have happened, ends it without
+   moving back. An empty copy needs no move. Unconfirmed, the draft is
+   declined as above and the place learns nothing. Keys, results and drafts
+   wait meanwhile. Fresh hosts pushed the move within 6 to 47 ms (median).
+   Otherwise the app waits up to
    0.6 s (`Delivery.draftWait`) for `typedDraftID` or `declinedDraftID`,
    polling every 20 ms, then withdraws the draft from the snapshot. Without the ID, the written text
    comes as a plain result that still names the draft, in the dictation's
@@ -340,12 +355,8 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      may pass; otherwise the check stops. This guards the read from the
      field only. Known limit: the spacing was fitted to the stale caret
      (`Hi  so this is what I wrote.there`), as main's plain insert would be.
-     Open (High, from review): a stale caret with the dictated words already
-     after it can still delete the user's words without that read. Field
-     `Ok| ok`, stale copy `Ok ok|`, draft ` ok`, written ` Ok.`: the field
-     holds `Ok Ok.| ok`, that report fits the stray state because `Ok Ok.`
-     is a suffix cut at a word of the stale `Ok ok Ok.`, and the check
-     deletes ` ok`. The fix belongs where the stale copy comes from.
+     A stale copy can no longer reach a new draft (`DraftCopyCheck`, step
+     3); this read remains for a copy that goes stale while a draft is up.
 
    A repaired or recovered swap shows no notice. A check that stops after
    its Deletes began shows the same notice as above. Keys held during a check

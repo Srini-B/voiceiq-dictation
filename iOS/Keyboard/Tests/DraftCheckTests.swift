@@ -250,6 +250,14 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi!")
     }
 
+    /// The move back is not reported: no draft, since the host may still
+    /// apply it after one is typed (Safari, 2026-12-03).
+    func testACursorPutBackWithoutAReportIsNotConfirmed() {
+        let field = nativeField("Hi")
+        field.reportDelay = { move in move == 1 ? .infinity : 0.005 }
+        guard case .unconfirmed = run(DraftCopyCheck(copy: field.reading), in: field) else { return XCTFail("confirmed") }
+    }
+
     /// A stale copy whose -1 shows the cursor at the start: the move may not
     /// have happened, so the cursor is left alone and no draft is typed.
     func testAStaleCopyAtTheStartIsNotConfirmed() {
