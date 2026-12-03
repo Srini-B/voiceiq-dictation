@@ -272,11 +272,13 @@ Accessibility role or subrole, or that of one of its nearest parents, is
 `AXSecureTextField`), not by macOS's system-wide secure-input flag alone: any
 app can leave that flag on (Terminal's Secure Keyboard Entry, a password
 manager, a stuck login window), so it doesn't block dictation in a field that
-can be read and isn't a password field. While the flag is on, a focus that
-can't be read (or is only a window), the system's password sheet and a
-password manager in front are all treated as a password field. The check runs
-before recording, again before each insert tier, and before any draft or
-screen text is read.
+can be read and isn't a password field. Any field of the system's password
+sheet or of a password manager (in front or as a floating panel) always
+counts as a password field. Only while the flag is on, a focus that can't be
+read, or is only a window, counts too. A terminal's own password prompt
+(`sudo`, ssh) can't be told apart from the rest of the terminal. The check runs
+before recording, again before each insert tier, and before any draft, field
+or screen text is read.
 
 ## Verify it
 

@@ -6,7 +6,9 @@ import Foundation
 
 /// A password field, told by the focused element itself: it, or one of its
 /// nearest ancestors, has the role or subrole `AXSecureTextField` (a native
-/// `NSSecureTextField`, a web page's `<input type=password>`).
+/// `NSSecureTextField` reports it as its subrole, a web page's
+/// `<input type=password>` as either), or it belongs to the system's password
+/// sheet or a password manager.
 ///
 /// Not by `IsSecureEventInputEnabled()` alone: that flag is system-wide, and
 /// any app can leave it on while the user types somewhere else entirely
@@ -14,10 +16,13 @@ import Foundation
 /// loginwindow). Gating on it refused dictation in ordinary fields (cyron,
 /// 0.9.0). Secure input only hides keystrokes from event taps; reading the
 /// focused element, the Accessibility write and a posted ⌘V all still work
-/// under it. The flag still counts when the focused field can't be told: with
+/// under it. The flag counts only when the focused field can't be told: with
 /// secure input on, a focus that can't be read or is only a window or app (a
-/// Chromium app before its tree is built), the system's own password sheet,
-/// and a password manager in front are all taken as a password field.
+/// Chromium app before its tree is built) is taken as a password field.
+///
+/// A terminal's own password prompt (`sudo`, ssh) is a text area like the
+/// rest of the terminal and is not told apart: refusing every terminal while
+/// secure input is on would refuse the case this type exists for.
 public enum PasswordField {
     public static var isFocused: Bool {
         let front = NSWorkspace.shared.frontmostApplication
@@ -25,34 +30,23 @@ public enum PasswordField {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.25)
         var focused: CFTypeRef?
-        var role = ""
+        var role: String?
         if AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
            let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
             let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
-            if contains(element) { return true }
-            role = string(kAXRoleAttribute, of: element) ?? ""
+            switch check(element) {
+            case .password: return true
+            case .other(let focusedRole): role = focusedRole
+            }
         }
-        guard unreadableRoles.contains(role), IsSecureEventInputEnabled() else { return false }
+        guard role == nil || role == "AXWindow" || role == "AXApplication", IsSecureEventInputEnabled() else { return false }
         // A Chromium app may not have built its tree yet: the next try can tell.
         AccessibilityWaker.wakeIfNeeded(bundleID: front?.bundleIdentifier, pid: front?.processIdentifier)
         return true
     }
 
-    /// Whether `element` or one of its four nearest ancestors is a password
-    /// field: a web view may report focus on an element inside the field.
     public static func contains(_ element: AXUIElement) -> Bool {
-        var current: AXUIElement? = element
-        for _ in 0..<5 {
-            guard let element = current else { return false }
-            AXUIElementSetMessagingTimeout(element, 0.25)
-            let role = string(kAXRoleAttribute, of: element)
-            if matches(role: role, subrole: string(kAXSubroleAttribute, of: element)) { return true }
-            if role == "AXWindow" || role == "AXWebArea" || role == "AXApplication" { return false }
-            var parent: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent) == .success,
-                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
-            current = unsafeDowncast(parent as AnyObject, to: AXUIElement.self)
-        }
+        if case .password = check(element) { return true }
         return false
     }
 
@@ -69,7 +63,39 @@ public enum PasswordField {
         "org.keepassxc.keepassxc", "in.sinew.Enpass-Desktop", "com.apple.keychainaccess",
     ]
 
-    private static let unreadableRoles: Set<String> = ["AXWindow", "AXApplication", ""]
+    private enum Verdict {
+        case password
+        /// Not a password field; the focused element's own role, nil when
+        /// it couldn't be read.
+        case other(role: String?)
+    }
+
+    /// `element`'s owner app, then it and up to four ancestors, stopping at
+    /// the first window or web area: a web view may report focus on an
+    /// element inside the field. An element that doesn't answer ends the
+    /// walk, so a hung app costs one timeout.
+    private static func check(_ element: AXUIElement) -> Verdict {
+        var pid: pid_t = 0
+        if AXUIElementGetPid(element, &pid) == .success,
+           let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, apps.contains(id) {
+            return .password
+        }
+        var current = element
+        var focusedRole: String?
+        for level in 0..<5 {
+            AXUIElementSetMessagingTimeout(current, 0.25)
+            guard let role = string(kAXRoleAttribute, of: current) else { return .other(role: focusedRole) }
+            if level == 0 { focusedRole = role }
+            if role == "AXSecureTextField" { return .password }
+            if role == "AXWindow" || role == "AXWebArea" || role == "AXApplication" { break }
+            if matches(role: role, subrole: string(kAXSubroleAttribute, of: current)) { return .password }
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
+                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            current = unsafeDowncast(parent as AnyObject, to: AXUIElement.self)
+        }
+        return .other(role: focusedRole)
+    }
 
     private static func string(_ attribute: String, of element: AXUIElement) -> String? {
         var value: CFTypeRef?

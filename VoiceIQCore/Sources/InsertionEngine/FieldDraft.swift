@@ -116,7 +116,7 @@ public final class FieldDraft: TextDraft {
         // swaps).
         if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
-                               usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
+                               usesPasteOnly: AccessibilityWaker.isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
                                    || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
                                place: place)
         if let caret = caretRect(in: element, at: reading.caret, of: reading.value),
@@ -559,12 +559,6 @@ public final class FieldDraft: TextDraft {
 
     /// When the draft's insert, or its swap after the typing pause, began.
     private var attemptStartedAt = Date()
-
-    static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {
-        bundleID.map(AppQuirks.needsManualAccessibility.contains) == true
-            || AccessibilityWaker.isElectron(bundleURL)
-            || bundleURL.map { !TypingInserter.chromiumMajorVersions(in: $0).isEmpty } == true
-    }
 
     /// The cursor's rect, from the character before it when that is on
     /// the same line: an empty range at the end of an NSTextView reports

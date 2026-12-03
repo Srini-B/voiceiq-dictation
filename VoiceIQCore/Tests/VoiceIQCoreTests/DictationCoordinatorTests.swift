@@ -173,6 +173,18 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .recording(locked: false))
     }
 
+    /// A password field that took focus by insert time holds the text in
+    /// History: the dictation ends held, not inserted or copied.
+    func testPasswordFieldAtInsertHoldsTheText() async {
+        let c = makeCoordinator()
+        inserter.outcome = .blockedSecureField
+        c.handle(.begin)
+        await pump()
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(c.state, .done(.heldForSecureField))
+    }
+
     /// The engine reporting started is not audio: the session says it is
     /// hearing the mic only once the first buffer arrives (Hex a2d940e3).
     func testAudioFlowsOnlyAfterTheFirstBuffer() async {

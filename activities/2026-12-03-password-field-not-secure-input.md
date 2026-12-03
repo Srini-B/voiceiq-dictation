@@ -20,6 +20,16 @@ A real password field still refuses ("Can't dictate into a password field"). Dic
 - Screen context uses the same check and list.
 - A coordinator test for the refusal; History and Settings say "password field".
 
+## Neon re-review (76/100 at 8154e19) and fixes
+
+- After the Accessibility attempt, a pending draft paste is waited out and guard 2 runs before guard 1, so a switch to a password field or manager is refused, not copied. A `.focusElsewhere` answer and a stopped typed insert also refuse, without a copy, when a password field is focused.
+- A field of a password manager or the system's password sheet counts by the focused element's app, so a floating panel that doesn't change the frontmost app is caught.
+- The check reads each level once, stops at the first element that doesn't answer, and stops at a window or web area.
+- `fitted()` and the paste read-back don't read a password field.
+- The waker records an app only after the wake succeeds and only with Accessibility granted, and now wakes Chromium channels and forks too.
+- Not changed, by decision: a terminal's own `sudo`/ssh prompt isn't told apart (refusing terminals under secure input would refuse cyron's case); an unwoken Chromium app that reports a group or web area rather than its window isn't failed closed (terminals, VMs and remote desktops report those and take dictation).
+- A coordinator test for a password field at insert time.
+
 ## Verified on the Mac mini (signed, notarized branch build, test mode)
 
 Secure input was held by a background process calling `EnableSecureEventInput()`. Dictation was driven by posted fn presses and `DebugDictationAudioFiles`.

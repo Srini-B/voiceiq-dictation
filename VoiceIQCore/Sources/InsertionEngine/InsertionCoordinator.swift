@@ -107,6 +107,8 @@ public struct InsertionCoordinator: TextInserting {
         case .focusElsewhere:
             // PROVEN focus theft — a blind ⌘V would paste into the thief.
             // Same treatment as the frontmost-changed guard: chip, never blind.
+            // Unless the thief may be a password field: nothing is copied then.
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.frontmostChanged, false)
         case .notATextField:
@@ -123,6 +125,15 @@ public struct InsertionCoordinator: TextInserting {
             Log.insertion.info("no longer wanted after the Accessibility attempt — not pasted")
             return (.fellBackToClipboard, false)
         }
+        // A draft's paste that started meanwhile is waited out first, so
+        // the checks below are the last before this paste posts.
+        await paster.finishPendingRestore()
+        // Guard 2 re-check, before guard 1 copies anything: Tab to a
+        // password field, or a switch to a password manager, during the attempt.
+        if PasswordField.isFocused {
+            Log.insertion.warning("password field focused after the AX attempt — refusing (text in History only)")
+            return (.blockedSecureField, false)
+        }
 
         // Guard 1 re-check: the AX attempt takes up to ~350ms — a ⌘Tab in that
         // window would land the ⌘V in the wrong app (production pass 2).
@@ -132,11 +143,6 @@ public struct InsertionCoordinator: TextInserting {
             Log.insertion.info("frontmost changed during AX attempt — no blind paste")
             copy(text)
             return (.frontmostChanged, false)
-        }
-        // Guard 2 re-check: Tab to the password field during the attempt.
-        if PasswordField.isFocused {
-            Log.insertion.warning("password field focused after the AX attempt — refusing (text in History only)")
-            return (.blockedSecureField, false)
         }
 
         // Tier 2a: apps where ⌘V fails get the text typed instead.
@@ -150,6 +156,7 @@ public struct InsertionCoordinator: TextInserting {
             case .stopped(let rest):
                 // The user switched apps part way: the rest must not land
                 // there, and the part already typed must not be pasted twice.
+                if PasswordField.isFocused { return (.blockedSecureField, false) }
                 copy(rest)
                 return (.frontmostChanged, false)
             case .unsupported:

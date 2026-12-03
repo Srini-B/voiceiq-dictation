@@ -15,16 +15,27 @@ public enum AccessibilityWaker {
 
     /// Fire-and-forget; returns in microseconds. Safe from the main actor.
     public static func wakeIfNeeded(bundleID: String?, pid: pid_t?) {
-        guard let pid else { return }
+        guard let pid, AXIsProcessTrusted() else { return }
         let isFirst = woken.withLock { $0.insert(pid).inserted }
         guard isFirst else { return } // AX mode is sticky for the app's lifetime
         Task.detached(priority: .utility) {
-            let listed = bundleID.map(AppQuirks.needsManualAccessibility.contains) ?? false
-            guard listed || isElectron(NSRunningApplication(processIdentifier: pid)?.bundleURL) else { return }
+            let bundleURL = NSRunningApplication(processIdentifier: pid)?.bundleURL
+            guard isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL) else { return }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 1.5)
-            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            // A wake that failed (the app still launching) may be tried again.
+            if AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) != .success {
+                _ = woken.withLock { $0.remove(pid) }
+            }
         }
+    }
+
+    /// A listed app, any Electron app, or any Chromium browser, its
+    /// channels and forks included.
+    static func isChromiumOrElectron(bundleID: String?, bundleURL: URL?) -> Bool {
+        bundleID.map(AppQuirks.needsManualAccessibility.contains) == true
+            || isElectron(bundleURL)
+            || bundleURL.map { !TypingInserter.chromiumMajorVersions(in: $0).isEmpty } == true
     }
 
     /// Any Electron app, not only the listed ones, ships the framework inside

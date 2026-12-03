@@ -96,7 +96,7 @@ extension PasteCheck {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard let reading = reading(of: element) else { return nil }
+        guard !PasswordField.contains(element), let reading = reading(of: element) else { return nil }
         return (element, reading)
     }
 

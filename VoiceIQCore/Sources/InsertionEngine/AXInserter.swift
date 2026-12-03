@@ -93,7 +93,8 @@ public enum AXInserter {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         var pid: pid_t = 0
-        guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid else { return nil }
+        guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid,
+              !PasswordField.contains(element) else { return nil }
         return element
     }
 
