@@ -314,7 +314,7 @@ SOFTWARE.
   `en.spellings`), copied unchanged by
   `scripts/sync-hex-keyboard.sh` except for the patches in
   `iOS/Keyboard/Hex/patches`. The commit is in `iOS/Keyboard/Hex/UPSTREAM`
-  (`f5819f4c`, 2026-11-27).
+  (`aba95a8f`, 2026-11-30).
 - Source: [anomalyco/hex](https://github.com/anomalyco/hex)
   (`ios/HEXShared/FullKeyboard`, `ios/HEXKeyboard`), MIT, the licence above;
   its text is also in `iOS/Keyboard/Hex/LICENSE`.
@@ -358,6 +358,9 @@ SOFTWARE.
 - `AssemblyAIClient.keyCheck` adapts which statuses reject an API key
   (`Sources/AssemblyAI/APIKeyValidator.swift`), and `AssemblyAIClient.userAgent`
   follows its User-Agent (`Sources/BlurtAssemblyAI/UserAgent.swift`).
+- `SurroundingText.isOpening` follows its rule that `#` opens only at the
+  start of a word, so "C#" is not taken for a hashtag
+  (`Sources/BlurtEngine/Injection/InsertionSeparator.swift`, at `a1a7b35`).
 - Source: [AssemblyAI/blurt](https://github.com/AssemblyAI/blurt) at
   `264d0ccb`, MIT License, Copyright (c) 2026 Alex Kroman.
 

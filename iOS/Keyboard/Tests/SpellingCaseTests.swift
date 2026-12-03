@@ -73,6 +73,113 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(try swiped("iphone", into: swipe, keys: swiping), "I said Iphone")
     }
 
+    /// Return corrects only a word typed on the keys (`0013-voiceiq-return-typed-words.patch`):
+    /// a dictation's last word stays as dictated, even one space would fix ("dont").
+    func testReturnLeavesADictationsLastWord() throws {
+        for dictated in ["Thanks Saran", "I dont"] {
+            let field = Field()
+            let keys = try engine(field)
+            // A dictation goes in, reported to the keys as `FullKeyboardView.didInsertDictation` does.
+            field.insertText(dictated)
+            keys.forgetTextAroundKeys()
+            keys.textDidChange()
+            tap(.returnKey, keys)
+            XCTAssertEqual(field.text, dictated + "\n", "dictated \(dictated)")
+        }
+
+        // Only the last letter retyped on the keys: the word is still mostly dictated.
+        let retyped = Field()
+        let retyping = try engine(retyped)
+        retyped.insertText("I dont")
+        retyping.forgetTextAroundKeys()
+        retyping.textDidChange()
+        tap(.delete, retyping)
+        tap(.character("t"), retyping)
+        tap(.returnKey, retyping)
+        XCTAssertEqual(retyped.text, "I dont\n", "dictated, last letter retyped")
+
+        // Nor the word before a typed one: "Well" dictated, "see" typed, then return. Space
+        // still revises it as Hex does, which shows the revision is there to skip.
+        for (end, want) in [(KeyKind.returnKey, "Well see\n"), (.space, "We'll see ")] {
+            let pair = Field()
+            let pairing = try engine(pair)
+            pair.insertText("Well")
+            pairing.forgetTextAroundKeys()
+            pairing.textDidChange()
+            tap(.space, pairing)
+            for letter in "see" { tap(.character(String(letter)), pairing) }
+            tap(end, pairing)
+            XCTAssertEqual(pair.text, want, "dictated Well, typed see, \(end)")
+        }
+        // Typed whole, both words are still revised at return.
+        let both = Field()
+        let typing = try engine(both)
+        for letter in "well" { tap(.character(String(letter)), typing) }
+        tap(.space, typing)
+        for letter in "see" { tap(.character(String(letter)), typing) }
+        tap(.returnKey, typing)
+        XCTAssertEqual(both.text, "We'll see\n", "typed well see, return")
+
+        let typed = Field(text: "I said ")
+        let keys = try engine(typed)
+        for letter in "dont" { tap(.character(String(letter)), keys) }
+        tap(.returnKey, keys)
+        XCTAssertEqual(typed.text, "I said don't\n")
+    }
+
+    /// Backspace-retype undo on a field's first word, where a real iPhone reports nil before the
+    /// cursor once the field is empty (`0014-voiceiq-retype-undo-and-double-letters.patch`):
+    /// "teh" corrected to "The", erased, typed again, stays as typed.
+    func testRetypeUndoOnAnEmptyFieldsFirstWord() throws {
+        let field = Field(nilBeforeWhenEmpty: true)
+        let keys = try engine(field)
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "the ", "autocorrected first")
+        for _ in 0..<4 { tap(.delete, keys) }
+        XCTAssertEqual(field.text, "")
+        XCTAssertNil(field.documentContextBeforeInput)
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after erasing the correction")
+    }
+
+    /// Backspace-retype undo survives a slip: a wrong letter typed after erasing the correction
+    /// and deleted again, with the host's echo after each (`textDidChange`), still leaves the
+    /// retype to come (`0014-voiceiq-retype-undo-and-double-letters.patch`).
+    func testRetypeUndoSurvivesASlipBeforeTheRetype() throws {
+        let field = Field()
+        let keys = try engine(field)
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "the ", "autocorrected first")
+        for _ in 0..<4 { tap(.delete, keys) }
+        XCTAssertEqual(field.text, "")
+        tap(.character("x"), keys)
+        keys.textDidChange()
+        XCTAssertEqual(field.text.lowercased(), "x")
+        tap(.delete, keys)
+        keys.textDidChange()
+        XCTAssertEqual(field.text, "")
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
+    }
+
+    /// The swipe decoder credits a loop or hold on a doubled letter's key even when that key is
+    /// also earlier in the word ("pepper": p e p p e r), where the earlier vertex sits at the
+    /// same centre (`0014-voiceiq-retype-undo-and-double-letters.patch`).
+    func testDoubledLetterAlsoEarlierInTheWordGetsTheRepeatBonus() {
+        let p = SwipeDecoder.Vec(x: 9, y: 0), e = SwipeDecoder.Vec(x: 2, y: 0), r = SwipeDecoder.Vec(x: 3, y: 0)
+        // Collapsed vertices as the decoder builds them: p e p e r, the doubled p is vertex 2.
+        let vertices = [p, e, p, e, r]
+        let site = SwipeDecoder.RepeatSite(point: p, strength: 1)
+        let bonus = vertices.withUnsafeBufferPointer {
+            SwipeDecoder.repeatBonus($0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6)
+        }
+        XCTAssertEqual(bonus, 6, accuracy: 1e-9)
+    }
+
     private func swiped(_ word: String, into field: Field, keys given: FullKeyboardEngine? = nil) throws -> String {
         let keys = try given ?? engine(field)
         let plane = KeyboardKeyPlaneView(engine: keys)
@@ -155,9 +262,17 @@ private final class Field: KeyboardTextTarget {
     var textContentType: UITextContentType?
     var selectedText: String?
     var documentIdentifier: UUID?
+    /// As a real iPhone: nil, not "", before the cursor in an empty field.
+    private let nilBeforeWhenEmpty: Bool
 
-    init(text: String = "") { self.text = text; cursor = text.count }
-    var documentContextBeforeInput: String? { String(text.prefix(cursor)) }
+    init(text: String = "", nilBeforeWhenEmpty: Bool = false) {
+        self.text = text
+        cursor = text.count
+        self.nilBeforeWhenEmpty = nilBeforeWhenEmpty
+    }
+    var documentContextBeforeInput: String? {
+        nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor))
+    }
     var documentContextAfterInput: String? { String(text.dropFirst(cursor)) }
     var hasText: Bool { !text.isEmpty }
     func insertText(_ string: String) {

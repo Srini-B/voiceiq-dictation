@@ -77,6 +77,12 @@ public struct TranscriptTurn: Equatable, Sendable, Identifiable {
     public init(speaker: String, lines: [Line]) { self.speaker = speaker; self.lines = lines }
     public var id: String { lines.first?.id ?? speaker }
     public var start: Double? { lines.first?.segment.start }
+
+    /// The run's speaker going on right after an aside. Such a line names its
+    /// speaker again, so it does not read as the aside's speaker going on.
+    public func resumes(at index: Int) -> Bool {
+        index > 0 && !lines[index].aside && lines[index - 1].aside
+    }
 }
 
 public enum MeetingSpeaker {

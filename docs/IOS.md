@@ -795,6 +795,59 @@ VoiceiQ adds no row.
   `en.spellings` gives words their own spelling ("chatgpt" becomes
   "ChatGPT", "github" "GitHub"). English swipe no longer ranks names lower. The globe key shows only
   when iOS asks for one (`needsInputModeSwitchKey`), as on the iPhone SE.
+- Since Hex `aba95a8f`, typing and swiping behave as follows:
+  - Double letters in a swipe: a small loop or a pause on a key counts as
+    its letter twice, so "too" and "to", "off" and "of", "pool" and "poll"
+    are told apart (`SwipeDecoder+Gesture.swift`). The path also takes
+    iOS's in-between touch samples (`coalescedTouches`), so fast corners
+    aren't cut.
+  - A swipe that crosses a punctuation or digit key before it has gone a
+    key's width stays a swipe.
+  - A thumb that lands low on a key of the bottom letter row (z to m) and
+    slides down onto the space bar types a space, not the letter or a
+    swiped word.
+    The space bar also takes half of the 9 pt dead strip beside the emoji
+    key. A touch that drifts a few points across a key's edge keeps its
+    key. A space bar the finger has slid on doesn't start the trackpad.
+    A quick two-key roll types the letter it went down on, unless what it
+    spells is a common word ("we", "as", "ok") or one of your own words.
+  - Return finishes a word typed on the keys as space does: the word's
+    autocorrection or text replacement goes in, then the new line. After a
+    swiped word, return adds only the new line, and after a dictation's
+    last word only a text replacement can change it: return corrects a
+    word only when the keys hold a tap for each of its letters
+    (`0013-voiceiq-return-typed-words.patch`), so a dictated word, even
+    with its last letters retyped, is left alone. Send never sends an
+    autocorrection of it you didn't see, and learning from dictation fixes
+    never takes one for yours. The word before it is revised at return
+    ("well see" to "we'll see") only if it was typed whole on the keys
+    too, so a dictated "Well" before a typed "see" stays. A word typed
+    with an apostrophe ("don't") isn't corrected at return either: the
+    apostrophe clears the keys' taps.
+    Space is unchanged. A Send key ends the dictation's edit window before
+    a typed word's correction goes in (`TypingBridge`, `onReturnKey`).
+  - Spatial autocorrect is calibrated: a valid word of four or more letters
+    in the model's rare tail is scored no rarer than a valid word the model
+    lacks, and an English inflection ("-s", "-ed", "-ing", "-ly", "-er")
+    is scored from its stem when the stem is commoner, so such words are
+    corrected away less often. When two rewrites of a valid word score
+    almost the same, space needs clearer evidence to change it. The strip
+    offers "she'd" for "shed", as it does "she'll" for "shell". For a
+    start of up to six letters (three before), the strip offers the typing
+    model's completions, likeliest in the phrase first, ahead of
+    `UITextChecker`'s.
+    They are only offered: what space does is unchanged, and
+    `0009-voiceiq-unfinished-words.patch` still covers starts of one to
+    three letters.
+  - Backspace-retype undo: delete an autocorrection back to where it began
+    and type what you had typed again, and space or return keeps it. Learn
+    how I type counts that as an undone autocorrection, as it counts the
+    strip's revert. Learn how I type's per-key offsets are capped at a
+    quarter of a key, and a tap that the next-letter odds moved to a
+    neighbouring key no longer teaches an offset. Caps Lock stays on when
+    shift is pressed while another finger still holds space or delete, but
+    only while that held key hasn't gone in yet: a letter typed meanwhile
+    commits it, and then shift turns Caps Lock off as usual.
 - The edit panel (`EditPanel`, `EditController`), in place of the keys, in
   three rows of one height: line start, previous word, left and right chevrons
   that repeat while held, next word and line end; then copy, cut, paste (Full
@@ -855,6 +908,12 @@ VoiceiQ adds no row.
   password content type) gets no auto-correction and nothing goes into the
   typing journal (`TypingBridge.autocorrectionType`,
   `0007-voiceiq-secure-journal.patch`).
+- Two fixes to Hex's synced code (`0014-voiceiq-retype-undo-and-double-letters.patch`):
+  backspace-retype undo works on a field's first word, where iOS reports nil
+  before the cursor once the field is empty, and survives a wrong letter
+  typed and deleted before the retype; and a loop or hold on a doubled
+  letter's key earns the swipe's double-letter credit even when that letter
+  is also earlier in the word ("pepper", "daddy", "bubble").
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library and saves the typing journal.
 - VoiceiQ's Dictionary words reach Hex's vocabulary capped at 100; over the
@@ -973,7 +1032,9 @@ keeps the averages in memory until the keyboard closes; with Full Access the
 keyboard writes them to its own container each time it goes off screen
 (`TypingBridge.disappeared`). Erase what it learned also writes Hex's
 `adaptiveTouch.resetAt`, so a running keyboard drops older averages the next
-time it reads them.
+time it reads them. An autocorrection undone by deleting it and typing the
+word again teaches it nothing from the corrected word (deleting back over it
+drops its taps); the retyped word's taps count as typed, as for any word.
 
 **Learning from fixes to dictations.** Always on, with no switch, and also
 with Learn how I type off (cyron's call, 2026-11-28). The keyboard follows
@@ -1045,14 +1106,22 @@ pass when the transcript is tidied on the device
 (`AssemblyAITranscriptionService.write`, `SoundAlikeSpelling.apply`), and in
 the on-device model's vocabulary (`LocalTranscriber.sessionOptions`, first
 256). The keyboard's own suggestions and autocorrect take them too
-(`SharedStore.dictionaryWords`). See [PRIVACY.md](PRIVACY.md).
+(`SharedStore.dictionaryWords`). Since Hex `b6766c2c` Hex's keys also take
+single-word fixes from its typing journal's dictation records
+(`TypingLearning.dictationWords`). VoiceiQ never writes those records
+(`TypingJournal.recordDictation`), since its fixes reach the keys through the
+Dictionary, so that list stays empty. If autocorrect changes a word you
+retyped to fix a dictation, delete back to the word's start and type it
+again: space then keeps it (backspace-retype undo), and the fix is learned
+if it stands when the edit window ends. See [PRIVACY.md](PRIVACY.md).
 
 **Tests.** `KeyboardTests` (in the `VoiceIQiOS` scheme, hosted by the app so
 the embedded keyboard's typing model loads) compiles the keyboard's sources
 and Hex's against fake text fields: undo and redo of a dictation and deletes,
 typing over a selection, word and line steps, an edit by the app dropping
 undo, and spellings with inner capitals at a sentence's start, typed and
-swiped through the real keys (`SpellingCaseTests`), and which fixes to a
+swiped through the real keys (`SpellingCaseTests`, which also checks that
+return leaves a dictation's last word as dictated), and which fixes to a
 dictation are handed over to learn (`DictationLearningTests`).
 
 The earlier typing keyboard and the keyboard's Ask and Translate modes were
