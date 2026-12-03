@@ -13,7 +13,9 @@ import VoiceIQBridge
 // "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
 // "before" and "after" in a field of "kind" (SurroundingText.fitted), and
-// "field", the field's text afterwards.
+// "field", the field's text afterwards. With "asHeard": true the reply is
+// the tidied transcript, which the app inserts fitted but without the
+// writer's post-processing.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
@@ -36,6 +38,7 @@ struct Spec: Decodable {
     var kind: String?
     var again: String?
     var tidy: String?
+    var asHeard: Bool?
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
@@ -69,9 +72,10 @@ if let tidy = spec.tidy {
 }
 if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let text = answer.map { postProcessed($0.text, start: $0.start) } ?? ""
-    let start = ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
-                                            transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
+    let asHeard = spec.asHeard == true
+    let text = asHeard ? answer?.text ?? "" : answer.map { postProcessed($0.text, start: $0.start) } ?? ""
+    let start = asHeard ? .sameLine : ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
+                                                                  transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)

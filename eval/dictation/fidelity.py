@@ -135,6 +135,8 @@ def run(case: dict, round_: int, req: dict, args) -> dict:
     _, seconds, usage = written(args.promptdump, req, args.model)
     post = {"reply": usage["content"], "before": req.get("before", ""), "after": "", "transcript": case["transcript"],
             "vocabulary": req["vocabulary"]}
+    if usage.get("as_heard"):  # the tidied transcript goes in fitted, without the writer's post-processing
+        post["asHeard"] = True
     out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
                                     check=True).stdout.decode())
     return {"id": case["id"], "set": case["set"], "round": round_, "inserted": out["inserted"],
