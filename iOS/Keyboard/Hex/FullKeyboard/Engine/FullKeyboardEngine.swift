@@ -804,8 +804,7 @@ final class FullKeyboardEngine {
             }
             let afterSwipe = swipedWord != nil
             swipedWord = nil
-            learning?.didFinish(word: AutocorrectEngine.currentToken(in: textBefore), language: autocorrect.language.rawValue)
-            syncLearning()
+            let typed = AutocorrectEngine.currentToken(in: textBefore)
             typingLog?.edit("return", [
                 TypingLogField("inserted", .string("\n")),
                 TypingLogField("returnKeyType", .string(TypingLogTraits.name(target.returnKeyType ?? .default))),
@@ -828,6 +827,10 @@ final class FullKeyboardEngine {
                 autocorrect.decoderTaps = taps
                 _ = finishWord(ending: "")
             }
+            // VoiceiQ: learned after the correction, as typed: an autocorrection records itself
+            // and drops the erased word, so a retype autocorrect then fixed never teaches a fix.
+            learning?.didFinish(word: typed, language: autocorrect.language.rawValue)
+            syncLearning()
             insert("\n", source: nil)
             typingLog?.context("return")
         case .layerSwitch:

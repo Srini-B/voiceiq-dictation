@@ -52,8 +52,10 @@ final class DeleteWordSwipe {
             changed = true
         }
         if changed {
-            engine.textDidChange()
+            // VoiceiQ: noted before the host's report, as delete and its word repeat do, so a
+            // slip slid away after erasing a correction still leaves its retype to come.
             engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
+            engine.textDidChange()
             engine.onEdit?()
         }
         return true

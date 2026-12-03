@@ -255,8 +255,10 @@ public struct DictionaryStore: Sendable {
         entries.count > vocabularyCap || entries.contains(where: \.starred)
     }
 
-    /// Vocabulary as it goes over the wire — the SHARED sanitizer for both the
-    /// cleanup prompt and the transcription request's `custom_vocabulary`.
+    /// Vocabulary as it goes over the wire — the SHARED sanitizer for the
+    /// writer prompts: dictation cleanup and meeting notes. No speech
+    /// recognition request carries the Dictionary: AssemblyAI gets no keyterms
+    /// (`RealtimeTranscription`, `MeetingEngine.corrected`).
     ///
     /// Dictionary entries are user/CSV data, so newlines are stripped and each
     /// term capped (audit L31: a crafted entry must not be able to smuggle its

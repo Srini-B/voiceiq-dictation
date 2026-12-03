@@ -952,6 +952,17 @@ VoiceiQ adds no row.
   VoiceiQ is the App Group's root, with the typing journal, logs and shared
   settings, so that would have left them out of backups too
   (`0015-voiceiq-adaptive-touch-backup.patch`).
+- Three more fixes to Hex's synced code, from the 0.10.0 review. Return
+  hands a backspace-retyped word to Learn how I type only after its
+  correction, so a retype that autocorrect then fixed never teaches a fix
+  (`0015-voiceiq-return-learns-after-correction.patch`). Delete's slide to
+  delete words notes a delete across an autocorrection before its own report
+  of the change, as delete does, so a slip slid away after erasing the
+  correction still leaves the retype undo to come
+  (`0016-voiceiq-delete-slide-keeps-retype.patch`). A swipe loop extends its
+  start point's stay only when the loop ends back on that point, and a
+  zero-time step no longer counts as a pace for hold detection
+  (`0017-voiceiq-loop-times.patch`).
 - Off screen (`viewDidDisappear`), the keyboard closes Hex's emoji panel,
   drops the emoji library, and writes the typing journal and Adaptive touch
   to disk, waiting for Adaptive touch's write to finish (one 1.7 KB file). A
