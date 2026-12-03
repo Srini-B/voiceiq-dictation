@@ -13,10 +13,11 @@
   - no voice the window named as someone uninvited;
   - the window's participant count, when it shows one, equal to the invitees.
   These conditions came from Neon's review at 78 (findings 1, 3 and 4).
+- Every name a voice answered, set-aside replies included, counts against it (Codex on #255). A voice is named only when everything it answered is the one name it got a vote for. A name another voice also answered is nobody's. Addresses to people already named don't count, so a voice cutting in after one keeps its own name.
 - An answer with he, she, him, her, his or hers names nobody, since it talks about someone else ("He's on mute").
 - New test: `testAThirdPersonAnsweringAnAbsentInviteeIsNotNamed`.
 - `testTheEvalMeetingsNameNoVoiceWrongly` reads every eval/meetings script with its true speakers, with and without the calendar. It covers the whole meeting and the owner alone with each other person, and fails on any wrong name.
-- Existing tests that relied on one voice answering with two people invited now pass one invitee or a call window. The covering-for-Sara replies no longer say "she" or "her", so they still reach the self-introduction guard (Neon finding 2).
+- Existing tests that relied on one voice answering with two people invited now pass one invitee or a call window, so each still reaches its own guard. These include the interjection, merged-voice and already-named tests (Neon's second review). The covering-for-Sara replies no longer say "she" or "her", so they still reach the self-introduction guard (Neon finding 2).
 - The eval-scripts test also checks that all four scripts were read, and that the whole meetings keep their names: Nihal and Muhammed Hafeed in s2, Sara Lindqvist and Rahul Mehta in s3, Dana Whitfield in s4.
 
 **Cost:** fewer names when someone invited never joins, or declined without being dropped from the event, unless the call window shows the name. The full eval meetings keep the names they had: every address in them is answered by the person addressed, everyone invited is there, and no answer uses he or she.

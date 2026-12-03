@@ -294,14 +294,15 @@ public enum ScreenSpeakerNames {
         // name, so it must not leave the other name standing (Codex on #255).
         var answered: [String: Set<String>] = [:]
         for (index, turn) in transcript.enumerated() {
-            guard let name = addressed(in: turn.text, among: names),
+            // An address to someone already named says nothing about who speaks next.
+            guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
                   answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil,
                   // Speech that overlaps the address is an interjection, not the answer.
                   (answer.start ?? .infinity) >= (turn.end ?? 0) - lag else { continue }
             answered[answer.speaker, default: []].insert(name)
-            guard !known.contains(where: { sameName($0, name) }), everyoneCame || present(name),
+            guard everyoneCame || present(name),
                   // "Sara is out today": an answer about the person is not from them.
                   // "She's on mute": nor is an answer about someone else.
                   case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),
