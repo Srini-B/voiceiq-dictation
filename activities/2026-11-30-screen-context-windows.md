@@ -518,6 +518,37 @@ words); it is linear now (0.7 s), and a dictation with no window read
 builds none. The 123 prompts are still unchanged; long capitalized runs
 take 295 ms.
 
+Neon's third review (be55ff34) scored 93 and its delta review of the
+final head (67207061, which builds `heardStarts` backwards so non-Latin
+transcripts stay linear, from Codex's second finding) scored 95, with no
+High or Medium. CI is green on 67207061.
+
+Latency gate on the Mac mini, 3 December, signed and notarized builds in
+test mode, TextEdit, the app's key-up to done, 13 timed dictations a run,
+interleaved (release, branch, branch, release, branch, release), with late
+looks at dense windows (7,900 to 8,500 characters) on d05 to d14:
+
+| Build | n | p50 | p90 | max |
+| --- | --- | --- | --- | --- |
+| Release 0.9.0 (95), CDHash 55e992c4 | 38 | 2516 ms | 3642 ms | 62794 ms |
+| Release without a 429 burst and a 60 s AX stall | 36 | 2492 ms | 3178 ms | 4168 ms |
+| This branch at 67207061, CDHash 04153f8c | 39 | 2600 ms | 3110 ms | 7027 ms |
+
+The branch's runs had p90s of 2938, 3116 and 3035 ms. Both builds were over
+the 3.0 s bar that night: the writer call was slower than on 30 November
+(first call p50 1697 ms on the release, 1813 ms on the branch) and the
+shared test key got 429s. I judged the bar against the release measured in
+the same session, as the first gates did, and the branch was not slower at
+p90. The p50 gap of about 100 ms is the writer reading longer prompts (a
+median of 45 KB against 37 KB) when dense looked-at windows are kept, and
+in the first two branch runs a test document that grew to 4,700
+characters. The longest wait for a screen read was 42 ms. #226's second
+writer call fired once, in a live check. Live checks: a numbered note
+after looking at two Safari tabs was written right (ZEP-4410 and Oyelaran
+Adebayo as the screen spells them); a mail draft kept every sentence but
+wrote "Kaderaman" for Thirumalai Venkataraman, as on 30 November (the
+sound-alike gap below).
+
 Neon's Low findings stay open: codes of four or five letters and digits
 ("ENG-42") are not indexed for pairing; a lone dash in the transcript can
 start a run; "Dr." and "Mr." open a sentence, so a name after them goes
@@ -572,36 +603,4 @@ ValidationGate and `screenPairs` edge cases.
   read of that window is due.
 - A long page in a script other than Latin, over its share, is cut from
   the top: its lines are not scored by what was said.
-- A window whose title changes in words more than twice a second is not
-  read.
-- A view longer than 12,000 characters is held as its newest lines, so
-  reading it again can drop its top.
-- In a script other than Latin a window is sent when it shows any word
-  that was said, and a name inside a line of Chinese is not found.
-- A word of six letters or more that opens a sentence can bring in a
-  window that shows a name it sounds like ("Finally" beside "Finley").
-- The eval has no case with two tabs that share most of their lines, no
-  window over 6,000 characters dictated into, and no page in a script
-  other than Latin. `ScreenReadsTests` covers those rules, not a model.
-- A looked-at window's small-letter words are not sent unless they sound
-  like a said word, so a lowercase command name heard as other words
-  ("engine x") is not corrected from another window.
-- The opening sentence of a dictation that reads like a heading ("Standup
-  update for today.", "Notes for the client review.") is sometimes
-  dropped, on main as well: 3 of 136 calls on main and 3 of 136 here over
-  the tuned and first held-out cases.
-- The eval's pages are an ideal read of each window. Vision OCR on a real
-  window can lose accents and adds window chrome.
-
-## Decisions I made that cyron may want to veto
-
-- Seven looked-at windows are kept (it was three), and a window that stays
-  in front is read again every 2 s at first, then less often.
-- A looked-at window is sent as names and identifiers, not sentences, and
-  not at all when nothing on it was said.
-- The wait for a read in progress ends 0.7 s after key-up. With a
-  transcript that arrives sooner, a dictation can wait up to the
-  difference: about a tenth of a second for the 0.6 s the speech service
-  takes, more for a faster one.
-- In a script other than Latin, every word of a looked-at window is sent,
-  not only names.
+- A window whose title changes in words more than twice a second 
