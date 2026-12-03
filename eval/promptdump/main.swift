@@ -23,6 +23,8 @@ import VoiceIQBridge
 // prints those texts as a JSON array instead of the prompt.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
 // would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
+// With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
+// keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
 // when no writer answer can go in (Tidy, the default style, and "vocabulary"'s sound-alike spellings).
 
@@ -47,6 +49,7 @@ struct Spec: Decodable {
     var readSeconds: Double?
     var captures: Bool?
     var again: String?
+    var accepted: String?
     var tidy: String?
     var asHeard: Bool?
 
@@ -122,6 +125,13 @@ if let again = spec.again {
     let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
                                                        transcript: spec.transcript ?? "")
     print(retry ? "1" : "0", terminator: "")
+    exit(0)
+}
+if let accepted = spec.accepted {
+    let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
+    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
+    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: spec.transcript ?? "") ? "1" : "0",
+          terminator: "")
     exit(0)
 }
 if let tidy = spec.tidy {

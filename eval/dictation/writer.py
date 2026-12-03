@@ -93,7 +93,9 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
             text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        if text2.strip() and "<<NO_SPEECH>>" not in text2 and not again(usage2):
+        # ValidationGate.acceptedWithoutField, as the app checks the answer without the field.
+        if dump({"accepted": usage2["content"], "before": request.get("before", ""),
+                 "transcript": request.get("transcript", "")}) == "1":
             text, usage = text2, usage2
         else:
             # Neither answer can go in: the app inserts the transcript tidied.
@@ -190,10 +192,9 @@ def main() -> None:
                     text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
                 seconds += seconds2
                 cost = usage["writer_usd"] + usage2["writer_usd"]
-                again2 = dict(again, again=usage2["content"])
-                if text2.strip() and "<<NO_SPEECH>>" not in text2 and subprocess.run(
-                        [args.promptdump], input=json.dumps(again2).encode(), capture_output=True,
-                        check=True).stdout.decode() == "0":
+                accepted = {"accepted": usage2["content"], "before": case["before"], "transcript": s["transcript"]}
+                if subprocess.run([args.promptdump], input=json.dumps(accepted).encode(), capture_output=True,
+                                  check=True).stdout.decode() == "1":
                     text, usage = text2, usage2
                 else:  # neither answer can go in: the app inserts the transcript tidied, as is
                     usage = dict(usage, as_heard=True)
