@@ -140,11 +140,14 @@ final class DictationCoordinatorTests: XCTestCase {
         var notices: [String: String] = [:]
         /// A reply held open until the test releases it, by its text.
         var held: [String: HeldCall] = [:]
+        /// The texts whose call has returned, in order.
+        @MainActor private(set) var returned: [String] = []
         init(_ replies: [(text: String, delayNanos: UInt64)]) { self.replies = replies }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             let reply = await MainActor.run { replies.removeFirst() }
             if let call = held[reply.text] { await call.hold() }
             try? await Task.sleep(nanoseconds: reply.delayNanos)
+            await MainActor.run { returned.append(reply.text) }
             return TranscriptionResult(rawTranscript: reply.text, cleanedTranscript: reply.text, modelID: "test",
                                        notice: notices[reply.text])
         }
@@ -697,11 +700,11 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     private func assertDetachedFirstJob(notice: String?, reports expected: DictationCoordinator.DetachedResult) async {
-        // The first job is held until the second has been finalized, so the
-        // two always overlap, however slow the machine is.
+        // The first job is held until the second's text is ready, so the
+        // second is always written first, however slow the machine is.
         let first = HeldCall()
         defer { first.finish() }
-        let transcription = SequencedTranscription([("first", 0), ("second", 10_000_000)])
+        let transcription = SequencedTranscription([("first", 0), ("second", 0)])
         transcription.notices["first"] = notice
         transcription.held["first"] = first
         let c = makeCoordinator(transcription: transcription)
@@ -718,7 +721,10 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .recording(locked: false))
         XCTAssertTrue(c.hasBackgroundJobs)
         c.handle(.finalize)
-        await waitUntil { c.state != .recording(locked: false) }
+        await waitUntil { transcription.returned == ["second"] }
+        XCTAssertEqual(transcription.returned, ["second"], "the second job's text is ready first")
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(inserter.insertedTexts, [], "the second waits for the first's turn")
         first.finish()
         await settle()
 
