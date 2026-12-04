@@ -23,7 +23,7 @@ Reviewed Hex `9ab706cd..5a9d956c` (80 commits) and Blurt `d850716a..91f58ea4` (1
 ## Follow-ups (not done)
 
 - #261: add a `.modifier(HotkeyKey)` trigger fixture (Neon Low).
-- #261: Neon's other Low, that `2026-12-03-saved-data-fixtures.md` wrongly says there is no v0.1.0 tag, was checked and is mistaken. origin has no `v0.1.x` tag or release. The `v0.1.0` tag Neon saw at `d9512218` comes from the upstream Jot repo (google-gemini/jot-gemini-transcribe-macOS), not from a VoiceiQ release, so that sentence stays.
+- #261: Neon's other Low is rejected, and `2026-12-03-saved-data-fixtures.md` stays unchanged. Neon said that note's "There is no v0.1.0 tag" is wrong, but the note is right: origin has no `v0.1.x` tag or release. The `v0.1.0` tag Neon saw at `d9512218` comes from the upstream Jot repo (google-gemini/jot-gemini-transcribe-macOS), not from a VoiceiQ release.
 - The Mac mini test counts above come from the Mac mini runner's reports in the watch thread; they are not recorded in git or in PR comments.
 - #258, to report to Hex with no patch: `TypingJournal.enqueueSave` doesn't recheck `erasedAt` on the write queue; `TypingJournal.writeSnapshot` sets no file protection or backup exclusion; and the `!isHostLagging` check in `commitRetroactiveRevision` is dead.
 - #258: English swipe without `en.hxkg` differs from Hex's tuned decoder and is unmeasured on a device.
