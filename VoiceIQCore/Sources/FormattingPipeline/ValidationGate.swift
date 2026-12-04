@@ -191,14 +191,23 @@ public enum ValidationGate {
         guard !field.isEmpty else { return false }
         // A spelling note and the word it spells become one word in the answer
         // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
-        let spelledNames = PromptV1.spelledWords(transcript).compactMap { spelled -> Set<String>? in
-            // Only when the spelling is known: the writer may rightly turn "Horhay,
-            // with a J" into "Jorge", which the code can't work out.
-            guard let word = spelled.word, word.first?.isUppercase == true, let written = spelled.spelled else { return nil }
-            return Set([word, written].flatMap(words))
+        // The checks below read the word as heard, so a field's name stays
+        // covered (Codex on #294); the answer may write it as spelled, or any
+        // way at all when the code can't work out the spelling ("Horhay, with
+        // a J" may rightly be "Jorge").
+        var spelledAs: [String: Set<String>] = [:], spelledFreely = Set<String>()
+        for note in PromptV1.spelledWords(transcript) {
+            guard let word = note.word else { continue }
+            if let spelled = note.spelled {
+                for heard in words(word) { spelledAs[heard, default: []].formUnion(words(spelled)) }
+            } else {
+                spelledFreely.formUnion(words(word))
+            }
         }
         let transcript = PromptV1.withSpellingNotesApplied(transcript)
         let output = words(written).filter { !hesitations.contains($0) }
+        let found = Set(output).union(spelledFreely)
+            .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         func count(_ phrase: [String], in list: [String]) -> Int {
@@ -251,13 +260,6 @@ public enum ValidationGate {
                 if marks { taken.formUnion(clauseStart..<index) }
             }
         }
-        // A spelled name the field also holds must still be in the answer, as
-        // heard or as spelled, unless the speaker took it back (Codex on #294).
-        let answer = Set(output)
-        let saidKept = Set(said.indices.filter { !taken.contains($0) }.map { said[$0] })
-        if spelledNames.contains(where: { !$0.isDisjoint(with: field) && !$0.isDisjoint(with: saidKept) && $0.isDisjoint(with: answer) }) {
-            return true
-        }
         // Most of what was said is gone (the field made a reply look like a
         // continuation), or a new sentence lost its first word because the
         // field's finished sentence ends with it ("Deploy to staging." then
@@ -270,7 +272,7 @@ public enum ValidationGate {
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let distinct = Set(kept.map { said[$0] })
-        if distinct.count >= 6, distinct.filter(output.contains).count * 2 < distinct.count { return true }
+        if distinct.count >= 6, distinct.filter(found.contains).count * 2 < distinct.count { return true }
         // A finished sentence, or a line of its own, ends the field.
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -278,7 +280,7 @@ public enum ValidationGate {
            words(trimmed).last == said[opening], output.first != said[opening] { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
-            && field.contains(token.word) && !restart.contains(token.word) && !output.contains(token.word) {
+            && field.contains(token.word) && !restart.contains(token.word) && !found.contains(token.word) {
             return true
         }
         return false

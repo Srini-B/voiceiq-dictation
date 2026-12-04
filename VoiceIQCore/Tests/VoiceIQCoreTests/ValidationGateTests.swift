@@ -483,6 +483,9 @@ final class ValidationGateTests: XCTestCase {
             .components(separatedBy: "is written \"Smyth\"").count, 2)
         let many = ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0), without a double Q." }.joined(separator: " ")
         XCTAssertEqual(line(many)?.components(separatedBy: "; ").count, 8)
+        // A repeated note doesn't use up the eight.
+        let repeated = String(repeating: "Ask Smith, with a Y. ", count: 8) + "Ask Bea, with two Es."
+        XCTAssertEqual(line(repeated)?.components(separatedBy: "; ").count, 2)
         // Only a clear rule is worked out; the writer gets the rest.
         for (word, note, written) in [("Catherine", "with a K", "Katherine"), ("Brooks", "with two O's", "Brooks"),
                                       ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor"),
@@ -544,7 +547,14 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
         // A spelling the code can't work out leaves the writer's answer alone.
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
+        // ...also one the field holds, and one the field's unfinished sentence starts.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jorge to review.", before: "Horhay sent it.",
+                                                              transcript: "Ask Horhay, with a J, to review."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("to review.", before: "Ask Brooks",
+                                                              transcript: "Ask Brooks, with two Os, to review."))
         // A spelled name the speaker took back may go.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones instead.", before: "Smith is available.",
+                                                              transcript: "Ask Smith, with a Y, to review, scratch that, ask Jones instead."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones to review.", before: "Smith is available.",
                                                               transcript: "Ask Smith spelled S M Y T H to review, scratch that, ask Jones to review."))
         // Without a note, a name from the field that the answer drops still asks again.

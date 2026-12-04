@@ -164,6 +164,11 @@ final class DictionaryTermGuardTests: XCTestCase {
     func testASpelledOutNameStays() {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask Horhay, with a J, to review.", terms: ["Jorge"]),
                        "Ask Jorge to review.")
+        // A note the code works out keeps only the term it spells.
+        XCTAssertNotEqual(DictionaryTermGuard.apply("Ask Kubernetes to review.", transcript: "Ask Smith, with a Y, to review.", terms: ["Kubernetes"]),
+                          "Ask Kubernetes to review.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Smyth to review.", transcript: "Ask Smith, with a Y, to review.", terms: ["Smyth"]),
+                       "Ask Smyth to review.")
         // A hesitation before the spelled name doesn't take its place (Codex on #294).
         XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask uh Horhay, with a J, to review.", terms: ["Jorge"]),
                        "Ask Jorge to review.")

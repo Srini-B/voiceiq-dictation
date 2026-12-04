@@ -100,34 +100,36 @@ public enum PromptV1 {
         return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
     }
 
-    /// The stretches of RAW the SPELLING NOTES section covers: each note
-    /// with the word it spells. The writer replaces them with the spelled
-    /// word, so checks that compare its answer with what was said leave them
-    /// out (Neon on 0.11.0: a short dictation into a field with text, and a
-    /// Dictionary name the note spells, were taken for words the writer lost).
-    static func spellingNoteSpans(_ raw: String) -> [Range<String.Index>] {
-        spellingNotes(raw).map(\.span)
+    /// The spelling notes in RAW, for checks that compare the writer's answer
+    /// with what was said (Neon on 0.11.0: a short dictation into a field with
+    /// text, and a Dictionary name the note spells, were taken for words the
+    /// writer lost). Each has the stretch it covers (the note with the word it
+    /// spells), that word, and the spelling when the code can work it out
+    /// ("Smith, with a Y" is "Smyth"; letters said one by one spell themselves).
+    static func spelledWords(_ raw: String) -> [(span: Range<String.Index>, word: String?, spelled: String?)] {
+        spellingNotes(raw).map { ($0.span, $0.word, $0.spelled) }
     }
 
-    /// The spelled-out words in RAW: the word a note spells, if any, and
-    /// the spelling when the code can work it out ("Smith, with a Y" is
-    /// "Smyth"; letters said one by one spell themselves).
-    static func spelledWords(_ raw: String) -> [(word: String?, spelled: String?)] {
-        spellingNotes(raw).map { ($0.word, $0.spelled) }
-    }
-
-    /// RAW with each note and the word it spells written as one word: the
-    /// spelling where the code works it out, else the word as heard.
+    /// RAW with each note dropped and only the word it spells left: the word
+    /// as heard, or the letters' spelling when no word comes before them. A
+    /// note set off by commas takes its closing comma along ("Ask Smith, with
+    /// a Y, to review" reads "Ask Smith to review"), so no clause is left behind.
     static func withSpellingNotesApplied(_ raw: String) -> String {
         var out = raw
-        for note in spellingNotes(raw).reversed() { out.replaceSubrange(note.span, with: note.spelled ?? note.word ?? " ") }
+        for note in spellingNotes(raw).reversed() {
+            var span = note.span
+            if let word = note.word, raw[span].dropFirst(word.count).first == ",", raw[span.upperBound...].first == "," {
+                span = span.lowerBound..<raw.index(after: span.upperBound)
+            }
+            out.replaceSubrange(span, with: note.word ?? note.spelled ?? " ")
+        }
         return out
     }
 
     private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] {
         var notes: [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] = []
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
-            guard notes.count < 8, let range = Range(match.range, in: raw) else { break }
+            guard Set(notes.map(\.line)).count < 8, let range = Range(match.range, in: raw) else { break }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }

@@ -18,11 +18,15 @@ public enum DictionaryTermGuard {
 
     public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
         let heard = tokens(transcript)
-        // Words the speaker spelled out: the writer's spelling of them stands, so a run holding
-        // one keeps the term ("Ask Horhay, with a J, to review" with "Jorge" in the Dictionary).
-        let spelledSpans = PromptV1.spellingNoteSpans(transcript)
-        func spelled(_ run: ArraySlice<Token>) -> Bool {
-            run.contains { token in spelledSpans.contains { $0.overlaps(token.range) } }
+        // Words the speaker spelled out: a run holding one keeps a term the note spells, or any
+        // term when the code can't work out the spelling ("Ask Horhay, with a J, to review" with
+        // "Jorge" in the Dictionary).
+        let notes = PromptV1.spelledWords(transcript)
+        func spelled(_ run: ArraySlice<Token>, as term: String) -> Bool {
+            let letters = { (text: String) in text.lowercased().filter(\.isLetter) }
+            return notes.contains { note in
+                run.contains { note.span.overlaps($0.range) } && note.spelled.map { letters($0) == letters(term) } ?? true
+            }
         }
         var output = text
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
@@ -63,7 +67,7 @@ public enum DictionaryTermGuard {
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
-                          if spelled(run) { return true }
+                          if spelled(run, as: term) { return true }
                           // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
                           // run's tail says it; words inside a run ("her how" for "Jorge") don't.
                           return run.indices.contains { i in
