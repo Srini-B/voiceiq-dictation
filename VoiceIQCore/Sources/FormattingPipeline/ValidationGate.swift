@@ -189,7 +189,25 @@ public enum ValidationGate {
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
+        // A spelling note and the word it spells become one word in the answer
+        // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
+        // The checks below read the word as heard, so a field's name stays
+        // covered (Codex on #294); the answer may write it as spelled, or any
+        // way at all when the code can't work out the spelling ("Horhay, with
+        // a J" may rightly be "Jorge").
+        var spelledAs: [String: Set<String>] = [:], spelledFreely = Set<String>()
+        for note in PromptV1.spelledWords(transcript) {
+            guard let word = note.word else { continue }
+            if let spelled = note.spelled {
+                for heard in words(word) { spelledAs[heard, default: []].formUnion(words(spelled)) }
+            } else {
+                spelledFreely.formUnion(words(word))
+            }
+        }
+        let transcript = PromptV1.withSpellingNotesApplied(transcript)
         let output = words(written).filter { !hesitations.contains($0) }
+        let found = Set(output).union(spelledFreely)
+            .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         func count(_ phrase: [String], in list: [String]) -> Int {
@@ -254,7 +272,7 @@ public enum ValidationGate {
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let distinct = Set(kept.map { said[$0] })
-        if distinct.count >= 6, distinct.filter(output.contains).count * 2 < distinct.count { return true }
+        if distinct.count >= 6, distinct.filter(found.contains).count * 2 < distinct.count { return true }
         // A finished sentence, or a line of its own, ends the field.
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -262,7 +280,7 @@ public enum ValidationGate {
            words(trimmed).last == said[opening], output.first != said[opening] { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
-            && field.contains(token.word) && !restart.contains(token.word) && !output.contains(token.word) {
+            && field.contains(token.word) && !restart.contains(token.word) && !found.contains(token.word) {
             return true
         }
         return false

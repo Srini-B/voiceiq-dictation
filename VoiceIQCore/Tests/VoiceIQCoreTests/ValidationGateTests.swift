@@ -483,6 +483,9 @@ final class ValidationGateTests: XCTestCase {
             .components(separatedBy: "is written \"Smyth\"").count, 2)
         let many = ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0), without a double Q." }.joined(separator: " ")
         XCTAssertEqual(line(many)?.components(separatedBy: "; ").count, 8)
+        // A repeated note doesn't use up the eight.
+        let repeated = String(repeating: "Ask Smith, with a Y. ", count: 8) + "Ask Bea, with two Es."
+        XCTAssertEqual(line(repeated)?.components(separatedBy: "; ").count, 2)
         // Only a clear rule is worked out; the writer gets the rest.
         for (word, note, written) in [("Catherine", "with a K", "Katherine"), ("Brooks", "with two O's", "Brooks"),
                                       ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor"),
@@ -531,4 +534,32 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertNil(line(raw), raw)
         }
     }
+
+    /// A spelling note and the word it spells become one word in the answer; with text in the
+    /// field that is not "the writer lost what was said" (Neon on 0.11.0).
+    func testASpelledOutWordIsNotAsLostWord() {
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("His name is Sarfraz.", before: "Hi team,",
+                                                              transcript: "His name is S A R F R A Z."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Please ask Smyth to send the contract.", before: "I spoke to Smith yesterday.",
+                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
+        // A spelled name the field holds that the answer drops still asks again (Codex on #294).
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
+                                                             transcript: "Please ask Smith, with a Y, to send the contract."))
+        // A spelling the code can't work out leaves the writer's answer alone.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
+        // ...also one the field holds, and one the field's unfinished sentence starts.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jorge to review.", before: "Horhay sent it.",
+                                                              transcript: "Ask Horhay, with a J, to review."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("to review.", before: "Ask Brooks",
+                                                              transcript: "Ask Brooks, with two Os, to review."))
+        // A spelled name the speaker took back may go.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones instead.", before: "Smith is available.",
+                                                              transcript: "Ask Smith, with a Y, to review, scratch that, ask Jones instead."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones to review.", before: "Smith is available.",
+                                                              transcript: "Ask Smith spelled S M Y T H to review, scratch that, ask Jones to review."))
+        // Without a note, a name from the field that the answer drops still asks again.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
+                                                             transcript: "Please ask Smith to send the contract."))
+    }
 }
+

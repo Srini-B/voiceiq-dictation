@@ -95,8 +95,41 @@ public enum PromptV1 {
     /// heldout 98.2 → 86.4; activities/2026-12-03-spoken-spelling.md).
     static func spellingNotesSection(_ raw: String) -> String? {
         var lines: [String] = []
+        for line in spellingNotes(raw).map(\.line) where lines.count < 8 && !lines.contains(line) { lines.append(line) }
+        guard !lines.isEmpty else { return nil }
+        return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
+    }
+
+    /// The spelling notes in RAW, for checks that compare the writer's answer
+    /// with what was said (Neon on 0.11.0: a short dictation into a field with
+    /// text, and a Dictionary name the note spells, were taken for words the
+    /// writer lost). Each has the stretch it covers (the note with the word it
+    /// spells), that word, and the spelling when the code can work it out
+    /// ("Smith, with a Y" is "Smyth"; letters said one by one spell themselves).
+    static func spelledWords(_ raw: String) -> [(span: Range<String.Index>, word: String?, spelled: String?)] {
+        spellingNotes(raw).map { ($0.span, $0.word, $0.spelled) }
+    }
+
+    /// RAW with each note dropped and only the word it spells left: the word
+    /// as heard, or the letters' spelling when no word comes before them. A
+    /// note set off by commas takes its closing comma along ("Ask Smith, with
+    /// a Y, to review" reads "Ask Smith to review"), so no clause is left behind.
+    static func withSpellingNotesApplied(_ raw: String) -> String {
+        var out = raw
+        for note in spellingNotes(raw).reversed() {
+            var span = note.span
+            if let word = note.word, raw[span].dropFirst(word.count).first == ",", raw[span.upperBound...].first == "," {
+                span = span.lowerBound..<raw.index(after: span.upperBound)
+            }
+            out.replaceSubrange(span, with: note.word ?? note.spelled ?? " ")
+        }
+        return out
+    }
+
+    private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] {
+        var notes: [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] = []
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
-            guard lines.count < 8, let range = Range(match.range, in: raw) else { break }
+            guard Set(notes.map(\.line)).count < 8, let range = Range(match.range, in: raw) else { break }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -180,9 +213,14 @@ public enum PromptV1 {
                     if !named { continue }
                 }
             }
+            // Where the note's stretch of RAW starts: at the word it spells, if any.
+            let headStart = raw.index(range.lowerBound, offsetBy: -head.count)
+            let spanStart = word != nil ? wordStart.map { raw.index(headStart, offsetBy: head.distance(from: head.startIndex, to: $0)) } ?? range.lowerBound : range.lowerBound
             let line: String
+            var written = letters ? parts.joined().lowercased() : nil
             if let word {
                 let spelled = letters ? parts.joined().lowercased() : spelling(of: word, by: note)
+                written = spelled
                 if var spelled, !(letters && word.first?.isLowercase == true) {
                     // "the Web center, web with two Bs": the name was said capitalized.
                     let seenCapital = head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word.prefix(1).uppercased() + word.dropFirst()) + "\\b", options: .regularExpression) != nil
@@ -196,10 +234,9 @@ public enum PromptV1 {
             } else {
                 line = "the letters \"\(note)\": write the one word or name they spell in their place, with its usual capitals"
             }
-            if !lines.contains(line) { lines.append(line) }
+            notes.append((line, spanStart..<range.upperBound, word, written))
         }
-        guard !lines.isEmpty else { return nil }
-        return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
+        return notes
     }
 
     /// Words a note never spells: "His name is S A R F R A Z" spells the name.
