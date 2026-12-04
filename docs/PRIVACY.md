@@ -79,8 +79,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    and one is too long for its share, its lines that hold something you
    said go first.
    Nothing is captured while a password field
-   has secure input on or while a password manager (1Password, Passwords,
-   Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Keychain Access) or VoiceiQ itself is in front. No image leaves the Mac; the captures stay in memory
+   is focused or while a password manager (1Password, Passwords,
+   Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Keychain Access), the
+   system's password sheet or VoiceiQ itself is in front. No image leaves the Mac; the captures stay in memory
    only until they are read and are never stored on disk. macOS asks for
    Screen Recording permission the first time this feature runs. If you deny
    access, dictation continues without screen text. Turn off "Screen context"
@@ -282,9 +283,21 @@ AssemblyAI's [terms](https://www.assemblyai.com/legal/terms-of-service) and
 
 ## Secure input
 
-When a password field is focused (secure input), dictation refuses to start, and
-a transcript in flight is held in History only — never inserted, never placed on
-the clipboard.
+When a password field is focused, dictation refuses to start, and a transcript
+in flight is held in History only — never inserted, never placed on the
+clipboard. A password field is told by the focused field itself (its
+Accessibility role or subrole, or that of one of its nearest parents, is
+`AXSecureTextField`), not by macOS's system-wide secure-input flag: any
+app can leave that flag on (Terminal's Secure Keyboard Entry, a password
+manager, a stuck login window), so it doesn't block dictation in a field that
+isn't a password field. Any field of the system's password
+sheet or of a password manager (in front or as a floating panel) always
+counts as a password field. A field that can't be read isn't one: in Chrome
+the page's fields often can't be read, so a password field there may not be
+caught, and a terminal's own password prompt (`sudo`, ssh) can't be told apart
+from the rest of the terminal. The check runs
+before recording, again before each insert tier, and before any draft, field
+or screen text is read.
 
 ## Verify it
 

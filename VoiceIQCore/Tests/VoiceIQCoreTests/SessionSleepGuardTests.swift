@@ -41,7 +41,7 @@ final class SessionSleepGuardTests: XCTestCase {
     private func makeGuard(meetings: MeetingEngine) -> (SessionSleepGuard, DictationCoordinator, Fakes.FakeCapture) {
         let capture = Fakes.FakeCapture()
         let dictation = DictationCoordinator(audioFactory: { capture }, transcription: Fakes.FakeTranscription(),
-                                             insertion: Fakes.FakeInserter(), secureInputActive: { false })
+                                             insertion: Fakes.FakeInserter(), passwordFieldFocused: { false })
         return (SessionSleepGuard(dictation: dictation, meetings: meetings), dictation, capture)
     }
 
