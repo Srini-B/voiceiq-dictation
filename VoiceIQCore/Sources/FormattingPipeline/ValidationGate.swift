@@ -192,8 +192,10 @@ public enum ValidationGate {
         // A spelling note and the word it spells become one word in the answer
         // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
         let spelledNames = PromptV1.spelledWords(transcript).compactMap { spelled -> Set<String>? in
-            guard let word = spelled.word, word.first?.isUppercase == true else { return nil }
-            return Set(([word] + (spelled.spelled.map { [$0] } ?? [])).flatMap(words))
+            // Only when the spelling is known: the writer may rightly turn "Horhay,
+            // with a J" into "Jorge", which the code can't work out.
+            guard let word = spelled.word, word.first?.isUppercase == true, let written = spelled.spelled else { return nil }
+            return Set([word, written].flatMap(words))
         }
         let transcript = PromptV1.withSpellingNotesApplied(transcript)
         let output = words(written).filter { !hesitations.contains($0) }

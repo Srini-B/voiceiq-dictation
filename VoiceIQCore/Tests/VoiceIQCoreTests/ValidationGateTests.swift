@@ -542,6 +542,8 @@ final class ValidationGateTests: XCTestCase {
         // A spelled name the field holds that the answer drops still asks again (Codex on #294).
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
+        // A spelling the code can't work out leaves the writer's answer alone.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
         // A spelled name the speaker took back may go.
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones to review.", before: "Smith is available.",
                                                               transcript: "Ask Smith spelled S M Y T H to review, scratch that, ask Jones to review."))
