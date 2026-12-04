@@ -191,13 +191,9 @@ public enum ValidationGate {
         guard !field.isEmpty else { return false }
         // A spelling note and the word it spells become one word in the answer
         // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
-        // A spelled name the field also holds must still be in the answer, as
-        // heard or as spelled (Codex on #294).
-        let answer = Set(words(written))
-        for spelled in PromptV1.spelledWords(transcript) {
-            guard let word = spelled.word, word.first?.isUppercase == true else { continue }
-            let forms = Set(([word] + (spelled.spelled.map { [$0] } ?? [])).flatMap(words))
-            if !forms.isDisjoint(with: field), forms.isDisjoint(with: answer) { return true }
+        let spelledNames = PromptV1.spelledWords(transcript).compactMap { spelled -> Set<String>? in
+            guard let word = spelled.word, word.first?.isUppercase == true else { return nil }
+            return Set(([word] + (spelled.spelled.map { [$0] } ?? [])).flatMap(words))
         }
         let transcript = PromptV1.withSpellingNotesApplied(transcript)
         let output = words(written).filter { !hesitations.contains($0) }
@@ -252,6 +248,13 @@ public enum ValidationGate {
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
             }
+        }
+        // A spelled name the field also holds must still be in the answer, as
+        // heard or as spelled, unless the speaker took it back (Codex on #294).
+        let answer = Set(output)
+        let saidKept = Set(said.indices.filter { !taken.contains($0) }.map { said[$0] })
+        if spelledNames.contains(where: { !$0.isDisjoint(with: field) && !$0.isDisjoint(with: saidKept) && $0.isDisjoint(with: answer) }) {
+            return true
         }
         // Most of what was said is gone (the field made a reply look like a
         // continuation), or a new sentence lost its first word because the
