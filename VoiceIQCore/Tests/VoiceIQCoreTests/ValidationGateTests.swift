@@ -475,7 +475,8 @@ final class ValidationGateTests: XCTestCase {
                                 ("Hanna, two Hs.", #""Hanna" with "two Hs": write "Hanna" spelled the way the note says"#),
                                 ("Thanks John, that's Jon without the H, I'll send it.", #""Jon" with "without the H": write "Jon" spelled the way the note says"#),
                                 ("Her handle is Kiran, with a lowercase k.", #""Kiran" with "with a lowercase k": write "Kiran" spelled the way the note says"#),
-                                ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#)] {
+                                ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#),
+                                ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#)] {
             XCTAssertEqual(line(raw), expected, raw)
         }
         XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Ask Smith with a Y, yes, Smith with a Y.")
@@ -486,7 +487,8 @@ final class ValidationGateTests: XCTestCase {
         for (word, note, written) in [("Catherine", "with a K", "Katherine"), ("Brooks", "with two O's", "Brooks"),
                                       ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor"),
                                       ("Hanna", "without the H", "Anna"), ("Clare", "with a K", "Klare"), ("Kate", "with a C", "Cate"),
-                                      ("Isabel", "with a Z", "Izabel"), ("Lynn", "with an I", "Linn")] {
+                                      ("Isabel", "with a Z", "Izabel"), ("Lynn", "with an I", "Linn"),
+                                      ("Rosa", "with a Z", "Roza")] {
             XCTAssertEqual(PromptV1.spelling(of: word, by: note), written, word)
         }
         for (word, note) in [("Hannah", "without the H"), ("Phillip", "without an L"), ("Chris", "with a K"), ("Katie", "with a Y"),
@@ -515,7 +517,17 @@ final class ValidationGateTests: XCTestCase {
                     "Passed with two As.", "Replace X with a Y.", "Compare B with a C.", "Run X without the Y.",
                     "Send B with a capital C.", "Charge the MacBook with 2 A, please.", "She graduated from Stanford with two As.",
                     "Run Linux without the X, please.", "He passed English with an A.",
-                    "A check written with a capital C clears.", "A variable written with a lowercase x is local."] {
+                    "A check written with a capital C clears.", "A variable written with a lowercase x is local.",
+                    "She graduated from Stanford with 2 As.", "Passed with 2 As.", "Ran with 2 As.", "Won with 2 Os.",
+                    "So, J S O N failed.", "No, J S O N failed.", "Then, H T T P timed out.", "In part, H T T P is slow.",
+                    "In a list, H T M L uses tags.", "At the top, H T T P is used.", "Pick a card, A, B, C, D.",
+                    "He passed English without an F.", "She passed Math without a D.", "Run Chrome without the X, please.",
+                    "Run Python without the C, please.", "Run Linux without the Xs, please.",
+                    "Start Docker with a capital D flag for debug.", "Run Git with a capital G flag.",
+                    "Pass Python with a capital O to optimize.", "Call Chrome with a lowercase c option.",
+                    "Mark Monday with a capital M on the chart.",
+                    "The check, written with a capital C, cleared.", "A variable, written with a lowercase x, is local.",
+                    "Variables written with a lowercase x are local."] {
             XCTAssertNil(line(raw), raw)
         }
     }

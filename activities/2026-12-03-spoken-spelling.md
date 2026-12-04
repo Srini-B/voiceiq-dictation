@@ -80,3 +80,16 @@ A comma still bound unrelated words to a spaced acronym ("However, H T T P is fi
 Tests: 112 checks on the Linux shim, every example from this review included, plus the 8-note cap, newline collapsing, hyphen and comma runs, the lowercase modifier and positive C/I/Z swaps. The detector fires on all 15 spelling cases, on none of 318 other eval transcripts and on none of the owner's 121 recent dictations (checked privately).
 
 10 rounds on GPT-6 Luna: spelling 100 (150 calls), controls 99.5 (380 calls), none asked again; writer p90 1.87 s. The two misses are X18 dropping a leading "All right" in 2 of 10 rounds; the detector doesn't fire on X18, so its prompt is main's byte for byte.
+
+## Neon review at 85 (3ea00ce)
+
+Neon accepted the capital-only trade-off. Left: the note's kind dropped the digit, so "with 2 As" never counted as counted ("Passed with 2 As." → "Paassed"); the comma overlap was an unordered two-letter bag ("So, J S O N" → "Json", "In part, H T T P", "Pick a card, A, B, C, D"); an uncued "without" after a name fired whenever the word lacked the letter ("He passed English without an F", "Run Chrome without the X"); "with a capital D flag" had no clause end and any capitalized word took it; "named"/"called" could be bound; "written" was a cue for prose ("The check, written with a capital C, cleared."). Fixed after 3ea00ce:
+- The note's kind keeps digits, so "2" counts like "two".
+- Letters bound across a comma must share an ordered run (longest common subsequence) of at least two letters with a capitalized word, three with a lowercase one, and half the word; openers and words under three letters never bind.
+- An uncued "without" after a mid-sentence name counts only as a correction: after "that's"/"it's", or of a word said just before with that letter ("John … Jon without the H").
+- "with a capital/lowercase <letter>" must end its clause too, and after a mid-sentence name only a note that changes the word counts.
+- "named" and "called" are never the spelled word; "written" is a cue only for a capitalized name mid-sentence.
+
+Tests: 138 checks, every example from this review included, plus a positive S swap. The detector fires on all 15 spelling cases and on none of 318 other eval transcripts or the owner's 121 recent dictations (checked privately).
+
+10 rounds on GPT-6 Luna: spelling 100, controls 99.7 (X18's leading "All right" dropped once; its prompt is main's), none asked again; writer p90 1.92 s.

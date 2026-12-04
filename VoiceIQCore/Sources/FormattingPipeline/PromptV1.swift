@@ -72,7 +72,7 @@ public enum PromptV1 {
         return try! NSRegularExpression(pattern: [
             #"\b\p{Lu}(?:(?:[ \t]*-[ \t]*|[ \t]+)\p{Lu}\b){3,23}(?!\.\w)"#,
             #"\b\p{Lu}(?:,[ \t]*\p{Lu}\b){3,23}"#,
-            with + modifier + #"\p{L}"# + letterEnd,
+            with + modifier + #"\p{L}"# + letterEnd + clauseEnd,
             "(?:" + one + "|" + two + ")" + clauseEnd,
             // The comma stays out of the note, so the word before it is "apart".
             #"(?<=,)[ \t]*(?:(?i:double)\s+\p{Lu}"# + letterEnd + #"|(?i:two|2)\s+\p{Lu}"# + plural + ")" + clauseEnd,
@@ -112,21 +112,32 @@ public enum PromptV1 {
             let apart = !text(2).isEmpty
             var word: String? = text(1).isEmpty || notWords.contains(text(1).lowercased()) ? nil : text(1)
             let capitalized = word.map { w in w.first?.isUppercase == true || head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.prefix(1).uppercased() + w.dropFirst()) + "\\b", options: .regularExpression) != nil } ?? false
-            // "written" names a spelling only for a name ("A check written with a capital C" is prose).
-            let cued = cue.contains("spel") || (cue.contains("writ") && (apart || word?.first?.isUppercase == true))
-            // "My surname is spelled S M Y T H", "quick is spelled K W I K": the letters are the name.
-            if letters && cued && !apart && cue.hasPrefix("is") && word?.first?.isLowercase == true { word = nil }
             let wordStart = found.flatMap { Range($0.range(at: 1), in: head) }?.lowerBound
             let opensSentence = wordStart.map { head[..<$0].trimmingCharacters(in: .whitespaces).isEmpty } ?? true
+            // "written" names a spelling only for a name mid-sentence ("The check, written with a capital C" is prose).
+            let cued = cue.contains("spel") || (cue.contains("writ") && !opensSentence && word?.first?.isUppercase == true)
+            // "My surname is spelled S M Y T H", "quick is spelled K W I K": the letters are the name.
+            if letters && cued && !apart && cue.hasPrefix("is") && word?.first?.isLowercase == true { word = nil }
             let after = raw[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
             let endsSentence = after.first.map { ".!?\n\r".contains($0) } ?? true
             if letters {
                 if word != nil && !(apart || cued) { word = nil }
-                // "However, H T T P", "options, A, B, C, D": the letters must spell something like the word.
+                // "However, H T T P", "So, J S O N", "Pick a card, A, B, C, D": the
+                // letters must spell something like the word, in order.
                 if let w = word, !cued {
-                    var pool = Array(parts.joined().lowercased())
-                    let shared = w.lowercased().filter { c in pool.firstIndex(of: c).map { pool.remove(at: $0) } != nil }.count
-                    if shared < 2 || shared * 2 < w.count { word = nil }
+                    let a = Array(w.lowercased()), b = Array(parts.joined().lowercased())
+                    var row = [Int](repeating: 0, count: b.count + 1)
+                    for x in a {
+                        var diagonal = 0
+                        for j in b.indices {
+                            let above = row[j + 1]
+                            row[j + 1] = x == b[j] ? diagonal + 1 : max(row[j + 1], row[j])
+                            diagonal = above
+                        }
+                    }
+                    let shared = row[b.count]
+                    if a.count < 3 || openers.contains(w.lowercased()) || shared < (w.first?.isUppercase == true ? 2 : 3)
+                        || shared * 2 < a.count { word = nil }
                 }
                 // Letters on their own ("Check the H T T P logs", "options A B C D") are a word only after a cue.
                 if word == nil && !(cued || matches(lettersCue)) { continue }
@@ -135,14 +146,14 @@ public enum PromptV1 {
                 // only a name the note ends the sentence on ("Hannah, without
                 // the H." or "Smith with a Y." → "Smyth"); mid-sentence a
                 // capitalized word after a comma, or right before the note
-                // when the note swaps a letter ("Catherine with a K"), only
-                // confirms one ("Jon without the H") or restates a word said
-                // before ("the Web center, web with two Bs").
+                // when the note swaps a letter ("Catherine with a K"), corrects
+                // a word just said ("John, that's Jon without the H") or
+                // restates one ("the Web center, web with two Bs").
                 guard let w = word else { continue }
                 if !cued {
-                    let kind = Set(note.lowercased().components(separatedBy: CharacterSet.letters.inverted))
+                    let kind = Set(note.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
                     let changes = spelling(of: w, by: note).map { $0 != w } ?? false
-                    let letter = note.last.map { String($0).lowercased() } ?? ""
+                    let letter = note.replacingOccurrences(of: #"['’]?s$"#, with: "", options: .regularExpression).last.map { String($0).lowercased() } ?? ""
                     let negated = !kind.isDisjoint(with: ["without", "no"])
                     let counted = !kind.isDisjoint(with: ["two", "double", "2", "one", "single"])
                     let modified = !kind.isDisjoint(with: ["capital", "uppercase", "lowercase", "small"])
@@ -157,9 +168,14 @@ public enum PromptV1 {
                     } else if counted {
                         named = saidBefore
                     } else if negated {
-                        named = !w.lowercased().contains(letter)
+                        // Only a correction: "John, that's Jon without the H".
+                        let before = wordStart.map { String(head[..<$0]) } ?? ""
+                        let corrects = before.range(of: #"(?i)\b(?:that's|that’s|that is|it's|it’s|it is)\s*$"#, options: .regularExpression) != nil
+                        let misheard = before.split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" })
+                            .contains { $0.lowercased() != w.lowercased() && $0.lowercased().replacingOccurrences(of: letter, with: "") == w.lowercased() }
+                        named = !w.lowercased().contains(letter) && (corrects || misheard)
                     } else {
-                        named = modified || changes
+                        named = changes
                     }
                     if !named { continue }
                 }
@@ -189,7 +205,7 @@ public enum PromptV1 {
     /// Words a note never spells: "His name is S A R F R A Z" spells the name.
     private static let notWords: Set<String> = ["it's", "it’s", "that's", "that’s", "it", "is", "that", "which", "this",
         "the", "a", "an", "to", "for", "under", "at", "of", "with", "in", "on", "by", "and", "or", "name", "surname",
-        "word", "email", "call", "please", "spelled", "spelt", "written"]
+        "word", "email", "call", "please", "spelled", "spelt", "written", "named", "called"]
     /// Sentence openers and discourse markers a note never spells
     /// ("However, with an A, he passed", "Honestly, without the H.").
     private static let openers: Set<String> = ["however", "first", "second", "third", "finally", "lastly", "next", "then", "now",
