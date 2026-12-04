@@ -381,6 +381,7 @@ public final class DictationCoordinator: ObservableObject {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
         }
+        transcription.warmUpWriter()
         // The stream is connected before the mic starts, so a warm engine's
         // first buffers reach it too.
         if localTranscriber == nil, let session {
@@ -478,6 +479,7 @@ public final class DictationCoordinator: ObservableObject {
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
         guard apply(.finalize) else { return }
+        transcription.warmUpWriter()
         finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
         screenContextCollector?.stop()

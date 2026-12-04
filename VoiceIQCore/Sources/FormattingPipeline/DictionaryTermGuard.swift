@@ -34,7 +34,9 @@ public enum DictionaryTermGuard {
             func sounds(_ i: Int, _ j: Int) -> Bool {
                 let key = i * heard.count + j
                 if let known = heardSounds[key] { return known }
-                let result = soundsLike(heard[i...j].map(\.key), term)
+                let words = heard[i...j].map(\.key)
+                // A far-spelled name after a self-correction ("alexander sorry shivawn") is a stretch too.
+                let result = soundsLike(words, term) || saidAsSpelledFar(words, term)
                 heardSounds[key] = result
                 return result
             }
@@ -57,14 +59,19 @@ public enum DictionaryTermGuard {
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
-                          run.indices.contains { i in
+                          saidAsSpelledFar(run.map(\.key), term) || run.indices.contains { i in
                               (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
                           }
                       }) else {
                     searchedFrom = end
                     continue
                 }
-                var spoken = String(transcript[span.first!.range.lowerBound..<span.last!.range.upperBound])
+                // Hesitations the writer rightly dropped around the name stay out ("uh Nkechi" goes back as
+                // "Nkechi"); words that may carry meaning ("and you", "the") go back with it.
+                var name = span
+                while name.count > 1, let first = name.first, hesitations.contains(first.key) { name = name.dropFirst() }
+                while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
+                var spoken = String(transcript[name.first!.range.lowerBound..<name.last!.range.upperBound])
                 // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
                 if term.first?.isUppercase == true, spoken.first?.isLowercase == true {
                     spoken = spoken.split(separator: " ", omittingEmptySubsequences: false)
@@ -72,7 +79,7 @@ public enum DictionaryTermGuard {
                 }
                 let range = written[at].range.lowerBound..<written[end - 1].range.upperBound
                 output.replaceSubrange(range, with: spoken)
-                searchedFrom = at + span.count
+                searchedFrom = at + name.count
             }
         }
         return output
@@ -90,19 +97,86 @@ public enum DictionaryTermGuard {
         guard !a.isEmpty, !b.isEmpty else { return false }
         if distance(a, b) <= max(1, max(a.count, b.count) / 2) { return true }
         let ca = SoundAlikeSpelling.SoundKey(heard).consonants, cb = SoundAlikeSpelling.SoundKey(term).consonants
-        if !ca.isEmpty && ca == cb { return true }
-        // A name spelled far from how it's said ("Siobhan" heard as "shivawn", "Jorge" as "horhay",
-        // "Niamh" as "neev") still starts with a sound its spelling can: the writer's spelling stays.
-        // The swap this guard undoes put a term over a name that starts unlike it ("Nkechi", "Kiki").
-        return onset(a) == onset(b)
+        return !ca.isEmpty && ca == cb
     }
 
-    /// The sound a folded word starts with, letters that can spell one sound taken as one.
-    private static func onset(_ folded: String) -> Character? {
-        guard let first = folded.first else { return nil }
-        for group in ["aeiou", "ckq", "jhyg", "vw"] where group.contains(first) { return group.first }
-        return first
+    /// Whether a whole heard run, hesitations and fillers aside, says `term`, its words joined,
+    /// though it's spelled far from it. Only for the spellings it reads as said: an Irish name with
+    /// "iobh", "eibh", "aobh", "iamh" or "eamh" ("Siobhan" heard as "shivawn", "Niamh" as "neev"),
+    /// or a Spanish name that starts "Jorg" ("Jorge" heard as "horhay" or "yorhay"). The name must
+    /// be plain (one capital, then lower case), the heard words about its length, start with a sound
+    /// its spelling can, and have the same consonants once read as said.
+    /// Other names ("John" over "Hannah", "Sujay" over "she") are left to `soundsLike`.
+    private static func saidAsSpelledFar(_ run: [String], _ term: String) -> Bool {
+        guard let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
+        let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
+        let irish = ["iobh", "eibh", "aobh", "iamh", "eamh"].contains { spelled.contains($0) }
+        let spanish = spelled.hasPrefix("jorg")
+        guard irish || spanish else { return false }
+        // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
+        // left out of the comparison; they never count as the name.
+        var spoken = run.map { $0.lowercased() }.filter { !hesitations.contains($0) }
+        while let pair = spoken.indices.dropLast().first(where: { spoken[$0] == "you" && spoken[$0 + 1] == "know" }) {
+            spoken.removeSubrange(pair...(pair + 1))
+        }
+        let words = spoken.filter { !fillers.contains($0) }
+        // A name the speech model split ("shi vawn") is compared joined; the consonants must still match.
+        let heard = words.joined().folding(options: .diacriticInsensitive, locale: nil)
+        guard (1...maxHeardWords).contains(words.count), heard.count >= 3, abs(heard.count - spelled.count) <= 2,
+              let heardStart = heard.first, let spelledStart = spelled.first,
+              canStartAlike(spelled: spelledStart, heard: heardStart) else { return false }
+        let said = consonantsAsSaid(spelled, name: true)
+        return !said.isEmpty && said == consonantsAsSaid(heard, name: false)
     }
+
+    /// The consonants a word is said with: in a name's spelling, Irish "bh" and "mh" are v and "sio"
+    /// is sh, and Spanish "j", "ge" and "gi" are h; c and q are k; "sh" is one sound (ʃ), not s
+    /// then h. Another h counts before a vowel, not first (`canStartAlike` weighs the first sound) or
+    /// silent after one ("Sarah"); w and y, which only colour a vowel here, drop out, and so does a
+    /// letter doubled in place ("nn").
+    private static func consonantsAsSaid(_ word: String, name: Bool) -> String {
+        var w = word
+        if name {
+            for (from, to) in [("bh", "v"), ("mh", "v"), ("sio", "sh"), ("j", "h"), ("ge", "he"), ("gi", "hi")] {
+                w = w.replacingOccurrences(of: from, with: to)
+            }
+        }
+        let letters = w.map { $0 == "c" || $0 == "q" ? Character("k") : $0 }
+        var out = ""
+        for (i, k) in letters.enumerated() {
+            if i > 0, letters[i - 1] == k { continue }
+            if "aeiouwy".contains(k) { continue }
+            if k == "h" {
+                if i > 0, letters[i - 1] == "s", out.last == "s" {
+                    out.removeLast()
+                    out.append("ʃ")
+                    continue
+                }
+                guard i > 0, i + 1 < letters.count, "aeiou".contains(letters[i + 1]) else { continue }
+            }
+            out.append(k)
+        }
+        return out
+    }
+
+    /// Whether a name spelled with `spelled` first may be said starting with `heard`: the same
+    /// letter, any two vowels, c/k/q, or a spelled j said as h or y (Spanish "Jorge"), but not a
+    /// spelled h or y said as j.
+    private static func canStartAlike(spelled: Character, heard: Character) -> Bool {
+        if spelled == heard { return true }
+        let alike: [Set<Character>] = [["a", "e", "i", "o", "u"], ["c", "k", "q"]]
+        if alike.contains(where: { $0.contains(spelled) && $0.contains(heard) }) { return true }
+        return spelled == "j" && (heard == "h" || heard == "y")
+    }
+
+    /// Sounds a speaker makes while finding a word, never meant to be written.
+    private static let hesitations: Set<String> = ["uh", "uhh", "um", "umm", "er", "err", "erm", "ah", "hmm"]
+
+    /// Words that only fill a pause beside a name, which the writer drops ("well", and "you know" as
+    /// a pair, handled where they're read).
+    private static let fillers: Set<String> = [
+        "oh", "well", "like", "okay", "yeah", "yes", "just", "actually", "basically", "right",
+    ]
 
     /// The letters the words name when each is a letter or a letter's English name, else nil.
     private static func spelledOut(_ words: [String]) -> String? {
