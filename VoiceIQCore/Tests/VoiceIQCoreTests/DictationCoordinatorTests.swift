@@ -230,6 +230,13 @@ final class DictationCoordinatorTests: XCTestCase {
         await waitUntil { if case .recording = c.state { true } else { false } }
     }
 
+    /// Waits until the coordinator has taken in the last level the fake mic
+    /// sent; levels arrive in order on the main actor.
+    private func heard(_ level: Float, _ c: DictationCoordinator) async {
+        let rms = AudioLevelCurve.rms(fromLevel: level)
+        await waitUntil { c.micRMS == rms }
+    }
+
     private func settle() async {
         // Drain the finalize Task chain — poll for a terminal state rather than a
         // fixed yield count (which flaked under cold-start scheduling variance).
@@ -250,7 +257,7 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         await recording(c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.9)) // loud speech at the moment of release
-        await pump()
+        await heard(0.9, c)
         c.handle(.finalize)
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
@@ -315,6 +322,8 @@ final class DictationCoordinatorTests: XCTestCase {
         // The fake clock stands still, so let it move as a real one would
         // while the stop waits for the start.
         fakeNow = fakeNow.addingTimeInterval(1.0)
+        await pump()
+        XCTAssertEqual(capture.stopCount, 0, "the stop waits for the start")
         gate.signal()
         await waitUntil { c.state.isTerminal }
         XCTAssertEqual(c.state, .done(.silent))
@@ -349,7 +358,7 @@ final class DictationCoordinatorTests: XCTestCase {
             audioFactory: {
                 let next = FakeCapture()
                 // The first start is held until the second press has come.
-                if made.isEmpty { next.startGate = gate } else { next.startDuration = 0.2 }
+                if made.isEmpty { next.startGate = gate }
                 made.append(next)
                 return next
             },
@@ -362,6 +371,9 @@ final class DictationCoordinatorTests: XCTestCase {
         await waitUntil { made.first?.isStarting == true }
         c.handle(.cancel)
         c.handle(.begin)
+        // The second start must wait for the first, still held here.
+        await pump()
+        XCTAssertFalse(made.count > 1 && (made[1].isStarting || made[1].started), "the second start waits")
         gate.signal()
         await waitUntil { c.state == .recording(locked: false) }
         XCTAssertEqual(c.state, .recording(locked: false))
@@ -491,9 +503,9 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         capture.result = AudioCaptureResult(framesWritten: 16_000 * 60, durationSeconds: 60)
         c.handle(.cancel)
-        // The keep-or-discard decision follows the engine stop.
-        await waitUntil { capture.stopCount == 2 }
-        await pump()
+        // The keep-or-discard decision follows the engine stop; a kept
+        // recording says so.
+        await waitUntil { c.coachingHint != nil }
         XCTAssertNil(discarded, "a 60s cancelled recording stays recoverable")
     }
 
@@ -728,6 +740,8 @@ final class DictationCoordinatorTests: XCTestCase {
         let c = makeCoordinator(transcription: transcription)
         var detachedResults: [DictationCoordinator.DetachedResult] = []
         c.onDetachedResult = { detachedResults.append($0) }
+        var transcripts: [String] = []
+        c.onSessionUpdate = { meta, _ in if let raw = meta.rawTranscript, !transcripts.contains(raw) { transcripts.append(raw) } }
         c.handle(.begin)
         await recording(c)
         c.handle(.finalize)
@@ -741,7 +755,9 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.finalize)
         await waitUntil { transcription.returned == ["second"] }
         XCTAssertEqual(transcription.returned, ["second"], "the second job's text is ready first")
-        for _ in 0..<20 { await Task.yield() }
+        // The second job reaches its insert turn, which waits for the first.
+        await waitUntil { transcripts.contains("second") }
+        await pump()
         XCTAssertEqual(inserter.insertedTexts, [], "the second waits for the first's turn")
         first.finish()
         await settle()
@@ -882,9 +898,9 @@ extension DictationCoordinatorTests {
         await recording(c)
         for _ in 0..<12 { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.005)) }
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.03))
-        await pump()
+        await heard(0.03, c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.005))
-        await pump()
+        await heard(0.005, c)
         c.handle(.finalize)
         await settle()
         XCTAssertTrue(discarded.isEmpty, "24dB above the room is speech, whatever the absolute peak says")
@@ -927,9 +943,9 @@ extension DictationCoordinatorTests {
         await recording(c)
         for _ in 0..<12 { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.4)) }
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.5))
-        await pump()
+        await heard(0.5, c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.0))
-        await pump()
+        await heard(0.0, c)
         c.handle(.finalize)
         await settle()
         XCTAssertEqual(c.state, .done(.silent), "the model is right: there was no speech above that room")
