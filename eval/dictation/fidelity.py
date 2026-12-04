@@ -7,7 +7,7 @@ LLM Gateway, the reply goes through the app's own parsing and post-processing
 (promptdump's "reply" mode), and the inserted text is checked against the
 case. Sets are scored apart, because turning rewriting down raises "keep" and
 lowers "rewrite": "rewrite", "keep", "heldout", "continuation",
-"dictionary" and "control" (see the cases file's "about").
+"dictionary", "spelling" and "control" (see the cases file's "about").
 
 The Dictionary goes in as the app sends it: every term, the user's own
 words first, then auto-learned ones, newest first. --cap 100 sends what
@@ -94,6 +94,7 @@ def misses(case: dict, inserted: str, field: str = "") -> list[str]:
     out = [f"missing {p if isinstance(p, str) else ' / '.join(p)}" for p in case.get("must", [])
            if not present(p, inserted)]
     out += [f"has {p}" for p in case.get("must_not", []) if present(p, inserted)]
+    out += [f"missing exact {p}" for p in case.get("must_case", []) if p not in inserted]
     out += [f"field missing {p}" for p in case.get("field_must", []) if not present(p, field)]
     out += [f"field has {p}" for p in case.get("field_must_not", []) if present(p, field)]
     if "max_dropped" in case:
@@ -150,7 +151,7 @@ def report(results: list, judged: dict | None = None) -> None:
     for r in sorted(results, key=lambda r: (r["id"], r["round"])):
         if r["misses"]:
             print(f"  {r['id']:<4} r{r['round']}  {'; '.join(r['misses'])}  | {r['inserted'][:110]!r}")
-    for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "control"]:
+    for name in ["rewrite", "keep", "heldout", "continuation", "dictionary", "spelling", "control"]:
         rows = [r for r in results if r["set"] == name]
         if rows:
             line = (f"{name:<13} checks {100 * sum(not r['misses'] for r in rows) / len(rows):5.1f}  ({len(rows)} calls, "
