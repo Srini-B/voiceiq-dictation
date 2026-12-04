@@ -63,6 +63,13 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A" + String(repeating: "\n", count: 66) + "B")),
                       "64 or more units more")
         XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB\nC", string: field("A\nBC\n")), "same length, other text")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\n\nB", clamps: true)), "clamping, more")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB\nC", string: field("A\nBC", clamps: true)), "clamping, fewer")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\nB\n")), "same start, then a trailing break")
+        // A field that won't split a surrogate pair still answers a probe of the whole first character.
+        let wholeCharacters = field("😀\n\nB")
+        XCTAssertTrue(PasteCheck.offsetsDiffer(value: "😀\nB", string: { $0 == 1 ? nil : wholeCharacters($0) }),
+                      "an emoji first")
         XCTAssertFalse(PasteCheck.offsetsDiffer(value: "Line one\nLine two", string: field("Line one\nLine two")))
         XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: field("A\nB", clamps: true)), "a field that clamps")
         XCTAssertFalse(PasteCheck.offsetsDiffer(value: "A\nB", string: { _ in nil }), "a field that doesn't answer")

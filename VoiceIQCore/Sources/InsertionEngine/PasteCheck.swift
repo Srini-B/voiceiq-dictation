@@ -75,17 +75,19 @@ public enum PasteCheck {
     /// included, while its AXValue writes every block break as "\n" and
     /// drops a blank paragraph between two others (measured in Gmail, Quill,
     /// Tiptap and a contenteditable in Chrome, 2026-12-02). AXStringForRange
-    /// shares the offsets' space and fails past its end, so at most four
+    /// shares the offsets' space and fails past its end, so at most three
     /// calls decide it. `string(n)` is AXStringForRange(0, n). Only a value
     /// with a line break can differ; a field that doesn't answer reads as
     /// not differing, and so does one that answers past any end with just
     /// its value (it clamps the range).
     static func offsetsDiffer(value: String, string: (Int) -> String?) -> Bool {
-        guard value.contains("\n"), string(1) != nil else { return false }
+        // The first character whole: a probe of half a surrogate pair may read as no answer.
+        let probe = value.unicodeScalars.first?.utf16.count ?? 1
+        guard value.utf16.contains(0x0A), string(probe) != nil else { return false }
         let length = value.utf16.count
-        guard let whole = string(length) else { return true }
-        if string(length + 1) == nil { return whole != value }
-        return string(length + 64) != value
+        guard let whole = string(length), whole == value else { return true }
+        // A clamping field answers past its end with just its value.
+        return string(length + 1).map { $0 != value } ?? false
     }
 
     /// A collapsed caret right before a line break, in a field that holds
@@ -93,18 +95,21 @@ public enum PasteCheck {
     /// In Chromium that offset may also be the start of the paragraph after
     /// it, so a draft there can join the next line (`offsetsAreAmbiguous`).
     static func isBeforeALineBreak(_ reading: Reading) -> Bool {
-        let units = Array(reading.value.utf16)
-        let caret = reading.caret
-        return reading.selectionLength == 0 && units != [0x0A] && caret >= 0 && caret < units.count
-            && units[caret] == 0x0A
+        guard reading.selectionLength == 0, reading.caret >= 0 else { return false }
+        let utf16 = reading.value.utf16
+        guard reading.caret < utf16.count, !(utf16.count == 1 && utf16.first == 0x0A) else { return false }
+        return utf16[utf16.index(utf16.startIndex, offsetBy: reading.caret)] == 0x0A
     }
 
     /// `isBeforeALineBreak` where the line break ends a line of text, so the
     /// caret may read as that line's end while it sits on the empty line
     /// below (`AXInserter.caretStartsEmptyLine` tells which).
     static func endsALineOfText(_ reading: Reading) -> Bool {
-        let units = Array(reading.value.utf16)
-        return isBeforeALineBreak(reading) && reading.caret > 0 && units[reading.caret - 1] != 0x0A
+        guard reading.selectionLength == 0, reading.caret > 0 else { return false }
+        let utf16 = reading.value.utf16
+        guard reading.caret < utf16.count else { return false }
+        let atCaret = utf16.index(utf16.startIndex, offsetBy: reading.caret)
+        return utf16[atCaret] == 0x0A && utf16[utf16.index(before: atCaret)] != 0x0A
     }
 
     private static func holds(_ text: String, at offset: Int, in value: String) -> Bool {

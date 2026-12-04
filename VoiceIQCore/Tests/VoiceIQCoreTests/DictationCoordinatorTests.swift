@@ -225,8 +225,8 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     /// Waits for the finalize Task chain to reach a terminal state.
-    private func settle() async {
-        await waitUntil { lastCoordinator?.state.isTerminal ?? true }
+    private func settle(file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil({ lastCoordinator?.state.isTerminal ?? true }, file: file, line: line)
     }
 
     // MARK: Tests
@@ -448,10 +448,10 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertNil(steps.writing, "one call: there is no separate writing step")
         XCTAssertEqual(steps.transcription, 0.3, accuracy: 0.000_1, "the 0.3 s model call")
         XCTAssertEqual(steps.finishRecording, 0, accuracy: 0.000_1, "no time passed before the call")
-        XCTAssertNotNil(steps.insert)
+        XCTAssertEqual(try XCTUnwrap(steps.insert), 0, accuracy: 0.000_1, "no time passed while inserting")
         let pipeline = try XCTUnwrap(last?.pipelineSeconds)
         let sum = steps.finishRecording + steps.transcription + (steps.writing ?? 0) + (steps.insert ?? 0)
-        XCTAssertEqual(pipeline, sum, accuracy: 0.01, "the steps add up to the pipeline shown above them")
+        XCTAssertEqual(pipeline, sum, accuracy: 0.000_1, "the steps add up to the pipeline shown above them")
     }
 
     func testLockInMarksHandsFree() async {
