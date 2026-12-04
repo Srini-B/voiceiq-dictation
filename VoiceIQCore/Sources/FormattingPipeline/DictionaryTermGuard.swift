@@ -34,9 +34,7 @@ public enum DictionaryTermGuard {
             func sounds(_ i: Int, _ j: Int) -> Bool {
                 let key = i * heard.count + j
                 if let known = heardSounds[key] { return known }
-                let words = heard[i...j].map(\.key)
-                // A far-spelled name after a self-correction ("alexander sorry shivawn") is a stretch too.
-                let result = soundsLike(words, term) || saidAsSpelledFar(words, term)
+                let result = soundsLike(heard[i...j].map(\.key), term)
                 heardSounds[key] = result
                 return result
             }
@@ -59,8 +57,11 @@ public enum DictionaryTermGuard {
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
-                          saidAsSpelledFar(run.map(\.key), term) || run.indices.contains { i in
-                              (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
+                          // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
+                          // run's tail says it; words inside a run ("her how" for "Jorge") don't.
+                          run.indices.contains { i in
+                              saidAsSpelledFar(run[i...].map(\.key), term)
+                                  || (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
                           }
                       }) else {
                     searchedFrom = end
@@ -103,7 +104,7 @@ public enum DictionaryTermGuard {
     /// Whether a whole heard run, hesitations and fillers aside, says `term`, its words joined,
     /// though it's spelled far from it. Only for the spellings it reads as said: an Irish name with
     /// "iobh", "eibh", "aobh", "iamh" or "eamh" ("Siobhan" heard as "shivawn", "Niamh" as "neev"),
-    /// or a Spanish name that starts "Jorg" ("Jorge" heard as "horhay" or "yorhay"). The name must
+    /// or "Jorge" ("horhay" or "yorhay"; not German "Jörg" or "Jörgen", whose g is hard). The name must
     /// be plain (one capital, then lower case), the heard words about its length, start with a sound
     /// its spelling can, and have the same consonants once read as said.
     /// Other names ("John" over "Hannah", "Sujay" over "she") are left to `soundsLike`.
@@ -111,7 +112,7 @@ public enum DictionaryTermGuard {
         guard let first = term.first, first.isUppercase, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
         let spelled = term.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
         let irish = ["iobh", "eibh", "aobh", "iamh", "eamh"].contains { spelled.contains($0) }
-        let spanish = spelled.hasPrefix("jorg")
+        let spanish = spelled == "jorge"
         guard irish || spanish else { return false }
         // Fillers the writer rightly dropped beside the name ("well shivawn", "shivawn you know") are
         // left out of the comparison; they never count as the name.
