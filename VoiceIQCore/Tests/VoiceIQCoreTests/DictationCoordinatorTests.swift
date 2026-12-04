@@ -25,7 +25,6 @@ final class DictationCoordinatorTests: XCTestCase {
         /// Guards the state below: start runs off the main actor.
         private let lock = NSLock()
         private var _startError: Error?
-        private var _startDuration: TimeInterval = 0
         private var _started = false
         private var _stopCount = 0
         private var _stoppedWhileStarting = false
@@ -39,11 +38,6 @@ final class DictationCoordinatorTests: XCTestCase {
         var startError: Error? {
             get { locked { _startError } }
             set { locked { _startError = newValue } }
-        }
-        /// How long start() blocks, as voice processing does (about 1 s).
-        var startDuration: TimeInterval {
-            get { locked { _startDuration } }
-            set { locked { _startDuration = newValue } }
         }
         /// While set, start() blocks until the test signals it: a slow start
         /// the test ends when it has acted, not after a fixed time.
@@ -63,9 +57,9 @@ final class DictationCoordinatorTests: XCTestCase {
         private static let startsLock = NSLock()
 
         func start(writingTo url: URL) throws {
-            let (duration, error, gate) = locked { () -> (TimeInterval, Error?, DispatchSemaphore?) in
+            let (error, gate) = locked { () -> (Error?, DispatchSemaphore?) in
                 inStart = true
-                return (_startDuration, _startError, _gate)
+                return (_startError, _gate)
             }
             Self.startsLock.lock()
             Self._inStartCount += 1
@@ -76,7 +70,6 @@ final class DictationCoordinatorTests: XCTestCase {
                 locked { inStart = false }
             }
             gate?.wait()
-            if duration > 0 { Thread.sleep(forTimeInterval: duration) }
             if let error { throw error }
             locked { _started = true }
         }
@@ -92,8 +85,6 @@ final class DictationCoordinatorTests: XCTestCase {
     struct FakeTranscription: TranscriptionServicing {
         var result: Result<TranscriptionResult, TranscriptionError> =
             .success(TranscriptionResult(rawTranscript: "raw", cleanedTranscript: "clean", modelID: "test"))
-        /// Simulates a slow round-trip so tests can act mid-flight.
-        var delayNanos: UInt64 = 0
         /// Runs inside the call: a test moves its clock here, or holds the
         /// call open until it has acted mid-flight.
         var during: (@MainActor @Sendable () async -> Void)?
@@ -102,9 +93,6 @@ final class DictationCoordinatorTests: XCTestCase {
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             audioCalls.add()
             await during?()
-            if delayNanos > 0 {
-                try? await Task.sleep(nanoseconds: delayNanos)
-            }
             switch result {
             case .success(let r): return r
             case .failure(let e): throw e
@@ -142,23 +130,22 @@ final class DictationCoordinatorTests: XCTestCase {
         }
     }
 
-    /// Hands out a different text and delay for each dictation, in order.
+    /// Hands out a different text for each dictation, in order.
     final class SequencedTranscription: TranscriptionServicing, @unchecked Sendable {
-        private var replies: [(text: String, delayNanos: UInt64)]
+        private var replies: [String]
         /// The pill note a reply's result carries, by its text.
         var notices: [String: String] = [:]
         /// A reply held open until the test releases it, by its text.
         var held: [String: HeldCall] = [:]
         /// The texts whose call has returned, in order.
         @MainActor private(set) var returned: [String] = []
-        init(_ replies: [(text: String, delayNanos: UInt64)]) { self.replies = replies }
+        init(_ replies: [String]) { self.replies = replies }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             let reply = await MainActor.run { replies.removeFirst() }
-            if let call = held[reply.text] { await call.hold() }
-            try? await Task.sleep(nanoseconds: reply.delayNanos)
-            await MainActor.run { returned.append(reply.text) }
-            return TranscriptionResult(rawTranscript: reply.text, cleanedTranscript: reply.text, modelID: "test",
-                                       notice: notices[reply.text])
+            if let call = held[reply] { await call.hold() }
+            await MainActor.run { returned.append(reply) }
+            return TranscriptionResult(rawTranscript: reply, cleanedTranscript: reply, modelID: "test",
+                                       notice: notices[reply])
         }
     }
 
@@ -206,9 +193,9 @@ final class DictationCoordinatorTests: XCTestCase {
 
     private var lastCoordinator: DictationCoordinator?
 
-    /// Drain the deferred engine start (begin queues it one main-actor tick out
-    /// so the pill can paint before the engine blocks — the latency fix).
-    /// The start itself runs off the main actor, so this waits a little too.
+    /// Gives queued main-actor work a few ticks to run. Only for checking that
+    /// something has *not* happened while a start, call or turn is held;
+    /// waits for a state use `waitUntil` or `recording`.
     private func pump() async {
         for _ in 0..<8 {
             await Task.yield()
@@ -238,16 +225,9 @@ final class DictationCoordinatorTests: XCTestCase {
         await waitUntil({ c.micRMS == rms }, file: file, line: line)
     }
 
+    /// Waits for the finalize Task chain to reach a terminal state.
     private func settle() async {
-        // Drain the finalize Task chain — poll for a terminal state rather than a
-        // fixed yield count (which flaked under cold-start scheduling variance).
-        // Up to about 10 s: it returns as soon as the state is terminal, so the
-        // bound only matters on a loaded machine.
-        for _ in 0..<5000 {
-            if lastCoordinator?.state.isTerminal ?? true { return }
-            await Task.yield()
-            try? await Task.sleep(nanoseconds: 2_000_000)
-        }
+        await waitUntil { lastCoordinator?.state.isTerminal ?? true }
     }
 
     // MARK: Tests
@@ -735,7 +715,7 @@ final class DictationCoordinatorTests: XCTestCase {
         // second is always written first, however slow the machine is.
         let first = HeldCall()
         defer { first.finish() }
-        let transcription = SequencedTranscription([("first", 0), ("second", 0)])
+        let transcription = SequencedTranscription(["first", "second"])
         transcription.notices["first"] = notice
         transcription.held["first"] = first
         let c = makeCoordinator(transcription: transcription)
