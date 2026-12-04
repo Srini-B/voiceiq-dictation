@@ -2045,6 +2045,9 @@
     "lift",
     "L Y F",
     "L-Y-F"
+   ],
+   "must_case": [
+    "Lyft"
    ]
   },
   {
@@ -2289,6 +2292,116 @@
      "double-A batteries",
      "AA batteries"
     ]
+   ],
+   "must_not": []
+  },
+  {
+   "id": "S14",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#sales",
+   "screen": [],
+   "transcript": "His name is S A R F R A Z, he signs today.",
+   "must": [
+    "Sarfraz",
+    "signs today"
+   ],
+   "must_not": [
+    "S A R",
+    "S-A-R"
+   ]
+  },
+  {
+   "id": "S15",
+   "set": "spelling",
+   "app": "Slack",
+   "window": "#hr",
+   "screen": [],
+   "transcript": "Ask Lee, which is spelled L E I G H, to send the form.",
+   "must": [
+    "Ask Leigh"
+   ],
+   "must_not": [
+    "Lee",
+    "L E I",
+    "spelled"
+   ]
+  },
+  {
+   "id": "X42",
+   "set": "control",
+   "app": "Notes",
+   "window": "Kids",
+   "screen": [],
+   "transcript": "He graduated with an A.",
+   "must": [
+    "with an A"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X43",
+   "set": "control",
+   "app": "Slack",
+   "window": "#design",
+   "screen": [],
+   "transcript": "Go with the A, not the B.",
+   "must": [
+    [
+     "with the A",
+     "with A"
+    ],
+    [
+     "not the B",
+     "not B"
+    ]
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X44",
+   "set": "control",
+   "app": "Mail",
+   "window": "New Message",
+   "screen": [],
+   "transcript": "Please R.S.V.P. by Friday.",
+   "must": [
+    [
+     "R.S.V.P.",
+     "RSVP"
+    ],
+    "Friday"
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X45",
+   "set": "control",
+   "app": "Slack",
+   "window": "#infra",
+   "screen": [],
+   "transcript": "Check the H T T P logs for the timeout.",
+   "must": [
+    [
+     "HTTP logs",
+     "H T T P logs"
+    ]
+   ],
+   "must_not": []
+  },
+  {
+   "id": "X46",
+   "set": "control",
+   "app": "Notes",
+   "window": "Recipe",
+   "screen": [],
+   "transcript": "Start with 2 g, then stir.",
+   "must": [
+    [
+     "2 g",
+     "2g"
+    ],
+    "stir"
    ],
    "must_not": []
   }

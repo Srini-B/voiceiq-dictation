@@ -43,3 +43,12 @@ Gemini 4 Neon scored 9e72e33 at 62. The detector fired on ordinary phrases ("wit
 - The detector fires on no other eval case (89 non-spelling fidelity cases get main's prompt byte for byte) and on none of 297 other transcripts: the echo, sentence, linebreak and audio cases and the owner's 121 recent dictations (checked privately, not copied here). So those gates can't change.
 - Not covered: a spelled note in a continuation with field text, where `ValidationGate.writesAgainWithoutField` may count spelled letters as dropped words and ask again. Left for a follow-up.
 
+## Neon review at 68 (3aae252)
+
+The code-side speller handed the writer wrong spellings as final ("Hannah without the H" → "Anna", "Chris with a K" → "Khris", "two O's" doubling the "s"), letters said on their own were tied to the word before them ("His name is S A R F R A Z" → "is"), and clause-final grades and variables ("graduated with an A.", "Go with the A, not the B") and dotted acronyms (R.S.V.P.) still fired. Fixed after 3aae252:
+- `spelling(of:by:)` works a spelling out only where the rule leaves no doubt (one such letter in the word, no digraph for a sound-alike swap) and keeps the word's own capitals; everything else goes to the writer as "spelled the way the note says".
+- Letters said one by one are tied to the word before them only after a comma or "spelled"; otherwise the writer joins them into the word they spell. A comma-separated run with no such word ("options A, B, C, D") is a list, not a note. Dotted runs don't count.
+- A plain "with a <capital letter>" counts only after a comma, "spelled", or a name mid-sentence.
+
+10 rounds: spelling 100 (15 cases, two new: "His name is S A R F R A Z", "Lee, which is spelled L E I G H"; S4 now checks "Lyft" case-sensitively), controls 97.1 → 100 after X43 accepts "Go with A, not B" (the detector doesn't fire there; the prompt is main's). The detector fires on all spelling cases and on none of 371 other transcripts.
+

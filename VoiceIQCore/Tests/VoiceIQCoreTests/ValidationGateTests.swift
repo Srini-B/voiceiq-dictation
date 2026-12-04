@@ -446,36 +446,44 @@ final class ValidationGateTests: XCTestCase {
     }
 
     func testOnlyASpellingNoteAddsTheSpellingSection() {
-        for (raw, note) in [("Book the Web center, web with two Bs.", "with two Bs"),
-                            ("The client is Sarfaraz, S A R F R A Z, add him.", "S A R F R A Z"),
-                            ("The client is Sarfaraz, S, A, R, F, R, A, Z.", "S, A, R, F, R, A, Z"),
-                            ("Thanks John, that's Jon without the H.", "without the H"),
-                            ("Jon. Without the H.", "Without the H"),
-                            ("Meet Aron, two As, at six.", "two As"),
-                            ("Book it under Web, double B, for Friday.", "double B"),
-                            ("Send it to Dana Smith, spelled with a Y.", "with a Y"),
-                            ("Ask Kiran, with a capital K, to join.", "with a capital K"),
-                            ("Her name is Sarah, with no H, she joins Monday.", "with no H"),
-                            ("Meet Aron, two A’s, at six.", "two A’s")] {
-            XCTAssertTrue(PromptV1.dictationPrompt(transcript: raw).contains("with \"\(note)\""), raw)
+        func line(_ raw: String) -> String? {
+            let prompt = PromptV1.dictationPrompt(transcript: raw)
+            guard let start = prompt.range(of: "(the letters or the note): ") else { return nil }
+            return String(prompt[start.upperBound...].prefix { $0 != "." })
         }
-        for (word, note, written) in [("Web", "web with two Bs", "webb"), ("quick", "quick, K W I K", "kwik"),
-                                      ("John", "John without the H", "jon"), ("Aron", "Aron, two As", "aaron"),
-                                      ("Smith", "Smith with a Y", "smyth"), ("Catherine", "Catherine with a K", "katherine"),
-                                      ("Phillips", "Phillips with one L", "philips"), ("kiran", "kiran with a capital K", "Kiran")] {
-            XCTAssertEqual(PromptV1.spelling(of: word, by: String(note.dropFirst(word.count)).trimmingCharacters(in: .init(charactersIn: ", "))),
-                           written, note)
+        for (raw, expected) in [("Book the Web center, web with two Bs.", #""web" with "with two Bs" is written "Webb""#),
+                                ("Book it under Web, with 2 Bs.", #""Web" with "with 2 Bs" is written "Webb""#),
+                                ("The client is Sarfaraz, S A R F R A Z, add him.", #""Sarfaraz" with "S A R F R A Z" is written "Sarfraz""#),
+                                ("We're switching to lift, L Y F T, for rides.", #""lift" with "L Y F T" is written "Lyft""#),
+                                ("Meet Aron, two A’s, at six.", #""Aron" with "two A’s" is written "Aaron""#),
+                                ("Book it under Web, double B, for Friday.", #""Web" with "double B" is written "Webb""#),
+                                ("Send it to Dana Smith, which is spelled with a Y.", #""Smith" with "with a Y" is written "Smyth""#),
+                                ("Her name is Sarah, with no H, she joins Monday.", #""Sarah" with "with no H" is written "Sara""#),
+                                ("Ask Phillips, with one L, to join.", #""Phillips" with "with one L" is written "Philips""#),
+                                ("His name is S A R F R A Z.", #"the letters "S A R F R A Z": write the one word or name they spell in their place, with its usual capitals"#),
+                                ("It's spelled K W I K.", #"the letters "K W I K": write the one word or name they spell in their place, with its usual capitals"#),
+                                ("Hannah without the H.", #""Hannah" with "without the H": write "Hannah" spelled the way the note says"#)] {
+            XCTAssertEqual(line(raw), expected, raw)
         }
-        XCTAssertNil(PromptV1.spelling(of: "Anna", by: "with a K"))
         XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Smith with a Y, yes, Smith with a Y.")
             .components(separatedBy: "is written \"Smyth\"").count, 2)
+        // Only a clear rule is worked out; the writer gets the rest.
+        for (word, note, written) in [("Catherine", "with a K", "Katherine"), ("Brooks", "with two O's", "Brooks"),
+                                      ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor")] {
+            XCTAssertEqual(PromptV1.spelling(of: word, by: note), written, word)
+        }
+        for (word, note) in [("Hannah", "without the H"), ("Phillip", "without an L"), ("Chris", "with a K"), ("Katie", "with a Y"),
+                             ("Stacey", "with an I"), ("Shreya", "with a Z"), ("Anna", "with a K"), ("Webb", "without a double B")] {
+            XCTAssertNil(PromptV1.spelling(of: word, by: note), word)
+        }
         for raw in ["Book a room with two beds.", "We go with plan B.", "Put the A team on it.", "We'll go with the A team.",
-                    "Start every heading with a capital letter.", "Spell your name with a Y on the form.",
+                    "Start every heading with a capital letter.", "Spell your name with a Y.",
                     "Number 5 should say Harbor's list first.", "Run it with an A/B test first.", "Ship it with a T-shirt.",
-                    "She travels with a U.S. passport.", "He graduated with an A in math.", "It comes with double A batteries.",
-                    "Rewrite it with a C++ service.", "Meet with two o'clock slots.", "Pick options A B C.",
-                    "Check the A P I logs.", "Set it with a 2 s timeout."] {
-            XCTAssertFalse(PromptV1.dictationPrompt(transcript: raw).contains("SPELLING NOTES"), raw)
+                    "She travels with a U.S. passport.", "He graduated with an A in math.", "He graduated with an A.",
+                    "She passed with a B.", "Go with the A, not the B.", "Run it without the x, please.", "Cut it with 2 m.",
+                    "It comes with double A batteries.", "Rewrite it with a C++ service.", "Meet with two o'clock slots.",
+                    "Pick options A B C.", "Pick options A, B, C, D.", "Please R.S.V.P. by Friday.", "Check the A P I logs."] {
+            XCTAssertNil(line(raw), raw)
         }
     }
 }

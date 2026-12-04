@@ -94,6 +94,7 @@ def misses(case: dict, inserted: str, field: str = "") -> list[str]:
     out = [f"missing {p if isinstance(p, str) else ' / '.join(p)}" for p in case.get("must", [])
            if not present(p, inserted)]
     out += [f"has {p}" for p in case.get("must_not", []) if present(p, inserted)]
+    out += [f"missing exact {p}" for p in case.get("must_case", []) if p not in inserted]
     out += [f"field missing {p}" for p in case.get("field_must", []) if not present(p, field)]
     out += [f"field has {p}" for p in case.get("field_must_not", []) if present(p, field)]
     if "max_dropped" in case:
