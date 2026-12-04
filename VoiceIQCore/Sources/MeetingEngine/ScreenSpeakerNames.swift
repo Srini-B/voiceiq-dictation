@@ -221,19 +221,29 @@ public enum ScreenSpeakerNames {
                 alone[speaker, default: 0] += 1
                 for name in Set(evidenceNames(sample)) { together[speaker, default: [:]][name, default: 0] += 1 }
             }
-            let aloneTotal = alone.values.reduce(0, +)
-            var shownAlone: [String: Int] = [:]
-            for names in together.values { for (name, seen) in names { shownAlone[name, default: 0] += seen } }
             var out: [Candidate] = []
             for (speaker, names) in together {
                 let of = alone[speaker] ?? 0
+                // With marks, a name is weighed against how often it is
+                // marked while this voice is silent: the user's turns,
+                // silence and the other voices. Its overall rate says
+                // nothing, since a voice that talks most of the call is
+                // marked most of the time, and a tile marked all the time
+                // (an animation, echo) is marked while this voice is silent
+                // too (Neon on #239). Without such samples there is no
+                // baseline, and marks name nobody.
+                let talking = transcript.filter { $0.speaker == speaker }
+                let silent = { (sample: ScreenNameSample) -> Bool in
+                    !talking.contains { (turn: TranscriptSegment) -> Bool in
+                        guard let start = turn.start, let end = turn.end else { return false }
+                        return start <= sample.time && sample.time <= end
+                    }
+                }
+                let away: [ScreenNameSample] = marks ? evidence.filter(silent) : []
+                if marks && away.count < minimumSeen { continue }
                 for (name, seen) in names {
                     let share = Double(seen) / Double(of)
-                    // With marks, against how often the name is marked while
-                    // other voices talk alone: a voice that talks most of the
-                    // meeting is marked most of the time, so its overall rate
-                    // says nothing (Neon on #239).
-                    let elsewhere = Double((shownAlone[name] ?? 0) - seen) / Double(max(1, aloneTotal - of))
+                    let elsewhere = Double(away.filter { evidenceNames($0).contains(name) }.count) / Double(max(1, away.count))
                     let lift = marks ? share / max(elsewhere, 0.01) : share / (Double(shown[name] ?? 0) / Double(evidence.count))
                     guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
                     out.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen), marked: marks))

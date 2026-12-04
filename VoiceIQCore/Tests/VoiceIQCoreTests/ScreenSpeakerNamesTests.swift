@@ -363,6 +363,19 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         let unmarked = ScreenSpeakerNames.match(samples: samples.map { ScreenNameSample(time: $0.time, names: $0.names) }, transcript: call)
         XCTAssertNil(unmarked?.speakers["s1"])
         XCTAssertNil(unmarked?.speakers["s2"])
+
+        // One far-side voice, and a tile marked through the user's turns
+        // too (an animation, echo): that is no one's mark. Marked only while
+        // the voice talks, it is (Neon on #239).
+        let pair = [TranscriptSegment(speaker: "you", text: "welcome", chunkIndex: 0, start: 0, end: 10),
+                    TranscriptSegment(speaker: "s1", text: "thanks", chunkIndex: 0, start: 10, end: 40),
+                    TranscriptSegment(speaker: "you", text: "great", chunkIndex: 0, start: 40, end: 50)]
+        let always = stride(from: 0.5, to: 50, by: 1).map { (time: Double) in ScreenNameSample(time: time, names: gallery, speaking: ["Lena Fischer"]) }
+        XCTAssertEqual(ScreenSpeakerNames.match(samples: always, transcript: pair)?.speakers ?? [:], [:])
+        let talking = stride(from: 0.5, to: 50, by: 1).map { (time: Double) in
+            ScreenNameSample(time: time, names: gallery, speaking: (10..<40).contains(time) ? ["Lena Fischer"] : [])
+        }
+        XCTAssertEqual(ScreenSpeakerNames.match(samples: talking, transcript: pair)?.speakers["s1"]?.name, "Lena Fischer")
     }
 
     /// Marks follow the voice with no delay: in quick turns a lag would put

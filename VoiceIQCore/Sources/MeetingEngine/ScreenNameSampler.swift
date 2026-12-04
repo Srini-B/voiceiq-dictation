@@ -60,7 +60,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     static let slowLimit = 3
     /// The Meet room whose tree is held open, and its tiles as last found.
     private var holding: (pid: pid_t, tiles: [String: CallWindowText.MeetTile])?
-    private var slowBursts = 0
+    private var slowBursts = 0, slowWalks = 0
     private var holdingTooSlow = false
     /// With no source: the apps the call being joined runs in, besides a
     /// browser. Nil reads any call app.
@@ -169,7 +169,10 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 // Zoom or Slack window is not the call a WhatsApp window shows.
                 let title = window[kCGWindowName as String] as? String
                 if CallApps.voiceNoteApps.contains(id) { chat = chat ?? id; continue }
-                if chat == nil || title.map({ title in CallApps.meetingPages.contains { CallApps.shows(title, page: $0) } }) ?? true { return id }
+                // Without Screen Recording there is no title, and the chat
+                // app keeps the pick (Neon on #239); it is picked again on
+                // each tick, so the call app wins once it is in front.
+                if chat == nil || title.map({ title in CallApps.meetingPages.contains { CallApps.shows(title, page: $0) } }) ?? false { return id }
                 continue
             }
             guard CallApps.browsers.contains(id) else { continue }
@@ -208,10 +211,12 @@ public final class ScreenNameSampler: @unchecked Sendable {
         // the tick count drives the page reads and the speaking reader.
         var image: CGImage?
         if snapshots && (holding == nil || tick % Self.snapshotEvery == 0) {
-            do { image = try await capture() } catch {
+            do { image = try await capture() } catch is CancellationError {} catch {
                 Log.meeting.notice("screen names snapshot failed: \(String(describing: error), privacy: .public)")
             }
         }
+        // Stopped during the capture: no Accessibility reads after Stop (Neon on #239).
+        guard !Task.isCancelled else { return }
         var lines = image.flatMap { try? Self.read($0) } ?? []
         // A tick that looked at nothing records nothing: an empty sample
         // counts against every name's share, and a Chromium page read only
@@ -227,15 +232,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
             if holding?.pid == pid {
                 if looked { record(lines, at: time) }
                 tick += 1
-                // The tiles leave out the owner's tile and the participant
-                // count, so the page is still read as before every
-                // `browserTreeEvery` ticks: without Screen Recording it is
-                // their only source (Codex on #239).
-                if tick % Self.browserTreeEvery == 0 {
-                    let page = CallWindowText.lines(pid: pid, browser: true, chats: chats)
-                    if !Task.isCancelled { record(page, at: Date().timeIntervalSince(startedAt)) }
-                }
-                let marks = await readSpeaking(pid)
+                let marks: Marks
+                if tick % Self.browserTreeEvery == 0, let ended = refind(pid) { marks = ended } else { marks = await readSpeaking(pid) }
                 let took = Date().timeIntervalSince(startedAt) - time
                 switch marks {
                 case let .marked(speaking, at):
@@ -249,6 +247,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     // goes back to closed, and pulses resume from the
                     // next pulse tick, not this one.
                     await letGo()
+                    // Off a pulse tick, so the tree is not opened again at once (Neon on #239).
+                    tick += 1
                     Log.meeting.info("screen names: stopped reading Meet's speaking marks\(self.holdingTooSlow ? " (reads too slow)" : "", privacy: .public)")
                 }
                 return
@@ -265,15 +265,19 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     // The snapshot first, so samples stay in time order.
                     if looked { record(lines, at: time); looked = false }
                     pulsedPID.withLock { $0 = pid }; switchOffTries = 0
-                    let page = await Self.whileWebTreeOpen(pid) { CallWindowText.lines(pid: pid, browser: true, chats: chats) }
+                    // A Meet room's text and tiles come from one walk.
+                    let read = await Self.whileWebTreeOpen(pid) {
+                        CallWindowText.meetPage(pid: pid) ?? .init(lines: CallWindowText.lines(pid: pid, browser: true, chats: chats), tiles: [:])
+                    }
+                    let page = read?.lines ?? []
                     // Its own sample, stamped when it was read (before a
                     // switch-off that can wait 2 s), about 3 s after the
                     // snapshot: `match` pairs by time (agy on #146).
                     let readAt = Date().timeIntervalSince(startedAt)
                     if pulsedPID.withLock({ $0 }) == pid, !Task.isCancelled, !holdingTooSlow,
-                       let tiles = CallWindowText.meetTiles(pid: pid), !tiles.isEmpty {
+                       let tiles = read?.tiles, !tiles.isEmpty {
                         // A joined Meet room: the tree stays open from here on.
-                        holding = (pid, tiles)
+                        holding = (pid, tiles); slowWalks = 0
                         Log.meeting.info("screen names: reading Meet's speaking marks, \(tiles.count, privacy: .public) tiles")
                     } else if Self.switchOff(pid) { pulsedPID.withLock { $0 = nil } }
                     if !Task.isCancelled { record(page, at: readAt) }
@@ -316,11 +320,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// The tiles the held Meet room marks as speaking now, from a burst of
     /// reads of their looks.
     private func readSpeaking(_ pid: pid_t) async -> Marks {
-        guard var tiles = holding?.tiles else { return .gone }
-        if tick % Self.browserTreeEvery == 0 {
-            guard let found = CallWindowText.meetTiles(pid: pid), !found.isEmpty else { return .gone }
-            tiles = found; holding = (pid, found)
-        }
+        guard let tiles = holding?.tiles else { return .gone }
         let start = Date()
         var reading: TimeInterval = 0
         let read = { () -> [String: String]? in
@@ -344,9 +344,23 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// A tag stopped showing its name: the held elements may now be someone
     /// else's tile, so none of this burst counts, and the tiles are found again.
     private func moved(_ pid: pid_t) -> Marks {
-        guard let found = CallWindowText.meetTiles(pid: pid), !found.isEmpty else { return .gone }
-        holding = (pid, found)
-        return .unread
+        refind(pid) ?? .unread
+    }
+
+    /// Finds the tiles again, every `browserTreeEvery` ticks and when they
+    /// moved, and records the page's text from the same walk: the tiles
+    /// leave out the owner's tile and the participant count, and without
+    /// Screen Recording the page is their only source (Codex on #239). Nil
+    /// while the hold goes on. A walk slower than `slowBurst` on `slowLimit`
+    /// walks in a row ends the hold, as slow reads do (Neon on #239).
+    private func refind(_ pid: pid_t) -> Marks? {
+        let began = Date()
+        guard let page = CallWindowText.meetPage(pid: pid), !page.tiles.isEmpty else { return .gone }
+        if !Task.isCancelled { record(page.lines, at: Date().timeIntervalSince(startedAt)) }
+        holding = (pid, page.tiles)
+        slowWalks = Date().timeIntervalSince(began) > Self.slowBurst ? slowWalks + 1 : 0
+        if slowWalks >= Self.slowLimit { holdingTooSlow = true; return .gone }
+        return nil
     }
 
     /// Ends the hold, and switches AXEnhancedUserInterface off in the browser
@@ -373,14 +387,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// manager), the tree is open and is read on every tick without touching
     /// it (`webTreeIsOpen`), so their view of Chrome never changes (agy on #146).
     /// The caller switches it off (`switchOff`) and confirms it.
-    static func whileWebTreeOpen(_ pid: pid_t, read: () -> [String]) async -> [String] {
+    static func whileWebTreeOpen<Read>(_ pid: pid_t, read: () -> Read) async -> Read? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
         UserDefaults.standard.set(Int(pid), forKey: pulsedKey)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
         try? await Task.sleep(for: .milliseconds(2500))
-        guard !Task.isCancelled else { return [] }
+        guard !Task.isCancelled else { return nil }
         return read()
     }
 

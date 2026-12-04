@@ -434,7 +434,10 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    detected call source. A recording started by hand with no call detected
    reads the frontmost known call app (`ScreenNameSampler.frontCallApp`). A
    chat app (Messages, WhatsApp) counts only when no other call app or
-   meeting tab is on screen, and is picked again on every tick: on
+   meeting tab is on screen, and is picked again on every tick. Behind a
+   chat app, another call app's window counts only when its title is a
+   meeting's ("Zoom Meeting"); without Screen Recording there is no title,
+   and the chat app keeps the pick until the call app comes in front. On
    2026-12-03 a Messages window in front of a Meet window was read for a
    whole recording.
    With no call app, the sampler does not run. A browser running several
@@ -504,7 +507,8 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      (MEASURED 2026-12-03 on the Mac mini) instead of every 3 s. It switches
      the setting off at Stop, when the room closes, when the call moves to
      another browser process, and for the rest of the recording when a
-     tick's reads take over 0.6 s on 3 ticks in a row. Holding the tree
+     tick's reads take over 0.6 s on 3 ticks in a row, or a walk of the
+     page takes over 0.6 s 3 times in a row. Holding the tree
      open costs Chrome work the whole call; that cut-off bounds it.
    - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
      name tag, so no Meet class names are hard-coded. The user's own tile
@@ -513,8 +517,9 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      the whole window, and the snapshot's active-speaker tag names the voice.
      The tiles are found again every 5th tick and whenever a tile's name tag
      stops showing its name (Meet moved the tiles; that tick counts nothing).
-     The snapshot is read every 3rd tick, and the page's text, for the
-     owner marker and participant count, every 5th.
+     The walk that finds them also reads the page's text, for the owner
+     marker and participant count, as its own sample: one walk, not two.
+     The snapshot is read every 3rd tick.
    - Each tick reads every tile's `AXDOMClassList` six times, 110 to 190 ms
      apart, each element with a 0.1 s timeout and each read within 0.25 s (a
      tile not read whole by then is left out of that read). A
@@ -552,9 +557,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      sample's names and no lag. The owner's own name, UI words and cut tags
      are no one's mark. A gallery shows every name all the time, so the
      marks are the only signal there. Lift is then a name's share against
-     how often it is marked while other voices talk alone, not against its
-     overall rate: a voice that talks most of the call is marked most of the
-     time. The rest of this list applies unchanged. Snapshots more than
+     how often it is marked while that voice is silent (the user's turns,
+     silence, other voices), not against its overall rate: a voice that
+     talks most of the call is marked most of the time, and a tile marked
+     all the time (an animation, echo) is marked while the voice is silent
+     too. A voice with fewer than 2 such samples gets no name from marks. The rest of this list applies unchanged. Snapshots more than
      4 s from any marked sample (before the reader started, after a hold
      ended) are matched on their own as below, for voices and names the
      marks left free. With fewer marked samples, the snapshots count as

@@ -28,6 +28,12 @@
 - `isChat(host:)` matches the host or its subdomains only, and a Meet room needs an anchored meet.google.com address with a whole meeting code.
 - Not measured, and needing a real Meet call: Chrome's cost of the held-open tree on a large call, and Meet's real tile layouts. The slow-read cut-off and the one-name rule bound both.
 
+**Neon's second review (84: 2 Medium, 2 Low) and what changed:**
+- Lift with marks now weighs a name against the samples where the voice is silent (the user's turns, silence, other voices). With one far-side voice the old baseline was empty, so a tile marked all the time named it. Fewer than 2 such samples give no name from marks.
+- The tiles and the page's text come from one walk (`CallWindowText.meetPage`), not two back to back, and 3 slow walks in a row end the hold like slow reads.
+- After a hold ends, the next pulse waits a full 5 ticks. Stop during a snapshot no longer logs a failure or reads Accessibility after it.
+- Without Screen Recording (no window titles) a chat app in front keeps the pick over a call app behind it.
+
 **Known gaps:**
 - An Accessibility tool that holds the page tree open (VoiceOver, an inspector) turns the speaking reader off.
 - A diarized label holding only a short split-off turn can stay unnamed.
