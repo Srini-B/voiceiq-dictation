@@ -39,7 +39,7 @@ public enum DictationOutcome: Equatable, Sendable {
     case awaitingChip
     /// Ladder exhausted; text left on the clipboard with a visible hint (F16).
     case copiedToClipboard
-    /// Secure input was active at insert time — text lives in History only (F18).
+    /// A password field was focused at insert time — text lives in History only (F18).
     case heldForSecureField
     /// Offline or transient failure; recording queued for auto-retry (F1).
     case queuedForRetry

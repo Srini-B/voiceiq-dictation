@@ -1,0 +1,23 @@
+{
+  "durationSeconds" : 1834,
+  "endedAt" : 812388634,
+  "id" : {
+    "uuid" : "5A4E3D2C-1B0A-4F9E-8D7C-6B5A4E3D2C04"
+  },
+  "source" : {
+    "app" : {
+      "bundleID" : "us.zoom.xos",
+      "name" : "Zoom"
+    }
+  },
+  "speakerNames" : {
+    "s1" : "Priya"
+  },
+  "startedAt" : 812386800,
+  "status" : {
+    "done" : {
+
+    }
+  },
+  "title" : "Pricing page review"
+}

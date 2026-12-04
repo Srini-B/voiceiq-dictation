@@ -142,6 +142,7 @@ final class DictationCoordinatorTests: XCTestCase {
     private var capture: FakeCapture!
     private var inserter: FakeInserter!
     private var fakeNow = Date()
+    private var inPasswordField = false
     private var sandbox: URL!
 
     override func setUp() async throws {
@@ -162,7 +163,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
     private func makeCoordinator(
         transcription: TranscriptionServicing = FakeTranscription(),
-        secureInput: Bool = false
+        passwordFieldFocused: @escaping @MainActor () -> Bool = { false }
     ) -> DictationCoordinator {
         capture = FakeCapture()
         inserter = FakeInserter()
@@ -172,10 +173,8 @@ final class DictationCoordinatorTests: XCTestCase {
             transcription: transcription,
             insertion: inserter,
             now: { [weak self] in self?.fakeNow ?? Date() },
-            // Never read the host's real secure-input state: it is system-wide,
-            // and a stuck loginwindow or Terminal's Secure Keyboard Entry would
-            // fail every begin-a-session test for reasons unrelated to the code.
-            secureInputActive: { secureInput }
+            // Never read the host's focused field.
+            passwordFieldFocused: passwordFieldFocused
         )
         lastCoordinator = coordinator
         return coordinator
@@ -219,6 +218,35 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(capture.stopCount, 1)
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
+    }
+
+    /// A focused password field refuses the dictation before anything is
+    /// recorded; once focus leaves it, the next press records.
+    func testPasswordFieldRefusesBeginUntilFocusLeaves() async {
+        inPasswordField = true
+        let c = makeCoordinator(passwordFieldFocused: { [unowned self] in inPasswordField })
+        XCTAssertFalse(c.handle(.begin))
+        await pump()
+        XCTAssertFalse(capture.started)
+        XCTAssertEqual(c.coachingHint, "Can't dictate into a password field")
+
+        inPasswordField = false
+        XCTAssertTrue(c.handle(.begin))
+        await pump()
+        XCTAssertTrue(capture.started)
+        XCTAssertEqual(c.state, .recording(locked: false))
+    }
+
+    /// A password field that took focus by insert time holds the text in
+    /// History: the dictation ends held, not inserted or copied.
+    func testPasswordFieldAtInsertHoldsTheText() async {
+        let c = makeCoordinator()
+        inserter.outcome = .blockedSecureField
+        c.handle(.begin)
+        await pump()
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(c.state, .done(.heldForSecureField))
     }
 
     /// The engine reporting started is not audio: the session says it is
@@ -314,7 +342,7 @@ final class DictationCoordinatorTests: XCTestCase {
             transcription: FakeTranscription(),
             insertion: FakeInserter(),
             now: { Date() },
-            secureInputActive: { false }
+            passwordFieldFocused: { false }
         )
         c.handle(.begin)
         await pump()
