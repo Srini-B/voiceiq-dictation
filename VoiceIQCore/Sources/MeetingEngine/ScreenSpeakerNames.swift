@@ -13,8 +13,12 @@ public struct ScreenNameSample: Codable, Equatable, Sendable {
     /// People in the call, the owner included, from the call app's
     /// participants button ("People (3)").
     public var count: Int?
-    public init(time: Double, names: [String], me: [String]? = nil, single: [String]? = nil, count: Int? = nil) {
-        self.time = time; self.names = names; self.me = me; self.single = single; self.count = count
+    /// Names the call page itself marked as speaking at `time` (`SpeakingTiles`);
+    /// nil when the page was not read for it.
+    public var speaking: [String]?
+    public init(time: Double, names: [String], me: [String]? = nil, single: [String]? = nil, count: Int? = nil,
+                speaking: [String]? = nil) {
+        self.time = time; self.names = names; self.me = me; self.single = single; self.count = count; self.speaking = speaking
     }
 }
 
@@ -64,6 +68,12 @@ public enum ScreenSpeakerNames {
     static let minimumLift = 1.5
     static let minimumSeen = 2
     static let seenLimit = 30
+    /// Speaking marks replace the snapshots only once there are this many:
+    /// a few marked ticks before a hold ended say too little on their own.
+    static let minimumMarked = 10
+    /// A snapshot within this many seconds of a marked sample is inside the
+    /// marks' reach and left to them; ticks run about 2 s apart while held.
+    static let markCoverage: TimeInterval = 4
 
     /// Name tags in OCR'd or Accessibility lines: "Priya Raman", "Priya Raman - Product",
     /// "Max Woolf | Staff …", "Alvise | Frontend", Zoom's tile "Priya Raman, Computer audio muted".
@@ -139,8 +149,9 @@ public enum ScreenSpeakerNames {
         "account", "back", "forward", "reload", "live", "rec", "busy", "away", "offline", "available", "guest",
         "now", "today", "yesterday", "files", "notes", "tasks", "contacts", "react", "hide", "show", "unknown",
         // Chrome's own bars over a call page (2026-11-28 probe: "Infobar Container", "Relaunch", "Install"),
-        // and vdo.ninja's label on a silent tile ("No Audio").
-        "infobar", "container", "relaunch", "install", "update", "no",
+        // vdo.ninja's label on a silent tile ("No Audio") and its list of guests
+        // off stage in an active-speaker view ("Not Visible", 2026-11-28 probe).
+        "infobar", "container", "relaunch", "install", "update", "no", "not", "visible",
     ]
 
     /// Other people the call showed: the participants button less the owner.
@@ -174,38 +185,84 @@ public enum ScreenSpeakerNames {
         })
         var total: [String: Int] = [:]
         for sample in samples { for name in sample.names { total[name, default: 0] += 1 } }
+        var mine: [String: Int] = [:]
+        for sample in samples { for name in Set(sample.me ?? []) { mine[name, default: 0] += 1 } }
 
-        var alone: [String: Int] = [:]
-        var together: [String: [String: Int]] = [:]
-        for sample in samples {
-            guard let speaker = onlySpeaker(at: sample.time, in: transcript), speaker != MeetingSpeaker.you else { continue }
-            alone[speaker, default: 0] += 1
-            for name in sample.names { together[speaker, default: [:]][name, default: 0] += 1 }
-        }
+        // Where the page marked who was speaking, a voice is paired with the
+        // names marked while only it talked, not with every name on screen:
+        // a gallery shows everyone all the time. The marks follow the voice
+        // with almost no delay, so they take no `lag`. The owner's own name,
+        // UI words and partial names are no one's mark, nor is a name the
+        // samples never kept: a tag cut short ("May" of "Maya Patel") is
+        // dropped from the names above (Codex on #239).
+        let marked = samples.filter { $0.speaking != nil }
+        let marks = marked.count >= minimumMarked && marked.contains { $0.speaking?.isEmpty == false }
+        // Snapshots still count where no marks were read: before the reader
+        // started, after a hold ended (reads too slow, a spotlight view with
+        // no tiles), so a voice that talks only then can still be named
+        // (Codex on #239).
+        let unmarked = marks ? samples.filter { sample in
+            sample.speaking == nil && !marked.contains { abs($0.time - sample.time) <= markCoverage }
+        } : samples
 
-        struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double }
-        var candidates: [Candidate] = []
-        for (speaker, names) in together {
-            let of = alone[speaker] ?? 0
-            for (name, seen) in names {
-                let share = Double(seen) / Double(of)
-                let lift = share / (Double(total[name] ?? 0) / Double(samples.count))
-                guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
-                candidates.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen)))
+        struct Candidate { let speaker: String, name: String, seen: Int, of: Int, score: Double, marked: Bool }
+        func namings(from evidence: [ScreenNameSample], marks: Bool) -> [Candidate] {
+            let lag = marks ? 0 : Self.lag
+            let evidenceNames = { (sample: ScreenNameSample) -> [String] in
+                guard marks, let speaking = sample.speaking else { return sample.names }
+                return speaking.filter { total[$0] != nil && !isUIText($0) && mine[$0] == nil && !partial.contains($0) }
             }
+            var shown: [String: Int] = [:]
+            for sample in evidence { for name in Set(evidenceNames(sample)) { shown[name, default: 0] += 1 } }
+            var alone: [String: Int] = [:]
+            var together: [String: [String: Int]] = [:]
+            for sample in evidence {
+                guard let speaker = onlySpeaker(at: sample.time, in: transcript, lag: lag), speaker != MeetingSpeaker.you else { continue }
+                alone[speaker, default: 0] += 1
+                for name in Set(evidenceNames(sample)) { together[speaker, default: [:]][name, default: 0] += 1 }
+            }
+            var out: [Candidate] = []
+            for (speaker, names) in together {
+                let of = alone[speaker] ?? 0
+                // With marks, a name is weighed against how often it is
+                // marked while this voice is silent: the user's turns,
+                // silence and the other voices. Its overall rate says
+                // nothing, since a voice that talks most of the call is
+                // marked most of the time, and a tile marked all the time
+                // (an animation, echo) is marked while this voice is silent
+                // too (Neon on #239). Without such samples there is no
+                // baseline, and marks name nobody.
+                let talking = transcript.filter { $0.speaker == speaker }
+                let silent = { (sample: ScreenNameSample) -> Bool in
+                    !talking.contains { (turn: TranscriptSegment) -> Bool in
+                        guard let start = turn.start, let end = turn.end else { return false }
+                        return start <= sample.time && sample.time <= end
+                    }
+                }
+                let away: [ScreenNameSample] = marks ? evidence.filter(silent) : []
+                if marks && away.count < minimumSeen { continue }
+                for (name, seen) in names {
+                    let share = Double(seen) / Double(of)
+                    let elsewhere = Double(away.filter { evidenceNames($0).contains(name) }.count) / Double(max(1, away.count))
+                    let lift = marks ? share / max(elsewhere, 0.01) : share / (Double(shown[name] ?? 0) / Double(evidence.count))
+                    guard seen >= minimumSeen, share >= minimumShare, lift >= minimumLift, !partial.contains(name) else { continue }
+                    out.append(Candidate(speaker: speaker, name: name, seen: seen, of: of, score: lift * Double(seen), marked: marks))
+                }
+            }
+            return out
         }
+        // Marks first: where both name a voice, the marks are the closer reading.
+        let found = (marks ? namings(from: marked, marks: true) : []) + namings(from: unmarked, marks: false)
         var speakers: [String: ScreenNames.Match] = [:], used = Set<String>()
         // The owner's name only from the owner marker: active-speaker views never
         // show the owner their own tile, so a name on screen while they talk is
         // someone else's.
-        var marked: [String: Int] = [:]
-        for sample in samples { for name in Set(sample.me ?? []) { marked[name, default: 0] += 1 } }
-        if let (name, count) = marked.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
+        if let (name, count) = mine.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
            count >= minimumSeen, transcript.contains(where: { $0.speaker == MeetingSpeaker.you }) {
             speakers[MeetingSpeaker.you] = .init(name: name, seen: count, of: samples.count)
             used.insert(name)
         }
-        for candidate in candidates.sorted(by: { $0.score > $1.score }) {
+        for candidate in found.sorted(by: { $0.marked != $1.marked ? $0.marked : $0.score > $1.score }) {
             guard speakers[candidate.speaker] == nil, !used.contains(candidate.name) else { continue }
             speakers[candidate.speaker] = .init(name: candidate.name, seen: candidate.seen, of: candidate.of)
             used.insert(candidate.name)
@@ -216,7 +273,7 @@ public enum ScreenSpeakerNames {
         // theirs.
         let far = Set(transcript.map(\.speaker)).subtracting([MeetingSpeaker.you])
         let remote = expectedRemote(samples: samples)
-        let owners = Set(marked.keys)
+        let owners = Set(mine.keys)
         let others = total.filter { $0.value * 2 >= samples.count && !owners.contains($0.key) }.map(\.key)
         // A dropped cut tag may have been a second person ("Dan" beside "Dana
         // Smith"), and a kept partial one is; unless the participant count
@@ -431,7 +488,7 @@ public enum ScreenSpeakerNames {
         return (out, cut, partial)
     }
 
-    private static func onlySpeaker(at time: Double, in transcript: [TranscriptSegment]) -> String? {
+    private static func onlySpeaker(at time: Double, in transcript: [TranscriptSegment], lag: Double = lag) -> String? {
         var found: String?
         for segment in transcript {
             guard let start = segment.start, let end = segment.end,
@@ -457,7 +514,8 @@ public enum ScreenSpeakerNames {
     /// OCR reads one tag several ways ("Halil Coban", "Hall Coban", "Halll Coban").
     /// Each spelling folds into the most frequent close spelling, so votes are not split.
     static func folded(_ samples: [ScreenNameSample]) -> [ScreenNameSample] {
-        let samples = samples.map { ScreenNameSample(time: $0.time, names: $0.names.map(withoutStatus), me: $0.me, single: $0.single, count: $0.count) }
+        let samples = samples.map { ScreenNameSample(time: $0.time, names: $0.names.map(withoutStatus), me: $0.me, single: $0.single,
+                                                     count: $0.count, speaking: $0.speaking) }
         var counts: [String: Int] = [:]
         for sample in samples { for name in Set(sample.names) { counts[name, default: 0] += 1 } }
         var heads: [String] = [], canonical: [String: String] = [:]
@@ -466,10 +524,16 @@ public enum ScreenSpeakerNames {
             if head == nil { heads.append(name) }
             canonical[name] = head ?? name
         }
+        // Marks fold with the names: a tag that OCR spells another way more
+        // often would otherwise match no kept name (Codex on #239).
+        let fold = { (list: [String]) -> [String] in
+            var out: [String] = []
+            for name in list { let head = canonical[withoutStatus(name)] ?? withoutStatus(name); if !out.contains(head) { out.append(head) } }
+            return out
+        }
         return samples.map { sample in
-            var names: [String] = []
-            for name in sample.names { let head = canonical[name] ?? name; if !names.contains(head) { names.append(head) } }
-            return ScreenNameSample(time: sample.time, names: names, me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single, count: sample.count)
+            ScreenNameSample(time: sample.time, names: fold(sample.names), me: sample.me?.map { canonical[$0] ?? $0 }, single: sample.single,
+                             count: sample.count, speaking: sample.speaking.map(fold))
         }
     }
 

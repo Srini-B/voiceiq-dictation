@@ -89,6 +89,14 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Sujit to review it.", "ask shot to review it", "Sujit", "Ask Shot to review it."),
             ("Ask AWS to review it.", "ask Nkechi uh to review it", "AWS", "Ask Nkechi to review it."),
             ("Ask AWS to review it.", "ask uh to review it", "AWS", "Ask Uh to review it."),
+            // Fifth #279 gate: words inside a run, a hard g, a filler splitting "you know", only hesitations.
+            ("Ask Jorge to review it.", "ask her how Nkechi to review it", "Jorge", "Ask Her How Nkechi to review it."),
+            ("Ask Siobhan to review it.", "ask she even Nkechi to review it", "Siobhan", "Ask She Even Nkechi to review it."),
+            ("Ask Niamh to review it.", "ask the naive guy to review it", "Niamh", "Ask The Naive Guy to review it."),
+            ("Ask Jörg to review it.", "ask her go to review it", "Jörg", "Ask Her Go to review it."),
+            ("Ask Siobhan to review it.", "ask shivawn you just know to review it", "Siobhan",
+             "Ask Shivawn You Just Know to review it."),
+            ("Ask AWS to review it.", "ask uh um to review it", "AWS", "Ask Um to review it."),
         ] {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
         }
@@ -112,6 +120,7 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Siobhan to review.", "ask well shivawn to review"),
             ("Ask Siobhan to review.", "ask shi vawn to review"),
             ("Ask Siobhan to review.", "ask alexander sorry shivawn to review"),
+            ("Ask Jorge to review.", "ask alexander sorry horhay to review"),
             ("Ask Siobhán to review.", "ask shivawn to review"),
             ("Ask Siobhan to review.", "ask shivawn you know to review"),
             ("Ask Niamh to review.", "ask neev to review"),
