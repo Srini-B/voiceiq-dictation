@@ -217,24 +217,25 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     /// Polls until `condition` holds, for up to about 10 s on a loaded machine.
-    private func waitUntil(_ condition: () -> Bool) async {
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         for _ in 0..<5000 {
             if condition() { return }
             await Task.yield()
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
+        if !condition() { XCTFail("waited about 10 s and the condition never held", file: file, line: line) }
     }
 
     /// Waits for the deferred, off-main engine start to reach recording.
-    private func recording(_ c: DictationCoordinator) async {
-        await waitUntil { if case .recording = c.state { true } else { false } }
+    private func recording(_ c: DictationCoordinator, file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil({ if case .recording = c.state { true } else { false } }, file: file, line: line)
     }
 
     /// Waits until the coordinator has taken in the last level the fake mic
     /// sent; levels arrive in order on the main actor.
-    private func heard(_ level: Float, _ c: DictationCoordinator) async {
+    private func heard(_ level: Float, _ c: DictationCoordinator, file: StaticString = #filePath, line: UInt = #line) async {
         let rms = AudioLevelCurve.rms(fromLevel: level)
-        await waitUntil { c.micRMS == rms }
+        await waitUntil({ c.micRMS == rms }, file: file, line: line)
     }
 
     private func settle() async {
