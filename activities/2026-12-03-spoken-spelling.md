@@ -66,3 +66,17 @@ The detector now fires on no non-spelling eval case, X45 included, and on none o
 
 10 rounds on GPT-6 Luna after the rework: spelling 100 (150 calls), controls 100 (380 calls), no case asked again; writer p50 1.62 s, p90 1.94 s.
 
+
+## Neon review at 81 (b9a00ef)
+
+A comma still bound unrelated words to a spaced acronym ("However, H T T P is fixed." → "However" as "Http"), a sentence's first word always counted as a name ("Separately, without the S, it breaks." → "Eparately"), "2 A" (amps) and single-letter variables ("Replace X with a Y.") fired, grades after a name still fired ("He passed English with an A.", "She graduated from Stanford with two As."), "Smith is spelled with a Y." was dropped, and comma-separated letters after "name is" or a name were dropped. Fixed after b9a00ef:
+- Letters bound across a comma must share at least two letters and half the word with it, so "Sarfaraz, S A R F R A Z" binds and "However, H T T P" doesn't. Comma-separated runs follow the same rule as spaced ones.
+- "two"/"2" needs a plural letter ("two Bs"); a noted word needs two or more letters.
+- Without a cue, a note at a sentence's start counts only when it ends the sentence on a name that isn't an opener ("Hannah, without the H.", "Smith with a Y." → "Smyth"). Mid-sentence, right before the note, a name counts only when the note swaps a letter ("Catherine with a K"), confirms a missing letter ("Jon without the H"), or restates a word said before ("the Web center, web with two Bs").
+- "written" is a cue only for a name; "is spelled" drops the word only for lowercase words before spelled letters.
+- Branch 5 keeps its comma out of the note, so "Brooks, two O's." binds "Brooks".
+- Trade-off kept: spelled letters count only as capitals, since speech models write them so and a lowercase "with a y" is too often an ordinary word.
+
+Tests: 112 checks on the Linux shim, every example from this review included, plus the 8-note cap, newline collapsing, hyphen and comma runs, the lowercase modifier and positive C/I/Z swaps. The detector fires on all 15 spelling cases, on none of 318 other eval transcripts and on none of the owner's 121 recent dictations (checked privately).
+
+10 rounds on GPT-6 Luna: spelling 100 (150 calls), controls 99.5 (380 calls), none asked again; writer p90 1.87 s. The two misses are X18 dropping a leading "All right" in 2 of 10 rounds; the detector doesn't fire on X18, so its prompt is main's byte for byte.

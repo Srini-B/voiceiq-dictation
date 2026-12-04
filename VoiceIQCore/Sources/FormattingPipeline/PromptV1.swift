@@ -49,30 +49,40 @@ public enum PromptV1 {
 
     // A spelling note: four or more single capital letters said one by one,
     // apart by spaces or hyphens ("S A R F R A Z") or by commas ("S, A, R,
-    // F"); "with(out) a/the/two/no <capital letter>" ("with two Bs",
-    // "without the H"), "with a capital/lowercase <letter>"; or ", two/double
-    // <capital letter>". A letter that runs on into a compound ("an A/B
-    // test", "a T-shirt", "a U.S. passport", "a C++ app") is not one, and
-    // without "capital" or the like the note must end its clause, so "with
-    // the A team" and "double A batteries" are not either.
+    // F"); "with(out) a/the/no/double <capital letter>" ("without the H"),
+    // "with two/2 <capital letter>s" ("with two Bs"; "with 2 A" is amps),
+    // "with a capital/lowercase <letter>"; or ", two/double <capital
+    // letter>". A letter that runs on into a compound ("an A/B test", "a
+    // T-shirt", "a U.S. passport", "a C++ app") is not one, and without
+    // "capital" or the like the note must end its clause, so "with the A
+    // team" and "double A batteries" are not either. Speech models write
+    // spelled letters as capitals, so a lowercase letter counts only after
+    // "capital" or the like: "with a y" is too often an ordinary word.
+    // Letters said on their own spell a word only next to it ("Sarfaraz, S
+    // A R F R A Z") or after "spelled", "name is", "named" or "called".
     nonisolated(unsafe) private static let spellingNote: NSRegularExpression = {
         let letterEnd = #"(?:['’]?s)?(?![-/'’+#\w]|\.\w)"#
         let clauseEnd = #"(?=\s*(?:$|[,.;:!?)\]"”]|(?i:not|instead|please|so|but|then)\b))"#
+        let plural = #"['’]?s(?![-/'’+#\w]|\.\w)"#
         let with = #"\b(?i:with(?:out)?)\s+(?i:a\s+double|a\s+single|an|a|the|no|one|two|double|2)\s+"#
         let modifier = #"(?i:capital|small|lowercase|uppercase)\s+"#
+        // "two"/"2" takes a plural letter ("two Bs"), so "with 2 A" (amps) is not a note.
+        let one = #"\b(?i:with(?:out)?)\s+(?i:a\s+double|a\s+single|an|a|the|no|one|double)\s+\p{Lu}"# + letterEnd
+        let two = #"\b(?i:with(?:out)?)\s+(?i:two|2)\s+\p{Lu}"# + plural
         return try! NSRegularExpression(pattern: [
             #"\b\p{Lu}(?:(?:[ \t]*-[ \t]*|[ \t]+)\p{Lu}\b){3,23}(?!\.\w)"#,
             #"\b\p{Lu}(?:,[ \t]*\p{Lu}\b){3,23}"#,
             with + modifier + #"\p{L}"# + letterEnd,
-            with + #"\p{Lu}"# + letterEnd + clauseEnd,
-            #",\s*(?i:two|double|2)\s+\p{Lu}"# + letterEnd + clauseEnd,
+            "(?:" + one + "|" + two + ")" + clauseEnd,
+            // The comma stays out of the note, so the word before it is "apart".
+            #"(?<=,)[ \t]*(?:(?i:double)\s+\p{Lu}"# + letterEnd + #"|(?i:two|2)\s+\p{Lu}"# + plural + ")" + clauseEnd,
         ].joined(separator: "|"))
     }()
     /// The word just before a note, a comma after it, and a cue between them
     /// ("Smith, which is spelled with a Y"). A note never reaches back past
     /// a sentence's end.
     nonisolated(unsafe) private static let notedWord = try! NSRegularExpression(pattern:
-        #"(?:^|[^\p{L}'’])(\p{L}(?:[\p{L}'’]*\p{L})?)(,?)[ \t]*((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
+        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*\p{L})(,?)[ \t]*((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
     /// "Spell Smith with a Y" asks someone to spell; it is not a note.
     nonisolated(unsafe) private static let spellRequest = try! NSRegularExpression(pattern: #"(?i)\bspell(?:s|ing)?\b[^.!?,]*$"#)
     /// Letters said on their own spell a word only after "spelled" or "name is".
@@ -99,26 +109,60 @@ public enum PromptV1 {
             let found = notedWord.firstMatch(in: head, range: NSRange(head.startIndex..., in: head))
             let text = { (i: Int) in found.flatMap { Range($0.range(at: i), in: head) }.map { String(head[$0]) } ?? "" }
             let cue = text(3).lowercased()
-            let apart = !text(2).isEmpty, cued = cue.contains("spel") || cue.contains("writ")
+            let apart = !text(2).isEmpty
             var word: String? = text(1).isEmpty || notWords.contains(text(1).lowercased()) ? nil : text(1)
-            // "My surname is spelled S M Y T H": no comma, so the letters are the name.
-            if cued && !apart && cue.hasPrefix("is") { word = nil }
-            let opensSentence = found.flatMap { Range($0.range(at: 1), in: head) }
-                .map { head[..<$0.lowerBound].trimmingCharacters(in: .whitespaces).isEmpty } ?? true
+            let capitalized = word.map { w in w.first?.isUppercase == true || head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.prefix(1).uppercased() + w.dropFirst()) + "\\b", options: .regularExpression) != nil } ?? false
+            // "written" names a spelling only for a name ("A check written with a capital C" is prose).
+            let cued = cue.contains("spel") || (cue.contains("writ") && (apart || word?.first?.isUppercase == true))
+            // "My surname is spelled S M Y T H", "quick is spelled K W I K": the letters are the name.
+            if letters && cued && !apart && cue.hasPrefix("is") && word?.first?.isLowercase == true { word = nil }
+            let wordStart = found.flatMap { Range($0.range(at: 1), in: head) }?.lowerBound
+            let opensSentence = wordStart.map { head[..<$0].trimmingCharacters(in: .whitespaces).isEmpty } ?? true
+            let after = raw[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
+            let endsSentence = after.first.map { ".!?\n\r".contains($0) } ?? true
             if letters {
                 if word != nil && !(apart || cued) { word = nil }
+                // "However, H T T P", "options, A, B, C, D": the letters must spell something like the word.
+                if let w = word, !cued {
+                    var pool = Array(parts.joined().lowercased())
+                    let shared = w.lowercased().filter { c in pool.firstIndex(of: c).map { pool.remove(at: $0) } != nil }.count
+                    if shared < 2 || shared * 2 < w.count { word = nil }
+                }
                 // Letters on their own ("Check the H T T P logs", "options A B C D") are a word only after a cue.
                 if word == nil && !(cued || matches(lettersCue)) { continue }
-                // "Pick from these options, A, B, C, D" is a list.
-                if note.contains(","), !cued { continue }
             } else {
-                // A note spells a name: a capitalized word mid-sentence, one
-                // after a comma or "spelled", or a sentence's first word the
-                // note clearly changes ("Smith with a Y." → "Smyth").
+                // A note spells a name. Without a cue: at a sentence's start
+                // only a name the note ends the sentence on ("Hannah, without
+                // the H." or "Smith with a Y." → "Smyth"); mid-sentence a
+                // capitalized word after a comma, or right before the note
+                // when the note swaps a letter ("Catherine with a K"), only
+                // confirms one ("Jon without the H") or restates a word said
+                // before ("the Web center, web with two Bs").
                 guard let w = word else { continue }
-                let capitalized = w.first?.isUppercase == true || head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.prefix(1).uppercased() + w.dropFirst()) + "\\b", options: .regularExpression) != nil
-                let changes = spelling(of: w, by: note).map { $0 != w } ?? false
-                if !(cued || (apart && capitalized) || (capitalized && (!opensSentence || changes))) { continue }
+                if !cued {
+                    let kind = Set(note.lowercased().components(separatedBy: CharacterSet.letters.inverted))
+                    let changes = spelling(of: w, by: note).map { $0 != w } ?? false
+                    let letter = note.last.map { String($0).lowercased() } ?? ""
+                    let negated = !kind.isDisjoint(with: ["without", "no"])
+                    let counted = !kind.isDisjoint(with: ["two", "double", "2", "one", "single"])
+                    let modified = !kind.isDisjoint(with: ["capital", "uppercase", "lowercase", "small"])
+                    let saidBefore = wordStart.map { head[..<$0].range(of: "\\b" + NSRegularExpression.escapedPattern(for: w) + "\\b", options: [.regularExpression, .caseInsensitive]) != nil } ?? false
+                    let named: Bool
+                    if opensSentence {
+                        named = endsSentence && !openers.contains(w.lowercased()) && (apart ? capitalized : (!negated && !counted && !modified && changes))
+                    } else if apart {
+                        named = capitalized && !openers.contains(w.lowercased())
+                    } else if !capitalized {
+                        named = false
+                    } else if counted {
+                        named = saidBefore
+                    } else if negated {
+                        named = !w.lowercased().contains(letter)
+                    } else {
+                        named = modified || changes
+                    }
+                    if !named { continue }
+                }
             }
             let line: String
             if let word {
@@ -146,6 +190,11 @@ public enum PromptV1 {
     private static let notWords: Set<String> = ["it's", "it’s", "that's", "that’s", "it", "is", "that", "which", "this",
         "the", "a", "an", "to", "for", "under", "at", "of", "with", "in", "on", "by", "and", "or", "name", "surname",
         "word", "email", "call", "please", "spelled", "spelt", "written"]
+    /// Sentence openers and discourse markers a note never spells
+    /// ("However, with an A, he passed", "Honestly, without the H.").
+    private static let openers: Set<String> = ["however", "first", "second", "third", "finally", "lastly", "next", "then", "now",
+        "also", "so", "well", "anyway", "actually", "honestly", "separately", "basically", "again", "otherwise", "still",
+        "instead", "meanwhile", "overall", "yes", "no", "ok", "okay", "please", "thanks", "sorry", "sure", "right", "and", "but"]
 
     /// The word a note spells, only where the note leaves no doubt; nil
     /// otherwise, and the writer works it out. Clear cases: a letter the

@@ -464,15 +464,29 @@ final class ValidationGateTests: XCTestCase {
                                 ("His name is S A R F R A Z.", #"the letters "S A R F R A Z": write the one word or name they spell in their place, with its usual capitals"#),
                                 ("It's spelled K W I K.", #"the letters "K W I K": write the one word or name they spell in their place, with its usual capitals"#),
                                 ("My surname is spelled S M Y T H.", #"the letters "S M Y T H": write the one word or name they spell in their place, with its usual capitals"#),
-                                ("Ask Hannah, without the H, to join.", #""Hannah" with "without the H": write "Hannah" spelled the way the note says"#)] {
+                                ("Ask Hannah, without the H, to join.", #""Hannah" with "without the H": write "Hannah" spelled the way the note says"#),
+                                ("Smith is spelled with a Y.", #""Smith" with "with a Y" is written "Smyth""#),
+                                ("Sarfaraz is spelled S A R F R A Z.", #""Sarfaraz" with "S A R F R A Z" is written "Sarfraz""#),
+                                ("The client is Sarfaraz, S-A-R-F-R-A-Z, add him.", #""Sarfaraz" with "S-A-R-F-R-A-Z" is written "Sarfraz""#),
+                                ("The client is Sarfaraz, S, A, R, F, R, A, Z.", #""Sarfaraz" with "S, A, R, F, R, A, Z" is written "Sarfraz""#),
+                                ("His name is S, A, R, F, R, A, Z.", #"the letters "S, A, R, F, R, A, Z": write the one word or name they spell in their place, with its usual capitals"#),
+                                ("She's called L, E, I, G, H.", #"the letters "L, E, I, G, H": write the one word or name they spell in their place, with its usual capitals"#),
+                                ("Hannah, without the H.", #""Hannah" with "without the H": write "Hannah" spelled the way the note says"#),
+                                ("Hanna, two Hs.", #""Hanna" with "two Hs": write "Hanna" spelled the way the note says"#),
+                                ("Thanks John, that's Jon without the H, I'll send it.", #""Jon" with "without the H": write "Jon" spelled the way the note says"#),
+                                ("Her handle is Kiran, with a lowercase k.", #""Kiran" with "with a lowercase k": write "Kiran" spelled the way the note says"#),
+                                ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#)] {
             XCTAssertEqual(line(raw), expected, raw)
         }
         XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Ask Smith with a Y, yes, Smith with a Y.")
             .components(separatedBy: "is written \"Smyth\"").count, 2)
+        let many = ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0), without a double Q." }.joined(separator: " ")
+        XCTAssertEqual(line(many)?.components(separatedBy: "; ").count, 8)
         // Only a clear rule is worked out; the writer gets the rest.
         for (word, note, written) in [("Catherine", "with a K", "Katherine"), ("Brooks", "with two O's", "Brooks"),
                                       ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor"),
-                                      ("Hanna", "without the H", "Anna")] {
+                                      ("Hanna", "without the H", "Anna"), ("Clare", "with a K", "Klare"), ("Kate", "with a C", "Cate"),
+                                      ("Isabel", "with a Z", "Izabel"), ("Lynn", "with an I", "Linn")] {
             XCTAssertEqual(PromptV1.spelling(of: word, by: note), written, word)
         }
         for (word, note) in [("Hannah", "without the H"), ("Phillip", "without an L"), ("Chris", "with a K"), ("Katie", "with a Y"),
@@ -492,7 +506,16 @@ final class ValidationGateTests: XCTestCase {
                     "It comes with double A batteries.", "Rewrite it with a C++ service.", "Meet with two o'clock slots.",
                     "Pick options A B C D.", "Pick options A, B, C, D.", "Pick from these options, A, B, C, D.",
                     "Bring the form. A, B, C, D are the choices.", "We finished the report. H T T P is fixed.",
-                    "Please R.S.V.P. by Friday.", "Check the H T T P logs for the timeout."] {
+                    "Please R.S.V.P. by Friday.", "Check the H T T P logs for the timeout.",
+                    "However, H T T P is fixed.", "In production, H T T P timed out.", "On Friday, H T T P was slow.",
+                    "For example, H T M L works.", "Actually, J S O N failed.", "Pick from these options, A B C D.",
+                    "However, with an A, he passed.", "First, with a capital S, start the password.",
+                    "Separately, without the S, it breaks.", "Honestly, without the H.", "Finally, with two As.",
+                    "Charge with 2 A, please.", "Ship without the S.", "Start without the S.", "Boil with 2 L, then simmer.",
+                    "Passed with two As.", "Replace X with a Y.", "Compare B with a C.", "Run X without the Y.",
+                    "Send B with a capital C.", "Charge the MacBook with 2 A, please.", "She graduated from Stanford with two As.",
+                    "Run Linux without the X, please.", "He passed English with an A.",
+                    "A check written with a capital C clears.", "A variable written with a lowercase x is local."] {
             XCTAssertNil(line(raw), raw)
         }
     }
