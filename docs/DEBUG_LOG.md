@@ -75,7 +75,11 @@ A longer dropout is logged as `too long to fill` and left as it is.
 `upload` covers encoding and the dictation call. Each request attempt inside
 it has its own `call` line, so one interval can hold several: a second
 attempt of the same request on a fresh connection, or one chunk per request
-for a dictation over ten minutes. History shows the same steps under
+for a dictation over ten minutes. The first writer attempt normally shows
+`h2 reused`: the app connects to the LLM Gateway at key-down and again at
+key-up with a GET that carries no key and nothing of the dictation (the
+gateway answers 405), so the writer skips the TCP and TLS handshake. A call
+without `reused` paid that handshake. History shows the same steps under
 **Pipeline** on the Mac and iPhone (`SessionMeta.steps`,
 `DictationSteps.rows`). Dictations from before 0.7.12, which transcribed and
 then ran a separate writing pass, also show a Writing model step.
