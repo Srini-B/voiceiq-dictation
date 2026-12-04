@@ -68,14 +68,15 @@ public enum PromptV1 {
             #",\s*(?i:two|double|2)\s+\p{Lu}"# + letterEnd + clauseEnd,
         ].joined(separator: "|"))
     }()
-    /// The word just before a note, the punctuation after it, and a cue
-    /// between them ("Smith, which is spelled with a Y").
+    /// The word just before a note, a comma after it, and a cue between them
+    /// ("Smith, which is spelled with a Y"). A note never reaches back past
+    /// a sentence's end.
     nonisolated(unsafe) private static let notedWord = try! NSRegularExpression(pattern:
-        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*)([,.]?)[ \t]*((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
-    /// Words a note never spells: "His name is S A R F R A Z" spells the name.
-    private static let notWords: Set<String> = ["it's", "it’s", "that's", "that’s", "it", "is", "that", "which", "this",
-        "the", "a", "an", "to", "for", "under", "at", "of", "with", "in", "on", "by", "and", "or", "name", "email", "call",
-        "please", "spelled", "spelt", "written"]
+        #"(?:^|[^\p{L}'’])(\p{L}(?:[\p{L}'’]*\p{L})?)(,?)[ \t]*((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
+    /// "Spell Smith with a Y" asks someone to spell; it is not a note.
+    nonisolated(unsafe) private static let spellRequest = try! NSRegularExpression(pattern: #"(?i)\bspell(?:s|ing)?\b[^.!?,]*$"#)
+    /// Letters said on their own spell a word only after "spelled" or "name is".
+    nonisolated(unsafe) private static let lettersCue = try! NSRegularExpression(pattern: #"(?i)(?:\bspel(?:led|t)|\bname is|\bnamed|\bcalled)[ \t,:]*$"#)
 
     /// Said only when RAW holds a spelling note, so every other dictation gets
     /// the same prompt as before: a standing rule to apply what the speaker
@@ -90,33 +91,45 @@ public enum PromptV1 {
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
             let letters = parts.count >= 4 && parts.allSatisfy { $0.count == 1 }
-            let head = String(raw[(raw.index(range.lowerBound, offsetBy: -80, limitedBy: raw.startIndex) ?? raw.startIndex)..<range.lowerBound])
+            let window = String(raw[(raw.index(range.lowerBound, offsetBy: -80, limitedBy: raw.startIndex) ?? raw.startIndex)..<range.lowerBound])
+            // Only this sentence counts.
+            let head = window.split(omittingEmptySubsequences: false, whereSeparator: { ".!?\n\r".contains($0) }).last.map(String.init) ?? ""
+            func matches(_ regex: NSRegularExpression) -> Bool { regex.firstMatch(in: head, range: NSRange(head.startIndex..., in: head)) != nil }
+            if matches(spellRequest) { continue }
             let found = notedWord.firstMatch(in: head, range: NSRange(head.startIndex..., in: head))
             let text = { (i: Int) in found.flatMap { Range($0.range(at: i), in: head) }.map { String(head[$0]) } ?? "" }
+            let cue = text(3).lowercased()
+            let apart = !text(2).isEmpty, cued = cue.contains("spel") || cue.contains("writ")
             var word: String? = text(1).isEmpty || notWords.contains(text(1).lowercased()) ? nil : text(1)
-            let apart = !text(2).isEmpty, cued = text(3).lowercased().contains("spel") || text(3).lowercased().contains("writ")
-            let wordStart = found.flatMap { Range($0.range(at: 1), in: head) }?.lowerBound
-            let opensSentence = wordStart.map { head[..<$0].trimmingCharacters(in: .whitespaces).last.map { ".!?".contains($0) } ?? true } ?? true
-            let quantified = !Set(parts.dropLast().map { $0.lowercased() }).isDisjoint(with: ["two", "double", "2", "no", "without", "one", "single", "capital", "uppercase", "lowercase", "small"])
+            // "My surname is spelled S M Y T H": no comma, so the letters are the name.
+            if cued && !apart && cue.hasPrefix("is") { word = nil }
+            let opensSentence = found.flatMap { Range($0.range(at: 1), in: head) }
+                .map { head[..<$0.lowerBound].trimmingCharacters(in: .whitespaces).isEmpty } ?? true
             if letters {
-                // Letters right after a word spell it only after a comma or "spelled".
-                if !(apart || cued) { word = nil }
-                // "Options A, B, C, D" is a list.
-                if word == nil && note.contains(",") { continue }
+                if word != nil && !(apart || cued) { word = nil }
+                // Letters on their own ("Check the H T T P logs", "options A B C D") are a word only after a cue.
+                if word == nil && !(cued || matches(lettersCue)) { continue }
+                // "Pick from these options, A, B, C, D" is a list.
+                if note.contains(","), !cued { continue }
             } else {
-                // "He graduated with an A.", "Go with the A, not the B": a
-                // plain "with a <letter>" follows a name, a comma or "spelled".
+                // A note spells a name: a capitalized word mid-sentence, one
+                // after a comma or "spelled", or a sentence's first word the
+                // note clearly changes ("Smith with a Y." → "Smyth").
                 guard let w = word else { continue }
-                if !quantified && !(apart || cued || (w.first?.isUppercase == true && !opensSentence)) { continue }
+                let capitalized = w.first?.isUppercase == true || head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.prefix(1).uppercased() + w.dropFirst()) + "\\b", options: .regularExpression) != nil
+                let changes = spelling(of: w, by: note).map { $0 != w } ?? false
+                if !(cued || (apart && capitalized) || (capitalized && (!opensSentence || changes))) { continue }
             }
             let line: String
             if let word {
-                let seenCapital = head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word) + "\\b",
-                                             options: [.regularExpression, .caseInsensitive]).map { head[$0].first?.isUppercase == true } ?? false
                 let spelled = letters ? parts.joined().lowercased() : spelling(of: word, by: note)
-                if var spelled {
+                if var spelled, !(letters && word.first?.isLowercase == true) {
+                    // "the Web center, web with two Bs": the name was said capitalized.
+                    let seenCapital = head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word.prefix(1).uppercased() + word.dropFirst()) + "\\b", options: .regularExpression) != nil
                     if letters || seenCapital { spelled = spelled.prefix(1).uppercased() + spelled.dropFirst() }
                     line = "\"\(word)\" with \"\(note)\" is written \"\(spelled)\""
+                } else if letters, let spelled {
+                    line = "\"\(word)\" with \"\(note)\" is written \"\(spelled)\", with its usual capitals"
                 } else {
                     line = "\"\(word)\" with \"\(note)\": write \"\(word)\" spelled the way the note says"
                 }
@@ -129,64 +142,72 @@ public enum PromptV1 {
         return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
     }
 
-    /// The word a note spells, only where the note leaves no doubt: a letter
-    /// doubled ("two Bs") or undoubled ("one L") where the word has it once
-    /// or doubled, dropped ("without the H") where the word has it once, made
-    /// capital where the word starts with it, or put in place of the one
-    /// letter that sounds the same outside a digraph ("Smith with a Y",
-    /// "Catherine with a K", but not "Chris" or "Katie"). Everything else is
-    /// nil, and the writer works it out. The word keeps its own capitals.
+    /// Words a note never spells: "His name is S A R F R A Z" spells the name.
+    private static let notWords: Set<String> = ["it's", "it’s", "that's", "that’s", "it", "is", "that", "which", "this",
+        "the", "a", "an", "to", "for", "under", "at", "of", "with", "in", "on", "by", "and", "or", "name", "surname",
+        "word", "email", "call", "please", "spelled", "spelt", "written"]
+
+    /// The word a note spells, only where the note leaves no doubt; nil
+    /// otherwise, and the writer works it out. Clear cases: a letter the
+    /// word has once, not first, doubled ("Web, two Bs" → "Webb") or already
+    /// doubled; a doubled letter made single ("one L"); a letter the word
+    /// has once dropped ("Sarah, no H" → "Sara"); a first letter made
+    /// capital; or a letter the word lacks put in place of the one sound-alike
+    /// letter it has, outside a digraph ("Smith with a Y" → "Smyth"). The word
+    /// keeps its own capitals.
     static func spelling(of word: String, by note: String) -> String? {
         let parts = note.lowercased().replacingOccurrences(of: #"\b(\p{L})['’]?s\b"#, with: "$1", options: .regularExpression)
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
         guard let last = parts.last, last.count == 1, let target = last.first, word.count > 1 else { return nil }
-        var chars = Array(word)
-        let lower = chars.map { Character($0.lowercased()) }
-        let at = lower.indices.filter { lower[$0] == target }
+        var chars = word.map(String.init)
+        let lower = chars.map { $0.lowercased() }, t = String(target)
+        let at = lower.indices.filter { lower[$0] == t }
         let kind = Set(parts.dropLast())
+        let negated = !kind.isDisjoint(with: ["without", "no"])
         let counted = !kind.isDisjoint(with: ["two", "double", "2", "one", "single"])
-        if !kind.isDisjoint(with: ["capital", "uppercase"]) {
-            guard at.first == 0 else { return nil }
-            chars[0] = Character(chars[0].uppercased())
-            return String(chars)
-        }
         if !kind.isDisjoint(with: ["lowercase", "small"]) { return nil }
+        if !kind.isDisjoint(with: ["capital", "uppercase"]) {
+            guard !negated, !counted, at.first == 0 else { return nil }
+            chars[0] = chars[0].uppercased()
+            return chars.joined()
+        }
         let doubled = at.count == 2 && at[1] == at[0] + 1
-        if !kind.isDisjoint(with: ["without", "no"]) {
+        if negated {
             guard !counted, at.count == 1, chars.count > 2 else { return nil }
+            let capital = at[0] == 0 && chars[0] != chars[0].lowercased()
             chars.remove(at: at[0])
-            return String(chars)
+            if capital { chars[0] = chars[0].uppercased() }
+            return chars.joined()
         }
         if !kind.isDisjoint(with: ["two", "double", "2"]) {
             if doubled { return word }
-            guard at.count == 1 else { return nil }
-            chars.insert(Character(String(target)), at: at[0] + 1)
-            return String(chars)
+            // "Hanna, two Hs" leaves doubt; "Aron, two As" doesn't.
+            guard at.count == 1, at[0] > 0 || "aeiou".contains(t) else { return nil }
+            chars.insert(t, at: at[0] + 1)
+            return chars.joined()
         }
         if !kind.isDisjoint(with: ["one", "single"]) {
             guard doubled else { return nil }
             chars.remove(at: at[1])
-            return String(chars)
+            return chars.joined()
         }
-        guard at.isEmpty else { return at.count == 1 ? word : nil }
-        let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
-        func letter(_ i: Int) -> Character? { lower.indices.contains(i) ? lower[i] : nil }
-        let candidates: [Int]
-        switch target {
-        case "k": candidates = lower.indices.filter { lower[$0] == "c" && letter($0 - 1) != "s" && letter($0 - 1) != "c"
-                                                     && letter($0 + 1).map { "aoulr".contains($0) } == true }
-        case "c": candidates = lower.indices.filter { lower[$0] == "k" && letter($0 + 1).map { "aou".contains($0) } == true }
-        case "y": candidates = lower.indices.filter { lower[$0] == "i" && letter($0 - 1).map { !vowels.contains($0) } == true
-                                                     && letter($0 + 1).map { !vowels.contains($0) && $0 != "y" } == true }
-        case "i": candidates = lower.indices.filter { lower[$0] == "y" && letter($0 - 1).map { !vowels.contains($0) } == true
-                                                     && letter($0 + 1).map { !vowels.contains($0) } == true }
-        case "z": candidates = lower.indices.filter { lower[$0] == "s" && letter($0 + 1) != "h" && letter($0 - 1) != "s" && letter($0 + 1) != "s" }
-        case "s": candidates = lower.indices.filter { lower[$0] == "z" }
-        default: candidates = []
+        let partner = ["k": "c", "c": "k", "y": "i", "i": "y", "z": "s", "s": "z"][t]
+        guard at.isEmpty, let partner else { return nil }
+        let sources = lower.indices.filter { lower[$0] == partner }
+        guard sources.count == 1, let i = sources.first else { return nil }
+        func letter(_ j: Int) -> String? { lower.indices.contains(j) ? lower[j] : nil }
+        let vowels: Set<String> = ["a", "e", "i", "o", "u"]
+        let clear: Bool
+        switch t {
+        case "k": clear = letter(i - 1) != "s" && letter(i + 1).map { "aoulr".contains($0) } == true
+        case "c": clear = letter(i + 1).map { "aou".contains($0) } == true
+        case "y", "i": clear = letter(i - 1).map { !vowels.contains($0) } == true && letter(i + 1).map { !vowels.contains($0) && $0 != "y" } == true
+        case "z": clear = letter(i + 1) != "h" && i > 0
+        default: clear = i > 0
         }
-        guard candidates.count == 1, let i = candidates.first else { return nil }
-        chars[i] = chars[i].isUppercase ? Character(String(target).uppercased()) : target
-        return String(chars)
+        guard clear else { return nil }
+        chars[i] = chars[i] == chars[i].lowercased() ? t : t.uppercased()
+        return chars.joined()
     }
 
     static let answerFormat = "Answer with a JSON object whose only field, \"text\", is the written text and nothing else: no notes, timestamps, drafts, or reasoning. If the recording has no intelligible speech, \"text\" is exactly \(noSpeechToken)."

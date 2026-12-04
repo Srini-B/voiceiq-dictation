@@ -11,7 +11,7 @@ When the speaker says how a word is spelled ("web with two Bs", "Smith with a Y"
 - "with" or "without", then "a", "the", "two", "no", "double" and the like, then a letter ("with two Bs", "without the H", "with a capital K", "with two B’s");
 - ", two" or ", double" and a letter after a word ("Aron, two As", "Web, double B").
 
-A letter that runs on into a compound ("an A/B test", "a T-shirt", "a U.S. passport", "a C++ app", "two o'clock") doesn't count. Without "capital" or the like, the note must end its clause, so "with the A team", "with an A in math" and "double A batteries" don't count either. "Spell your name with a Y" asks someone to spell, so it isn't a note; "spelled with a Y" is one. Notes are whitespace-collapsed, deduplicated and capped at 8.
+A letter that runs on into a compound ("an A/B test", "a T-shirt", "a U.S. passport", "a C++ app", "two o'clock") doesn't count. Without "capital" or the like, the note must end its clause, so "with the A team", "with an A in math" and "double A batteries" don't count either. "Spell Smith with a Y" or "Did you spell Sarah with no H?" asks someone to spell, so it isn't a note; "spelled with a Y" is one. Notes are whitespace-collapsed, deduplicated and capped at 8.
 
 Only when it finds one does the prompt get a SPELLING NOTES section. For each note it names the word before it and, where the rule leaves no doubt, the word as spelled (`PromptV1.spelling`): letters said one by one are joined, "two Bs" doubles the letter, "without the H" drops it, "one L" undoubles it, "a capital K" capitalizes, and "with a Y" or "with a K" replaces the one letter that sounds the same (Smith → Smyth, Catherine → Katherine). Otherwise the writer is asked to spell the word as described. Every other dictation gets main's prompt byte for byte.
 
@@ -51,4 +51,18 @@ The code-side speller handed the writer wrong spellings as final ("Hannah withou
 - A plain "with a <capital letter>" counts only after a comma, "spelled", or a name mid-sentence.
 
 10 rounds: spelling 100 (15 cases, two new: "His name is S A R F R A Z", "Lee, which is spelled L E I G H"; S4 now checks "Lyft" case-sensitively), controls 97.1 → 100 after X43 accepts "Go with A, not B" (the detector doesn't fire there; the prompt is main's). The detector fires on all spelling cases and on none of 371 other transcripts.
+
+## Neon review at 74 (9e0ba84)
+
+Notes still bound across a sentence's end ("We finished the report. H T T P is fixed." → "report"), any note with "two", "no" or "capital" skipped the context check ("The password starts with a capital S" → "Starts", "She passed without a D" → "passe"), the speller still had wrong cases ("Billie with a Y" → "Byllie", "Hanna with two Hs" → "Hhanna", "Vicky with an I" kept as "Vicky"), the "spell" guard had been dropped ("Spell Smith with a Y" fired), and standalone letters fired on acronyms (control X45, "Check the H T T P logs"), against this note's own claim. Fixed after 9e0ba84:
+- A note looks only at its own sentence and binds a word only across a comma, never a period.
+- Every note (quantified or not) needs a name: a capitalized word mid-sentence, one after a comma or "spelled", or a sentence's first word the note clearly changes ("Smith with a Y." → "Smyth").
+- Letters said on their own count only after "spelled", "name is", "named" or "called"; "My surname is spelled S M Y T H" is the letters' own name.
+- `spelling(of:by:)` gives up (nil) where the word already has the letter or more than one sound-alike, where "two" would double a first consonant, and on "without a capital"; it builds strings, so no letter's uppercase can trap.
+- A lowercase word spelled out letter by letter is given in the letters' spelling "with its usual capitals" for the writer to case.
+- "Spell …" in the same clause cancels a note again.
+
+The detector now fires on no non-spelling eval case, X45 included, and on none of 371 other transcripts.
+
+10 rounds on GPT-6 Luna after the rework: spelling 100 (150 calls), controls 100 (380 calls), no case asked again; writer p50 1.62 s, p90 1.94 s.
 
