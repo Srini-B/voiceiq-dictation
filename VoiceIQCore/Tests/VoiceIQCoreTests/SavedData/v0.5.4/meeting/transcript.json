@@ -1,0 +1,23 @@
+[
+  {
+    "chunkIndex" : 0,
+    "end" : 6.1,
+    "speaker" : "you",
+    "start" : 2.4,
+    "text" : "Thanks for joining. Let's start with the pricing page."
+  },
+  {
+    "chunkIndex" : 0,
+    "end" : 9.9,
+    "speaker" : "s1",
+    "start" : 6.8,
+    "text" : "I think the annual plan should come first."
+  },
+  {
+    "chunkIndex" : 1,
+    "end" : 10.7,
+    "speaker" : "s2",
+    "start" : 10.2,
+    "text" : "Agreed."
+  }
+]

@@ -74,7 +74,7 @@ public final class ScreenContextCollector {
     private func look() {
         let allowed = Self.mayRead()
         if !allowed, !skipping {
-            Log.screen.info("screen context skipped: VoiceiQ, secure input or a password manager is in front")
+            Log.screen.info("screen context skipped: VoiceiQ, a password field or a password manager is in front")
         }
         skipping = !allowed
         guard let window = reads.tick(front: allowed ? Self.frontWindow() : nil, at: Self.now) else { return }
@@ -125,18 +125,11 @@ public final class ScreenContextCollector {
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// Never a password field's screen, a password manager, or VoiceiQ itself.
+    /// Never a password field's screen, a password manager, the system's
+    /// password sheet, or VoiceiQ itself.
     private static func mayRead() -> Bool {
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        return !SecureInput.isActive && front != Bundle.main.bundleIdentifier
-            && !(front.map(passwordManagers.contains) ?? false)
+        !PasswordField.isFocused && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier
     }
-
-    private static let passwordManagers: Set<String> = [
-        "com.1password.1password", "com.agilebits.onepassword7", "com.apple.Passwords",
-        "com.bitwarden.desktop", "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal",
-        "org.keepassxc.keepassxc", "in.sinew.Enpass-Desktop", "com.apple.keychainaccess",
-    ]
 
     /// The frontmost app's front window, the one being dictated into or
     /// looked at, with the title the window server gives it.

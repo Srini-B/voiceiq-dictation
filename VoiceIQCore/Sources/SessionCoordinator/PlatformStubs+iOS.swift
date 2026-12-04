@@ -11,12 +11,9 @@ final class ScreenContextCollector {
     func cancel() {}
 }
 
-/// A keyboard extension is never offered secure text fields, so there is no
-/// system-wide secure-input state to respect on iOS.
-public enum SecureInput {
-    struct Holder { let name: String; let pid: pid_t }
-    public static var isActive: Bool { false }
-    static func holder() -> Holder? { nil }
-    static func advice(forHolder name: String) -> String { "" }
+/// A keyboard extension is never offered secure text fields, so the app
+/// never dictates into a password field on iOS.
+public enum PasswordField {
+    public static var isFocused: Bool { false }
 }
 #endif

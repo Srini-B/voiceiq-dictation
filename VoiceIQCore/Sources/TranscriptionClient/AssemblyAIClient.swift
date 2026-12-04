@@ -271,6 +271,53 @@ public actor AssemblyAIClient {
                           audioSeconds: json["audio_duration"] as? Double ?? (words.last?.end ?? 0))
     }
 
+    // MARK: - Warm writer connection
+
+    /// The session `warmUpWriter` connected for this dictation's writer, and
+    /// when it last sent on that connection.
+    private var warmWriter: (session: URLSession, warmedAt: Date)?
+
+    /// The longest a warm connection may idle before the writer uses it. The
+    /// gateway (an AWS load balancer) still answered on a connection idle
+    /// 130 s (measured 3 Dec 2026), but the 2026-10-02 resets came after 72 s
+    /// and 134 s idle, and a NAT or network change can drop a quiet
+    /// connection without a word. A dictation held longer reconnects at key-up.
+    static let warmWriterMaxIdle: TimeInterval = 45
+
+    /// Connects to the LLM Gateway so the dictation's writer doesn't wait for
+    /// a TCP + TLS handshake (#276). Called at key-down, and again at key-up,
+    /// which reuses the connection when it is still open and otherwise
+    /// reconnects while the transcript is finalized. Sends a GET without the
+    /// key, which the gateway refuses with 405 before any model: nothing of
+    /// the dictation leaves early and nothing counts against the account.
+    /// Returns once the gateway answered; the writer can take the session
+    /// meanwhile, since the actor runs other calls while this one waits.
+    public func warmUpWriter(url: URL? = nil) async {
+        guard apiKey() != nil else { return }
+        if let warm = warmWriter, Date().timeIntervalSince(warm.warmedAt) > Self.warmWriterMaxIdle {
+            warm.session.invalidateAndCancel()
+            warmWriter = nil
+        }
+        let session = warmWriter?.session ?? Self.makeSession()
+        warmWriter = (session, Date())
+        var request = URLRequest(url: url ?? AssemblyAIConfig.gateway.appendingPathComponent("v1/chat/completions"),
+                                 timeoutInterval: 10)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.cachePolicy = .reloadIgnoringLocalCacheData // a cached 405 would open no connection
+        _ = try? await session.data(for: request)
+    }
+
+    /// The warm session, once: a hedged second attempt gets a connection of its own.
+    private func takeWarmWriter() -> URLSession? {
+        defer { warmWriter = nil }
+        guard let warm = warmWriter else { return nil }
+        guard Date().timeIntervalSince(warm.warmedAt) <= Self.warmWriterMaxIdle else {
+            warm.session.invalidateAndCancel()
+            return nil
+        }
+        return warm.session
+    }
+
     // MARK: - Key check
 
     /// Why a key check failed, because "false" is not enough to act on.
@@ -329,7 +376,8 @@ public actor AssemblyAIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await Self.perform(request, deadline: deadline, stage: stage, modelLabel: modelLabel)
+            (data, response) = try await Self.perform(request, deadline: deadline, stage: stage, modelLabel: modelLabel,
+                                                      warm: stage == .cleanup ? takeWarmWriter() : nil)
         } catch is DeadlineExceeded {
             throw TranscriptionError.timeout
         } catch let error as URLError {

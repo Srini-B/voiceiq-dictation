@@ -86,7 +86,7 @@ final class DraftInsertTests: XCTestCase {
             audioFactory: { capture },
             transcription: HearingTranscription(notice: notice),
             insertion: inserter,
-            secureInputActive: { false }
+            passwordFieldFocused: { false }
         )
         prepare(coordinator)
         coordinator.handle(.begin)
@@ -235,7 +235,7 @@ final class DraftInsertTests: XCTestCase {
         let inserter = DraftingInserter(draft: draft)
         let capture = DictationCoordinatorTests.FakeCapture()
         let c = DictationCoordinator(audioFactory: { capture }, transcription: HeardThenNothing(),
-                                     insertion: inserter, secureInputActive: { false })
+                                     insertion: inserter, passwordFieldFocused: { false })
         c.handle(.begin)
         for _ in 0..<8 { await Task.yield() }
         c.handle(.finalize)
@@ -255,7 +255,7 @@ final class DraftInsertTests: XCTestCase {
         announced.isInverted = true
         let capture = DictationCoordinatorTests.FakeCapture()
         let c = DictationCoordinator(audioFactory: { capture }, transcription: HeardThenNothing(),
-                                     insertion: inserter, secureInputActive: { false })
+                                     insertion: inserter, passwordFieldFocused: { false })
         c.handle(.begin)
         for _ in 0..<8 { await Task.yield() }
         c.handle(.finalize)
@@ -347,7 +347,7 @@ final class DraftInsertTests: XCTestCase {
         ])
         let coordinator = DictationCoordinator(
             audioFactory: { DictationCoordinatorTests.FakeCapture() },
-            transcription: script, insertion: field, secureInputActive: { false }
+            transcription: script, insertion: field, passwordFieldFocused: { false }
         )
         coordinator.handle(.begin)
         for _ in 0..<8 { await Task.yield() }
@@ -377,7 +377,7 @@ final class DraftInsertTests: XCTestCase {
         ])
         let coordinator = DictationCoordinator(
             audioFactory: { DictationCoordinatorTests.FakeCapture() },
-            transcription: script, insertion: field, secureInputActive: { false }
+            transcription: script, insertion: field, passwordFieldFocused: { false }
         )
         coordinator.handle(.begin)
         for _ in 0..<8 { await Task.yield() }
@@ -402,7 +402,7 @@ final class DraftInsertTests: XCTestCase {
         ])
         let coordinator = DictationCoordinator(
             audioFactory: { DictationCoordinatorTests.FakeCapture() },
-            transcription: script, insertion: field, secureInputActive: { false }
+            transcription: script, insertion: field, passwordFieldFocused: { false }
         )
         coordinator.handle(.begin)
         for _ in 0..<8 { await Task.yield() }

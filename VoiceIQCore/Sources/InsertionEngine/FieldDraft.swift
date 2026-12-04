@@ -26,9 +26,9 @@ public protocol DraftMarking: AnyObject {
 /// Only fields that say what they hold and where their cursor is take a
 /// draft (`begin` returns nil otherwise, and the dictation pastes once as
 /// before): terminals, typed-in apps, unreadable fields such as Google Docs'
-/// canvas, Press Return after paste, and secure input all keep the single
-/// paste. Every draft in a field is followed through each change to it
-/// (`DraftLedger`, one per field, `DraftField`): each dictation swaps only
+/// canvas, and Press Return after paste all keep the single paste. Every
+/// draft in a field is followed through each change to it (`DraftLedger`,
+/// one per field, `DraftField`): each dictation swaps only
 /// its own range, so earlier dictations' text, written or still a draft,
 /// and anything the user typed are never written over, and an edit inside
 /// a draft makes it the user's text. Writes to one field take turns. The
@@ -90,23 +90,18 @@ public final class FieldDraft: TextDraft {
     /// at its cursor; nil otherwise.
     public static func begin(context: DictationContext, inserter: InsertionCoordinator,
                              marks: DraftMarking) -> FieldDraft? {
-        guard !SecureInput.isActive, !ReturnAfterPaste.isWanted(for: context) else { return nil }
+        guard !ReturnAfterPaste.isWanted(for: context) else { return nil }
         let bundleID = context.targetAppBundleID
         if let bundleID, AppQuirks.forcePaste.contains(bundleID) { return nil }
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         guard TypingInserter.mode(bundleID: bundleID, bundleURL: bundleURL) == nil else { return nil }
-        guard let element = focusedTarget(context: context), let reading = PasteCheck.reading(of: element),
-              reading.value.utf16.count <= maxFieldLength else {
+        guard let element = focusedTarget(context: context), !PasswordField.contains(element),
+              let reading = PasteCheck.reading(of: element), reading.value.utf16.count <= maxFieldLength else {
             return nil
         }
-        var role: CFTypeRef?, subrole: CFTypeRef?
+        var role: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
-           let role = role as? String, role == "AXSecureTextField" || AXInserter.rolesWithoutText.contains(role) {
-            return nil
-        }
-        // A password field is a text field whose subrole says so.
-        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success,
-           subrole as? String == "AXSecureTextField" {
+           let role = role as? String, AXInserter.rolesWithoutText.contains(role) {
             return nil
         }
         // A place where a swap failed for the field's own reason takes the
@@ -387,10 +382,10 @@ public final class FieldDraft: TextDraft {
             _ = await select(reading.caret, reading.selectionLength)
         }
         // A password field took focus meanwhile: nothing is selected or
-        // written while secure input is on.
-        guard !SecureInput.isActive else {
-            Log.insertion.info("draft: secure input is on — kept as it was")
-            keptReason = "secure input was on"
+        // written while it has it.
+        guard !PasswordField.isFocused else {
+            Log.insertion.info("draft: a password field is focused — kept as it was")
+            keptReason = "a password field was focused"
             return false
         }
         guard await select(span.location, span.length, holding: reading.value) else {
@@ -427,13 +422,14 @@ public final class FieldDraft: TextDraft {
         await inserter.finishPendingPaste()
         // ⌘V goes to the focused field only, and only while the draft is
         // still exactly what is selected.
-        guard !SecureInput.isActive, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
+        let passwordFocused = PasswordField.isFocused
+        guard !passwordFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let selected = PasteCheck.reading(of: element), selected.value == reading.value,
               selected.caret == span.location, selected.selectionLength == span.length,
               Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
             await restoreIfStillSelected()
             Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
-            keptReason = SecureInput.isActive ? "secure input was on" : "the field lost focus or changed before the swap"
+            keptReason = passwordFocused ? "a password field was focused" : "the field lost focus or changed before the swap"
             return false
         }
         guard await inserter.paste(written) else {

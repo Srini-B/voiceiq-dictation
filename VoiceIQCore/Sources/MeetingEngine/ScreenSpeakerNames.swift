@@ -297,13 +297,13 @@ public enum ScreenSpeakerNames {
             guard let name = addressed(in: turn.text, among: names), !known.contains(where: { sameName($0, name) }),
                   // The very next segment: one where the addresser goes on means no answer came.
                   index + 1 < transcript.count, case let answer = transcript[index + 1], answer.speaker != turn.speaker,
-                  answer.speaker != MeetingSpeaker.you,
                   // Speech that overlaps the address is an interjection, not the answer.
                   (answer.start ?? .infinity) >= (turn.end ?? 0) - lag else { continue }
-            // A voice the window already named still answered: another voice
-            // answering the same name is then not alone (CodeRabbit on #255).
+            // A voice already known, the window's or the user's, still
+            // answered: another voice answering the same name is then not
+            // alone (CodeRabbit, Neon on #255).
             answered[answer.speaker, default: []].insert(name)
-            guard screen?.speakers[answer.speaker] == nil, present(name),
+            guard answer.speaker != MeetingSpeaker.you, screen?.speakers[answer.speaker] == nil, present(name),
                   // "Sara is out today": an answer about the person is not from them.
                   // "She's on mute": nor is an answer about someone else.
                   case let words = answer.text.split(whereSeparator: { !$0.isLetter }).map(String.init),

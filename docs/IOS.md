@@ -24,8 +24,8 @@ language mode.
 `VoiceIQCore` builds for iOS and macOS. Files that need AppKit, Accessibility,
 event taps, ScreenCaptureKit or Core Audio HAL are wrapped in `#if os(macOS)`.
 iOS gets small stand-ins where the shared coordinator expects a type:
-`SessionCoordinator/PlatformStubs+iOS.swift` (no screen context, no secure
-input) and `MeetingEngine/MeetingCapture+iOS.swift` (an `AVAudioEngine` mic
+`SessionCoordinator/PlatformStubs+iOS.swift` (no screen context, no password
+field) and `MeetingEngine/MeetingCapture+iOS.swift` (an `AVAudioEngine` mic
 tap, an empty system-audio file, no call detection). `VoiceIQBridge` is a
 second, extension-safe library in the same package.
 
