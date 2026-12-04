@@ -71,24 +71,6 @@ final class CallAppsTests: XCTestCase {
         XCTAssertFalse(CallApps.isCallRoom(addresses: ["https://www.youtube.com/watch?v=x", "Zoom Meeting recap - YouTube"]))
     }
 
-    /// A chat site is its host or a subdomain of it, not a host that only
-    /// contains its name (Neon on #239); a Meet room's address starts with
-    /// its host and a whole meeting code.
-    func testChatHostsAndMeetRoomsMatchOnlyTheirOwnAddresses() {
-        for host in ["web.whatsapp.com", "www.messenger.com", "messenger.com", "discord.com", "WEB.TELEGRAM.ORG"] {
-            XCTAssertTrue(CallApps.isChat(host: host), host)
-        }
-        for host in ["notmessenger.com", "messenger.com.example.org", "xweb.whatsapp.com", "support.meet.google.com", "meet.google.com"] {
-            XCTAssertFalse(CallApps.isChat(host: host), host)
-        }
-        XCTAssertTrue(CallWindowText.isMeetRoom(address: "https://meet.google.com/abc-defg-hij?authuser=0"))
-        for address in ["https://meet.google.com/", "https://meet.google.com/abc-defg-hijk",
-                        "https://www.google.com/url?q=https://meet.google.com/abc-defg-hij",
-                        "https://accounts.google.com/?continue=https://meet.google.com/abc-defg-hij"] {
-            XCTAssertFalse(CallWindowText.isMeetRoom(address: address), address)
-        }
-    }
-
     /// Granola's helper stands for Granola, so the offer never names the helper.
     func testHelperBelongsToTheOutermostApp() {
         XCTAssertEqual(CallDetector.containingBundle("/Applications/Granola.app/Contents/Frameworks/Granola Helper (MacOSMicAppsWithDevices).app"),

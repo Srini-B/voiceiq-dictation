@@ -21,9 +21,6 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     private let startedAt = Date()
     private var bundleID: String?
-    /// `bundleID` is a chat app picked as the frontmost call app, which may
-    /// just be open beside the call: picked again on every tick.
-    private var pickedChat = false
     private var pid: pid_t?
     /// `pid` was picked for showing a joined call room, not only a call
     /// site's page; until then it is picked again on every tick.
@@ -37,31 +34,6 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// A Chromium browser's page text is read on every this-many ticks (15 s),
     /// since each read briefly makes the browser animate its window moves.
     static let browserTreeEvery = 5
-    /// In a joined Google Meet room the page's tree stays open for the whole
-    /// recording. A tick starts 1 s after the last one ended (about every
-    /// 2 s, MEASURED 2026-12-03 on the Mac mini) and reads who the page marks
-    /// as speaking (`SpeakingTiles`): reads `burstGaps` apart. The gaps are
-    /// uneven, so a mark cycling on a fixed period cannot look still:
-    /// MEASURED 2026-12-03 on the Mac mini, the mock's 3 classes every 100 ms
-    /// (a 300 ms cycle) read 4 times 250 ms apart, about 262 ms with the
-    /// reads, showed a speaker on 7 of some 45 speaking ticks, as a simulation
-    /// of that aliasing predicts (10 to 24 %). The tiles are found again
-    /// every `browserTreeEvery` ticks and whenever a tag stops showing its
-    /// name, and the snapshot is read every `snapshotEvery` ticks. Switched
-    /// off at Stop, when the room closes, when the call moves to another
-    /// process, and for good when reads keep running slow.
-    static let speakingInterval: Duration = .seconds(1)
-    static let burstGaps: [Duration] = [130, 170, 110, 190, 150].map { .milliseconds($0) }
-    static let snapshotEvery = 3
-    /// A burst whose reads take longer than this, on `slowLimit` ticks in a
-    /// row, ends the hold for the rest of the recording: the page is too big
-    /// to read every second without slowing Chrome.
-    static let slowBurst: TimeInterval = 0.6
-    static let slowLimit = 3
-    /// The Meet room whose tree is held open, and its tiles as last found.
-    private var holding: (pid: pid_t, tiles: [String: CallWindowText.MeetTile])?
-    private var slowBursts = 0, slowWalks = 0
-    private var holdingTooSlow = false
     /// With no source: the apps the call being joined runs in, besides a
     /// browser. Nil reads any call app.
     private let joining: Set<String>?
@@ -80,8 +52,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         switch source {
         case let .app(bundleID, _): self.bundleID = bundleID; chats = false
         case let .browser(bundleID, host): self.bundleID = bundleID; chats = CallApps.isChat(host: host)
-        // Join and Record joins Zoom, Meet, Teams or Webex, never a chat site.
-        case nil: bundleID = nil; chats = joining == nil
+        case nil: bundleID = nil; chats = true
         }
         self.joining = joining
     }
@@ -100,8 +71,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
             while !Task.isCancelled {
                 // Resolved on each tick until found: Join and Record starts
                 // recording before the call app has opened its window.
-                if let self, await self.resolveCallApp(accessibility: accessibility) { await self.sample() }
-                try? await Task.sleep(for: self?.holding == nil ? Self.interval : Self.speakingInterval)
+                if let self, self.resolveCallApp(accessibility: accessibility) { await self.sample() }
+                try? await Task.sleep(for: Self.interval)
             }
         }
     }
@@ -109,19 +80,13 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// Whether there is a call app to read. A recording started by hand, with
     /// no call detected (a call app without microphone access, or one just
     /// being opened), reads the frontmost call app once there is one.
-    private func resolveCallApp(accessibility: Bool) async -> Bool {
-        if bundleID == nil || pickedChat, let front = Self.frontCallApp(among: joining), front != bundleID {
-            // The next tick reads the new app's page at once.
-            await letGo(); bundleID = front; pid = nil; pidHoldsRoom = false; tick = 0
-            pickedChat = CallApps.voiceNoteApps.contains(front)
-        }
+    private func resolveCallApp(accessibility: Bool) -> Bool {
+        if bundleID == nil { bundleID = Self.frontCallApp(among: joining) }
         guard let bundleID else { return false }
         // A call app relaunched mid-call is a new process (Codex on #146).
-        if let held = pid, NSRunningApplication(processIdentifier: held)?.isTerminated != false { await letGo(); pid = nil; pidHoldsRoom = false }
+        if let held = pid, NSRunningApplication(processIdentifier: held)?.isTerminated != false { pid = nil; pidHoldsRoom = false }
         if !pidHoldsRoom, accessibility, let found = Self.callPID(bundleID: bundleID, chats: chats) {
-            // Another instance (a second Chrome profile) took the call: the
-            // first one's tree is switched off before the new one is read.
-            if pid != found.pid { await letGo(); switchOffTries = 0; tick = 0 }
+            if pid != found.pid { switchOffTries = 0 }
             pid = found.pid; pidHoldsRoom = found.joined
             AccessibilityWaker.wakeIfNeeded(bundleID: bundleID, pid: found.pid)
         }
@@ -152,29 +117,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     /// The known call app, or the browser showing a meeting page (Google Meet
     /// opened by Join and Record, say), with the frontmost normal window.
-    /// `apps` limits the call apps; browsers always count. A chat app
-    /// (Messages, WhatsApp) counts only when no meeting is on screen: on
-    /// 2026-12-03 a Messages window in front of the Meet window was read for
-    /// a whole recording.
+    /// `apps` limits the call apps; browsers always count.
     static func frontCallApp(among apps: Set<String>? = nil) -> String? {
-        var chat: String?
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var browsersRead = Set<pid_t>()
         for window in windows where window[kCGWindowLayer as String] as? Int == 0 {
             guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { continue }
-            if CallApps.known[id] != nil, apps?.contains(id) ?? true {
-                // Behind a chat app's window, another call app's window counts
-                // only when its title shows a meeting ("Zoom Meeting"): an idle
-                // Zoom or Slack window is not the call a WhatsApp window shows.
-                let title = window[kCGWindowName as String] as? String
-                if CallApps.voiceNoteApps.contains(id) { chat = chat ?? id; continue }
-                // Without Screen Recording there is no title, and the chat
-                // app keeps the pick (Neon on #239); it is picked again on
-                // each tick, so the call app wins once it is in front.
-                if chat == nil || title.map({ title in CallApps.meetingPages.contains { CallApps.shows(title, page: $0) } }) ?? false { return id }
-                continue
-            }
+            if CallApps.known[id] != nil, apps?.contains(id) ?? true { return id }
             guard CallApps.browsers.contains(id) else { continue }
             // Window titles need Screen Recording; without it, Accessibility
             // reads the browser's pages, once per browser.
@@ -184,22 +134,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 return id
             }
         }
-        return chat
+        return nil
     }
 
     /// Everything read so far, in time order.
     public func stop() -> [ScreenNameSample] {
         task?.cancel(); task = nil
-        // Off the caller's thread: each AX call can wait up to 1 s on a busy
-        // Chrome, which can also fail to answer while it builds the tree.
-        if let pid = pulsedPID.withLock({ $0 }) {
-            Task.detached {
-                for attempt in 0..<3 {
-                    if Self.switchOff(pid) { return }
-                    if attempt < 2 { try? await Task.sleep(for: .milliseconds(500)) }
-                }
-            }
-        }
+        // Off the caller's thread: each AX call can wait up to 1 s on a busy Chrome.
+        if let pid = pulsedPID.withLock({ $0 }) { Task.detached { _ = Self.switchOff(pid) } }
         let out = samples.withLock { $0 }
         Log.meeting.info("screen names: \(out.count, privacy: .public) snapshots, \(out.filter { !$0.names.isEmpty }.count, privacy: .public) with names")
         return out
@@ -207,172 +149,64 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     private func sample() async {
         let time = Date().timeIntervalSince(startedAt)
-        // A snapshot that fails costs this tick its image, never the tick:
-        // the tick count drives the page reads and the speaking reader.
-        var image: CGImage?
-        if snapshots && (holding == nil || tick % Self.snapshotEvery == 0) {
-            do { image = try await capture() } catch is CancellationError {} catch {
-                Log.meeting.notice("screen names snapshot failed: \(String(describing: error), privacy: .public)")
-            }
-        }
-        // Stopped during the capture: no Accessibility reads after Stop (Neon on #239).
-        guard !Task.isCancelled else { return }
-        var lines = image.flatMap { try? Self.read($0) } ?? []
-        // A tick that looked at nothing records nothing: an empty sample
-        // counts against every name's share, and a Chromium page read only
-        // every fifth tick would otherwise cap a name at 20 %, under
-        // `match`'s 50 % (Codex on #146).
-        var looked = image != nil
-        if let pid {
-            let browser = bundleID.map(CallApps.browsers.contains) ?? false
-            if chromium?.pid != pid { chromium = (pid, Self.isChromium(pid)) }
-            // A switch-off that timed out while Chrome built its tree is
-            // retried, not mistaken for another tool's setting; after 3
-            // tries, or under VoiceOver, the "on" is that tool's.
-            if holding?.pid == pid {
-                if looked { record(lines, at: time) }
-                tick += 1
-                let marks: Marks
-                if tick % Self.browserTreeEvery == 0, let ended = refind(pid) { marks = ended } else { marks = await readSpeaking(pid) }
-                let took = Date().timeIntervalSince(startedAt) - time
-                switch marks {
-                case let .marked(speaking, at):
-                    // The tile names are the page's names: no second walk of the tree.
-                    if !Task.isCancelled { record(holding.map { Array($0.tiles.keys) } ?? [], at: at, speaking: speaking) }
-                    Log.meeting.notice("screen names tick \(self.tick) at \(String(format: "%.1f", time), privacy: .public) s took \(String(format: "%.2f", took), privacy: .public) s, speaking \(speaking.count, privacy: .public) of \(self.holding?.tiles.count ?? 0, privacy: .public)")
-                case .unread:
-                    Log.meeting.notice("screen names tick \(self.tick) at \(String(format: "%.1f", time), privacy: .public) s took \(String(format: "%.2f", took), privacy: .public) s, tiles moved")
-                case .gone:
-                    // The room closed, or reads ran too slow: the tree
-                    // goes back to closed, and pulses resume from the
-                    // next pulse tick, not this one.
-                    await letGo()
-                    // Off a pulse tick, so the tree is not opened again at once (Neon on #239).
-                    tick += 1
-                    Log.meeting.info("screen names: stopped reading Meet's speaking marks\(self.holdingTooSlow ? " (reads too slow)" : "", privacy: .public)")
-                }
-                return
-            } else if pulsedPID.withLock({ $0 }) == pid {
-                switchOffTries += 1
-                if Self.switchOff(pid) || switchOffTries >= 3 || NSWorkspace.shared.isVoiceOverEnabled {
-                    pulsedPID.withLock { $0 = nil }
-                    UserDefaults.standard.removeObject(forKey: Self.pulsedKey)
-                }
-            }
-            let ours = pulsedPID.withLock { $0 } == pid
-            if browser, chromium?.isChromium == true, ours || Self.webTreeIsOpen(pid) == false {
-                if tick % Self.browserTreeEvery == 0 {
-                    // The snapshot first, so samples stay in time order.
-                    if looked { record(lines, at: time); looked = false }
-                    pulsedPID.withLock { $0 = pid }; switchOffTries = 0
-                    // A Meet room's text and tiles come from one walk.
-                    let read = await Self.whileWebTreeOpen(pid) {
-                        CallWindowText.meetPage(pid: pid) ?? .init(lines: CallWindowText.lines(pid: pid, browser: true, chats: chats), tiles: [:])
+        do {
+            let image = snapshots ? try await capture() : nil
+            var lines = try image.map(Self.read) ?? []
+            // A tick that looked at nothing records nothing: an empty sample
+            // counts against every name's share, and a Chromium page read only
+            // every fifth tick would otherwise cap a name at 20 %, under
+            // `match`'s 50 % (Codex on #146).
+            var looked = image != nil
+            if let pid {
+                let browser = bundleID.map(CallApps.browsers.contains) ?? false
+                if chromium?.pid != pid { chromium = (pid, Self.isChromium(pid)) }
+                // A switch-off that timed out while Chrome built its tree is
+                // retried, not mistaken for another tool's setting; after 3
+                // tries, or under VoiceOver, the "on" is that tool's.
+                if pulsedPID.withLock({ $0 }) == pid {
+                    switchOffTries += 1
+                    if Self.switchOff(pid) || switchOffTries >= 3 || NSWorkspace.shared.isVoiceOverEnabled {
+                        pulsedPID.withLock { $0 = nil }
+                        UserDefaults.standard.removeObject(forKey: Self.pulsedKey)
                     }
-                    let page = read?.lines ?? []
-                    // Its own sample, stamped when it was read (before a
-                    // switch-off that can wait 2 s), about 3 s after the
-                    // snapshot: `match` pairs by time (agy on #146).
-                    let readAt = Date().timeIntervalSince(startedAt)
-                    if pulsedPID.withLock({ $0 }) == pid, !Task.isCancelled, !holdingTooSlow,
-                       let tiles = read?.tiles, !tiles.isEmpty {
-                        // A joined Meet room: the tree stays open from here on.
-                        holding = (pid, tiles); slowWalks = 0
-                        Log.meeting.info("screen names: reading Meet's speaking marks, \(tiles.count, privacy: .public) tiles")
-                    } else if Self.switchOff(pid) { pulsedPID.withLock { $0 = nil } }
-                    if !Task.isCancelled { record(page, at: readAt) }
                 }
-                // Page text counts only at the time it was read: carried to
-                // later ticks, an active-speaker tile's old name lands on the
-                // next speaker's turn, and `match` pairs names with voices by
-                // time (Codex on #146). A name only the page shows (not a
-                // tile) therefore has a lower share when snapshots also run.
-            } else {
-                lines += CallWindowText.lines(pid: pid, browser: browser, chats: chats)
-                looked = true
+                let ours = pulsedPID.withLock { $0 } == pid
+                if browser, chromium?.isChromium == true, ours || Self.webTreeIsOpen(pid) == false {
+                    if tick % Self.browserTreeEvery == 0 {
+                        // The snapshot first, so samples stay in time order.
+                        if looked { record(lines, at: time); looked = false }
+                        pulsedPID.withLock { $0 = pid }; switchOffTries = 0
+                        let page = await Self.whileWebTreeOpen(pid) { CallWindowText.lines(pid: pid, browser: true, chats: chats) }
+                        // Its own sample, stamped when it was read (before a
+                        // switch-off that can wait 2 s), about 3 s after the
+                        // snapshot: `match` pairs by time (agy on #146).
+                        let readAt = Date().timeIntervalSince(startedAt)
+                        if Self.switchOff(pid) { pulsedPID.withLock { $0 = nil } }
+                        if !Task.isCancelled { record(page, at: readAt) }
+                    }
+                    // Page text counts only at the time it was read: carried to
+                    // later ticks, an active-speaker tile's old name lands on the
+                    // next speaker's turn, and `match` pairs names with voices by
+                    // time (Codex on #146). A name only the page shows (not a
+                    // tile) therefore has a lower share when snapshots also run.
+                } else {
+                    lines += CallWindowText.lines(pid: pid, browser: browser, chats: chats)
+                    looked = true
+                }
             }
+            tick += 1
+            if looked { record(lines, at: time) }
+        } catch is CancellationError {
+        } catch {
+            Log.meeting.info("screen names snapshot failed: \(String(describing: error), privacy: .public)")
         }
-        tick += 1
-        if looked { record(lines, at: time) }
-        // Each tick's cost, so a slow cadence shows its cause (2026-11-28:
-        // 18 samples in 255 s, ticks meant to be 3 s apart).
-        let took = Date().timeIntervalSince(startedAt) - time
-        Log.meeting.notice("screen names tick \(tick) at \(String(format: "%.1f", time), privacy: .public) s took \(String(format: "%.2f", took), privacy: .public) s, \(looked ? "sample" : "nothing", privacy: .public)")
     }
 
-    private func record(_ lines: [String], at time: TimeInterval, speaking: [String]? = nil) {
+    private func record(_ lines: [String], at time: TimeInterval) {
         let names = ScreenSpeakerNames.candidates(in: lines), me = ScreenSpeakerNames.owner(in: lines)
         let single = ScreenSpeakerNames.singleNames(in: lines), count = ScreenSpeakerNames.participantCount(in: lines)
-        let marked = speaking.map { ScreenSpeakerNames.candidates(in: $0) + ScreenSpeakerNames.singleNames(in: $0) }
         samples.withLock { $0.append(ScreenNameSample(time: time, names: names, me: me.isEmpty ? nil : me,
-                                                      single: single.isEmpty ? nil : single, count: count, speaking: marked)) }
-    }
-
-    enum Marks {
-        /// The names marked, and the burst's middle, when they were marked.
-        case marked([String], at: TimeInterval)
-        /// The tiles moved during the burst; found again next tick.
-        case unread
-        /// The room closed, or reads ran too slow to keep holding the tree.
-        case gone
-    }
-
-    /// The tiles the held Meet room marks as speaking now, from a burst of
-    /// reads of their looks.
-    private func readSpeaking(_ pid: pid_t) async -> Marks {
-        guard let tiles = holding?.tiles else { return .gone }
-        let start = Date()
-        var reading: TimeInterval = 0
-        let read = { () -> [String: String]? in
-            let began = Date(); defer { reading += Date().timeIntervalSince(began) }
-            return CallWindowText.looks(tiles)
-        }
-        guard let first = read() else { return moved(pid) }
-        var reads = [first]
-        for gap in Self.burstGaps {
-            try? await Task.sleep(for: gap)
-            if Task.isCancelled { return .unread }
-            guard let next = read() else { return moved(pid) }
-            reads.append(next)
-        }
-        slowBursts = reading > Self.slowBurst ? slowBursts + 1 : 0
-        if slowBursts >= Self.slowLimit { holdingTooSlow = true; return .gone }
-        let middle = start.addingTimeInterval(Date().timeIntervalSince(start) / 2)
-        return .marked(SpeakingTiles.speaking(reads), at: middle.timeIntervalSince(startedAt))
-    }
-
-    /// A tag stopped showing its name: the held elements may now be someone
-    /// else's tile, so none of this burst counts, and the tiles are found again.
-    private func moved(_ pid: pid_t) -> Marks {
-        refind(pid) ?? .unread
-    }
-
-    /// Finds the tiles again, every `browserTreeEvery` ticks and when they
-    /// moved, and records the page's text from the same walk: the tiles
-    /// leave out the owner's tile and the participant count, and without
-    /// Screen Recording the page is their only source (Codex on #239). Nil
-    /// while the hold goes on. A walk slower than `slowBurst` on `slowLimit`
-    /// walks in a row ends the hold, as slow reads do (Neon on #239).
-    private func refind(_ pid: pid_t) -> Marks? {
-        let began = Date()
-        guard let page = CallWindowText.meetPage(pid: pid), !page.tiles.isEmpty else { return .gone }
-        if !Task.isCancelled { record(page.lines, at: Date().timeIntervalSince(startedAt)) }
-        holding = (pid, page.tiles)
-        slowWalks = Date().timeIntervalSince(began) > Self.slowBurst ? slowWalks + 1 : 0
-        if slowWalks >= Self.slowLimit { holdingTooSlow = true; return .gone }
-        return nil
-    }
-
-    /// Ends the hold, and switches AXEnhancedUserInterface off in the browser
-    /// this sampler switched it on in, with retries: Chrome may not answer
-    /// while it builds the tree. A failure leaves it to the pulse retries.
-    private func letGo() async {
-        holding = nil
-        guard let held = pulsedPID.withLock({ $0 }) else { return }
-        for attempt in 0..<3 {
-            if Self.switchOff(held) { pulsedPID.withLock { $0 = nil }; return }
-            if attempt < 2 { try? await Task.sleep(for: .milliseconds(300)) }
-        }
+                                                      single: single.isEmpty ? nil : single, count: count)) }
     }
 
     /// Chrome opens its web pages' accessibility tree only while
@@ -387,14 +221,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// manager), the tree is open and is read on every tick without touching
     /// it (`webTreeIsOpen`), so their view of Chrome never changes (agy on #146).
     /// The caller switches it off (`switchOff`) and confirms it.
-    static func whileWebTreeOpen<Read>(_ pid: pid_t, read: () -> Read) async -> Read? {
+    static func whileWebTreeOpen(_ pid: pid_t, read: () -> [String]) async -> [String] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
         UserDefaults.standard.set(Int(pid), forKey: pulsedKey)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
         try? await Task.sleep(for: .milliseconds(2500))
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled else { return [] }
         return read()
     }
 
@@ -404,8 +238,6 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// read-back says; a write or read that times out while Chrome builds the
     /// tree it just opened keeps the pulse ours, to retry (agy, Codex on #146).
     static func switchOff(_ pid: pid_t) -> Bool {
-        // VoiceOver keeps the tree open for its user, whoever switched it on.
-        if NSWorkspace.shared.isVoiceOverEnabled { UserDefaults.standard.removeObject(forKey: pulsedKey); return true }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanFalse)
@@ -437,10 +269,12 @@ public final class ScreenNameSampler: @unchecked Sendable {
     public static func endLeftoverPulse() {
         let pid = pid_t(UserDefaults.standard.integer(forKey: pulsedKey))
         guard pid > 0 else { return }
+        UserDefaults.standard.removeObject(forKey: pulsedKey)
         // The pid may now be another app's; under VoiceOver the tree stays open anyway.
-        guard isChromium(pid), !NSWorkspace.shared.isVoiceOverEnabled else { UserDefaults.standard.removeObject(forKey: pulsedKey); return }
-        // The key goes only once a read-back shows it off, so a failure is retried next time.
-        _ = switchOff(pid)
+        guard isChromium(pid), !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1)
+        AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanFalse)
     }
 
     // Computed: a stored static CFString is not Sendable under Swift 6.

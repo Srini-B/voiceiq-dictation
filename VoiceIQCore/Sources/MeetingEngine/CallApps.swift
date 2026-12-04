@@ -87,15 +87,9 @@ enum CallApps {
     /// call page is open (Fable on #146).
     static let chatPages = ["web.whatsapp.com", "web.telegram.org", "messenger.com", "discord.com/channels"]
 
-    /// The call detected is on a chat site: its host is the site's
-    /// ("web.whatsapp.com") or a subdomain of it ("www.messenger.com"), not a
-    /// host that only contains it ("notmessenger.com").
+    /// The call detected is on a chat site ("web.whatsapp.com").
     static func isChat(host: String) -> Bool {
-        let host = host.lowercased()
-        return chatPages.contains { page in
-            let site = String(page.prefix { $0 != "/" })
-            return host == site || host.hasSuffix("." + site)
-        }
+        chatPages.contains { host.lowercased().hasSuffix(String($0.prefix { $0 != "/" })) }
     }
     /// Addresses of a joined call room, where sound alone is a call: an owner
     /// who joined muted holds no mic. Not a site's home or post-call page
