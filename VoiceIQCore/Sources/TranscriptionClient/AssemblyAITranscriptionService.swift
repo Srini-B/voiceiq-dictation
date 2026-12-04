@@ -31,6 +31,12 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         return RealtimeTranscription(apiKey: key, languageCode: language.code)
     }
 
+    /// Not when the writer won't run: On device dictation with writing Off.
+    public func warmUpWriter() {
+        guard !(settings.localTranscriptionEnabled && settings.cleanupSource == .none) else { return }
+        Task { [client] in await client.warmUpWriter() }
+    }
+
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
         try await transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context, live: nil, onHeard: nil)
     }

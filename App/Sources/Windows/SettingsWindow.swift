@@ -312,7 +312,7 @@ struct PrivacyPane: View {
                         }
                     }
                 } footer: {
-                    Text("Dictations that still need you (a failed upload with Retry, text held for a secure field) stay until you deal with them.")
+                    Text("Dictations that still need you (a failed upload with Retry, text held for a password field) stay until you deal with them.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }

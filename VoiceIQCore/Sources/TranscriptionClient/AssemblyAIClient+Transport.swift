@@ -16,16 +16,21 @@ import Foundation
 ///   HTTP/3 from DNS HTTPS records or `Alt-Svc`, and an ephemeral session's
 ///   `Alt-Svc` memory is its own.
 /// - So a new ephemeral session per request always starts on TCP + HTTP/2
-///   and never reuses an idle connection. Each call pays one TCP + TLS
+///   and never reuses a long-idle connection. Each call pays one TCP + TLS
 ///   handshake, measured at 30–150 ms against calls of 1–5 s.
+/// - Except the dictation writer's first attempt, which runs on the session
+///   `warmUpWriter` connected during the dictation (#276): a handshake to the
+///   LLM Gateway took a median 491 ms from India (3 Dec 2026), a fifth of
+///   key-up to text. That session is ephemeral and per dictation too, and is
+///   used only while its connection has idled less than `warmWriterMaxIdle`.
 extension AssemblyAIClient {
-    static func makeSession(delegate: URLSessionDelegate? = nil) -> URLSession {
+    static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.waitsForConnectivity = false // fail fast into the retry/queue path
         // Recordings are no longer capped at 10 minutes; a one-hour upload on a
         // slow uplink needs more than the old 600s resource budget.
         config.timeoutIntervalForResource = 3_600
-        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        return URLSession(configuration: config)
     }
 
     static let requestIDHeader = "X-Client-Request-Id"
@@ -39,8 +44,10 @@ extension AssemblyAIClient {
     /// this returns exactly one response, and only the caller decides what to
     /// insert. Nothing else is retried here: a timeout already spent the
     /// deadline (callers retry it), and an HTTP status is an answer.
+    /// `warm`, a session already connected to the host, carries the first
+    /// attempt; the retry after a lost connection always opens a new one.
     static func perform(
-        _ request: URLRequest, deadline: TimeInterval, stage: UsageStage, modelLabel: String
+        _ request: URLRequest, deadline: TimeInterval, stage: UsageStage, modelLabel: String, warm: URLSession? = nil
     ) async throws -> (Data, URLResponse) {
         var request = request
         let requestID = UUID().uuidString
@@ -51,14 +58,14 @@ extension AssemblyAIClient {
             let remaining = deadline - Date().timeIntervalSince(started)
             request.timeoutInterval = remaining
             let collector = TransportMetricsCollector()
-            let session = makeSession(delegate: collector)
+            let session = (attempt == 1 ? warm : nil) ?? makeSession()
             let attemptStart = Date()
             do {
                 defer { session.finishTasksAndInvalidate() }
                 // URLRequest.timeoutInterval is an IDLE timer; enforce the true
                 // overall deadline ourselves (audit L5).
                 let result = try await withDeadline(seconds: remaining) { [session, request] in
-                    try await session.data(for: request)
+                    try await session.data(for: request, delegate: collector)
                 }
                 let status = (result.1 as? HTTPURLResponse)?.statusCode
                 record(collector, requestID: requestID, attempt: attempt, stage: stage, model: modelLabel,
@@ -194,7 +201,7 @@ extension AssemblyAIClient {
     }
 }
 
-/// Keeps the last transaction's metrics of the one request its session runs.
+/// Keeps the last transaction's metrics of the one task it is the delegate of.
 final class TransportMetricsCollector: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var last: URLSessionTaskTransactionMetrics?
