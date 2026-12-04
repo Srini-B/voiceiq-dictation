@@ -247,10 +247,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     // goes back to closed, and pulses resume from the
                     // next pulse tick, not this one.
                     await letGo()
-                    // Off a pulse tick, so the tree is not opened again at
-                    // once; a hold that ended on any other tick is already
-                    // off one (Neon on #239).
-                    if tick % Self.browserTreeEvery == 0 { tick += 1 }
+                    // Off a pulse tick, so the tree is not opened again at once (Neon on #239).
+                    tick += 1
                     Log.meeting.info("screen names: stopped reading Meet's speaking marks\(self.holdingTooSlow ? " (reads too slow)" : "", privacy: .public)")
                 }
                 return
