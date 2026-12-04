@@ -17,6 +17,9 @@ public enum DictionaryTermGuard {
     private static let maxHeardWords = 4
 
     public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
+        // The speaker spelled these words out, so the writer's spelling of them stands
+        // ("Ask Horhay, with a J, to review" with "Jorge" in the Dictionary is "Jorge").
+        let transcript = PromptV1.withoutSpellingNotes(transcript)
         let heard = tokens(transcript)
         var output = text
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its

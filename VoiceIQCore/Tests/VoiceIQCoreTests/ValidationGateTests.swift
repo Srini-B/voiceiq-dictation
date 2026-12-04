@@ -531,4 +531,17 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertNil(line(raw), raw)
         }
     }
+
+    /// A spelling note and the word it spells become one word in the answer; with text in the
+    /// field that is not "the writer lost what was said" (Neon on 0.11.0).
+    func testASpelledOutWordIsNotAsLostWord() {
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("His name is Sarfraz.", before: "Hi team,",
+                                                              transcript: "His name is S A R F R A Z."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Please ask Smyth to send the contract.", before: "I spoke to Smith yesterday.",
+                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
+        // Without a note, a name from the field that the answer drops still asks again.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
+                                                             transcript: "Please ask Smith to send the contract."))
+    }
 }
+

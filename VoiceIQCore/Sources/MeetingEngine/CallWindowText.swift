@@ -133,7 +133,7 @@ enum CallWindowText {
         guard let room = (value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).first(where: isMeetRoom) else { return nil }
         let deadline = Date().addingTimeInterval(timeBudget)
         var elements: [AXUIElement] = [], nodes: [SpeakingTiles.Node] = []
-        var lines: [String] = [], seen = Set<String>()
+        var lines: [String] = [], seen = Set<String>(), page: Int?
         // A control's insides are walked for the tiles but give no lines, as in `lines`.
         var stack: [(AXUIElement, Int?, Int, Bool)] = [(room, nil, 0, false)]
         while let (element, parent, depth, control) = stack.popLast(), nodes.count < elementBudget, Date() < deadline {
@@ -143,14 +143,17 @@ enum CallWindowText {
             elements.append(element)
             nodes.append(SpeakingTiles.Node(parent: parent, text: textRoles.contains(role) ? own.first ?? "" : ""))
             let index = nodes.count - 1
+            if page == nil, role == "AXWebArea" { page = index }
             guard depth < maxDepth, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
             let inside = control || skippedRoles.contains(role)
             stack += children.reversed().map { ($0, index, depth + 1, inside) }
         }
-        let tiles = SpeakingTiles.tiles(nodes) { text in
+        // Tiles only inside the page, with the user's own tile as a boundary (Neon on 0.11.0).
+        guard let page else { return MeetPage(lines: lines, tiles: [:]) }
+        let tiles = SpeakingTiles.tiles(nodes, root: page, isName: { text in
             guard !ScreenSpeakerNames.isUIText(text), ScreenSpeakerNames.owner(in: [text]).isEmpty else { return false }
             return !ScreenSpeakerNames.candidates(in: [text]).isEmpty || !ScreenSpeakerNames.singleNames(in: [text]).isEmpty
-        }
+        }, isOwner: { !ScreenSpeakerNames.owner(in: [$0]).isEmpty })
         return MeetPage(lines: lines, tiles: tiles.mapValues { tile in
             let held = tile.members.map { elements[$0] }
             for element in held { AXUIElementSetMessagingTimeout(element, tileTimeout) }

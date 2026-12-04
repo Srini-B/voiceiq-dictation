@@ -95,8 +95,31 @@ public enum PromptV1 {
     /// heldout 98.2 → 86.4; activities/2026-12-03-spoken-spelling.md).
     static func spellingNotesSection(_ raw: String) -> String? {
         var lines: [String] = []
+        for line in spellingNotes(raw).map(\.line) where lines.count < 8 && !lines.contains(line) { lines.append(line) }
+        guard !lines.isEmpty else { return nil }
+        return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
+    }
+
+    /// The stretches of RAW the SPELLING NOTES section covers: each note
+    /// with the word it spells. The writer replaces them with the spelled
+    /// word, so checks that compare its answer with what was said leave them
+    /// out (Neon on 0.11.0: a short dictation into a field with text, and a
+    /// Dictionary name the note spells, were taken for words the writer lost).
+    static func spellingNoteSpans(_ raw: String) -> [Range<String.Index>] {
+        spellingNotes(raw).map(\.span)
+    }
+
+    /// RAW without its spelling notes and the words they spell.
+    static func withoutSpellingNotes(_ raw: String) -> String {
+        var out = raw
+        for span in spellingNoteSpans(raw).reversed() { out.replaceSubrange(span, with: " ") }
+        return out
+    }
+
+    private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>)] {
+        var notes: [(line: String, span: Range<String.Index>)] = []
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
-            guard lines.count < 8, let range = Range(match.range, in: raw) else { break }
+            guard notes.count < 8, let range = Range(match.range, in: raw) else { break }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -180,6 +203,9 @@ public enum PromptV1 {
                     if !named { continue }
                 }
             }
+            // Where the note's stretch of RAW starts: at the word it spells, if any.
+            let headStart = raw.index(range.lowerBound, offsetBy: -head.count)
+            let spanStart = word != nil ? wordStart.map { raw.index(headStart, offsetBy: head.distance(from: head.startIndex, to: $0)) } ?? range.lowerBound : range.lowerBound
             let line: String
             if let word {
                 let spelled = letters ? parts.joined().lowercased() : spelling(of: word, by: note)
@@ -196,10 +222,9 @@ public enum PromptV1 {
             } else {
                 line = "the letters \"\(note)\": write the one word or name they spell in their place, with its usual capitals"
             }
-            if !lines.contains(line) { lines.append(line) }
+            notes.append((line, spanStart..<range.upperBound))
         }
-        guard !lines.isEmpty else { return nil }
-        return "SPELLING NOTES: in RAW the speaker spells out a word. Write each such word once, as given here, and leave out the spelling itself (the letters or the note): \(lines.joined(separator: "; ")). A spelling given here wins over how the word reached RAW, also when RAW's word is a real word or name. Nothing else in RAW changes."
+        return notes
     }
 
     /// Words a note never spells: "His name is S A R F R A Z" spells the name.

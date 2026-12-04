@@ -29,28 +29,43 @@ enum SpeakingTiles {
     /// the page is no tile: with one name on the page (a call with one other
     /// person, a spotlight view) it is the whole window, controls and all,
     /// and the snapshot's active-speaker tag does that job.
-    static func tiles(_ nodes: [Node], isName: (String) -> Bool) -> [String: Tile] {
+    ///
+    /// `root` is the page itself (Chrome's web area): only its elements are
+    /// tiles, and "half the page" counts only them, not the tabs and toolbar
+    /// around it. The user's own tile (`isOwner`) bounds the tiles beside it,
+    /// so a row holding it and one other tile is not that tile, and it is
+    /// left out of the result. Fewer than two other tiles is no reading: an
+    /// unrecognized name ("Guest", a phone number) leaves the one recognized
+    /// tile free to take in its cell, speech and all (Neon on 0.11.0).
+    static func tiles(_ nodes: [Node], root: Int? = nil, isName: (String) -> Bool,
+                      isOwner: (String) -> Bool = { _ in false }) -> [String: Tile] {
         var names = Array(repeating: Set<String>(), count: nodes.count)
         for index in nodes.indices.reversed() {
             let text = nodes[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, isName(text) { names[index].insert(text) }
+            if !text.isEmpty, isName(text) || isOwner(text) { names[index].insert(text) }
             if let parent = nodes[index].parent, parent < index { names[parent].formUnion(names[index]) }
         }
         var children = Array(repeating: [Int](), count: nodes.count)
         for index in nodes.indices { if let parent = nodes[index].parent, parent < index { children[parent].append(index) } }
+        var page = Set(nodes.indices)
+        if let root, nodes.indices.contains(root) {
+            page = [root]
+            var stack = [root]
+            while let next = stack.popLast() { page.formUnion(children[next]); stack += children[next] }
+        }
         var out: [String: Tile] = [:]
-        for index in nodes.indices where names[index].count == 1 {
+        for index in nodes.indices where names[index].count == 1 && page.contains(index) {
             // Only the top of a one-name subtree; its descendants are inside it.
             if let parent = nodes[index].parent, parent < index, names[parent].count == 1 { continue }
             var members: [Int] = [], stack = [index]
             while let next = stack.popLast() { members.append(next); stack += children[next] }
             let name = names[index].first!
-            guard members.count * 2 <= nodes.count, members.count > out[name]?.members.count ?? 0,
+            guard !isOwner(name), members.count * 2 <= page.count, members.count > out[name]?.members.count ?? 0,
                   let tag = members.first(where: { nodes[$0].text.trimmingCharacters(in: .whitespacesAndNewlines) == name })
             else { continue }
             out[name] = Tile(tag: tag, members: members)
         }
-        return out
+        return out.count >= 2 ? out : [:]
     }
 
     /// Names whose tile changed its look at least `changes` times across

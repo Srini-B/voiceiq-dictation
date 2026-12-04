@@ -466,4 +466,35 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         for index in [1, 3] { gaps[index]["Lena Fischer"] = nil }
         XCTAssertEqual(SpeakingTiles.speaking(gaps), ["Maya Patel"])
     }
+
+    /// Tiles come only from the page (`root`), the user's own tile bounds the tile beside it,
+    /// and one recognized tile is no reading (Neon on 0.11.0).
+    func testTilesStayInsideThePageAndTheOwnersTileIsABoundary() {
+        typealias N = SpeakingTiles.Node
+        // 0 window, 1 toolbar with 6 controls, 8 page, 9 grid; row 10 holds Maya's and the user's
+        // cells; 15 is Daniel's cell.
+        var nodes = [N(parent: nil, text: ""), N(parent: 0, text: "")]
+        nodes += (0..<6).map { _ in N(parent: 1, text: "") }
+        nodes += [N(parent: 0, text: ""), N(parent: 8, text: ""),
+                  N(parent: 9, text: ""),
+                  N(parent: 10, text: ""), N(parent: 11, text: "Maya Patel"),
+                  N(parent: 10, text: ""), N(parent: 13, text: "Priya (You)"),
+                  N(parent: 9, text: ""), N(parent: 15, text: "Daniel Okafor"), N(parent: 15, text: "")]
+        let isName = { (text: String) in text.contains(" ") && !text.contains("(You)") }
+        let isOwner = { (text: String) in text.contains("(You)") }
+        let tiles = SpeakingTiles.tiles(nodes, root: 8, isName: isName, isOwner: isOwner)
+
+        // Maya's tile is her cell, not the row that also holds the user's tile.
+        XCTAssertEqual(tiles["Maya Patel"].map { Set($0.members) }, [11, 12])
+        XCTAssertEqual(tiles["Daniel Okafor"].map { Set($0.members) }, [15, 16, 17])
+        XCTAssertNil(tiles["Priya (You)"])
+        // Without the owner as a boundary, Maya's tile took in the user's.
+        XCTAssertEqual(SpeakingTiles.tiles(nodes, root: 8, isName: isName)["Maya Patel"].map { Set($0.members) }, [10, 11, 12, 13, 14])
+
+        // With Daniel's name unrecognized ("Guest"), Maya's is the only recognized tile: no reading.
+        var guest = nodes
+        guest[16].text = "Guest"
+        XCTAssertEqual(SpeakingTiles.tiles(guest, root: 8, isName: isName, isOwner: isOwner), [:])
+    }
 }
+

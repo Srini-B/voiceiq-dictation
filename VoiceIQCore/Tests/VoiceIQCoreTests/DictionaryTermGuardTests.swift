@@ -158,4 +158,14 @@ final class DictionaryTermGuardTests: XCTestCase {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["C++", "C#", "GPT-4", "EndToEnd"]), answer, raw)
         }
     }
+
+    /// A name the speaker spelled out is written as spelled: the guard leaves it, even when
+    /// the heard word and the note don't sound like the Dictionary term (Neon on 0.11.0).
+    func testASpelledOutNameStays() {
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask Horhay, with a J, to review.", terms: ["Jorge"]),
+                       "Ask Jorge to review.")
+        // Without a note the same swap still goes back.
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask Nkechi to review.", terms: ["Jorge"]),
+                       "Ask Nkechi to review.")
+    }
 }

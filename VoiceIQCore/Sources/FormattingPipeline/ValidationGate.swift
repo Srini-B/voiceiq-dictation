@@ -189,6 +189,9 @@ public enum ValidationGate {
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
+        // A spelling note and the word it spells become one word in the answer
+        // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
+        let transcript = PromptV1.withoutSpellingNotes(transcript)
         let output = words(written).filter { !hesitations.contains($0) }
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
