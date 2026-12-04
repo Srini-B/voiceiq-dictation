@@ -704,3 +704,27 @@ read shows it. The copy check's move collapses the selection and the field
 ends `Hi there Friend.`; a plain insert would have replaced it, since
 WebKit applies it to the selection the keyboard can't see. No text is lost
 or doubled. Other ways of selecting in Safari were not tried.
+
+### After the merge (2026-12-04)
+
+#242 merged as `0b21c992` and ships in 0.10.0. Two follow-ups:
+
+- #277's doubling in spaceless scripts is fixed in a small PR. An
+  unpushed reading counts as a refusal only while it still shows the
+  draft as marked.
+- The Safari edit-menu selection stays a known gap. It is a regression
+  against 0.9.0, which gave Safari no draft: its one plain insert replaced
+  the selection WebKit keeps without telling the keyboard. Measured on the
+  iOS 27 Simulator (raw files in `.amp/in/pr242-final/selgap/` on the Mac
+  mini):
+  - `adjustTextPosition(0)` keeps the selection, and its push matches the
+    one with no selection: `Hi there|`, with `selectedText` nil.
+  - A dump of 402 private readings, made without moving the cursor, shows
+    no path that differs with the selection: `_documentState` holds
+    `_selectedText` nil and the context `Hi there` in all three stores. The
+    test app's text view shows the selection in each of them.
+  - Marked text over the selection replaces it (`Hi  friend`), and no push
+    says so.
+  - Only a move collapses the selection, and the copy check needs one to
+    confirm the copy. Without it the stale caret could again delete the
+    user's words.

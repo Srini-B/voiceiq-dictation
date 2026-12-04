@@ -45,12 +45,14 @@ final class DraftCheckTests: XCTestCase {
     /// Makes the check's writes, each in its own turn, and hands it the
     /// host's reports as they arrive on the test's clock, then the end of
     /// each wait.
-    private func run<Check: FieldCheck>(_ check: Check, in field: HostField,
+    /// `drainBy`: reports that arrived by then were read before the check
+    /// started; 0 hands the swap's own push to the check.
+    private func run<Check: FieldCheck>(_ check: Check, in field: HostField, drainBy: TimeInterval = 0.05,
                                         meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> Check.Outcome {
         var check = check
         // Reports from before the check were read when they came; a late
         // one (after the 50 ms refusal wait) comes during the check.
-        while field.takeReport(by: 0.05) != nil {}
+        while field.takeReport(by: drainBy) != nil {}
         var step = check.start()
         var writes = 0
         var now: TimeInterval = 0
@@ -292,6 +294,28 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi ok ok")
     }
 
+    /// A spaceless script, a host that reports from the sentence's start,
+    /// and the same short sentence dictated again: the copy after the
+    /// accepted insert reads `好.`, like the text before the draft. That is
+    /// no refusal, and the written text goes in once.
+    func testTheSameSentenceAgainInASpacelessScriptIsNotDoubled() throws {
+        let field = nativeField("好.")
+        field.reportsSentence = true
+        let asIs: KeyboardDraft.Fit = { text, _, _ in text }
+        let draft = try XCTUnwrap(KeyboardDraft.type("好.", id: UUID(), documentID: UUID(), into: field, fit: asIs))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "好.", in: field, fit: asIs) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        guard case .stopped = run(check, in: field) else { return XCTFail("not stopped") }
+        XCTAssertEqual(field.string, "好.好.")
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string, "好.好.!", "the cursor is at the end")
+    }
+
     /// What a check teaches. A kept draft that checks clean says nothing
     /// about the swap, so a refusing place can still be learned; a field the
     /// keyboard could not read gets no more drafts in that session, and its
@@ -442,7 +466,15 @@ final class DraftCheckTests: XCTestCase {
     func testAStalePushAfterAnAcceptedInsertDoesNotDoubleIt() throws {
         let field = nativeField("Hi")
         field.reportsStaleInsert = true
-        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .clean)
+        let draft = try XCTUnwrap(KeyboardDraft.type("abc", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "XYZ", in: field, fit: fit) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        // The stale push reaches the check as a push, read as a refusal.
+        XCTAssertEqual(run(check, in: field, drainBy: 0), .clean)
         XCTAssertEqual(field.string, "Hi XYZ")
     }
 

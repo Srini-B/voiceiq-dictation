@@ -260,7 +260,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    Over a selection the keyboard can see, no draft is typed and the cursor
    is never moved. Known gap: a selection Safari makes with its edit menu
    never reaches the keyboard, so the move collapses it and the written
-   text goes in after the selected word. A push of another state means the copy was stale (an in-app web
+   text goes in after the selected word. Measured 2026-12-04: every push
+   and every stored document state, public or private, reads the same with
+   that selection as with the caret at the end, and only a move collapses
+   it. Not moving would reopen the stale caret below, so it stays.
+   A push of another state means the copy was stale (an in-app web
    view whose page set the caret by script): the cursor goes back and the
    copy is confirmed once more from that state. A stale push that shows the
    cursor at an end, where the move may not have happened, ends it without
@@ -294,8 +298,12 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
 
    - Refused: within 50 ms of an insert the host pushes the text before the
      cursor not grown and the text after it unchanged. The private
-     `markedText` on the proxy is only logged, never decisive: a false
-     refusal would type the text twice. A draft kept with `unmarkText` gets
+     `markedText` on the proxy never starts a recovery alone, since a false
+     refusal would type the text twice. It only holds one off: still marked
+     at 50 ms with no push, the check waits for the refusal's push without a
+     nudge. A copy that reads like a refusal with no marked text (also a
+     sentence-cut copy of an accepted insert in a spaceless script) stops
+     the check with nothing written. A draft kept with `unmarkText` gets
      no refusal test, since that call is not refused as an insert is and the
      recovery would type the draft again. The keyboard sends `setMarkedText("")`, then
      `unmarkText`, then the text as a plain insert, each alone in a turn, and
