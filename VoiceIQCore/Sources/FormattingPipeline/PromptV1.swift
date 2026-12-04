@@ -109,15 +109,23 @@ public enum PromptV1 {
         spellingNotes(raw).map(\.span)
     }
 
-    /// RAW without its spelling notes and the words they spell.
-    static func withoutSpellingNotes(_ raw: String) -> String {
+    /// The spelled-out words in RAW: the word a note spells, if any, and
+    /// the spelling when the code can work it out ("Smith, with a Y" is
+    /// "Smyth"; letters said one by one spell themselves).
+    static func spelledWords(_ raw: String) -> [(word: String?, spelled: String?)] {
+        spellingNotes(raw).map { ($0.word, $0.spelled) }
+    }
+
+    /// RAW with each note and the word it spells written as one word: the
+    /// spelling where the code works it out, else the word as heard.
+    static func withSpellingNotesApplied(_ raw: String) -> String {
         var out = raw
-        for span in spellingNoteSpans(raw).reversed() { out.replaceSubrange(span, with: " ") }
+        for note in spellingNotes(raw).reversed() { out.replaceSubrange(note.span, with: note.spelled ?? note.word ?? " ") }
         return out
     }
 
-    private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>)] {
-        var notes: [(line: String, span: Range<String.Index>)] = []
+    private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] {
+        var notes: [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] = []
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
             guard notes.count < 8, let range = Range(match.range, in: raw) else { break }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -207,8 +215,10 @@ public enum PromptV1 {
             let headStart = raw.index(range.lowerBound, offsetBy: -head.count)
             let spanStart = word != nil ? wordStart.map { raw.index(headStart, offsetBy: head.distance(from: head.startIndex, to: $0)) } ?? range.lowerBound : range.lowerBound
             let line: String
+            var written = letters ? parts.joined().lowercased() : nil
             if let word {
                 let spelled = letters ? parts.joined().lowercased() : spelling(of: word, by: note)
+                written = spelled
                 if var spelled, !(letters && word.first?.isLowercase == true) {
                     // "the Web center, web with two Bs": the name was said capitalized.
                     let seenCapital = head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word.prefix(1).uppercased() + word.dropFirst()) + "\\b", options: .regularExpression) != nil
@@ -222,7 +232,7 @@ public enum PromptV1 {
             } else {
                 line = "the letters \"\(note)\": write the one word or name they spell in their place, with its usual capitals"
             }
-            notes.append((line, spanStart..<range.upperBound))
+            notes.append((line, spanStart..<range.upperBound, word, written))
         }
         return notes
     }

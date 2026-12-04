@@ -164,6 +164,9 @@ final class DictionaryTermGuardTests: XCTestCase {
     func testASpelledOutNameStays() {
         XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask Horhay, with a J, to review.", terms: ["Jorge"]),
                        "Ask Jorge to review.")
+        // A hesitation before the spelled name doesn't take its place (Codex on #294).
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask uh Horhay, with a J, to review.", terms: ["Jorge"]),
+                       "Ask Jorge to review.")
         // Without a note the same swap still goes back.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask Jorge to review.", transcript: "Ask Nkechi to review.", terms: ["Jorge"]),
                        "Ask Nkechi to review.")

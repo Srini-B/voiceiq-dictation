@@ -17,10 +17,13 @@ public enum DictionaryTermGuard {
     private static let maxHeardWords = 4
 
     public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
-        // The speaker spelled these words out, so the writer's spelling of them stands
-        // ("Ask Horhay, with a J, to review" with "Jorge" in the Dictionary is "Jorge").
-        let transcript = PromptV1.withoutSpellingNotes(transcript)
         let heard = tokens(transcript)
+        // Words the speaker spelled out: the writer's spelling of them stands, so a run holding
+        // one keeps the term ("Ask Horhay, with a J, to review" with "Jorge" in the Dictionary).
+        let spelledSpans = PromptV1.spellingNoteSpans(transcript)
+        func spelled(_ run: ArraySlice<Token>) -> Bool {
+            run.contains { token in spelledSpans.contains { $0.overlaps(token.range) } }
+        }
         var output = text
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
         // letters don't show, and its symbols sit outside the words this compares: left alone.
@@ -60,9 +63,10 @@ public enum DictionaryTermGuard {
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
+                          if spelled(run) { return true }
                           // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
                           // run's tail says it; words inside a run ("her how" for "Jorge") don't.
-                          run.indices.contains { i in
+                          return run.indices.contains { i in
                               saidAsSpelledFar(run[i...].map(\.key), term)
                                   || (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
                           }

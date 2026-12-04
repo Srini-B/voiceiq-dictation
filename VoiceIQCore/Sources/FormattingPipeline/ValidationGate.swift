@@ -191,7 +191,15 @@ public enum ValidationGate {
         guard !field.isEmpty else { return false }
         // A spelling note and the word it spells become one word in the answer
         // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
-        let transcript = PromptV1.withoutSpellingNotes(transcript)
+        // A spelled name the field also holds must still be in the answer, as
+        // heard or as spelled (Codex on #294).
+        let answer = Set(words(written))
+        for spelled in PromptV1.spelledWords(transcript) {
+            guard let word = spelled.word, word.first?.isUppercase == true else { continue }
+            let forms = Set(([word] + (spelled.spelled.map { [$0] } ?? [])).flatMap(words))
+            if !forms.isDisjoint(with: field), forms.isDisjoint(with: answer) { return true }
+        }
+        let transcript = PromptV1.withSpellingNotesApplied(transcript)
         let output = words(written).filter { !hesitations.contains($0) }
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)

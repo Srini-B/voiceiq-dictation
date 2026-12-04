@@ -539,6 +539,9 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "His name is S A R F R A Z."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Please ask Smyth to send the contract.", before: "I spoke to Smith yesterday.",
                                                               transcript: "Please ask Smith, with a Y, to send the contract."))
+        // A spelled name the field holds that the answer drops still asks again (Codex on #294).
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
+                                                             transcript: "Please ask Smith, with a Y, to send the contract."))
         // Without a note, a name from the field that the answer drops still asks again.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
                                                              transcript: "Please ask Smith to send the contract."))
