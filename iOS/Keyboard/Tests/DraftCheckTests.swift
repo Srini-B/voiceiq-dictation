@@ -45,12 +45,14 @@ final class DraftCheckTests: XCTestCase {
     /// Makes the check's writes, each in its own turn, and hands it the
     /// host's reports as they arrive on the test's clock, then the end of
     /// each wait.
-    private func run<Check: FieldCheck>(_ check: Check, in field: HostField,
+    /// `drainBy`: reports that arrived by then were read before the check
+    /// started; 0 hands the swap's own push to the check.
+    private func run<Check: FieldCheck>(_ check: Check, in field: HostField, drainBy: TimeInterval = 0.05,
                                         meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> Check.Outcome {
         var check = check
         // Reports from before the check were read when they came; a late
         // one (after the 50 ms refusal wait) comes during the check.
-        while field.takeReport(by: 0.05) != nil {}
+        while field.takeReport(by: drainBy) != nil {}
         var step = check.start()
         var writes = 0
         var now: TimeInterval = 0
@@ -464,7 +466,15 @@ final class DraftCheckTests: XCTestCase {
     func testAStalePushAfterAnAcceptedInsertDoesNotDoubleIt() throws {
         let field = nativeField("Hi")
         field.reportsStaleInsert = true
-        XCTAssertEqual(try dictate("abc", written: "XYZ", into: field), .clean)
+        let draft = try XCTUnwrap(KeyboardDraft.type("abc", id: UUID(), documentID: UUID(), into: field, fit: fit))
+        field.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "XYZ", in: field, fit: fit) else {
+            return XCTFail("no swap")
+        }
+        field.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        // The stale push reaches the check as a push, read as a refusal.
+        XCTAssertEqual(run(check, in: field, drainBy: 0), .clean)
         XCTAssertEqual(field.string, "Hi XYZ")
     }
 
