@@ -116,8 +116,8 @@ public final class FieldDraft: TextDraft {
         // swaps).
         if bundleID?.hasPrefix("com.apple.Safari") == true, isMonaco(element) { return nil }
         // A browser page's field whose offsets index another text than its
-        // value, or a caret the text marker puts on an empty line under
-        // text, can't be swapped exactly: the written text goes in once
+        // value, or a caret the text marker puts on an empty line before a
+        // line break, can't be swapped exactly: the written text goes in once
         // (#245).
         if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) {
             Log.insertion.info("draft: none here — the field's offsets can't place one")
