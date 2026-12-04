@@ -51,24 +51,27 @@ enum CallWindowText {
         while let (element, depth) = stack.popLast(), budget > 0, Date() < deadline {
             budget -= 1
             let role = value(element, kAXRoleAttribute) as? String ?? ""
-            if skippedRoles.contains(role) {
-                // The participants button carries the call's head count
-                // ("People", badge "3"), the one button label kept.
-                if role == "AXButton", let line = buttonText(element), ScreenSpeakerNames.participantCount(in: [line]) != nil,
-                   seen.insert(line).inserted { out.append(line) }
-                continue
-            }
-            if textRoles.contains(role) {
-                for key in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
-                    guard let text = value(element, key) as? String else { continue }
-                    let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !line.isEmpty, line.count <= 80, seen.insert(line).inserted { out.append(line) }
-                }
-            }
-            guard depth < maxDepth, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+            for line in lines(of: element, role: role) where seen.insert(line).inserted { out.append(line) }
+            guard !skippedRoles.contains(role), depth < maxDepth, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
             stack += children.reversed().map { ($0, depth + 1) }
         }
         return out
+    }
+
+    /// One element's lines: a text element's value, title and description;
+    /// of the controls, only the participants button, which carries the
+    /// call's head count ("People", badge "3").
+    private static func lines(of element: AXUIElement, role: String) -> [String] {
+        if skippedRoles.contains(role) {
+            guard role == "AXButton", let line = buttonText(element), ScreenSpeakerNames.participantCount(in: [line]) != nil else { return [] }
+            return [line]
+        }
+        guard textRoles.contains(role) else { return [] }
+        return [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].compactMap { key in
+            guard let line = (value(element, key) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !line.isEmpty, line.count <= 80 else { return nil }
+            return line
+        }
     }
 
     /// Frames, in global screen points, of the app's windows whose front tab
@@ -97,6 +100,104 @@ enum CallWindowText {
             if isJoinedRoom(window) { joined.append(found) }
         }
         return (joined, calls.isEmpty && allowChats ? chats : calls)
+    }
+
+    /// A Meet tile held for `looks`: the element showing the name, and every element in the tile.
+    struct MeetTile {
+        var tag: AXUIElement
+        var elements: [AXUIElement]
+    }
+
+    /// Each element a tile read waits on at most this long; a busy Chrome
+    /// otherwise holds a read for the default 6 s.
+    static let tileTimeout: Float = 0.1
+    /// One `looks` read stops after this long; the tiles left are not read.
+    static let looksBudget: TimeInterval = 0.25
+
+    /// A joined Google Meet room read in one walk: its text, as `lines`
+    /// reads it, and its tiles by name, for `looks` to read again. The
+    /// user's own tile ("Priya (You)") is left out of the tiles. One walk,
+    /// not `lines` and then the tiles: each walks up to 0.8 s of Chrome
+    /// (Neon on #239).
+    struct MeetPage {
+        var lines: [String]
+        var tiles: [String: MeetTile]
+    }
+
+    /// Nil when no window shows a joined Meet room. Needs the page's tree
+    /// open (`ScreenNameSampler`).
+    static func meetPage(pid: pid_t) -> MeetPage? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard let room = (value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).first(where: isMeetRoom) else { return nil }
+        let deadline = Date().addingTimeInterval(timeBudget)
+        var elements: [AXUIElement] = [], nodes: [SpeakingTiles.Node] = []
+        var lines: [String] = [], seen = Set<String>()
+        // A control's insides are walked for the tiles but give no lines, as in `lines`.
+        var stack: [(AXUIElement, Int?, Int, Bool)] = [(room, nil, 0, false)]
+        while let (element, parent, depth, control) = stack.popLast(), nodes.count < elementBudget, Date() < deadline {
+            let role = value(element, kAXRoleAttribute) as? String ?? ""
+            let own = control ? [] : Self.lines(of: element, role: role)
+            for line in own where seen.insert(line).inserted { lines.append(line) }
+            elements.append(element)
+            nodes.append(SpeakingTiles.Node(parent: parent, text: textRoles.contains(role) ? own.first ?? "" : ""))
+            let index = nodes.count - 1
+            guard depth < maxDepth, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+            let inside = control || skippedRoles.contains(role)
+            stack += children.reversed().map { ($0, index, depth + 1, inside) }
+        }
+        let tiles = SpeakingTiles.tiles(nodes) { text in
+            guard !ScreenSpeakerNames.isUIText(text), ScreenSpeakerNames.owner(in: [text]).isEmpty else { return false }
+            return !ScreenSpeakerNames.candidates(in: [text]).isEmpty || !ScreenSpeakerNames.singleNames(in: [text]).isEmpty
+        }
+        return MeetPage(lines: lines, tiles: tiles.mapValues { tile in
+            let held = tile.members.map { elements[$0] }
+            for element in held { AXUIElementSetMessagingTimeout(element, tileTimeout) }
+            return MeetTile(tag: elements[tile.tag], elements: held)
+        })
+    }
+
+    /// Each tile's look now: its elements' classes, in order. Nil when a tag
+    /// no longer shows its name: Meet moved the tiles, and the held elements
+    /// now belong to someone else. A tile not read whole by the deadline is
+    /// left out, so a cut-short look never reads as a change (Codex on #239).
+    static func looks(_ tiles: [String: MeetTile]) -> [String: String]? {
+        let deadline = Date().addingTimeInterval(looksBudget)
+        var out: [String: String] = [:]
+        for (name, tile) in tiles {
+            guard Date() < deadline else { break }
+            guard text(tile.tag) == name else { return nil }
+            var look: [String] = []
+            for element in tile.elements {
+                guard Date() < deadline else { return out }
+                look.append(classes(element))
+            }
+            out[name] = look.joined(separator: "|")
+        }
+        return out
+    }
+
+    /// A tile tag's text now, as `meetPage` read it.
+    private static func text(_ element: AXUIElement) -> String {
+        let role = value(element, kAXRoleAttribute) as? String ?? ""
+        return textRoles.contains(role) ? lines(of: element, role: role).first ?? "" : ""
+    }
+
+    private static func classes(_ element: AXUIElement) -> String {
+        (value(element, "AXDOMClassList") as? [String])?.joined(separator: " ") ?? ""
+    }
+
+    /// A Meet room by its address: meet.google.com and a whole meeting code,
+    /// at the start of the address, not in a query or a redirect.
+    nonisolated(unsafe) private static let meetRoom = #/(?i)^https?://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}(?![a-z0-9-])/#
+
+    static func isMeetRoom(address: String) -> Bool {
+        address.contains(meetRoom)
+    }
+
+    private static func isMeetRoom(_ window: AXUIElement) -> Bool {
+        (value(window, kAXDocumentAttribute) as? String).map(isMeetRoom(address:)) ?? false
     }
 
     private static func frame(_ window: AXUIElement) -> CGRect? {

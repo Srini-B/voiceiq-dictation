@@ -39,6 +39,67 @@ final class DictionaryTermGuardTests: XCTestCase {
                        "Ask R&D to review it.")
         XCTAssertEqual(DictionaryTermGuard.apply("Use Vue.js today.", transcript: "use view dot jay ess today", terms: ["Vue.js"]),
                        "Use Vue.js today.")
+        // Neon's delta review of #257: a term over an unlike name goes back, also past a dropped
+        // filler, and whichever letter the two start with.
+        for (answer, raw, term, want) in [
+            ("Ask AWS to review it.", "ask uh Nkechi to review it", "AWS", "Ask Nkechi to review it."),
+            ("Please ask VoiceiQ to review.", "please ask well kiki to review", "VoiceiQ", "Please ask Well Kiki to review."),
+            // Words that may carry meaning go back with the name.
+            ("Ask VoiceiQ to review it.", "ask kiki and you to review it", "VoiceiQ", "Ask Kiki And You to review it."),
+            ("Ask AWS to review it.", "ask Oluwaseun to review it", "AWS", "Ask Oluwaseun to review it."),
+            ("Ask Kubernetes to review it.", "ask kiki to review it", "Kubernetes", "Ask Kiki to review it."),
+            ("Ask GitHub to review it.", "ask hannah to review it", "GitHub", "Ask Hannah to review it."),
+            ("Ask VoiceiQ to review it.", "ask vikram to review it", "VoiceiQ", "Ask Vikram to review it."),
+            ("Ask Yazhini to review it.", "ask Oluwaseun to review it", "Yazhini", "Ask Oluwaseun to review it."),
+            // PR #279 gate: a plain name over another name that starts alike, or past a word around it.
+            ("Ask Vercel to review it.", "ask vikram to review it", "Vercel", "Ask Vikram to review it."),
+            ("Ask Claude to review it.", "ask kiki to review it", "Claude", "Ask Kiki to review it."),
+            ("Ask Heroku to review it.", "ask hannah to review it", "Heroku", "Ask Hannah to review it."),
+            ("Ask Jorge to review it.", "ask hannah to review it", "Jorge", "Ask Hannah to review it."),
+            ("Ask Kubernetes to review it.", "ask kristina to review it", "Kubernetes", "Ask Kristina to review it."),
+            ("Ask Arivu to review it.", "ask eric to review it", "Arivu", "Ask Eric to review it."),
+            ("Ask Siobhan to review it.", "ask sarah to review it", "Siobhan", "Ask Sarah to review it."),
+            ("Ask Niamh to review it.", "ask nick to review it", "Niamh", "Ask Nick to review it."),
+            ("Ask Arivu to review it.", "ask umm Nkechi to review it", "Arivu", "Ask Nkechi to review it."),
+            ("Ask Arivu to review it.", "ask our Nkechi to review it", "Arivu", "Ask Our Nkechi to review it."),
+            ("Ask Jorge to review it.", "ask hey Nkechi to review it", "Jorge", "Ask Hey Nkechi to review it."),
+            ("Ask Hannah to review it.", "ask john to review it", "Hannah", "Ask John to review it."),
+            // Second #279 gate: names with no consonants past their first sound, and j, ge and gi said as h.
+            ("Ask Joe to review it.", "ask hey to review it", "Joe", "Ask Hey to review it."),
+            ("Ask Ajay to review it.", "ask eye to review it", "Ajay", "Ask Eye to review it."),
+            ("Ask Jorge to review it.", "ask harry to review it", "Jorge", "Ask Harry to review it."),
+            ("Ask Jorge to review it.", "ask yuri to review it", "Jorge", "Ask Yuri to review it."),
+            ("Ask Sergio to review it.", "ask sarah to review it", "Sergio", "Ask Sarah to review it."),
+            ("Ask Arjun to review it.", "ask erin to review it", "Arjun", "Ask Erin to review it."),
+            ("Ask Sanjay to review it.", "ask sean to review it", "Sanjay", "Ask Sean to review it."),
+            ("Ask Roger to review it.", "ask rory to review it", "Roger", "Ask Rory to review it."),
+            ("Ask Rajesh to review it.", "ask ross to review it", "Rajesh", "Ask Ross to review it."),
+            ("Ask Sasha to review it.", "ask sue to review it", "Sasha", "Ask Sue to review it."),
+            // Third #279 gate: the rule is only for the Irish and Spanish spellings it reads.
+            ("Ask John to review it.", "ask hannah to review it", "John", "Ask Hannah to review it."),
+            ("Ask Julia to review it.", "ask holly to review it", "Julia", "Ask Holly to review it."),
+            ("Ask Sajid to review it.", "ask shade to review it", "Sajid", "Ask Shade to review it."),
+            ("Ask Jagan to review it.", "ask gina to review it", "Jagan", "Ask Gina to review it."),
+            ("Ask Vera to review it.", "ask weaver to review it", "Vera", "Ask Weaver to review it."),
+            ("Ask Ajay to review it.", "ask ohio to review it", "Ajay", "Ask Ohio to review it."),
+            ("Ask Abhay to review it.", "ask eva to review it", "Abhay", "Ask Eva to review it."),
+            ("Ask Regina to review it.", "ask rohan to review it", "Regina", "Ask Rohan to review it."),
+            // Fourth #279 gate: Lows.
+            ("Ask Jogi to review it.", "ask haha to review it", "Jogi", "Ask Haha to review it."),
+            ("Ask Sujit to review it.", "ask shot to review it", "Sujit", "Ask Shot to review it."),
+            ("Ask AWS to review it.", "ask Nkechi uh to review it", "AWS", "Ask Nkechi to review it."),
+            ("Ask AWS to review it.", "ask uh to review it", "AWS", "Ask Uh to review it."),
+            // Fifth #279 gate: words inside a run, a hard g, a filler splitting "you know", only hesitations.
+            ("Ask Jorge to review it.", "ask her how Nkechi to review it", "Jorge", "Ask Her How Nkechi to review it."),
+            ("Ask Siobhan to review it.", "ask she even Nkechi to review it", "Siobhan", "Ask She Even Nkechi to review it."),
+            ("Ask Niamh to review it.", "ask the naive guy to review it", "Niamh", "Ask The Naive Guy to review it."),
+            ("Ask Jörg to review it.", "ask her go to review it", "Jörg", "Ask Her Go to review it."),
+            ("Ask Siobhan to review it.", "ask shivawn you just know to review it", "Siobhan",
+             "Ask Shivawn You Just Know to review it."),
+            ("Ask AWS to review it.", "ask uh um to review it", "AWS", "Ask Um to review it."),
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), want, raw)
+        }
         // A closing single quote stays where it is.
         XCTAssertEqual(DictionaryTermGuard.apply("Ask ‘VoiceiQ’ to review.", transcript: "ask kiki to review", terms: ["VoiceiQ"]),
                        "Ask ‘Kiki’ to review.")
@@ -46,7 +107,7 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     /// A term written for words it sounds like stays, also when the speech model split it.
     func testATermForWordsThatSoundLikeItStays() {
-        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge"]
+        let terms = ["VoiceiQ", "Prayag", "Brindha", "Arivu", "Yazhini", "Siobhan", "Jorge", "Niamh", "Siobhán"]
         for (answer, raw) in [
             ("I'm testing VoiceiQ today.", "I'm testing voice IQ today."),
             ("The Prayag team wants a demo.", "The Pray Act team wants a demo."),
@@ -55,6 +116,14 @@ final class DictionaryTermGuardTests: XCTestCase {
             // Spelled far from how they're said.
             ("Ask Siobhan to review.", "ask shivawn to review"),
             ("Ask Jorge to review.", "ask horhay to review"),
+            ("Ask Jorge to review.", "ask yorhay to review"),
+            ("Ask Siobhan to review.", "ask well shivawn to review"),
+            ("Ask Siobhan to review.", "ask shi vawn to review"),
+            ("Ask Siobhan to review.", "ask alexander sorry shivawn to review"),
+            ("Ask Jorge to review.", "ask alexander sorry horhay to review"),
+            ("Ask Siobhán to review.", "ask shivawn to review"),
+            ("Ask Siobhan to review.", "ask shivawn you know to review"),
+            ("Ask Niamh to review.", "ask neev to review"),
             ("VoiceiQ is ready.", "VoiceiQ is ready."),
             // The term's neighbours fit two places that hold different words: one of them is it.
             ("Ask Kiki to review it and ask VoiceiQ to approve it.", "ask kiki to review it and ask voice IQ to approve it"),

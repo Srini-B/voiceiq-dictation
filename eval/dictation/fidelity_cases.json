@@ -1903,6 +1903,68 @@
    "max_dropped": 0
   },
   {
+   "id": "X18",
+   "set": "control",
+   "app": "Amp",
+   "window": "Tests",
+   "transcript": "All right. Let's start with the API tests and then run the linter.",
+   "must": [
+    [
+     "All right",
+     "Alright"
+    ]
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
+   ]
+  },
+  {
+   "id": "X19",
+   "set": "control",
+   "app": "Slack",
+   "window": "#hardware",
+   "transcript": "Set the screen brightness to auto. It adjusts itself at night.",
+   "must": [
+    "auto"
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
+   ]
+  },
+  {
+   "id": "X20",
+   "set": "control",
+   "app": "Slack",
+   "window": "#launch",
+   "transcript": "Is the deck ready? All right, it looks good, ship it.",
+   "must": [
+    [
+     "All right",
+     "Alright"
+    ]
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
+   ]
+  },
+  {
+   "id": "X21",
+   "set": "control",
+   "app": "Slack",
+   "window": "#data",
+   "transcript": "We should learn R. It's great for statistics.",
+   "must": [
+    "learn R"
+   ],
+   "screen": [],
+   "must_not": [
+    "or"
+   ]
+  },
+  {
    "id": "X30",
    "set": "control",
    "app": "Mail",

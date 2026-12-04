@@ -11,7 +11,7 @@ Writes results/<label>.stt.json: per case the joined final turns, the time
 from the last audio chunk to the final turn ("tail"), and the session's
 billed seconds. writer.py turns these transcripts into written text.
 
-Usage: stt37.py LABEL [--language en|none] [--mode balanced|max_accuracy] [--workers 2]
+Usage: stt37.py LABEL [--language en|none] [--mode max_accuracy|balanced|none] [--min-turn-silence 1000] [--workers 2]
 Needs ASSEMBLYAI_API_KEY, ffmpeg and make_assets.py's output.
 Streaming is billed per second of open session ($0.30/hr); free credit covers it.
 """
@@ -38,8 +38,13 @@ def pcm(case_id: str) -> bytes:
                           capture_output=True, check=True).stdout
 
 
-async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str) -> dict:
-    params = {"sample_rate": 16000, "speech_model": MODEL, "mode": mode}
+async def transcribe(case_id: str, keyterms: list[str], language: str | None, mode: str, min_turn_silence: int | None = None) -> dict:
+    params = {"sample_rate": 16000, "speech_model": MODEL}
+    # As the app: the turn settings go with English only.
+    if language == "en" and min_turn_silence and min_turn_silence > 0:
+        params["min_turn_silence"] = min_turn_silence
+    if language == "en" and mode != "none":
+        params["mode"] = mode
     if keyterms:
         params["keyterms_prompt"] = json.dumps(keyterms[:100])
     if language:
@@ -101,7 +106,8 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("label")
     ap.add_argument("--language", default="en", help="'none' for no steering (native code-switching)")
-    ap.add_argument("--mode", default="balanced")
+    ap.add_argument("--mode", default="max_accuracy", help="'none' sends no mode (the server's preset); with --min-turn-silence 0, as builds before 2026-12-03 streamed")
+    ap.add_argument("--min-turn-silence", type=int, default=1000, help="ms of silence before a confident end of turn, as the app sends; 0 sends none (server default 400)")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--keyterms", choices=["dictionary", "none", "dictionary+screen"], default="none",
@@ -126,10 +132,10 @@ async def main() -> None:
             while len([t for t in opened if time.monotonic() - t < 60]) >= 5:
                 await asyncio.sleep(1)
             opened.append(time.monotonic())
-            result = await transcribe(case["id"], keyterms, language, args.mode)
+            result = await transcribe(case["id"], keyterms, language, args.mode, args.min_turn_silence)
             print(f"{case['id']:<18} tail={result['tail']}s  {result['transcript'][:90]}", flush=True)
             done[case["id"]] = result
-            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "keyterms": args.keyterms,
+            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "min_turn_silence": args.min_turn_silence, "keyterms": args.keyterms,
                                        "results": list(done.values())}, indent=1, ensure_ascii=False))
 
     await asyncio.gather(*(one(c) for c in cases if c["id"] not in done))

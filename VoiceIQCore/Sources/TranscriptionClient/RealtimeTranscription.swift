@@ -52,6 +52,16 @@ public final class RealtimeTranscription: @unchecked Sendable {
                      // An abandoned session bills until the 3-hour cap; with
                      // no audio for this long the server closes it.
                      URLQueryItem(name: "inactivity_timeout", value: "30")]
+        // English only: max_accuracy and a 1 s minimum pause before a
+        // confident end of turn keep "or, uh" from being cut off and written
+        // as "Auto." or "R." (MEASURED 2026-12-03 on the owner's recordings).
+        // With Detect they turned Tamil-English into Devanagari in 3 of 3
+        // runs (activities/2026-12-03-realtime-or-uh.md). Key-up still ends
+        // the last turn at once (ForceEndpoint).
+        if languageCode == "en" {
+            query += [URLQueryItem(name: "mode", value: "max_accuracy"),
+                      URLQueryItem(name: "min_turn_silence", value: "1000")]
+        }
         // No keyterms: they pull similar-sounding names toward the
         // Dictionary's (Karen became Karan), and the writer spells
         // Dictionary words anyway. MEASURED 2026-11-28 on the dictation eval:
