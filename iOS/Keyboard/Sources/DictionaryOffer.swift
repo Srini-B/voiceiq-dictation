@@ -192,6 +192,9 @@ struct DictionaryOfferChip: View {
             .labelStyle(.iconOnly)
             .buttonBorderShape(.capsule)
             .controlSize(.small)
+            // The button is the offer: where room runs out the label
+            // gives way, never the button (320 pt, Larger Text).
+            .fixedSize()
         }
         .padding(.leading, 14)
         .padding(.trailing, 1)
