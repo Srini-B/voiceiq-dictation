@@ -150,10 +150,19 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             Log.audio.info("prewarm skipped: voice isolation builds its graph at start")
             return
         }
+        // Nor on a Bluetooth input: a prepared graph may hold the headset's
+        // mic open and keep it in call-quality audio while the app sits idle.
+        // Not measured (no headset on the test Mac, #260); Hex closes
+        // Bluetooth mics after dictating for this reason (MIT,
+        // github.com/anomalyco/hex 1374f33ea). Such an input starts cold.
+        guard !AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") else {
+            Log.audio.info("prewarm skipped: Bluetooth input starts at the key press")
+            return
+        }
         do {
             try buildEngine(reason: "prewarm", start: false)
             // The setting or the input changed while the graph was built.
-            if graphUsesVoiceProcessing {
+            if graphUsesVoiceProcessing || AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") {
                 tearDownEngine()
                 return
             }
