@@ -160,7 +160,9 @@ final class DictationController {
                 if self.pendingMicrophoneRefusal != nil {
                     switch intent {
                     case .begin:
-                        break // a new press: checked below
+                        // A new press: it is checked below on its own and must
+                        // not inherit the old refusal's timer.
+                        self.dropMicrophoneRefusal()
                     case .lockIn:
                         continue // arrives with the refused begin
                     case .abortAccidental:
@@ -698,6 +700,13 @@ final class DictationController {
             }
             return
         }
+        // Access came back within a refused press's chord window: the press's
+        // refusal is stale, and its grammar session would read the next press
+        // as a stop.
+        if pendingMicrophoneRefusal != nil {
+            dropMicrophoneRefusal()
+            engine.resetGrammar()
+        }
         coordinator.handle(.begin)
         coordinator.handle(.lockIn)
     }
@@ -921,8 +930,10 @@ final class DictationController {
         }
         // A session the key started can end elsewhere (the pill's stop or
         // cancel). Without this the grammar still thinks it is recording and
-        // swallows the next press as a stop.
-        if state.isTerminal {
+        // swallows the next press as a stop. Not while a refused press waits
+        // out its chord check: that grammar session is the press's, and a
+        // reset would hide a following ⌥-letter from the check.
+        if state.isTerminal, pendingMicrophoneRefusal == nil {
             engine.resetGrammar()
         }
         dismissTask?.cancel()

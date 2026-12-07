@@ -54,6 +54,16 @@ Codex was right. The guard skips only `.recording`, so a modifier press while an
 
 The pending branch now drops the refusal and lets `.cancel` continue through the loop (the cancel confirmation, then `coordinator.handle`). `.finalize` had the same flaw in one case: if access came back within the second and a hands-free session started from the pill, the next key press was swallowed and did not stop it. `.finalize` now reaches the coordinator while it is `.warming` or `.recording`, and otherwise reports the refusal as before. A `.begin` falls through to the mic check as before. Only `.abortAccidental` and the `.lockIn` that comes with the refused begin are still consumed.
 
+## Neon's re-review at 944a4543 (82: two Medium, one Low)
+
+Swallowing `.lockIn` and `.abortAccidental` while a refusal is pending is safe only if no live session can start during that time. Three paths broke that:
+
+- **A new `.begin` kept the old refusal (Medium).** The grammar can send a fresh `.begin` while a refusal is pending: after a reset, after the mic was granted, with debug audio files, during a pill-started recording, or after a switch to a combo or mouse trigger. The old timer then ran on: it swallowed the new press's `.lockIn` and `.abortAccidental`, then reset the grammar mid-recording, played the error sound and opened Settings. With a combo trigger the notice came twice. Now `.begin` drops the pending refusal before the mic check, which decides about the new press on its own.
+- **A finishing dictation hid the chord (Medium).** `transition(to:)` resets the grammar when any session ends. If an earlier dictation finished between the modifier going down and the letter, the reset closed the refused press's grammar session, so ⌥e sent no `.abortAccidental` and the refusal fired for a shortcut. The terminal reset now skips while a refusal is pending. That grammar session belongs to the refused press, and the timeout path resets it.
+- **Hands-free after a quick re-grant (Low).** `startHandsFree()` with the mic allowed again inside the window started a session with the refusal still armed. It now drops the refusal and resets the grammar first.
+
+No test was added: this logic is `DictationController` state over the event tap, in the app target, which no test target reaches.
+
 ## Checks
 
 Written in a Linux orb; nothing was compiled or run here. To run on the Mac mini:
