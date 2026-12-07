@@ -378,6 +378,7 @@ public enum ValidationGate {
                 if marks { taken.formUnion(clauseStart..<index) }
             }
         }
+        let fieldNames = Set(tokens(before).filter(\.capitalized).map(\.word))
         // Last first, so a later clause taken back leaves the words said elsewhere.
         for (clauseStart, clauseEnd, index, span) in rephrased.sorted(by: { $0.clauseStart > $1.clauseStart }) {
             let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
@@ -388,16 +389,19 @@ public enum ValidationGate {
             let own = (clauseStart..<clauseEnd).filter { !restarted.contains($0) }.map { said[$0] }
             let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
                 .subtracting(fillers).subtracting(outside)
+            // A sentence-opening word is a name when the field writes it capitalized.
             let names = Set(spoken[clauseStart..<clauseEnd].filter {
-                $0.capitalized && (!$0.startsSentence || field.contains($0.word) || !(spelledAs[$0.word] ?? []).isDisjoint(with: field))
+                $0.capitalized && (!$0.startsSentence || fieldNames.contains($0.word) || !(spelledAs[$0.word] ?? []).isDisjoint(with: fieldNames))
             }.map(\.word))
+            // "and" and "or" join names; they are no sign the clause went ("Hannah and Devika" → "Anna & her").
+            let gone = only.subtracting(["and", "or"])
             let rest = said.indices.filter { ($0 < clauseStart || $0 >= index) && !taken.contains($0) }.map { said[$0] }
             // A word counts with its spelled forms ("Smith, with a Y" written "Smyth").
-            let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(fillers).contains { word in
+            let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).contains { word in
                 let forms = (spelledAs[word] ?? []).union([word])
                 return output.filter(forms.contains).count > rest.filter(forms.contains).count
             }
-            if !reshaped, !repeated, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
+            if !reshaped, !repeated, gone.count >= 2, !gone.isSubset(of: names), only.isDisjoint(with: present) {
                 taken.formUnion(clauseStart..<index)
             }
         }

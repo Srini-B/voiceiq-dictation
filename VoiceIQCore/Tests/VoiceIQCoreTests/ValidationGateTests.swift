@@ -258,6 +258,8 @@ final class ValidationGateTests: XCTestCase {
         // taken back on absence: the gate asks again rather than miss a name.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Arun's handling it.", before: "Priya has the file.",
                                                              transcript: "Ask Priya who is on call, I mean, Arun's handling it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Please ask Priya first.",
+                                                              transcript: "Ask Priya, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Will has the file.",
                                                               transcript: "Ask Will, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should do it.", before: "Don has the file.",
@@ -272,6 +274,9 @@ final class ValidationGateTests: XCTestCase {
             ("her, we should inform everyone.", "Hi Devika. Please tell", "Please uh tell Devika, I mean, we should inform everyone."),
             ("her, we should inform everyone.", "Hi Devika. So please tell", "So please tell Devika, I mean, we should inform everyone."),
             ("Smyth & her, we should email Smyth.", "Hi Devika. Ask", "Ask Smith, with a Y, and Devika, I mean, we should email Smith."),
+            ("Anna & her, we should email everyone.", "Hi Devika. Ask", "Ask Hannah, without the H, and Devika, I mean, we should email everyone."),
+            ("them, we should inform everyone.", "Hi Devika. Please tell", "Please tell Devika and Priya, I mean, we should inform everyone."),
+            ("her in private okay, we should inform everyone.", "Hi Devika. Please tell", "Please tell Devika privately okay, I mean, we should inform everyone."),
         ] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
         }
@@ -303,6 +308,7 @@ final class ValidationGateTests: XCTestCase {
                                 ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, actually, ask everyone."),
                                 ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, or rather, ask everyone."),
                                 ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, better tell everyone, I mean, ask everyone."),
+                                ("Tell her in private, ask everyone tomorrow.", "Tell Devika privately, I mean, better quickly tell everyone, I mean, ask everyone tomorrow."),
                                 ("Give me hers, we should collect everyone's.", "Gimme Devika's, I mean, we should collect everyone's."),
                                 ("So her 12th, we should check everyone's.", "So Devika's twelfth, I mean, we should check everyone's."),
                                 ("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),

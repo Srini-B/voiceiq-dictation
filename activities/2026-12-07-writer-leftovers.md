@@ -75,3 +75,9 @@ The release review of cd87e64f..1a4ecc4f raised the same two problems as #306 (b
   - M2: rephrased clauses are judged after the cue loop, last first, so every other cue's taken-back words are out of `rest`.
   - L: the repeated-word count includes a word's spelled forms.
   - All 11 r7 inputs are tests and fail on 3c0b232. Linux run: 25 tests, 0 failures.
+- Neon r8 on #324 (d3207de, final full review): 91, no High or Medium, so it passed the gate. Two of its Lows were regressions against main in the unsafe direction, so they were fixed before merging, along with the cautious-direction Low and the test note.
+  - L1: "and" and "or" no longer count as gone words. They still count as kept words, so the change only makes the check stricter.
+  - L2: `repeated` no longer skips fillers, so a kept mid-clause "okay" keeps the clause.
+  - L3: a sentence-opening word counts as a name only when the field writes it capitalized ("Please ask Priya" no longer makes "Ask" a name).
+  - L4: a test now covers the last-first order directly.
+  - The L1–L3 inputs fail on d3207de. Linux run: 25 tests, 0 failures.
