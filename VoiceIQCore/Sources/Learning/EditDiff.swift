@@ -107,8 +107,11 @@ public enum EditDiff {
     /// long as it reads as a respelling of what the earlier fix taught.
     /// `context`: the field text just before `replacement`, so its first word
     /// is judged as a sentence start the same way as the words inside it.
+    /// `logRejected`: log an edit that isn't learned, for a window that
+    /// changed since the last harvest, so a settled one isn't logged again.
     public static func edits(
-        original: String, replacement: String, earlier: [LearnedCorrection] = [], context: String = ""
+        original: String, replacement: String, earlier: [LearnedCorrection] = [], context: String = "",
+        logRejected: Bool = false
     ) -> DictationEdits {
         let before = words(in: original)
         let after = words(in: replacement)
@@ -147,6 +150,13 @@ public enum EditDiff {
                        $0.words == span && isLetterRespelling($0.replacement, replacementText)
                    }) {
                     output.corrections.append(candidate)
+                } else if logRejected, valid(originalText), valid(replacementText), originalText != replacementText {
+                    // Not a respelling or a sound-alike, such as a badly
+                    // misheard name retyped ("Kiki" → "Nkechi", #263): such
+                    // a name goes in the Dictionary by hand. A name for
+                    // another name ("Raj" → "Priya") looks the same, so it
+                    // isn't learned. The words stay out of the log.
+                    Log.learning.debug("Not learned: a \(removedPart.count)-word edit to \(addedPart.count) word(s), neither a respelling nor a sound-alike\(candidate.nameLike ? "; a name goes in the Dictionary by hand" : "", privacy: .public)")
                 }
             }
             previousBefore = pair.0
