@@ -252,13 +252,14 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                     Log.audio.info("tail drained: +\(Double(recovered) / self.targetFormat.sampleRate * 1000, format: .fixed(precision: 0))ms written while stopping, up to key-up")
                 }
             }
-            // Barrier on the write queue so every queued buffer lands before
-            // close. The converter goes inside it: `ingest` reads it there.
-            // The teardown too, after any rebuild already queued (a raw
-            // rebuild after silence, a config change), so the graph it
-            // started is the one stopped (Neon on #305).
+            // The teardown runs on the write queue after any rebuild already
+            // queued (a raw rebuild after silence, a config change), so the
+            // graph it started is the one stopped (Neon on #305).
+            queue.sync { tearDownEngine() }
+            // Then a barrier so every buffer the stopped engine delivered,
+            // queued behind the teardown, lands before close. The converter
+            // goes inside it: `ingest` reads it there.
             queue.sync {
-                tearDownEngine()
                 flushLevelWindows()
                 converter = nil
             }
@@ -590,8 +591,8 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            self?.handleConfigurationChange()
+        ) { [weak self, weak engine] _ in
+            self?.handleConfigurationChange(of: engine)
         }
     }
 
@@ -637,21 +638,14 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         prewarmedFormat = nil
     }
 
-    private func handleConfigurationChange() {
+    private func handleConfigurationChange(of changed: AVAudioEngine?) {
         stateLock.lock()
-        let isStopped = stopped
+        let isStopped = stopped || stopping
         let frames = framesWritten
         stateLock.unlock()
         guard !isStopped else { return }
 
-        // The notification means "the engine stopped because its configuration
-        // changed". If our engine is in fact still running (spurious/self-induced
-        // notification), there is nothing to rebuild.
-        if let engine, engine.isRunning {
-            Log.audio.debug("AudioCaptureEngine: config-change while engine still running — ignored")
-            return
-        }
-
+        // Rebuilds replace `engine` on the write queue, so it is read there.
         queue.async { [weak self] in
             guard let self else { return }
             // stop() may have completed while this rebuild was queued (audit L2).
@@ -659,6 +653,14 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             let stoppedNow = self.stopped || self.stopping
             self.stateLock.unlock()
             guard !stoppedNow else { return }
+            // The notification means "the engine stopped because its
+            // configuration changed". One from an engine already replaced, or
+            // from ours while it still runs (spurious/self-induced), needs no
+            // rebuild.
+            guard let engine = self.engine, engine === changed, !engine.isRunning else {
+                Log.audio.debug("AudioCaptureEngine: config-change from a replaced or running engine — ignored")
+                return
+            }
             self.rebuildCount += 1
             // Voice processing that keeps reconfiguring falls back to raw,
             // well before the circuit breaker (Hex: more than 3 in 30 s).
