@@ -5,13 +5,15 @@ import VoiceIQSpeech
 
 /// The dictation pipeline.
 ///
-///   microphone → STT-3.7-Realtime while the user speaks → transcript at
-///   key-up → the writing model on the LLM Gateway writes it by the writing
-///   rules, the Dictionary and any screen text → ReplacementEngine → inserted
-///   text.
+///   microphone → recording → at key-up, pre-recorded STT-3.7 (Universal-2
+///   for languages STT-3.7 lacks) → the writing model on the LLM Gateway
+///   writes it by the writing rules, the Dictionary and any screen text →
+///   ReplacementEngine → inserted text.
 ///
-/// When the stream failed, or for a retry from History, the recording on disk
-/// goes to pre-recorded STT-3.7 (Universal-2 for languages STT-3.7 lacks).
+/// With a language STT-3.7 Realtime covers (not Detect), the dictation also
+/// streams while the user speaks; its transcript is the draft the field shows
+/// until the written text replaces it, and what the writer gets when the
+/// recording can't be transcribed in time.
 /// When the writing model fails, including an account without a gateway
 /// balance, the transcript goes in tidied on the device, with a note on the
 /// pill: a dictation is never lost to the writing step.
@@ -27,14 +29,21 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     public func listen(context: DictationContext) -> RealtimeTranscription? {
         guard let key = KeychainStore.loadAPIKey() else { return nil }
         let language = settings.dictationLanguage
-        guard language.streams else { return nil }
-        return RealtimeTranscription(apiKey: key, languageCode: language.code)
+        // Not with Detect: the stream writes Tamil and other languages it
+        // lacks in another script (#280), while the recording's language
+        // detection sends them to Universal-2.
+        guard language.streams, let code = language.code else { return nil }
+        return RealtimeTranscription(apiKey: key, languageCode: code)
     }
 
     /// Not when the writer won't run: On device dictation with writing Off.
     public func warmUpWriter() {
         guard !(settings.localTranscriptionEnabled && settings.cleanupSource == .none) else { return }
         Task { [client] in await client.warmUpWriter() }
+    }
+
+    public func warmUpTranscriber() {
+        Task { [client] in await client.warmUpTranscriber() }
     }
 
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
@@ -46,41 +55,80 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                            onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let clock = ContinuousClock()
         let started = clock.now
-        var heard: (text: String, model: String)?
-        if let live {
-            do {
-                let text = try await live.finish()
-                // A stream that heard nothing is checked against the
-                // recording: the file can hold speech the stream missed.
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    heard = (text, AssemblyAIConfig.realtimeModel)
-                } else {
-                    Log.transcription.notice("realtime transcript empty, transcribing the recording")
-                }
-            } catch {
-                try Task.checkCancellation()
-                Log.transcription.notice("realtime transcript unavailable (\(String(describing: error), privacy: .public)), transcribing the recording")
-            }
+        func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
+        // The field shows a transcript while the writing model rewrites it
+        // (`write` below: with a key, a transcript heard in the cloud always
+        // goes to the writer).
+        let showsDraft = onHeard != nil && KeychainStore.loadAPIKey() != nil
+        func show(_ text: String) {
+            guard showsDraft else { return }
+            onHeard?(ReplacementEngine.apply(DictionaryStore().replacementRules(), to: text))
         }
-        if heard == nil {
-            heard = try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds)
-        }
-        guard let heard, !heard.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let heard = try await Self.heard(
+            recording: { [self] in try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds) },
+            stream: live.map { live -> @Sendable () async throws -> String in { try await live.finish() } },
+            overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
+            onStream: { text in
+                Log.transcription.notice("timing: streamed draft \(ms(clock.now - started))ms")
+                show(text)
+            })
+        guard !heard.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             // The coordinator classifies silence vs dropped-transcript by energy.
             throw TranscriptionError.emptyTranscript
         }
-        func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
         Log.transcription.notice("timing: transcript \(ms(clock.now - started))ms (\(heard.model, privacy: .public)), \(String(format: "%.1f", durationSeconds), privacy: .public)s audio")
         let transcript = TranscriptionResult(rawTranscript: heard.text, cleanedTranscript: heard.text, modelID: heard.model)
-        // The field shows the transcript while the writing model rewrites it
-        // (`write` below: with a key, a transcript heard in the cloud always
-        // goes to the writer).
-        if let onHeard, KeychainStore.loadAPIKey() != nil {
-            onHeard(ReplacementEngine.apply(DictionaryStore().replacementRules(), to: heard.text))
-        }
+        // Without a stream (Detect, Universal-2's languages, a failed stream)
+        // the recording's transcript is the draft.
+        if !heard.streamed { show(heard.text) }
         let written = try await write(transcript, context: context)
         Log.transcription.notice("timing: key-up to text \(ms(clock.now - started))ms")
         return written
+    }
+
+    /// The transcript the writer gets: the recording's, through pre-recorded
+    /// STT-3.7, which hears names and formatting better than the stream
+    /// (cyron, 2026-12-04). It starts at once, alongside the end of `stream`,
+    /// the realtime transcript when the dictation streamed. That one only
+    /// gives the field its draft meanwhile (`onStream`), and stands in when
+    /// the recording fails or takes longer than `overStream`. A recording
+    /// with no speech is no speech, whatever the stream made of it.
+    /// `streamed` says whether `onStream` showed a draft.
+    static func heard(recording: @escaping @Sendable () async throws -> (text: String, model: String),
+                      stream: (@Sendable () async throws -> String)?, overStream: TimeInterval,
+                      onStream: (String) -> Void) async throws -> (text: String, model: String, streamed: Bool) {
+        let job = Task { try await recording() }
+        defer { job.cancel() }
+        // Waiting on a task doesn't pass a cancel (Esc) on to it.
+        let transcribed: @Sendable () async throws -> (text: String, model: String) = {
+            try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        }
+        var streamed: String?
+        if let stream {
+            do {
+                let text = try await stream()
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    streamed = text
+                    onStream(text)
+                }
+            } catch {
+                try Task.checkCancellation()
+                Log.transcription.notice("realtime transcript unavailable (\(String(describing: error), privacy: .public))")
+            }
+        }
+        guard let streamed else {
+            let heard = try await transcribed()
+            return (heard.text, heard.model, false)
+        }
+        do {
+            let heard = try await AssemblyAIClient.withDeadline(seconds: overStream, transcribed)
+            return (heard.text, heard.model, true)
+        } catch {
+            try Task.checkCancellation()
+            if (error as? TranscriptionError) == .emptyTranscript { throw error }
+            Log.transcription.notice("recording not transcribed (\(String(describing: error), privacy: .public)), writing from the stream")
+            return (streamed, AssemblyAIConfig.realtimeModel, true)
+        }
     }
 
     /// The recording without its leading and trailing silence, as FLAC, through

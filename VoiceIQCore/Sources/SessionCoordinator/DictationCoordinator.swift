@@ -385,6 +385,7 @@ public final class DictationCoordinator: ObservableObject {
         // The stream is connected before the mic starts, so a warm engine's
         // first buffers reach it too.
         if localTranscriber == nil, let session {
+            transcription.warmUpTranscriber()
             let stream = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: sessionID.uuidString)) {
                 transcription.listen(context: session.context)
             }

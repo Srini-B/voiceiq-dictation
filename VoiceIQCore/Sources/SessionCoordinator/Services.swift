@@ -27,6 +27,9 @@ public protocol TranscriptionServicing: Sendable {
     /// Connects to the writing model ahead of the dictation's transcript, at
     /// key-down and at key-up. Sends nothing of the dictation.
     func warmUpWriter()
+    /// Connects to the speech service at key-down, ahead of the recording's
+    /// upload at key-up. Sends nothing of the dictation.
+    func warmUpTranscriber()
 }
 
 public extension TranscriptionServicing {
@@ -35,6 +38,7 @@ public extension TranscriptionServicing {
     }
     func listen(context: DictationContext) -> RealtimeTranscription? { nil }
     func warmUpWriter() {}
+    func warmUpTranscriber() {}
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                     live: RealtimeTranscription?,
                     onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {

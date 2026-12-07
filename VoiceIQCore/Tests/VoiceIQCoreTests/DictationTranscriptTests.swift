@@ -1,0 +1,68 @@
+import XCTest
+@testable import VoiceIQCore
+
+/// Which transcript a dictation's writer gets since the move to non-live
+/// STT-3.7 (2026-12-07): the recording's, with the stream only as the draft
+/// and the stand-in when the recording can't be had.
+final class DictationTranscriptTests: XCTestCase {
+    private final class Drafts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var shown: [String] = []
+        func add(_ text: String) { lock.withLock { shown.append(text) } }
+        var all: [String] { lock.withLock { shown } }
+    }
+
+    private static let recorded = AssemblyAIConfig.transcribeModel
+
+    func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {
+        let drafts = Drafts()
+        let heard = try await AssemblyAITranscriptionService.heard(
+            recording: { try await Task.sleep(nanoseconds: 50_000_000); return ("Ask Smyth to review.", Self.recorded) },
+            stream: { "Ask Smith to review." }, overStream: 5, onStream: drafts.add)
+        XCTAssertEqual(heard.text, "Ask Smyth to review.")
+        XCTAssertEqual(heard.model, Self.recorded)
+        XCTAssertTrue(heard.streamed)
+        XCTAssertEqual(drafts.all, ["Ask Smith to review."])
+    }
+
+    func testTheStreamStandsInForARecordingThatFailsOrIsSlow() async throws {
+        let failed = try await AssemblyAITranscriptionService.heard(
+            recording: { throw TranscriptionError.network("http_503") },
+            stream: { "Ask Smith to review." }, overStream: 5, onStream: { _ in })
+        XCTAssertEqual(failed.text, "Ask Smith to review.")
+        XCTAssertEqual(failed.model, AssemblyAIConfig.realtimeModel)
+
+        let started = Date()
+        let slow = try await AssemblyAITranscriptionService.heard(
+            recording: { try await Task.sleep(nanoseconds: 5_000_000_000); return ("late", Self.recorded) },
+            stream: { "Ask Smith to review." }, overStream: 0.2, onStream: { _ in })
+        XCTAssertEqual(slow.text, "Ask Smith to review.")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+    }
+
+    /// The stream writes noise as words; the recording says there was no speech.
+    func testARecordingWithNoSpeechIsNoSpeechWhateverTheStreamHeard() async {
+        do {
+            _ = try await AssemblyAITranscriptionService.heard(
+                recording: { throw TranscriptionError.emptyTranscript },
+                stream: { "Auto." }, overStream: 5, onStream: { _ in })
+            XCTFail("expected no speech")
+        } catch {
+            XCTAssertEqual(error as? TranscriptionError, .emptyTranscript)
+        }
+    }
+
+    /// Detect, Universal-2's languages and a failed stream wait for the
+    /// recording however long it takes, and show no draft of their own.
+    func testWithoutAStreamOnlyTheRecordingCounts() async throws {
+        let drafts = Drafts()
+        for stream: (@Sendable () async throws -> String)? in [nil, { throw TranscriptionError.network("realtime_closed") }, { " " }] {
+            let heard = try await AssemblyAITranscriptionService.heard(
+                recording: { try await Task.sleep(nanoseconds: 300_000_000); return ("நாளைக்கு client call இருக்கு.", "universal-2") },
+                stream: stream, overStream: 0.05, onStream: drafts.add)
+            XCTAssertEqual(heard.text, "நாளைக்கு client call இருக்கு.")
+            XCTAssertFalse(heard.streamed)
+        }
+        XCTAssertEqual(drafts.all, [])
+    }
+}
