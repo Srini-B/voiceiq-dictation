@@ -48,12 +48,14 @@ def main() -> None:
     for clip in spec["clips"]:
         ref = norm(clip["ref"])
         for cond in spec["conditions"]:
-            texts = {}
+            pair = {v: results.get(f"{clip['id']}__{cond}__{v}") for v in ("raw", "rnn")}
+            # A pair missing either take is left out of both, so a failed
+            # transcription never counts as a 100% error for one side.
+            if None in pair.values():
+                missing += 1
+                continue
+            texts = {v: norm(r["text"]) for v, r in pair.items()}
             for variant in ("raw", "rnn"):
-                r = results.get(f"{clip['id']}__{cond}__{variant}")
-                if r is None:
-                    missing += 1
-                texts[variant] = norm(r["text"]) if r else ""
                 for key in ((clip["stratum"], cond), (clip["stratum"], "all")):
                     pooled[key][variant][0].append(ref)
                     pooled[key][variant][1].append(texts[variant])
@@ -80,7 +82,7 @@ def main() -> None:
         models[r.get("model")] += 1
     billed = sum(r.get("billed_seconds") or 0 for r in results.values())
     print(f"models: {dict(models)}; billed {billed / 3600:.2f} h = ${billed / 3600 * PRICE_PER_HOUR[mode]:.2f}"
-          f"; missing takes: {missing}")
+          f"; pairs left out (a take missing): {missing}")
 
 
 if __name__ == "__main__":

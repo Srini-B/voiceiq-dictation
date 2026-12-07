@@ -62,6 +62,9 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private let stateLock = NSLock()
     private var framesWritten: Int64 = 0
     private var stopped = false
+    /// From the start of `stop()`: no rebuild may start a graph that stop
+    /// would no longer tear down. Guarded by `stateLock`.
+    private var stopping = false
     private var startedAt: Date?
     private var gapMarkers: [Double] = []
     /// Circuit breaker: a config-change storm must never eat a session
@@ -173,6 +176,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         stateLock.lock()
         framesWritten = 0
         stopped = false
+        stopping = false
         gapMarkers = []
         startedAt = Date()
         peakLevel = 0
@@ -228,20 +232,18 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     public func stop() async -> AudioCaptureResult {
         let alreadyStopped = withStateLock { () -> Bool in
             startGeneration += 1 // disarms the first-buffer watchdog
+            stopping = true
             return stopped
         }
 
-        if let configObserver {
-            NotificationCenter.default.removeObserver(configObserver)
-            self.configObserver = nil
-        }
         if !alreadyStopped {
             // Audio arrives in whole I/O buffers (~10 ms at 512 frames/48 kHz)
             // after the input's own latency, so tearing the engine down here
             // discards the end of the user's last word (never-lose-words).
             // Wait until the audio captured up to key-up has LANDED: a signal,
             // not a sleep, capped so a dead engine can never stall finalize.
-            if engine?.isRunning == true {
+            // Rebuilds run on the write queue, so the engine is read there.
+            if queue.sync(execute: { engine?.isRunning == true }) {
                 let keyUp = DispatchTime.now().uptimeNanoseconds
                 let before = withStateLock { framesWritten }
                 await awaitTail(through: keyUp, timeoutSeconds: 0.16)
@@ -250,10 +252,13 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                     Log.audio.info("tail drained: +\(Double(recovered) / self.targetFormat.sampleRate * 1000, format: .fixed(precision: 0))ms written while stopping, up to key-up")
                 }
             }
-            tearDownEngine()
             // Barrier on the write queue so every queued buffer lands before
             // close. The converter goes inside it: `ingest` reads it there.
+            // The teardown too, after any rebuild already queued (a raw
+            // rebuild after silence, a config change), so the graph it
+            // started is the one stopped (Neon on #305).
             queue.sync {
+                tearDownEngine()
                 flushLevelWindows()
                 converter = nil
             }
@@ -547,7 +552,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         guard withStateLock({ silenceWatch != nil }), let rms = Self.meanSquareRoot(of: buffer) else { return false }
         let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
         return withStateLock {
-            guard var watch = silenceWatch else { return false }
+            guard !stopping, var watch = silenceWatch else { return false }
             let verdict = watch.add(rms: rms, seconds: seconds)
             silenceWatch = verdict == .watching ? watch : nil
             return verdict == .silent
@@ -593,6 +598,12 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private func tearDownEngine() {
         // A stop() parked on the tail must never outlive the engine.
         resumeTailWaiter()
+        // The discarded engine's own configuration change (stopping it,
+        // turning voice processing off) must not rebuild the next graph.
+        if let configObserver {
+            NotificationCenter.default.removeObserver(configObserver)
+            self.configObserver = nil
+        }
         if let engine {
             // Stopping can raise during a device change too; the engine is
             // being discarded either way.
@@ -645,7 +656,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             guard let self else { return }
             // stop() may have completed while this rebuild was queued (audit L2).
             self.stateLock.lock()
-            let stoppedNow = self.stopped
+            let stoppedNow = self.stopped || self.stopping
             self.stateLock.unlock()
             guard !stoppedNow else { return }
             self.rebuildCount += 1

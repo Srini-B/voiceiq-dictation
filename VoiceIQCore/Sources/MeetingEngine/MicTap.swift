@@ -202,11 +202,18 @@ public final class MicTap: @unchecked Sendable {
         // list of two did not fit the format, and the mic track lost those
         // buffers (#208; Mac mini probe, 7 Dec 2026).
         guard let inputFormat else { return }
+        guard inputFormat.isInterleaved || inputFormat.channelCount == 1, list.pointee.mNumberBuffers > 1 else {
+            return record(list, format: inputFormat)
+        }
+        // The buffer reads the list it was made from, so all of it happens
+        // while `first` is in scope.
         var first = AudioBufferList(mNumberBuffers: 1, mBuffers: list.pointee.mBuffers)
-        let own = inputFormat.isInterleaved && list.pointee.mNumberBuffers > 1
-            ? withUnsafePointer(to: &first) { AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: $0, deallocator: nil) }
-            : AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil)
-        guard let buffer = own, let converter, let writer else { return }
+        withUnsafePointer(to: &first) { record($0, format: inputFormat) }
+    }
+
+    private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat) {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
+              let converter, let writer else { return }
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / inputFormat.sampleRate))
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
         var supplied = false, error: NSError?
