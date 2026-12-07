@@ -256,6 +256,10 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Check Priya's draft, I mean, Arun is handling it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun is ready and he is handling it.", before: "Priya has the file.",
                                                               transcript: "Ask Priya who is on call, I mean, Arun is ready and he's handling it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Will has the file.",
+                                                              transcript: "Ask Will, I mean, Arun should review it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should do it.", before: "Don has the file.",
+                                                              transcript: "Ask Don, I mean, Arun should do it."))
         for (written, said) in [("Arun said do not touch it.", "Ask Priya to do it, I mean, Arun said don't touch it."),
                                 ("Arun is ready and he is not busy.", "Ask Priya who is on call, I mean, Arun is ready and he isn't busy."),
                                 ("Arun cannot join today.", "Ask Priya if she cannot make it, I mean, Arun can't join today."),

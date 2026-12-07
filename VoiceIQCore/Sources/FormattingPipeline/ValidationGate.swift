@@ -347,8 +347,11 @@ public enum ValidationGate {
                         // the clause may have stayed with a name changed, so it
                         // still counts. A word spelled out with a note counts only
                         // where the answer writes it.
-                        let outside = Set((said[..<clauseStart] + said[index...]).flatMap(plain))
-                        let only = Set(span.flatMap(plain)).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
+                        // A name capitalized mid-sentence ("Will", "Don") stays a name.
+                        func plainly(_ token: Token) -> [String] { token.capitalized && !token.startsSentence ? [token.word] : plain(token.word) }
+                        let outside = Set((spoken[..<clauseStart] + spoken[index...]).flatMap(plainly))
+                        let own = spoken[clauseStart..<clauseEnd].drop { fillers.contains($0.word) }.flatMap(plainly)
+                        let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
                         if marks, only.count >= 2, only.isDisjoint(with: present.flatMap(plain)) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
