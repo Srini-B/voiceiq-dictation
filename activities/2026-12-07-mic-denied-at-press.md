@@ -10,16 +10,31 @@ The idea comes from Blurt (github.com/AssemblyAI/blurt, MIT), commit `43f6b51`, 
 
 - `VoiceIQCore/Sources/AudioEngine/MicrophoneAccess.swift` (macOS): `pressBlocker(micStatus:)` returns `offNotice` for `.denied` and `.restricted`, and nil for `.authorized` and `.notDetermined`. Not yet asked must still start, because the first capture is what makes macOS show its prompt. `settingsURL` is Privacy & Security › Microphone.
 - `DictationController`:
-  - The intent loop refuses a `.begin` right after the screen-locked guard and in the same shape: `engine.resetGrammar()`, then `continue`, so the next press is not read as a stop.
+  - The intent loop refuses a `.begin` right after the screen-locked guard, so nothing records. How it reports the refusal depends on the trigger (see "Bare-modifier triggers" below). A combo or middle-mouse trigger resets the grammar with `engine.resetGrammar()` and reports at once, like the screen-locked guard, so the next press is not read as a stop.
   - `startHandsFree()` (pill dot, menu item, `start-hands-free` URL) checks the same thing before `coordinator.handle(.begin)`. No grammar is armed there, so there is nothing to reset.
-  - `refuseIfMicrophoneOff()` shows the notice with the error sound for 5 s, sets the menu bar icon to `.attention` (as the post-dictation path does), and opens the Microphone pane with `NSWorkspace.shared.open`. The app had no shared helper for opening a Settings pane: Onboarding and the Dictation key section each open their URL inline, and `KeystrokeAccess.settingsURL` is the pattern the new constant follows.
+  - `reportMicrophoneOff(_:)` shows the notice with the error sound for 5 s, sets the menu bar icon to `.attention` (as the post-dictation path does), and opens the Microphone pane with `NSWorkspace.shared.open`. The app had no shared helper for opening a Settings pane: Onboarding and the Dictation key section each open their URL inline, and `KeystrokeAccess.settingsURL` is the pattern the new constant follows.
   - The `.silent` outcome's notice now reads `MicrophoneAccess.offNotice`, so both say the same words. That path stays for a status the press check lets through.
 - docs/design/product-reliability.md, F23: the start check.
 
 ## Decisions
 
 - **Error sound.** The press otherwise gives no start tone and nothing is recorded, so the refusal is audible, like the refused paste (`KeystrokeAccess.refusedNotice`). The post-dictation notice stays silent, as before.
-- **Settings opens at once.** Opening the pane is the fix, so the press goes straight there, as Blurt routes to setup.
+- **Settings opens for a meant press.** Opening the pane is the fix, so a press that is really a dictation press goes straight there, as Blurt routes to setup.
+
+## Bare-modifier triggers (PR #300 review)
+
+Codex pointed out that the first version gave feedback too early for a bare-modifier trigger, and it was right. `EventTapEngine` sends `.begin` and `.lockIn` together on modifier-down (`flagsChanged` → `HotkeyProcessor` `.idle + .hotkeyDown`), before it can tell a dictation press from a shortcut such as ⌥-letter. That becomes clear only later: a key typed while the modifier is still held (`keyIsDown`) and within `HotkeyTuning.interruptionWindow` (1 s) of the press makes the grammar send `.abortAccidental`, and the session is cancelled silently. The 40 ms `chordGrace` only delays the start tone. The first version played the error sound, opened Settings and reset the grammar at `.begin`. Once the grammar was idle, the letter no longer reached the chord check, so every ⌥ shortcut with the mic denied flashed the error and opened System Settings. A combo trigger and the middle button send down and up together, and the chord check is skipped for them (`guard trigger.isModifier`), so they keep the immediate refusal.
+
+For a modifier trigger, the press is now still refused at `.begin` (nothing reaches the coordinator), but the grammar session stays open and the report waits in `pendingMicrophoneRefusal`:
+
+- `.abortAccidental` (it was a shortcut) or `.cancel` (⌘Esc): dropped silently. The grammar is already idle.
+- `.finalize` (the key pressed again): the press was deliberate, so it is reported at once.
+- Otherwise, when the 1 s window ends, the grammar is reset and the refusal reported.
+- The `.lockIn` that arrives with `.begin` is ignored.
+
+The cost: a tap of a bare modifier with the mic off gets its notice up to 1 s after the press. Before this change it got the notice only after a whole dictation. A release signal would have allowed an earlier report, but it would have needed a new `HotkeyIntent` case and changes in the grammar, the coordinator and the state machine. The decision about mic status is still `MicrophoneAccess.pressBlocker`, so `MicrophoneAccessTests` is unchanged. The deferral is controller state over the event tap and has no pure piece worth testing on its own. The manual steps below cover it.
+
+Correction to the first report: `.lockIn` reaches the intent loop in the same batch as `.begin`, so resetting the grammar does not stop it. The coordinator drops a `.lockIn` it gets while idle, and the loop now skips it while a refusal is pending.
 - **Meetings unchanged.** A meeting starts through `MeetingHUDController.toggle()` / the meeting offer → `MeetingEngine.startRecording` → `MicTap.start()`, not through `DictationCoordinator` or the intent loop, so it is not the same code path. It does not check the grant at start. That was left alone and is a possible follow-up.
 - **Where the pure function lives.** The macOS app target has `testTargets: []` in project.yml, so no test reaches App/Sources. The function sits in VoiceIQCore next to the other audio-device checks (`MacLid`), with `MicrophoneAccessTests` in VoiceIQCoreTests.
 
@@ -33,9 +48,11 @@ Written in a Linux orb; nothing was compiled or run here. To run on the Mac mini
 Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LOG.md "Test mode"), holding the app lock:
 
 1. In System Settings › Privacy & Security › Microphone, turn VoiceiQ off.
-2. Press the dictation key. Expect at once: the error sound, the pill notice "Microphone access is off — re-enable it in System Settings → Privacy & Security", the menu bar icon in its attention state, and System Settings opening at Microphone. No listening pill, no start tone.
-3. Click the pill dot (hands-free). Expect the same.
+2. Press the dictation key (default trigger, a bare modifier). Expect within about 1 s: the error sound, the pill notice "Microphone access is off — re-enable it in System Settings → Privacy & Security", the menu bar icon in its attention state, and System Settings opening at Microphone. No listening pill, no start tone.
+3. Click the pill dot (hands-free). Expect the same, at once (no chord check there).
 4. Open History. Expect no new entry from steps 2 and 3.
-5. Press the key again. Expect the same refusal, not a stop.
-6. Turn VoiceiQ back on and press the key. Expect a normal dictation.
-7. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.
+5. Press the key again. Expect the same refusal, not a stop. Double-press quickly: expect one refusal at the second press.
+6. With the trigger set to Right ⌥ (or whichever modifier is in use), hold it and type a letter, as for a shortcut. Expect the character, no sound, no notice and no Settings window.
+7. Set a combo trigger and press it. Expect the refusal at once.
+8. Turn VoiceiQ back on and press the key. Expect a normal dictation.
+9. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.

@@ -38,6 +38,8 @@ final class DictationController {
     private var elapsedTimer: Timer?
     private var slowTimer: Timer?
     private var dismissTask: Task<Void, Never>?
+    /// A press refused for a denied microphone, waiting out the accidental-chord window.
+    private var pendingMicrophoneRefusal: Task<Void, Never>?
     /// The start tone waits out `chordGrace`, so a press that turns out to be
     /// part of another app's shortcut stays silent. Modifiers pressed together
     /// for a shortcut arrive within it. The idea and the 40 ms come from Hex
@@ -146,8 +148,32 @@ final class DictationController {
                     self.engine.resetGrammar()
                     continue
                 }
-                if intent == .begin, self.refuseIfMicrophoneOff() {
-                    self.engine.resetGrammar()
+                // A refused press of a modifier trigger keeps its grammar
+                // session open until the chord check ends, so ⌥-letter can
+                // still abort it and stay silent.
+                if self.pendingMicrophoneRefusal != nil, intent != .begin {
+                    switch intent {
+                    case .lockIn:
+                        break // arrives with the refused begin
+                    case .abortAccidental, .cancel:
+                        self.dropMicrophoneRefusal()
+                    default:
+                        // Pressed again: a deliberate press.
+                        self.commitMicrophoneRefusal()
+                    }
+                    continue
+                }
+                if intent == .begin, let notice = Self.microphoneBlocker {
+                    if SettingsStore().dictationTrigger.isModifier {
+                        // .begin comes at modifier-down, before the grammar can
+                        // tell a dictation press from ⌥-letter: no recording now,
+                        // and the notice and Settings wait for the chord check.
+                        self.deferMicrophoneRefusal(notice)
+                    } else {
+                        // A combo or the middle button is a whole tap: no chord.
+                        self.engine.resetGrammar()
+                        self.reportMicrophoneOff(notice)
+                    }
                     continue
                 }
                 // Only the keyboard's cancel asks: the pill's × is a deliberate
@@ -648,7 +674,10 @@ final class DictationController {
             }
             return
         }
-        if refuseIfMicrophoneOff() { return }
+        if let notice = Self.microphoneBlocker {
+            reportMicrophoneOff(notice)
+            return
+        }
         coordinator.handle(.begin)
         coordinator.handle(.lockIn)
     }
@@ -1180,19 +1209,44 @@ final class DictationController {
         hud.model.slow = false
     }
 
-    /// A denied or restricted microphone records only silence, so the start
-    /// is refused before any recording: the pill says why, the menu bar icon
-    /// asks for attention and the Microphone pane opens. Not yet asked still
-    /// starts, so macOS shows its prompt. True when the start was refused.
-    private func refuseIfMicrophoneOff() -> Bool {
-        guard let notice = MicrophoneAccess.pressBlocker(micStatus: AVCaptureDevice.authorizationStatus(for: .audio)) else {
-            return false
-        }
+    /// A denied or restricted microphone records only silence, so a start is
+    /// refused before any recording. Not yet asked still starts, so macOS
+    /// shows its prompt.
+    private static var microphoneBlocker: String? {
+        MicrophoneAccess.pressBlocker(micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
+    }
+
+    /// The pill says why, the menu bar icon asks for attention and the
+    /// Microphone pane opens.
+    private func reportMicrophoneOff(_ notice: String) {
         Log.session.info("dictation refused — microphone access is off")
         showNotice(notice, for: 5.0, sound: .error)
         onStatusItemState?(.attention)
         NSWorkspace.shared.open(MicrophoneAccess.settingsURL)
-        return true
+    }
+
+    /// Waits out the grammar's accidental-chord window (it reports a chord
+    /// only within it), then reports the refused press.
+    private func deferMicrophoneRefusal(_ notice: String) {
+        pendingMicrophoneRefusal?.cancel()
+        pendingMicrophoneRefusal = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(HotkeyTuning.interruptionWindow * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.commitMicrophoneRefusal(notice)
+        }
+    }
+
+    /// The press was meant: close its grammar session and say why nothing records.
+    private func commitMicrophoneRefusal(_ notice: String = MicrophoneAccess.offNotice) {
+        dropMicrophoneRefusal()
+        engine.resetGrammar()
+        reportMicrophoneOff(notice)
+    }
+
+    /// A chord or ⌘Esc: the grammar is idle already, and nothing is said.
+    private func dropMicrophoneRefusal() {
+        pendingMicrophoneRefusal?.cancel()
+        pendingMicrophoneRefusal = nil
     }
 
     private static var screenIsLocked: Bool {
