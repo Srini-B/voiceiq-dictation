@@ -88,3 +88,14 @@ Neon (gemini-4-neon-high, one pass, plan mode) reviewed 74b91ee8 and scored it 9
 - `heard` races the stream against the recording: a recording that finishes first goes to the writer at once, with no draft, and the stand-in limit counts from key-up.
 
 CI on 74b91ee failed only on a Swift 6 Sendable error in the new test file; that is fixed too.
+
+## 0.12.0 pre-release review fixes
+
+Neon reviewed v0.11.0..cd87e64f and scored it 84. All four findings it raised are fixed:
+
+- **Medium:** Esc while `heard` waited for the stream to stand in for a failed recording was not passed on. The wait ran up to 4 s, and the cancelled draft could still appear. The wait now cancels with its task and shows no draft.
+- **Low:** URLError `.cancelled` became `.network("-999")`; it is now a `CancellationError`.
+- **Low (0.11.0 L2):** the 8-note cap applies only to the prompt's section. The checks see every note.
+- **Low (0.11.0 L5):** a Dictionary rule whose wrong form is a word spelled out in this dictation is skipped, so "Smith, with a Y" stays "Smyth".
+
+The new Esc test fails all three of its checks on cd87e64f, and the nine-note test fails there too.
