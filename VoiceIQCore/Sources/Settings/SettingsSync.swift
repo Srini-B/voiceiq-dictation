@@ -289,11 +289,11 @@ public final class SettingsSync {
             let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             Task { @MainActor in
                 let sync = SettingsSync.shared
-                let changed = sync.iCloudChanged(reason: reason, keys: keys, isStored: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil })
+                guard sync.iCloudChanged(reason: reason, keys: keys, isStored: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil })
+                else { return }
                 // The first download, or an older build's write, may bring a
                 // retired setting's old value; nothing is written before the proof.
                 sync.retire()
-                guard changed else { return }
                 sync.reconcile(because: "iCloud change")
             }
         }

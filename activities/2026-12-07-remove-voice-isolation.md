@@ -53,3 +53,18 @@ The change ships in 0.12.0.
 
 No open issue applied only to Voice isolation. #208, #209 and #213 were
 already closed.
+
+## Review
+
+- Neon r1 (e8f84b48): 74/100, one High and one Low. The High was that the
+  retirement write came before iCloud's first-download proof. The Low was
+  that this check had no test. Both are fixed in c593bb99.
+- Codex P2: an older device with its clock ahead ignored the retirement.
+  Fixed in 36a5810e. A retirement is now stamped just after the value it
+  replaces.
+- Neon r2 (178cd0dc, BASE = merge base with main after #323): 95/100, and
+  all earlier findings are closed. The one new Low was that `retire()` ran
+  before `iCloudChanged`'s guard, so it also ran on a quota-violation change
+  or an unrelated key. Fixed as Neon suggested, by moving the call below the
+  guard. agy usage: r1 used about 4% of the five-hour quota and about 1% of
+  the weekly; r2 used 3% and 0.8%.
