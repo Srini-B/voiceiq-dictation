@@ -146,6 +146,10 @@ final class DictationController {
                     self.engine.resetGrammar()
                     continue
                 }
+                if intent == .begin, self.refuseIfMicrophoneOff() {
+                    self.engine.resetGrammar()
+                    continue
+                }
                 // Only the keyboard's cancel asks: the pill's × is a deliberate
                 // click, and the notice would cover it. The grammar has gone idle,
                 // so the second ⌘Esc arrives as an external-session cancel and
@@ -644,6 +648,7 @@ final class DictationController {
             }
             return
         }
+        if refuseIfMicrophoneOff() { return }
         coordinator.handle(.begin)
         coordinator.handle(.lockIn)
     }
@@ -1006,7 +1011,7 @@ final class DictationController {
         case .silent:
             consecutiveSilentSessions += 1
             if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
-                showNotice("Microphone access is off — re-enable it in System Settings → Privacy & Security", for: 5.0, sound: nil)
+                showNotice(MicrophoneAccess.offNotice, for: 5.0, sound: nil)
                 onStatusItemState?(.attention)
             } else if MacLid.mutesDefaultInput {
                 showNotice("The lid is closed, so the built-in mic is off — open it or connect a mic", for: 5.0, sound: nil)
@@ -1173,6 +1178,21 @@ final class DictationController {
         slowTimer?.invalidate()
         slowTimer = nil
         hud.model.slow = false
+    }
+
+    /// A denied or restricted microphone records only silence, so the start
+    /// is refused before any recording: the pill says why, the menu bar icon
+    /// asks for attention and the Microphone pane opens. Not yet asked still
+    /// starts, so macOS shows its prompt. True when the start was refused.
+    private func refuseIfMicrophoneOff() -> Bool {
+        guard let notice = MicrophoneAccess.pressBlocker(micStatus: AVCaptureDevice.authorizationStatus(for: .audio)) else {
+            return false
+        }
+        Log.session.info("dictation refused — microphone access is off")
+        showNotice(notice, for: 5.0, sound: .error)
+        onStatusItemState?(.attention)
+        NSWorkspace.shared.open(MicrophoneAccess.settingsURL)
+        return true
     }
 
     private static var screenIsLocked: Bool {
