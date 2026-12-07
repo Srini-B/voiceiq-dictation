@@ -37,3 +37,15 @@
   rule.
 - Not taken here (Hex upstream watch, 7 Dec): Blurt f28c331, 15f4547,
   5561ed6 and the in-keyboard recording ideas; each is its own change.
+
+## Review
+
+Neon (gemini-4-neon-high, one-pass recipe on BlueLobster) scored r1 to r8
+82, 84, 83, 85, 87, 88, 89 and 94. Every finding was fixed, Lows
+included; r8's one Low (no report after the Deletes now stops) landed in
+83aa5934 with Neon's exact fix, so no further call was made. Cost of the
+last three calls, `.usage` total tokens and gemini-weekly remaining:
+r6 188,301 (0.633 → 0.623), r7 114,867 (0.607 → 0.600), r8 106,791
+(0.584 → 0.578). KeyboardTests on the Mac mini at 83aa5934: 104 tests,
+0 failures. Memory check PASS at 874315eb (38.8 MB steady, 49.5 MB peak,
+-0.1 MB growth); later commits touch only DraftCheck.
