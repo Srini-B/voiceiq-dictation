@@ -254,6 +254,8 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Priya and Hannah, without the H, to send it, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun's handling it.", before: "Priya has the file.",
                                                               transcript: "Check Priya's draft, I mean, Arun is handling it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun is ready and he is handling it.", before: "Priya has the file.",
+                                                              transcript: "Ask Priya who is on call, I mean, Arun is ready and he's handling it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun's review is ready and he's on call.", before: "Priya has the file.",
                                                               transcript: "Check Priya's draft, I mean, Arun's review is ready and he is on call."))
         // A kept clause is not taken back, so a name the field holds is still missed.

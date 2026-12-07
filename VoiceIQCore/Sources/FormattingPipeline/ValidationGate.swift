@@ -347,7 +347,9 @@ public enum ValidationGate {
                         // was said elsewhere ("Tell her, we should tell everyone"),
                         // so its words were taken back. A word spelled out with a
                         // note counts only where the answer writes it.
-                        let outside = Array(said[..<clauseStart]) + Array(said[index...])
+                        // A contraction said elsewhere may be written out ("he's" →
+                        // "he is"), so its tail stands for the words it shortens.
+                        let outside = (Array(said[..<clauseStart]) + Array(said[index...])).flatMap { [$0] + (expansions[$0] ?? []) }
                         let only = clause.filter { !outside.contains($0) }
                         let kept = only.contains(where: present.contains)
                             || clause.contains { count([$0], in: output) > count([$0], in: outside) }
@@ -414,6 +416,8 @@ public enum ValidationGate {
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
     private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
+    private static let expansions: [String: [String]] = ["s": ["is", "has"], "m": ["am"], "re": ["are"], "ve": ["have"],
+                                                         "ll": ["will"], "d": ["would", "had"], "t": ["not"]]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
