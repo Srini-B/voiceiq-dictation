@@ -147,7 +147,20 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    against window titles and the URL of each window's `AXWebArea` (searched 9
    levels deep, 300 elements at most, as FluidVoice does for Safari). The
    offer names the page's host ("meet.google.com"); a page found only by its
-   title gets the name in `CallApps.meetingTitles` ("Google Meet");
+   title gets the name in `CallApps.meetingTitles` ("Google Meet").
+   Since 2026-12-07 the browser's installed web apps count as the browser:
+   Google Meet installed as a Chrome app shows its call window from its own
+   process (`com.google.Chrome.app.<id>`), not Chrome's, while the audio is
+   taken to come from Chrome's own processes (not yet measured on a Mac,
+   activities/2026-12-07-meet-web-app-calls.md). When the browser's own
+   pages give no call by the rules above, `CallDetector` reads the windows
+   of each running app whose bundle ID is the browser's plus `.app.`
+   (`webAppPIDs`), the same way, and the first one that gives a call is the
+   browser's call, confirmed
+   (`browserMeeting`; from Hex `43d797cbb`). Every Chromium browser names its
+   web apps so (Edge `com.microsoft.edgemac.app.…`, Brave
+   `com.brave.Browser.app.…`); one browser's web apps are never another's.
+   Safari's web apps (Add to Dock) are named otherwise and are not read;
 4. a browser on any other page both captures the mic and plays sound, except
    the pages in `CallApps.notCallPages` (ChatGPT, Claude, Gemini, Chrome
    Remote Desktop). `CallDetector` keeps the first such browser as

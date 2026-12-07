@@ -197,6 +197,13 @@ SOFTWARE.
   titles added to `VoiceIQCore/Sources/MeetingEngine/CallApps.swift` on
   2026-12-03 (`src/meeting/detection/catalog.rs`,
   `src/microphone_activity/catalog.rs`, `src/meeting/detection.rs`)
+- Also, from Hex at `43d797cbb`, rewritten in Swift: reading the pages of a
+  browser's installed web apps (Google Meet as a Chrome app) when the
+  browser's own pages show no call (`CallDetector.webAppPIDs` and
+  `CallDetector.browserMeeting` in
+  `VoiceIQCore/Sources/MeetingEngine/CallDetector.swift`, from
+  `src/accessibility.rs`, `src/microphone_activity.rs` and
+  `src/meeting/detection.rs`)
 - Also, from Hex at `db515bda`: `VoiceIQCore/Speech/SpokenNumbers.swift`
   (numbers as digits, from `ios/HEXShared/Formatting/SpokenNumbers.swift`,
   added in `06ac30af` and `339a5caa`) and
