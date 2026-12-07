@@ -117,6 +117,13 @@ extension AutocorrectEngine {
             anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : ""
         }
 
+        /// VoiceiQ: whether `typed`, after `prefixAnchor`, is what you typed again: `original`,
+        /// or for a quoted word `original` and its closing quote ("teh'").
+        func isRetype(_ typed: Substring) -> Bool {
+            typed.caseInsensitiveCompare(original) == .orderedSame
+                || (!tail.isEmpty && typed.caseInsensitiveCompare(original + tail) == .orderedSame)
+        }
+
         /// Whether the cursor is right after `corrected`, with the same text before it.
         func isAtEnd(of before: String?) -> Bool {
             guard let before, before.hasSuffix(corrected + tail) else { return false }

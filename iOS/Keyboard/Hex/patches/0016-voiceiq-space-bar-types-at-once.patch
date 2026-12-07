@@ -45,7 +45,7 @@ index dc112d4c..5d041944 100644
      }
  
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index b0f57b37..c638cd7b 100644
+index 23a85ac8..32e76f07 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 @@ -1310,10 +1310,30 @@ final class FullKeyboardEngine {
@@ -65,7 +65,7 @@ index b0f57b37..c638cd7b 100644
 +                    TypingLogField("src", .string("held_space")),
 +                ])
 +                rememberTypingContext(before: typingContext, inserted: " ")
-+                target.insertText(" ")
++                withOwnEdit { target.insertText(" ") }
 +                tokenTaps.removeAll()
 +                lastSpaceAt = now
 +                layerState.didInsert(" ", field: field)

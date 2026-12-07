@@ -292,6 +292,28 @@ the` does; taking it gives `I said 'teh'`. Test:
 `SpellingCaseTests.testAQuotedWordIsCorrectedInsideItsQuotes`. To report to
 Hex upstream.
 
+## Review follow-up: Neon, PR #299 at 158ca3f4 (84)
+
+1. Medium, `0020`: Backspace-retype undo re-corrected a quoted word.
+   `I said 'teh'` + space → `I said 'the' `; five deletes to `I said '`;
+   `teh'` + space corrected it again, because `consumeDismantledRetype` and
+   `isDismantledRetype` compared the retyped `teh'` with `original` (`teh`)
+   only. Both now go through `AppliedCorrection.isRetype`, which also takes
+   `original + tail`, and `noteDeleteAcrossCorrection` allows
+   `corrected + tail + 2` characters. Test
+   `SpellingCaseTests.testRetypeUndoKeepsAQuotedWord`: the quoted case ends
+   `I said 'teh' `; the unquoted control `I said teh ` and the case without a
+   closing quote (`I said 'teh `, retyping `teh`) behave as before. Retyping
+   `teh'` where there was no closing quote is not a retype (the record's tail
+   is empty) and is corrected inside the new quotes.
+2. Low, `0016`: the held-space insert in `typeSpace` now runs inside
+   `withOwnEdit`, as `+SmartSpace.swift`'s do, so a host that calls
+   `textDidChange` synchronously sees Hex's own edit. No other direct
+   `target.insertText` or `deleteBackward` added by a VoiceiQ patch (0001 to
+   0020) is outside `withOwnEdit`. Hex itself has some outside it
+   (`DeleteWordSwipe`, `FullKeyboardView` 1360, `+FullAccess`, `+Hangul`,
+   `+Selection` 340), left as upstream code.
+
 ## Risks for KeyboardTests on the Mac mini
 
 - Concurrency: `SuggestionWorker` and `KeyboardNeuralLM` use

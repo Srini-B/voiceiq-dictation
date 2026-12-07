@@ -1337,7 +1337,7 @@ final class FullKeyboardEngine {
                     TypingLogField("src", .string("held_space")),
                 ])
                 rememberTypingContext(before: typingContext, inserted: " ")
-                target.insertText(" ")
+                withOwnEdit { target.insertText(" ") }
                 tokenTaps.removeAll()
                 lastSpaceAt = now
                 layerState.didInsert(" ", field: field)

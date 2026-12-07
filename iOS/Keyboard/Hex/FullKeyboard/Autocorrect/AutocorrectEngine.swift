@@ -315,7 +315,8 @@ final class AutocorrectEngine {
               lastCorrection.suffixAfterPrefix(in: after)?.isEmpty == true,
               let remaining = lastCorrection.suffixAfterPrefix(in: before),
               !remaining.isEmpty,
-              remaining.count <= lastCorrection.corrected.count + 2,
+              // VoiceiQ: a quoted word's closing quote (`tail`) is part of what delete takes.
+              remaining.count <= lastCorrection.corrected.count + lastCorrection.tail.count + 2,
               lastCorrection.corrected.hasPrefix(remaining.prefix(lastCorrection.corrected.count))
         else { return }
         dismantledCorrection = lastCorrection
@@ -339,7 +340,7 @@ final class AutocorrectEngine {
         guard let dismantled = dismantledCorrection,
               let typed = dismantled.suffixAfterPrefix(in: beforeInput ?? "") else { return false }
         if !typed.isEmpty { dismantledTypedAny = true }
-        return typed.caseInsensitiveCompare(dismantled.original) == .orderedSame
+        return dismantled.isRetype(typed)
     }
 
     /// Consumes `dismantledCorrection` once `beforeInput` finishes retyping its original text
@@ -352,7 +353,7 @@ final class AutocorrectEngine {
             return nil
         }
         dismantledTypedAny = true
-        if typed.caseInsensitiveCompare(dismantled.original) == .orderedSame {
+        if dismantled.isRetype(typed) {
             clearDismantledCorrection()
             lastCorrection = nil
             for change in dismantled.changes {

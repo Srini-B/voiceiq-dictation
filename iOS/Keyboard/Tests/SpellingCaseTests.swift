@@ -304,6 +304,32 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(picked.text, "I said 'the' ", "picked from the strip")
     }
 
+    /// Backspace-retype undo of a quoted word (`0020-voiceiq-quoted-word-range.patch`): the
+    /// correction erased with its closing quote and typed again as it was, quote included,
+    /// stays as typed, as an unquoted word does. Without a closing quote it is the plain case.
+    func testRetypeUndoKeepsAQuotedWord() throws {
+        for (text, spaced, deletes, retype, want) in [
+            ("I said teh", "I said the ", 4, "teh", "I said teh "),
+            ("I said 'teh'", "I said 'the' ", 5, "teh'", "I said 'teh' "),
+            ("I said 'teh", "I said 'the ", 4, "teh", "I said 'teh "),
+        ] {
+            let field = Field(text: text)
+            field.smartQuotesType = .no
+            let keys = try engine(field)
+            tap(.space, keys)
+            XCTAssertEqual(field.text, spaced, "space after \(text)")
+            for _ in 0..<deletes { tap(.delete, keys) }
+            XCTAssertEqual(field.text, String(spaced.dropLast(deletes)), "erased after \(text)")
+            for letter in retype {
+                let kind = KeyKind.character(String(letter))
+                if keys.layout.key(kind) == nil { tap(.layerSwitch(.numbers), keys) }
+                tap(kind, keys)
+            }
+            tap(.space, keys)
+            XCTAssertEqual(field.text, want, "erased and retyped after \(text)")
+        }
+    }
+
     /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
     /// type off, a switch left off in the App Group, and without Full Access, where Hex since
     /// `35d68e7f` turns it off.
