@@ -178,6 +178,8 @@ public final class PasteInserter {
             switch await Self.awaitRead(events, until: posted + .seconds(Self.readDeadline),
                                         servable: canServeReads) {
             case .read:
+                // Ended meanwhile (a quit): nothing to wait for.
+                guard self.pending != nil else { return }
                 // Supplied: the pasteboard holds the text now, so a quit
                 // from here on restores (`observeQuit`).
                 self.pending?.provider = nil
@@ -227,15 +229,23 @@ public final class PasteInserter {
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { [weak self] _ in
             // AppKit posts it on the main thread, from terminate(_:).
+            // Unread means the wait hasn't taken a read: AppKit itself asks
+            // the provider for its promise during termination, so whether
+            // the provider was asked can't tell a quit from an app's read.
+            // This runs inside that notification, before the wait can
+            // resume. A read in the moment before a quit leaves the text,
+            // which is no worse than before this paste's change.
             MainActor.assumeIsolated {
                 guard let self, let paste = self.pending else { return }
-                let unread = paste.provider.map { !$0.wasRead } ?? false
-                self.settle(unread ? .leaveText : .restore)
+                self.settle(paste.provider == nil ? .restore : .leaveText)
             }
         }
     }
 
     /// Forgets the pending paste: it is over, or no longer ours.
+    /// A lazily offered paste the wait hasn't seen read yet (tests).
+    var isAwaitingRead: Bool { pending?.provider != nil }
+
     private func dropPending() {
         if let observer = pending?.quitObserver { NotificationCenter.default.removeObserver(observer) }
         pending = nil
@@ -447,11 +457,6 @@ final class LazyText: NSObject, NSPasteboardItemDataProvider, @unchecked Sendabl
 
     private let text: String
     private let events: AsyncStream<Event>.Continuation
-    private let lock = NSLock()
-    private var read = false
-
-    /// Whether an app has asked for the text.
-    var wasRead: Bool { lock.withLock { read } }
 
     init(text: String, events: AsyncStream<Event>.Continuation) {
         self.text = text
@@ -464,7 +469,6 @@ final class LazyText: NSObject, NSPasteboardItemDataProvider, @unchecked Sendabl
         // `pasteboardFinishedWithDataProvider` inside `setString`, which
         // ends the stream, and a read yielded after that is lost (CI,
         // PR #302: the paste then counted as unread and kept the dictation).
-        lock.withLock { read = true }
         events.yield(.read)
         item.setString(text, forType: type)
     }

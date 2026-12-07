@@ -212,13 +212,20 @@ final class PasteInserterTests: XCTestCase {
 
     /// A quit after the paste was read gives the user's clipboard back at
     /// once, rather than leaving the dictation and dropping the backup.
-    func testQuitAfterAReadGivesTheClipboardBack() async {
+    func testQuitAfterAReadGivesTheClipboardBack() async throws {
         let (inserter, pasteboard) = makeInserter(clipboard: "old")
         defer { pasteboard.releaseGlobally() }
 
         let posted = await inserter.paste("new", waitsForRead: true)
         XCTAssertTrue(posted)
         XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")
+        // The wait takes the read within a few hops; a quit before that
+        // counts as unread.
+        let deadline = ContinuousClock.now + .seconds(1)
+        while inserter.isAwaitingRead, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(inserter.isAwaitingRead, "the read was not taken")
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
 
         XCTAssertEqual(pasteboard.string(forType: .string), "old")
