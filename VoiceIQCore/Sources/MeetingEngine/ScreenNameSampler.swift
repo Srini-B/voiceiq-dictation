@@ -483,9 +483,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
         guard let bundleID else { return nil }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         let windows = content.windows.filter { window in
-            // The read process's windows: a browser's web app has a bundle ID of its own.
+            // The read process's windows. Without Accessibility there is no
+            // pid: the app's windows, a browser's with its web apps' (Codex on #307).
             window.windowLayer == 0 && window.frame.width >= 320
-                && pid.map { window.owningApplication?.processID == $0 } ?? (window.owningApplication?.bundleIdentifier == bundleID)
+                && pid.map { window.owningApplication?.processID == $0 }
+                    ?? window.owningApplication.map { [$0.bundleIdentifier, Self.webAppBrowser($0.bundleIdentifier)].contains(bundleID) } == true
         }
         // A browser has other windows; the call is the one whose tab is a call
         // page. Its title is the page's own ("Owner" on vdo.ninja), so the
