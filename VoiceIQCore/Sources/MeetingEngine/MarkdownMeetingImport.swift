@@ -300,9 +300,8 @@ enum MarkdownMeetingImport {
 
     /// The address a link gives as "https://…", "<https://…>" or "[text](https://…)"; nil for other text.
     private static func link(_ text: String) -> String? {
-        if text.hasPrefix("http") { return text }
-        guard let match = text.wholeMatch(of: #/<(https?:\/\/\S+)>|\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/#) else { return nil }
-        return String(match.1 ?? match.2!)
+        guard let match = text.wholeMatch(of: #/(https?:\/\/\S+)|<(https?:\/\/[^\s>]+)>|\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/#) else { return nil }
+        return String(match.1 ?? match.2 ?? match.3!)
     }
 
     /// "Ada Lovelace, Grace <grace@example.test>, bob@example.test": names or addresses only.

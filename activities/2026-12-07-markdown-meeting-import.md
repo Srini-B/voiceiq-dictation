@@ -150,3 +150,5 @@ fixed in a follow-up PR:
   action items, with no `---` above it, became another action item in raw
   Markdown. Link lines in `<…>` or `[text](…)` form are now read as the
   meeting's link and left out of the notes, as bare addresses already were.
+
+Neon reviewed the follow-up PR #317 at 7401c5dd and scored it 95/100, with no High or Medium. The run took 334 s; Gemini's 5-hour quota went from 98% to 95% and the weekly quota from 73% to 72%. Its one Low was fixed before merging. A labelled value now counts as a link only when the whole value is one address, so "URL: http2 migration…" and "Link: https://… needs VPN" stay in the notes. Two links side by side are no longer saved as a single garbled address. The iPhone simulator check at 7401c5dd passed: the list row shows no time, the action items are exactly three, and a re-import adds nothing.

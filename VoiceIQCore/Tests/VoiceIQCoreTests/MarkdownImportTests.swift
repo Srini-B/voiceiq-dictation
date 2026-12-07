@@ -382,6 +382,9 @@ final class MarkdownImportTests: XCTestCase {
             let meeting = try read("# Sync\n\nNov 20, 2026\n\n## Next Steps\n\n- Send the deck\n- Book the room\n\(link)\n")
             XCTAssertEqual(GranolaImport.notes(meeting)?.actions, [ActionItem(text: "Send the deck"), ActionItem(text: "Book the room")], link)
         }
+        // A labelled line that only starts like an address is a note.
+        let note = try read("# Sync\n\nNov 20, 2026\n\nURL: http2 migration starts next week\nLink: https://example.test needs VPN\n")
+        XCTAssertEqual(GranolaImport.notes(note)?.summary, "URL: http2 migration starts next week\nLink: https://example.test needs VPN")
     }
 
     /// A picked file without a Markdown extension is read as text, not as a ZIP.
