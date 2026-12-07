@@ -1022,12 +1022,18 @@ final class FullKeyboardEngine {
         swipeRetries.willDelete(letterOf: takesSwipeBack && deletesSwipedWordsLetterByLetter ? swiped : nil)
         if takesSwipeBack, !deletesSwipedWordsLetterByLetter, let swiped, deleteSwipedWord(swiped) { return }
         let before = typingContext
-        learning?.willErase(word: AutocorrectEngine.currentToken(in: before))
-        if autocorrect.revertibleCorrection(before: before.map { String($0.dropLast()) }) == nil {
-            adaptiveLearning?.willDelete(before: before)
+        // VoiceiQ: with a selection the host deletes it, not the character before the cursor.
+        let selection = target.selectedText ?? ""
+        if selection.isEmpty {
+            learning?.willErase(word: AutocorrectEngine.currentToken(in: before))
+            if autocorrect.revertibleCorrection(before: before.map { String($0.dropLast()) }) == nil {
+                adaptiveLearning?.willDelete(before: before)
+            }
         }
         if let log = typingLog {
-            let deleted = (rawLastCharacterBeforeCursor ?? before?.last).map { String($0) }
+            let deleted = selection.isEmpty
+                ? (rawLastCharacterBeforeCursor ?? before?.last).map { String($0) }
+                : selection
             log.edit("delete", [
                 deleted.map { TypingLogField("deleted", .string($0)) } ?? TypingLogField("deletedCount", .int(1)),
                 TypingLogField("src", .string(source)),
@@ -1038,9 +1044,8 @@ final class FullKeyboardEngine {
         } else {
             tokenTaps.removeAll()
         }
-        // VoiceiQ: with a selection the host deletes it, not the character before the cursor,
-        // so Hex can't say what the text before will read: it reads the host's.
-        if (target.selectedText ?? "").isEmpty {
+        // VoiceiQ: Hex can't say what the text before a deleted selection will read: it reads the host's.
+        if selection.isEmpty {
             rememberShadowDelete(before: before, count: 1)
         } else {
             forgetTypingContext()
