@@ -2,6 +2,8 @@ import CloudKit
 import Foundation
 #if os(macOS)
 import Security
+#elseif targetEnvironment(simulator)
+import MachO
 #endif
 
 /// Keeps the final text of every dictation the same on the Mac and iPhone
@@ -98,14 +100,31 @@ public actor HistorySync {
     }
 
     /// CloudKit raises an Objective-C exception when the container is not in
-    /// the entitlements, which is the case for ad-hoc Debug builds on the Mac.
+    /// the entitlements, which is the case for ad-hoc Debug builds on the Mac
+    /// and unsigned Simulator builds, such as the iPhone test hosts.
     static var hasContainerEntitlement: Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-identifiers" as CFString, nil)
         else { return false }
         return (value as? [String])?.contains(containerID) ?? false
+        #elseif targetEnvironment(simulator)
+        // The Simulator takes an app's entitlements from this section of its
+        // executable, which signing adds and an unsigned build lacks.
+        // The main executable is image 0 today; dyld doesn't promise it.
+        let executable = (0..<_dyld_image_count()).lazy.compactMap { _dyld_get_image_header($0) }
+            .first { $0.pointee.magic == UInt32(MH_MAGIC_64) && $0.pointee.filetype == UInt32(MH_EXECUTE) }
+        var size: UInt = 0
+        guard let executable,
+              let bytes = getsectiondata(UnsafeRawPointer(executable).assumingMemoryBound(to: mach_header_64.self),
+                                         "__TEXT", "__entitlements", &size),
+              let count = Int(exactly: size), count > 0,
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: Data(bytes: bytes, count: count), format: nil) as? [String: Any]
+        else { return false }
+        return (plist["com.apple.developer.icloud-container-identifiers"] as? [String])?.contains(containerID) ?? false
         #else
+        // A device runs only signed builds, and every one carries the container.
         return true
         #endif
     }
