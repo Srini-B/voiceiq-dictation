@@ -51,3 +51,5 @@ Neon r1 (head daf2e3a): 82/100, one Medium and three Lows, all fixed. Cost: 80,6
 - Low: cancellation is now checked on entry, on every leg, and around the FLAC encoding.
 - Low: the fallback upload's deadline is computed when the upload starts, not at key-up.
 - Low: a non-positive or non-finite `after` no longer traps.
+
+Neon r2 (head bde4ace): 96/100. All four r1 findings are closed and there are no new findings. Cost: 69,214 tokens; agy weekly 37.35% → 37.00%. GitHub's xcode-27 runners took no jobs from about 20:00Z to after 23:30Z on 2026-12-07. During that time the Mac mini ran `swift test` at bde4ace (608 executed, 0 failures) and both unsigned app builds. That run caught a Swift 6 `@Sendable` error in the new test, which is fixed in bde4ace.
