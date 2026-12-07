@@ -113,7 +113,8 @@ func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
                                                       before: spec.before ?? "")
     let numbered = ValidationGate.restoringListNumber(continued,
                                                       before: spec.before ?? "", transcript: spec.transcript ?? "")
-    return EmailLayout.apply(numbered, customRules: spec.customRules ?? "")
+    return EmailLayout.apply(ValidationGate.keepingSpokenLineBreaks(numbered, transcript: spec.transcript ?? ""),
+                             customRules: spec.customRules ?? "")
 }
 if let output = spec.output {
     print(postProcessed(output), terminator: "")

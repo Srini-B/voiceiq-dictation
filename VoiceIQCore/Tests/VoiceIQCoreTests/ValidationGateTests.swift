@@ -24,6 +24,8 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "Can you send me the invoice?"), "the invoice?")
         XCTAssertEqual(ValidationGate.droppingEcho("send me the invoice?", before: "Thanks. Can you send me",
                                                    transcript: "um can you send me the invoice"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("So, can you send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "So, can you send me the invoice?"), "the invoice?")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
                                                    transcript: "Tomas knows the API best."), "knows the API best.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
@@ -205,6 +207,19 @@ final class ValidationGateTests: XCTestCase {
                      "Did you check the logs? So, actually no."] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
         }
+        // STT-3.7 writes "No, wait" with a comma.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
+                                                              transcript: "Ask Smith. No, wait, ask Jones."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith. Ask Jones.", before: "Smith is available.",
+                                                             transcript: "Ask Smith. No, wait, ask Jones."))
+        // "I mean" that only fills a pause takes nothing back; one that swaps like for like does.
+        let mean = "It's a small change, I mean, we can ship it today."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("It's a small change, we can ship it today.",
+                                                              before: "Thanks, that fixed the build.", transcript: mean))
+        for (written, said) in [("Send it to Priya, send it to Arun.", "Send it to Priya, I mean, send it to Arun."),
+                                ("Tag Priya, Arun, on the PR.", "Tag Priya, I mean, Arun, on the PR.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
+        }
         // A cue kept with the word after it is content only within its sentence.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no rush. Ask Arun.", before: "Hi Devika, thanks for the draft.",
                                                              transcript: "No, tell Devika, no rush. Send it to Priya, scratch that, ask Arun."))
@@ -378,6 +393,19 @@ final class ValidationGateTests: XCTestCase {
     /// A break the writer asks for after a finished sentence stays only for
     /// a sign-off, the next labelled line, or a spoken "new paragraph",
     /// which also decides it when the writer missed it.
+    /// A spoken "new line" is one line break, also where the writer left a blank line.
+    func testASpokenNewLineIsOneLineBreak() {
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Thanks for the update.\n\nI will review the draft tonight.",
+                                                              transcript: "Thanks for the update. New line. I will review the draft tonight."),
+                       "Thanks for the update.\nI will review the draft tonight.")
+        let kept = "Hi team.\nThe build is green.\n\nNext, the offsite is booked."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(kept, transcript: "Hi team. New line. The build is green. Next, the offsite is booked."), kept)
+        let paragraph = "Thanks for the update.\n\nI will review the draft tonight."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(paragraph, transcript: "Thanks for the update. New paragraph. I will review the draft tonight."), paragraph)
+        let shoes = "We launched a new line of shoes.\n\nSocks come next."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(shoes, transcript: "We launched a new line of shoes. Socks come next."), shoes)
+    }
+
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
         // A leading "hmm" doesn't hide a lost first word.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed.", before: "Deploy to staging.",

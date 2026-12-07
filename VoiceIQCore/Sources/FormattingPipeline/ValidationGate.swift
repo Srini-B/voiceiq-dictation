@@ -148,6 +148,30 @@ public enum ValidationGate {
     /// think we should" and "Push the launch".
     static let needsMore = ["should", "the", "a", "an", "and"]
 
+    /// A spoken "new line" is one line break: where the writer left a blank
+    /// line between the words around it, the blank line goes. Seen 2026-12-07
+    /// on non-live STT-3.7: "Thanks for the update. New line. I will review
+    /// the draft tonight." came back as two paragraphs.
+    public static func keepingSpokenLineBreaks(_ text: String, transcript: String) -> String {
+        let laid = SpokenMarks.layout(in: transcript)
+        var breaks = Set<[String]>()
+        let chars = Array(laid)
+        for i in chars.indices where chars[i] == "\n" && (i == 0 || chars[i - 1] != "\n") && (i + 1 == chars.count || chars[i + 1] != "\n") {
+            if let last = words(String(chars[..<i])).last, let first = words(String(chars[(i + 1)...])).first {
+                breaks.insert([last, first])
+            }
+        }
+        guard !breaks.isEmpty else { return text }
+        var out = text
+        for match in text.matches(of: #/[ \t]*\n[ \t]*\n\s*/#).reversed() {
+            guard let last = words(String(text[..<match.range.lowerBound])).last,
+                  let first = words(String(text[match.range.upperBound...])).first,
+                  breaks.contains([last, first]) else { continue }
+            out.replaceSubrange(match.range, with: "\n")
+        }
+        return out
+    }
+
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
     /// is "3. Rent a car.", which the layout then puts on its own line. Only
@@ -229,8 +253,11 @@ public enum ValidationGate {
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
                 // "She said no. Wait for her reply." and "Actually, no, I
-                // haven't" are two clauses, not one cue.
-                guard !spoken[(at + 1)..<index].contains(where: \.startsClause) else { continue }
+                // haven't" are two clauses, not one cue. "No, wait" and "Wait,
+                // no" are one with a comma inside, as STT-3.7 writes them.
+                let inside = spoken[(at + 1)..<index]
+                guard !inside.contains(where: \.startsSentence),
+                      commaInside.contains(phrase) || !inside.contains(where: \.startsClause) else { continue }
                 let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
                 let closes = index == spoken.count || spoken[index].startsClause
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
@@ -250,7 +277,17 @@ public enum ValidationGate {
                     let alone = opens && closes && (midSentence || continues)
                     (marks, retracts) = (alone, alone)
                 case .aside:
-                    let aside = midSentence && closes && continues
+                    var aside = midSentence && closes && continues
+                    // "I mean" also only fills a pause ("It's a small change, I
+                    // mean, we can ship it today"), which the writer drops. It
+                    // corrects like for like: a replacement of a few words, or
+                    // one that says the clause again ("send it to Priya, I mean,
+                    // send it to Arun").
+                    if aside, phrase == ["i", "mean"] {
+                        let start = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
+                        let stop = spoken[(index + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
+                        aside = stop - index <= 3 || said[index] == said[start]
+                    }
                     (marks, retracts) = (midSentence && continues && dropped, aside)
                 case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
                 }
@@ -327,6 +364,9 @@ public enum ValidationGate {
         /// marks the clause before as replaced.
         case lead
     }
+
+    /// The cues still one cue with a comma inside ("No, wait, ask Jones").
+    private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
 
     /// The `firm` cues that reach past a sentence-opening cue word into the sentence before.
     private static let scratches: Set<[String]> = [["scratch", "that"], ["strike", "that"]]
@@ -412,11 +452,12 @@ public enum ValidationGate {
         guard said.starts(with: fragment) else { return nil }
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
-        let written = words(text)
+        // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
+        let written = words(text), lead = written.prefix { fillers.contains($0) }.count
         for count in stride(from: fragment.count, through: 1, by: -1)
-            where (count == fragment.count || count > 1) && written.starts(with: fragment.suffix(count)) {
+            where (count == fragment.count || count > 1) && written.dropFirst(lead).starts(with: fragment.suffix(count)) {
             var seen = 0, index = text.startIndex
-            while index < text.endIndex, seen < count {
+            while index < text.endIndex, seen < lead + count {
                 guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
                 while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
                 seen += 1

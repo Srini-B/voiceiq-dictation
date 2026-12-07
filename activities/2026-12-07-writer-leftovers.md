@@ -1,0 +1,24 @@
+# 2026-12-07: Writer leftovers after the clean-verbatim rules
+
+Three follow-ups to #298 (activities/2026-12-07-writer-clean-verbatim.md). Two were seen by the non-live STT-3.7 work; the third is issue #306.
+
+## A spoken "new line" is one line break
+
+The writer wrote "Thanks for the update. New line. I will review the draft tonight." as two paragraphs (seen on non-live STT-3.7, and again here in 1 of 1 calls to GPT-6 Luna). `ValidationGate.keepingSpokenLineBreaks` now runs before `EmailLayout`, in the app and in promptdump. It finds each line break the speaker said, using `SpokenMarks.layout` on the transcript (so "a new line of shoes" and other nouns don't count), and remembers the word before and after it. A blank line the writer left between those same two words becomes one line break. "New paragraph" and the writer's other paragraphs stay.
+
+## "No, wait" with a comma
+
+STT-3.7 writes "Ask Smith. No, wait, ask Jones." The cue check took the comma inside "No, wait" for two clauses and missed the correction. With "Smith is available." in the field it asked the writer again and then rejected both answers, so the transcript went in tidied. "No, wait" and "Wait, no" are now one cue with a comma inside; any other cue with a break inside ("Actually, no, I haven't") is still two clauses, and a sentence break still splits every cue.
+
+Not changed: STT-3.7 also writes a cut-off word with a hyphen ("Deepak- no, wait, send it to Divya"). The gate already handles that case through the "wait" cue (checked), so the tokenizer stays as it was. A spelling note after a hyphenated word ("Smith- with a Y") isn't recognized as a note; that is the spelling-note code's.
+
+## #306
+
+- "I mean" that only fills a pause ("It's a small change, I mean, we can ship it today."), which the clean-verbatim rules drop, no longer counts as a correction the writer ignored. "I mean" corrects like for like: a replacement of at most three words ("Tag Priya, I mean, Arun, on the PR") or one that says the clause again ("Send it to Priya, I mean, send it to Arun"). Those are still caught.
+- A restart the field already holds is dropped also when the writer kept an opening "So" or "Okay": field "Thanks. Can you send me", transcript and answer "So, can you send me the invoice?" → "the invoice?".
+
+## Checked
+
+- Linux build of `FormattingPipeline` with `ValidationGateTests` and `DictionaryTermGuardTests`: 25 tests pass. The new assertions fail on main (the "new line" test needs the new function).
+- 1 paid call (GPT-6 Luna through OpenRouter, synthetic text, about $0.001): the writer wrote the "new line" dictation with a blank line, and the app's post-processing (promptdump) turned it into one line break.
+- No paid eval run (no budget).
