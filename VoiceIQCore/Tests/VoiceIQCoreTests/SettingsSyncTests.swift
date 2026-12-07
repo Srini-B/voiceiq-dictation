@@ -227,25 +227,25 @@ final class SettingsSyncTests: XCTestCase {
     /// recorded here, and this device's older value never goes up over it.
     /// An edit made here afterwards is newer and still goes up.
     func testAValueOfAnotherTypeInICloudIsNotOverwrittenByAnOlderValueHere() {
-        var mac = Device(["voiceIsolation": .bool(true)])
+        var mac = Device(["soundsEnabled": .bool(true)])
         sync(&mac, at: 1)
         let later = SyncedSetting(value: .string("strong"), updatedAt: Date(timeIntervalSince1970: 10))
-        cloud["voiceIsolation"] = later
+        cloud["soundsEnabled"] = later
         for seconds in [11.0, 12.0] {
             let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
                                              now: Date(timeIntervalSince1970: seconds), existingInstall: false,
-                                             cloudSeen: true, launchedAt: .distantPast, refused: ["voiceIsolation"])
+                                             cloudSeen: true, launchedAt: .distantPast, refused: ["soundsEnabled"])
             XCTAssertTrue(plan.apply.isEmpty)
             XCTAssertTrue(plan.upload.isEmpty, "reconcile at \(seconds)")
             mac.ledger = plan.ledger
         }
-        XCTAssertEqual(cloud["voiceIsolation"], later)
+        XCTAssertEqual(cloud["soundsEnabled"], later)
 
-        mac.settings["voiceIsolation"] = .bool(false)
+        mac.settings["soundsEnabled"] = .bool(false)
         let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
                                          now: Date(timeIntervalSince1970: 20), existingInstall: false,
-                                         cloudSeen: true, launchedAt: .distantPast, refused: ["voiceIsolation"])
-        XCTAssertEqual(plan.upload["voiceIsolation"]?.value, .bool(false))
+                                         cloudSeen: true, launchedAt: .distantPast, refused: ["soundsEnabled"])
+        XCTAssertEqual(plan.upload["soundsEnabled"]?.value, .bool(false))
     }
 
     /// Switching iCloud accounts starts over as a launch does: until the new
