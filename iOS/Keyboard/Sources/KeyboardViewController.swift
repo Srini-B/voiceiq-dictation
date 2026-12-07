@@ -43,7 +43,10 @@ final class KeyboardViewController: UIInputViewController {
         model.onDraftChange = { [weak typing] in typing?.draftChanged() }
         editor.controller = self
         editor.onExternalEdit = { [weak typing] in typing?.textDidChange(fromKeys: true) }
-        editor.willEdit = { [weak model] in model?.userWillEdit() }
+        editor.willEdit = { [weak model, weak dictionaryOffer] in
+            dictionaryOffer?.willEdit()
+            model?.userWillEdit()
+        }
         editor.markedTextThisTurn = { [weak model] in model?.markedTextThisTurn ?? false }
         editor.holdsEdits = { [weak model] in model?.checksDraft ?? false }
         typing.controller = self
@@ -147,6 +150,7 @@ final class KeyboardViewController: UIInputViewController {
         // screen edges, so outer keys respond late (azooKey, giellakbd-ios).
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         editor.textChanged()
+        dictionaryOffer.shown(in: textDocumentProxy)
         #if DEBUG && targetEnvironment(simulator)
         DraftProbe.shared.attach(self, key: { [weak typing] in typing?.insertText($0) },
                                  backspace: { [weak typing] in typing?.deleteBackward() },
@@ -192,6 +196,7 @@ final class KeyboardViewController: UIInputViewController {
         updateBackdrop()
         model.hostChanged(text: true)
         editor.textChanged()
+        dictionaryOffer.hostChanged(textDocumentProxy)
         typing.textDidChange()
     }
 
@@ -203,6 +208,7 @@ final class KeyboardViewController: UIInputViewController {
         HostAppResolver.harvest()
         model.hostChanged()
         editor.textChanged()
+        dictionaryOffer.hostChanged(textDocumentProxy)
         typing.textDidChange()
     }
 

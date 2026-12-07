@@ -8,7 +8,8 @@ import VoiceIQBridge
 ///
 /// A keyboard sees only its own field. Text selected elsewhere reaches it
 /// through the clipboard, so a fresh copy is offered once, on the next
-/// keyboard appearance. The app does the adding (`DictionaryBridge`).
+/// keyboard appearance, until the user types, moves the cursor or goes to
+/// another field. The app does the adding (`DictionaryBridge`).
 @MainActor
 final class DictionaryOffer: ObservableObject {
     enum Offer: Equatable {
@@ -24,12 +25,18 @@ final class DictionaryOffer: ObservableObject {
     /// Added from this keyboard and not yet in the app's published list.
     private var justAdded: Set<String> = []
     private var feedbackTask: Task<Void, Never>?
+    /// The field as it was once the keyboard was on screen: the text around
+    /// the cursor, the selection and the field. Any other reading means the
+    /// user moved on. Nil until then, since hosts report the field while
+    /// the keyboard comes up.
+    private var shownField: [String?]?
     private static let seenPasteboardKey = "seenPasteboardChangeCount"
 
     func appeared(hasFullAccess: Bool) {
         // Without Full Access nothing reaches the app, and reading the
         // clipboard is not allowed.
         enabled = hasFullAccess
+        shownField = nil
         let pasteboard = UIPasteboard.general
         let seen = UserDefaults.standard.object(forKey: Self.seenPasteboardKey) as? Int
         copiedPending = hasFullAccess
@@ -38,10 +45,38 @@ final class DictionaryOffer: ObservableObject {
             && pasteboard.hasStrings
     }
 
+    /// The keyboard is on screen and its host connected.
+    func shown(in field: UITextDocumentProxy) {
+        shownField = Self.reading(of: field)
+    }
+
+    /// The host reported its text or selection: a copy is offered only
+    /// while the field is as the keyboard found it.
+    func hostChanged(_ field: UITextDocumentProxy) {
+        guard let shownField, Self.reading(of: field) != shownField else { return }
+        endCopied()
+    }
+
+    /// This keyboard is about to edit the field: a key, a cursor move, a
+    /// dictation. iOS does not report a keyboard's own edits to it.
+    func willEdit() {
+        endCopied()
+    }
+
     /// A copy is offered on one appearance only.
     func disappeared() {
-        if copiedPending { markPasteboardSeen() }
+        endCopied()
+    }
+
+    private func endCopied() {
+        guard copiedPending else { return }
+        markPasteboardSeen()
         copiedPending = false
+    }
+
+    private static func reading(of field: UITextDocumentProxy) -> [String?] {
+        [field.documentContextBeforeInput, field.documentContextAfterInput, field.selectedText,
+         TypingLogTraits.documentIdentifier(of: field)?.uuidString]
     }
 
     /// The offer for the text selected in the field now. Not kept: iOS does
@@ -63,8 +98,7 @@ final class DictionaryOffer: ObservableObject {
     /// The clipboard's text, handed over by the system paste button: iOS
     /// lets a keyboard read another app's copy only through that button.
     func addCopied(_ strings: [String]) {
-        markPasteboardSeen()
-        copiedPending = false
+        endCopied()
         if let term = DictionaryAddition.candidate(from: strings.first) {
             isSaved(term) ? show("“\(term)” is already in your Dictionary") : save(term)
         } else {
