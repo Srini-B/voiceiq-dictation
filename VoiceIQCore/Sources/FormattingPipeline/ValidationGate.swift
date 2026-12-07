@@ -130,7 +130,9 @@ public enum ValidationGate {
     /// launch" is "Push the launch". The first word is lowercased only
     /// when it is never a name (`SurroundingText`'s rule).
     public static func continuingSentence(_ text: String, before: String) -> String {
-        let last = before.trimmingCharacters(in: .whitespaces).split(separator: " ").last.map { $0.lowercased() } ?? ""
+        // The cursor's line: after a line break the dictation starts afresh.
+        let line = before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
+        let last = line.split(whereSeparator: \.isWhitespace).last.map { $0.lowercased() } ?? ""
         guard needsMore.contains(last), let mark = text.first, ".!?".contains(mark) else { return text }
         let rest = String(text.dropFirst().drop { $0 == " " })
         return rest.isEmpty ? text : SurroundingText.lowercasingFirstWord(rest)
