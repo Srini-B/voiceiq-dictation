@@ -212,7 +212,7 @@ enum CallWindowText {
     /// a title and no web area, and the search would visit up to 300
     /// elements of it for nothing (CodeRabbit on #307).
     static func address(_ window: AXUIElement) -> String? {
-        if let document = value(window, kAXDocumentAttribute) as? String { return document }
+        if let document = value(window, kAXDocumentAttribute) as? String, !document.isEmpty { return document }
         guard ((value(window, kAXTitleAttribute) as? String) ?? "").isEmpty else { return nil }
         return BrowserPages.webAreaURL(window)?.absoluteString
     }

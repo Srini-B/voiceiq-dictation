@@ -76,7 +76,34 @@ normal tab too, and was still not offered; the log above is there to say why.
     average of 590), then 2 right with 2 unnamed (two slow ticks left Maya's
     20 s turn with 2 marked samples, under the 10 needed).
   - Control, the mock in a normal Chrome tab: 3 right, 1 unnamed.
+- 172c5ac3 (signed, Chrome 158, the mock with a "Google Meet" manifest):
+  VoiceIQCore 592 tests pass. The Meet app titled "Google Meet" was offered
+  by itself as "Meeting in meet.google.com" and named 3 right, 0 wrong,
+  1 unnamed (Lena's split-off first turn), twice; the same with the page's
+  title "Google Meet"; the normal-tab control the same. A normal tab that
+  plays and takes the mic was offered within 7 s with the web app
+  uninstalled, installed but closed, and with the page titled "Google
+  Meet": the release check's miss did not reproduce here. Chrome's sound
+  and mic were only in `com.google.Chrome.helper`. A playing tab that is no
+  room logged the new `call detector: no call.` line; it names each browser
+  instance by pid since, after it listed Chrome twice.
 - The first tick on a fresh web-app window opens the page's tree and took
   about 14 s in 2 of 4 runs; on a busy Mac a short turn can go unnamed.
 - The test-mode Keychain item could not be deleted (data-protection
   keychain, -34018), as in the password-field test.
+
+## Review
+
+Gemini 4 Neon (agy, bluelobster), one pass on 172c5ac3: 84, with 1 Medium
+and 3 Low, all fixed in the next commit:
+- Medium: with Screen Recording, `frontCallApp` read a browser window's
+  title only, and a web app's title is its name ("Google Meet"), so a
+  recording started by hand found no Meet app. A web app's window, and an
+  empty title, are now read through Accessibility, once per process.
+- Low: `webAreaURL` ended its search on an empty or unreadable AXURL;
+  `CallWindowText.address` took an empty AXDocument; the no-call log kept
+  its last line after a call or silence, so the same reason coming back was
+  not logged again, and it logged nothing for browsers without bundle IDs
+  read. Each fixed as Neon proposed.
+Cost: 124,389 tokens, 407 s; Gemini 5-hour 85.5% → 82.4% left, weekly
+69.8% → 69.0%.

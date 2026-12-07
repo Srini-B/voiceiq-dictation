@@ -193,11 +193,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 continue
             }
             guard CallApps.browsers.contains(id) else { continue }
+            let title = window[kCGWindowName as String] as? String
+            if let title, CallApps.meetingPages.contains(where: { CallApps.shows(title, page: $0) }) { return id }
             // Window titles need Screen Recording; without it, Accessibility
-            // reads the browser's pages, once per browser.
-            if let title = window[kCGWindowName as String] as? String {
-                if CallApps.meetingPages.contains(where: { CallApps.shows(title, page: $0) }) { return id }
-            } else if AXIsProcessTrusted(), browsersRead.insert(pid).inserted, BrowserPages.read(pid: pid).meeting != nil {
+            // reads the browser's pages, once per process. So it does for a web
+            // app, whose window title is its name ("Google Meet"), and for an
+            // empty title (Neon on #307).
+            if title?.isEmpty != false || owner != id, AXIsProcessTrusted(), browsersRead.insert(pid).inserted,
+               BrowserPages.read(pid: pid).meeting != nil {
                 return id
             }
         }

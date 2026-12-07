@@ -229,8 +229,8 @@ import os
         // Pre-14.2: only a global "mic is in use" bit exists. VoiceiQ's own meeting
         // tap trips it, so there the call ends only when the app or tab goes away,
         // and only known apps and meeting pages count.
-        if audio == nil, !microphoneInUse() { return nil }
-        if audio?.inputDaemon == true { return (CallApps.callDaemonSource, true) }
+        if audio == nil, !microphoneInUse() { forgetSkip(); return nil }
+        if audio?.inputDaemon == true { forgetSkip(); return (CallApps.callDaemonSource, true) }
         let own = Bundle.main.bundleIdentifier ?? "io.blue.voiceiq"
         // An app on the mic itself comes before one only responsible for it: a
         // call app launched from a terminal has the terminal as its owner.
@@ -256,7 +256,7 @@ import os
             guard capturing || playing else { continue }
             if let name = CallApps.known[id] {
                 guard capturing else { continue }
-                if audio == nil || playing || !CallApps.voiceNoteApps.contains(id) { return (.app(bundleID: id, name: name), true) }
+                if audio == nil || playing || !CallApps.voiceNoteApps.contains(id) { forgetSkip(); return (.app(bundleID: id, name: name), true) }
                 continue
             }
             let name = app.localizedName ?? id
@@ -290,6 +290,7 @@ import os
                 webAppPages.append((pid, read))
                 return read
             }) {
+                forgetSkip()
                 return (source, true)
             }
             // Why a browser with sound gave no call, once per change (release
@@ -298,18 +299,25 @@ import os
             let apps = webAppPages.map { read in
                 "\(running.first { $0.processIdentifier == read.pid }?.bundleIdentifier ?? "?") meeting=\(read.page.meeting != nil) room=\(read.page.room)"
             }
-            skipped.append("browser \(id) capturing=\(capturing) playing=\(playing) frontOnly=\(frontOnly): own page meeting=\(page.meeting != nil) room=\(page.room) host=\(page.host != nil); \(installed.count) web apps, read: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))")
+            skipped.append("browser \(id) pid \(app.processIdentifier) capturing=\(capturing) playing=\(playing) frontOnly=\(frontOnly): own page meeting=\(page.meeting != nil) room=\(page.room) host=\(page.host != nil); \(installed.count) web apps, read: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))")
             if capturing, playing, !page.excluded, lookalike == nil { lookalike = .browser(bundleID: id, host: page.host ?? name) }
         }
-        if lookalike == nil, let audio, !audio.inputBundleIDs.isEmpty || !audio.outputBundleIDs.isEmpty {
+        if lookalike == nil, !skipped.isEmpty || !(audio?.inputBundleIDs.isEmpty ?? true) || !(audio?.outputBundleIDs.isEmpty ?? true) {
             // And whose the sound was, in case no browser above took it.
-            skipped.append("sound capturing: \(audio.inputBundleIDs.sorted().joined(separator: ", ")); playing: \(audio.outputBundleIDs.sorted().joined(separator: ", "))")
+            if let audio {
+                skipped.append("sound capturing: \(audio.inputBundleIDs.sorted().joined(separator: ", ")); playing: \(audio.outputBundleIDs.sorted().joined(separator: ", "))")
+            }
             logOnce(skipped.joined(separator: " | "))
+        } else {
+            // A call or silence: the same reason, coming back later, is logged again (Neon on #307).
+            forgetSkip()
         }
         return lookalike.map { ($0, false) }
     }
 
     private nonisolated static let lastSkip = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+    private nonisolated static func forgetSkip() { lastSkip.withLock { $0 = nil } }
 
     /// Logs `message` unless it is the last one logged: detection polls every 5 s.
     private nonisolated static func logOnce(_ message: String) {
@@ -506,8 +514,9 @@ enum BrowserPages {
             let (element, depth) = queue.removeFirst(); visited += 1
             let role = value(element, kAXRoleAttribute) as? String
             if role == "AXWebArea" || (depth == 1 && role == "AXGroup") {
-                if let url = value(element, "AXURL") as? URL { return url }
-                if let string = value(element, "AXURL") as? String { return URL(string: string) }
+                // An empty or unreadable one does not end the search (Neon on #307).
+                if let url = value(element, "AXURL") as? URL, !url.absoluteString.isEmpty { return url }
+                if let string = value(element, "AXURL") as? String, !string.isEmpty, let url = URL(string: string) { return url }
             }
             guard depth < 9, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
             queue += children.prefix(24).map { ($0, depth + 1) }
