@@ -30,6 +30,8 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// Set once `finish` stops waiting, so a waiter that registers late resumes at once.
     private var waitOver = false
     private var closed = false
+    /// Dropped by `cancel` rather than ended at key-up.
+    private var cancelled = false
     /// Whether any audio has gone out; none does before `minimumSamples`.
     private var sending = false
     /// The server opened the session (`Begin`); only then is it billed.
@@ -151,9 +153,12 @@ public final class RealtimeTranscription: @unchecked Sendable {
             return first
         }
         close()
-        let (failure, terminated, finals) = lock.withLock { (self.failure, self.terminated, self.finals) }
+        let (failure, terminated, finals, cancelled) = lock.withLock { (self.failure, self.terminated, self.finals, self.cancelled) }
         if let failure { throw failure }
         guard ended, terminated else {
+            // A dropped stream (Esc, or the recording's transcript came
+            // first) didn't time out: it was stopped waiting.
+            if cancelled || Task.isCancelled { throw CancellationError() }
             Log.transcription.error("realtime: no Termination within \(timeout)s")
             throw TranscriptionError.timeout
         }
@@ -163,7 +168,10 @@ public final class RealtimeTranscription: @unchecked Sendable {
     }
 
     /// Drops the stream: a cancelled dictation, or one that went another way.
-    public func cancel() { close() }
+    public func cancel() {
+        lock.withLock { cancelled = true }
+        close()
+    }
 
     private func send(_ samples: [Int16]) {
         let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }
