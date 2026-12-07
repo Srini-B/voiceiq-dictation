@@ -206,6 +206,30 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(try store.loadNotes(id: id).participants, ["Ada Lovelace", "Bob Smith"])
     }
 
+    /// A transcript, then attendees for a meeting with no notes yet (under
+    /// another casing of its title), then its notes: each arrives.
+    @MainActor
+    func testAttendeesForAMeetingWithoutNotesLeaveItsNotesFileWelcome() async throws {
+        let folder = root.deletingLastPathComponent().appendingPathComponent("trio-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let captions = folder.appendingPathComponent("design review 2026-11-20.vtt")
+        let attended = folder.appendingPathComponent("attended.md"), notes = folder.appendingPathComponent("notes.md")
+        try "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hi.\n".write(to: captions, atomically: true, encoding: .utf8)
+        try "# Design Review\n\nNov 20, 2026\nParticipants: Ada Lovelace, Bob Smith\n\n## Transcript\nAda: Hi.\n"
+            .write(to: attended, atomically: true, encoding: .utf8)
+        try "# Design Review\n\nNov 20, 2026\n\n- Ship the compact layout\n".write(to: notes, atomically: true, encoding: .utf8)
+        _ = try await importFiles([captions])
+        _ = try await importFiles([attended])
+        let id = try XCTUnwrap(store.list().first?.id)
+        XCTAssertEqual(try store.loadNotes(id: id).participants, ["Ada Lovelace", "Bob Smith"])
+        let report = try await importFiles([notes])
+        XCTAssertEqual([report.imported, report.updated], [0, 1])
+        XCTAssertEqual(store.list().count, 1)
+        XCTAssertEqual(try store.loadNotes(id: id).summary, "• Ship the compact layout")
+        XCTAssertEqual(try store.loadNotes(id: id).participants, ["Ada Lovelace", "Bob Smith"])
+    }
+
     /// A meeting exported from VoiceiQ as Markdown comes back as it was.
     @MainActor
     func testVoiceiQsOwnExportComesBackTheSame() async throws {

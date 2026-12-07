@@ -567,7 +567,8 @@ public enum GranolaImport {
         } else if !meeting.participants.isEmpty, stored == nil, here.notes == last?.notes, let notes {
             // No notes yet: the attendees alone, as a first import of this file writes them.
             refresh.notes = .some(notes)
-            refresh.meta.importBaseline?.notes = theirs.notes
+            // Under the title kept here, as the next import reads it.
+            refresh.meta.importBaseline?.notes = cutShort
         }
         if meeting.hasTranscriptColumn, here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript

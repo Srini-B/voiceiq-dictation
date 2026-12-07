@@ -128,3 +128,10 @@ daylight saving); a transcript file's attendees reach a meeting with no notes
 yet, and a notes file's list no longer replaces one under notes changed here;
 "(may need review)" and "(100/sec)" are no deadlines; only a line that opens
 a WebVTT block before its time is a cue identifier.
+
+## Neon review, round 4 (95/100, passes; one Low)
+
+Round 3's five items closed. The one Low, fixed before merging: attendees
+written for a meeting with no notes yet keep their baseline under the
+title already there, so a later notes file whose title is cased
+differently still updates the notes (test added for that path).
