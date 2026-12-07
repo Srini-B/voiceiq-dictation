@@ -177,14 +177,15 @@ extension FullKeyboardEngine {
             guard case .ok = verification else { return dismissSelection(reason: Self.staleReason(verification)) }
             typingLog?.ui("selection_action", fields)
             copy(selected)
-            deleteSelectedRange(session, source: "selection_cut")
+            // VoiceiQ: closed first, so the host's echo of the cut isn't logged as its edit.
             trackpadSelectionState.session = nil
+            deleteSelectedRange(session, source: "selection_cut")
             onChange?()
         case .delete:
             guard case .ok = verification else { return dismissSelection(reason: Self.staleReason(verification)) }
             typingLog?.ui("selection_action", fields)
-            deleteSelectedRange(session, source: "selection")
             trackpadSelectionState.session = nil
+            deleteSelectedRange(session, source: "selection")
             onChange?()
         case .dictate:
             guard case .ok = verification else {
@@ -321,13 +322,19 @@ extension FullKeyboardEngine {
     /// Move to the range's end and take its characters out one by one: a 👍🏽 is one.
     private func deleteSelectedRange(_ session: TrackpadSelectionSession, source: String) {
         commitHangulComposition()
+        // VoiceiQ: the word being typed is gone, as after a trackpad move
+        // (`trackpadMovedCursor`); nothing here calls `textDidChange` to reset it.
+        forgetTextAroundKeys()
+        tokenTaps.removeAll()
+        adaptiveTouch?.forget()
+        lastSpaceAt = nil
         let delta = session.endFromAnchor
         if delta != 0 {
             typingLog?.edit("cursor", [
                 TypingLogField("offset", .int(delta)),
                 TypingLogField("src", .string(source)),
             ])
-            target.adjustTextPosition(byCharacterOffset: delta)
+            withOwnEdit { target.adjustTextPosition(byCharacterOffset: delta) }
         }
         let characters = session.selectedCharacters.count
         let selected = session.selectedText
@@ -337,7 +344,7 @@ extension FullKeyboardEngine {
                 : TypingLogField("deletedCount", .int(characters)),
             TypingLogField("src", .string(source)),
         ])
-        for _ in 0..<characters { target.deleteBackward() }
+        withOwnEdit { for _ in 0..<characters { target.deleteBackward() } }
         didEdit()
         typingLog?.context("selection")
     }

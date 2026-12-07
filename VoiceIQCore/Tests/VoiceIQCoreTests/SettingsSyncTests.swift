@@ -222,6 +222,63 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(restored.value("dictationLanguage"), .string("ta"))
     }
 
+    /// A value of a type this build cannot store, from a later build that
+    /// changed the setting's type, stays in iCloud: it is not stored or
+    /// recorded here, and this device's older value never goes up over it.
+    /// An edit made here afterwards is newer and still goes up.
+    func testAValueOfAnotherTypeInICloudIsNotOverwrittenByAnOlderValueHere() {
+        var mac = Device(["voiceIsolation": .bool(true)])
+        sync(&mac, at: 1)
+        let later = SyncedSetting(value: .string("strong"), updatedAt: Date(timeIntervalSince1970: 10))
+        cloud["voiceIsolation"] = later
+        for seconds in [11.0, 12.0] {
+            let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                             now: Date(timeIntervalSince1970: seconds), existingInstall: false,
+                                             cloudSeen: true, launchedAt: .distantPast, refused: ["voiceIsolation"])
+            XCTAssertTrue(plan.apply.isEmpty)
+            XCTAssertTrue(plan.upload.isEmpty, "reconcile at \(seconds)")
+            mac.ledger = plan.ledger
+        }
+        XCTAssertEqual(cloud["voiceIsolation"], later)
+
+        mac.settings["voiceIsolation"] = .bool(false)
+        let plan = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: cloud,
+                                         now: Date(timeIntervalSince1970: 20), existingInstall: false,
+                                         cloudSeen: true, launchedAt: .distantPast, refused: ["voiceIsolation"])
+        XCTAssertEqual(plan.upload["voiceIsolation"]?.value, .bool(false))
+    }
+
+    /// Switching iCloud accounts starts over as a launch does: until the new
+    /// account's values show, this device's settings from before the switch
+    /// do not go up, and once one shows they sync as usual.
+    @MainActor
+    func testAnICloudAccountChangeWaitsForTheNewAccountsDownload() {
+        let settingsSync = SettingsSync()
+        let key = SettingsSync.keyPrefix + "dictationLanguage"
+        XCTAssertTrue(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreInitialSyncChange, keys: [key], isStored: { _ in true }))
+        XCTAssertTrue(settingsSync.cloudSeen)
+
+        var mac = Device(["dictationLanguage": .string("hi")])
+        mac.launchedAt = 1
+        sync(&mac, at: 2)
+        mac.settings["tidyStyle"] = .string("verbatim")
+        sync(&mac, at: 3)
+
+        // The new account's store holds none of the old account's values.
+        let switched = Date(timeIntervalSince1970: 50)
+        XCTAssertFalse(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreAccountChange, keys: [key], now: switched,
+                                                  isStored: { _ in false }), "nothing of the new account to reconcile with")
+        XCTAssertFalse(settingsSync.cloudSeen)
+        XCTAssertEqual(settingsSync.launchedAt, switched)
+        let held = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: [:],
+                                         now: Date(timeIntervalSince1970: 51), existingInstall: false,
+                                         cloudSeen: settingsSync.cloudSeen, launchedAt: settingsSync.launchedAt)
+        XCTAssertTrue(held.upload.isEmpty, "\(held.upload.keys)")
+
+        XCTAssertTrue(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreServerChange, keys: [key], isStored: { _ in true }))
+        XCTAssertTrue(settingsSync.cloudSeen)
+    }
+
     /// A setting this device does not share (agent access, the microphone,
     /// where dictation is sent) is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {

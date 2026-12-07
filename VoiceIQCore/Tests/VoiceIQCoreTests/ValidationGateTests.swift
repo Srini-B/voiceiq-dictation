@@ -514,6 +514,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.continuingSentence(". I can push it.", before: open), "I can push it.")
         XCTAssertEqual(ValidationGate.continuingSentence("push it.", before: open), "push it.")
         XCTAssertEqual(ValidationGate.continuingSentence(". Next sentence.", before: "The build is green"), ". Next sentence.")
+        // Any space between words, a no-break space or a tab too; a line break ends it.
+        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: "I think we\u{00A0}should"), "Push the launch.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: "Notes: we\tshould"), "Push the launch.")
+        XCTAssertEqual(ValidationGate.continuingSentence(". Push the launch.", before: open + "\n"), ". Push the launch.")
     }
 
     /// The writer left out the number of the list's next item that was said.
