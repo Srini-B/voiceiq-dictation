@@ -133,13 +133,13 @@ final class CallAppsTests: XCTestCase {
         var reads: [pid_t] = []
         let read = { (pid: pid_t) -> BrowserPages.Page in reads.append(pid); return pid == 104 ? self.meetApp : BrowserPages.Page() }
         let webApps = CallDetector.webAppPIDs(of: "com.google.Chrome", in: running)
-        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil, webApps: { webApps }, read: read),
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: true, held: nil, order: { [100] + webApps }, read: read),
                        .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
         // The first web app that names the call ends the search.
         XCTAssertEqual(reads, [104])
         // A muted owner: no mic, but the web app's window, in front, is a
         // joined room (a Meet code in its title).
-        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: false, held: nil, webApps: { webApps }, read: read),
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: false, held: nil, order: { [100] + webApps }, read: read),
                        .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
         // As measured on Chrome 158: the shim's window has only its title-bar
         // text, with a plain hyphen and a speaker while sound plays, and no
@@ -152,11 +152,11 @@ final class CallAppsTests: XCTestCase {
         // Once offered, the held call stays while that window shows its room.
         XCTAssertEqual(BrowserPages.page(of: [BrowserPages.Window(titles: ["Meet - abc-defg-hij 🔊"], addresses: [], url: nil)],
                                          seeking: "Google Meet").meeting, "Google Meet")
-        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: false, held: nil, webApps: { [104] },
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: false, held: nil, order: { [100, 104] },
                                                    read: { _ in shim }),
                        .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
         // No web app shows a call: nothing is confirmed.
-        XCTAssertNil(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil, webApps: { [105] },
+        XCTAssertNil(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: true, held: nil, order: { [100, 105] },
                                                  read: { _ in BrowserPages.Page() }))
     }
 
@@ -165,8 +165,8 @@ final class CallAppsTests: XCTestCase {
         let meet = BrowserPages.page(of: [BrowserPages.Window(titles: ["Meet – abc-defg-hij"],
                                                               addresses: ["https://meet.google.com/abc-defg-hij"],
                                                               url: URL(string: "https://meet.google.com/abc-defg-hij"))])
-        let source = CallDetector.browserMeeting(id: "com.google.Chrome", page: meet, capturing: true, held: nil,
-                                                 webApps: { XCTFail("the web apps were listed"); return [104] }) { _ in
+        let source = CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: meet, capturing: true, held: nil,
+                                                 order: { [100, 104] }) { _ in
             XCTFail("a web app was read")
             return BrowserPages.Page()
         }
@@ -178,48 +178,69 @@ final class CallAppsTests: XCTestCase {
     /// item (layer 25) hold windows too.
     private let chromePID: pid_t = 100, teamsPID: pid_t = 104, meetPID: pid_t = 105, otherPID: pid_t = 106
 
-    /// A browser that only plays has only its front window read (#138): a
-    /// web app is read only when its window is in front of the browser's.
-    func testOnlyAWebAppInFrontIsReadWhileTheBrowserOnlyPlays() {
+    /// A browser that only plays has only its front window read (#138):
+    /// the browser's own or a web app's, whichever is in front.
+    func testOnlyTheFrontWindowIsReadWhileTheBrowserOnlyPlays() {
         let apps = [teamsPID, meetPID]
-        // (a) Chrome's window is in front of the Meet app's: no web app.
-        XCTAssertEqual(CallDetector.webAppReadOrder(apps, browser: chromePID, windows: [(900, 0), (chromePID, 0), (meetPID, 0), (teamsPID, 0)],
-                                                    frontOnly: true), [])
+        // (a) Chrome's window is in front of the Meet app's: only Chrome's.
+        XCTAssertEqual(CallDetector.pageReadOrder(apps, browser: chromePID, windows: [(900, 0), (chromePID, 0), (meetPID, 0), (teamsPID, 0)],
+                                                  frontOnly: true), [chromePID])
         // (b) The Meet app's window is in front of Chrome's, behind another
         // app's and below a menu-bar item of Teams': only the Meet app.
-        XCTAssertEqual(CallDetector.webAppReadOrder(apps, browser: chromePID,
-                                                    windows: [(teamsPID, 25), (900, 0), (meetPID, 0), (chromePID, 0), (teamsPID, 0)],
-                                                    frontOnly: true), [meetPID])
+        XCTAssertEqual(CallDetector.pageReadOrder(apps, browser: chromePID,
+                                                  windows: [(teamsPID, 25), (900, 0), (meetPID, 0), (chromePID, 0), (teamsPID, 0)],
+                                                  frontOnly: true), [meetPID])
         // Nothing of Chrome's on screen (minimized, another Space): none.
-        XCTAssertEqual(CallDetector.webAppReadOrder(apps, browser: chromePID, windows: [(900, 0)], frontOnly: true), [])
+        XCTAssertEqual(CallDetector.pageReadOrder(apps, browser: chromePID, windows: [(900, 0)], frontOnly: true), [])
     }
 
-    /// Captured or held, every web app is read, front to back, so an idle
+    /// Chrome only plays: a YouTube web app (104) is in front, and Chrome's
+    /// own window behind it has an idle joined Meet tab. The Meet tab is not
+    /// a call, nor is it when Chrome's window is minimized; it is when
+    /// Chrome's window is in front (Neon on 0.12.0).
+    func testABrowserRoomBehindAWebAppIsNoCallWhileTheBrowserOnlyPlays() {
+        let room = BrowserPages.page(of: [BrowserPages.Window(titles: ["Meet – abc-defg-hij"],
+                                                              addresses: ["https://meet.google.com/abc-defg-hij"],
+                                                              url: URL(string: "https://meet.google.com/abc-defg-hij"))])
+        XCTAssertTrue(room.room)
+        let youTube = BrowserPages.page(of: [BrowserPages.Window(titles: ["YouTube"], addresses: [], url: nil)])
+        let webApps = CallDetector.webAppPIDs(of: "com.google.Chrome", in: running)
+        func call(_ windows: [(pid: pid_t, layer: Int)]) -> CallSource? {
+            let order = CallDetector.pageReadOrder(webApps, browser: chromePID, windows: windows, frontOnly: true)
+            return CallDetector.browserMeeting(id: "com.google.Chrome", browser: chromePID, page: room, capturing: false, held: nil,
+                                               order: { order }, read: { $0 == self.teamsPID ? youTube : BrowserPages.Page() })
+        }
+        XCTAssertNil(call([(teamsPID, 0), (chromePID, 0)]))
+        XCTAssertNil(call([(900, 0), (teamsPID, 0)]))
+        XCTAssertEqual(call([(chromePID, 0), (teamsPID, 0)]), .browser(bundleID: "com.google.Chrome", host: "meet.google.com"))
+    }
+
+    /// Captured or held, the browser and then every web app are read, front to back, so an idle
     /// Teams app launched earlier does not take the call a Meet app in front shows.
     func testWebAppsAreReadFrontToBack() {
         // (c) Launch order Teams, Meet; the Meet app's window is in front.
-        let order = CallDetector.webAppReadOrder([teamsPID, meetPID], browser: chromePID,
-                                                 windows: [(meetPID, 0), (chromePID, 0), (teamsPID, 0), (meetPID, 0)], frontOnly: false)
-        XCTAssertEqual(order, [meetPID, teamsPID])
+        let order = CallDetector.pageReadOrder([teamsPID, meetPID], browser: chromePID,
+                                               windows: [(meetPID, 0), (chromePID, 0), (teamsPID, 0), (meetPID, 0)], frontOnly: false)
+        XCTAssertEqual(order, [chromePID, meetPID, teamsPID])
         let teams = BrowserPages.page(of: [BrowserPages.Window(titles: ["Chat | Microsoft Teams"], addresses: ["https://teams.microsoft.com/v2/"],
                                                                url: URL(string: "https://teams.microsoft.com/v2/"))])
         let read = { (pid: pid_t) -> BrowserPages.Page in pid == self.teamsPID ? teams : pid == self.meetPID ? self.meetApp : BrowserPages.Page() }
-        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil, webApps: { order }, read: read),
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: true, held: nil, order: { order }, read: read),
                        .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
         // In launch order, the idle Teams app would have named the call.
-        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil,
-                                                   webApps: { [self.teamsPID, self.meetPID] }, read: read),
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: true, held: nil,
+                                                   order: { [self.chromePID, self.teamsPID, self.meetPID] }, read: read),
                        .browser(bundleID: "com.google.Chrome", host: "teams.microsoft.com"))
         // (d) Web apps with no window on screen come last, in the order given.
-        XCTAssertEqual(CallDetector.webAppReadOrder([teamsPID, meetPID, otherPID], browser: chromePID,
-                                                    windows: [(900, 0), (otherPID, 0), (chromePID, 0)], frontOnly: false),
-                       [otherPID, teamsPID, meetPID])
+        XCTAssertEqual(CallDetector.pageReadOrder([teamsPID, meetPID, otherPID], browser: chromePID,
+                                                  windows: [(900, 0), (otherPID, 0), (chromePID, 0)], frontOnly: false),
+                       [chromePID, otherPID, teamsPID, meetPID])
     }
 
     /// A call in Edge's installed Meet app is not Chrome's call.
     func testAnotherBrowsersWebAppIsIgnored() {
         let webApps = CallDetector.webAppPIDs(of: "com.google.Chrome", in: running)
-        XCTAssertNil(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil, webApps: { webApps },
+        XCTAssertNil(CallDetector.browserMeeting(id: "com.google.Chrome", browser: 100, page: news, capturing: true, held: nil, order: { [100] + webApps },
                                                  read: { $0 == 102 ? self.meetApp : BrowserPages.Page() }))
     }
 
