@@ -113,12 +113,15 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(kept([("Smyth", "Smith"), ("Jira", "JIRA")], "Ask Smith, with a Y, to review."), ["Jira"])
         XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smyth, with a Y, to review."), [])
         XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smith's, with a Y, team to review."), [])
+        XCTAssertEqual(kept([("Smyth's", "Smith's")], "Ask Smith, with a Y, about Smith's PR."), [])
         XCTAssertEqual(kept([("kiran", "Kiran")], "Her handle is Kiran, with a lowercase k."), [])
         // Worked out by the writer: no rule may write the heard word back (Neon on 0.12.0).
         for (rule, transcript) in [(("Kris", "Chris"), "Ask Chris, with a K, to review."),
                                    (("Philip", "Phillip"), "Ask Phillip, without an L, to review."),
                                    (("Katy", "Katie"), "Ask Katie, with a Y, to review."),
-                                   (("Kris", "Chris"), "Ask Chris's, with a K, team to review.")] {
+                                   (("Kris", "Chris"), "Ask Chris's, with a K, team to review."),
+                                   (("Kris's", "Chris's"), "Ask Chris, with a K, about Chris's PR."),
+                                   (("Kris's", "Chris's"), "Ask Chris’s, with a K, team to review.")] {
             XCTAssertEqual(kept([rule], transcript), [], transcript)
         }
         // Without a note every rule applies.

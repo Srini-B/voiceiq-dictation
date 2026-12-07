@@ -292,18 +292,19 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     /// lowercase note ("kiran, with a lowercase k"). When the writer works the
     /// spelling out ("Chris, with a K" may be "Kris"), the answer's spelling
     /// is unknown, so no rule may write the heard word ("Kris" → "Chris").
-    /// Possessives count by their base word.
+    /// Possessives count by their base word, on either side and with either
+    /// apostrophe.
     static func rules(_ rules: [ReplacementEngine.Rule], sparing transcript: String) -> [ReplacementEngine.Rule] {
-        func forms(_ word: String) -> [String] {
+        func base(_ word: String) -> String {
             let word = word.lowercased()
-            return word.hasSuffix("'s") || word.hasSuffix("’s") ? [word, String(word.dropLast(2))] : [word]
+            return word.hasSuffix("'s") || word.hasSuffix("’s") ? String(word.dropLast(2)) : word
         }
         var spelled = Set<String>(), workedOut = Set<String>()
         for note in PromptV1.spelledWords(transcript) {
-            if let word = note.spelled ?? note.word { spelled.formUnion(forms(word)) }
-            if note.spelled == nil, let word = note.word { workedOut.formUnion(forms(word)) }
+            if let word = note.spelled ?? note.word { spelled.insert(base(word)) }
+            if note.spelled == nil, let word = note.word { workedOut.insert(base(word)) }
         }
-        return rules.filter { !spelled.contains($0.wrong.lowercased()) && !workedOut.contains($0.right.lowercased()) }
+        return rules.filter { !spelled.contains(base($0.wrong)) && !workedOut.contains(base($0.right)) }
     }
 
     /// The pill's note when the writer changed what was said, with and without the field.
