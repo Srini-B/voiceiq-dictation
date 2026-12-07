@@ -34,6 +34,24 @@ The Meet mock installed as a Chrome app in a throwaway profile:
   decided a call page, a joined room or a Meet room. The title-bar fallback,
   `CallWindowText.title`, first written here, landed in #301.
 
-## Checks
+## Checks (Mac mini, 2026-12-07)
 
-See the PR for the Mac mini tests and the end-to-end mock run.
+- VoiceIQCore on 163da4c6: CallAppsTests 13/0, full suite 565 tests, 0
+  failures, 1 skipped (a layout test the Mac's ABC-India layout can't run).
+  Also green on c799e770 and 358df417 (558 tests). CI green on 163da4c6.
+- Meet mock as an installed Chrome app, signed and notarized builds in test
+  mode, Chrome 158, scored by `meetmock/score.py`. **No wrong name in any run.**
+  - c799e770: named nobody. The title bar's text is five groups down and
+    `title()` stopped at depth 3, so the sampler never picked the shim.
+    Fixed in 8af71f26 (taken into #301). A second run named all 3, but only
+    because a diagnostic pulse had left the page's URL readable.
+  - 5939e805 (same tree as 8af71f26): 3 right with 1 unnamed (Lena's first
+    turn split off by diarization, as in #239), then 3 right.
+  - 358df417: 3 right with 1 unnamed (reads stopped as too slow at a load
+    average of 590), then 2 right with 2 unnamed (two slow ticks left Maya's
+    20 s turn with 2 marked samples, under the 10 needed).
+  - Control, the mock in a normal Chrome tab: 3 right, 1 unnamed.
+- The first tick on a fresh web-app window opens the page's tree and took
+  about 14 s in 2 of 4 runs; on a busy Mac a short turn can go unnamed.
+- The test-mode Keychain item could not be deleted (data-protection
+  keychain, -34018), as in the password-field test.
