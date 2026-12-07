@@ -239,6 +239,8 @@ import os
             (audio?.directInputPIDs.contains($0.processIdentifier) ?? false) && !(audio?.directInputPIDs.contains($1.processIdentifier) ?? false)
         }
         var lookalike: CallSource?, seen = Set<pid_t>()
+        // Why no browser gave a call, logged at the end (`logOnce`).
+        var skipped: [String] = []
         for process in apps {
             // WebKit's XPC services are listed as apps ("Safari Graphics and
             // Media") and capture the mic themselves, so they would sort first
@@ -290,16 +292,19 @@ import os
             }) {
                 return (source, true)
             }
-            // Why a browser with sound and installed web apps gave no call, once
-            // per change (release check, 7 Dec: an installed Meet app offered
-            // nothing and logged nothing).
-            if !installed.isEmpty {
-                let apps = webAppPages.map { read in
-                    "\(running.first { $0.processIdentifier == read.pid }?.bundleIdentifier ?? "?") meeting=\(read.page.meeting != nil) room=\(read.page.room)"
-                }
-                logOnce("browser \(id) capturing=\(capturing) playing=\(playing) frontOnly=\(frontOnly): own page meeting=\(page.meeting != nil) room=\(page.room); web apps read: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))")
+            // Why a browser with sound gave no call, once per change (release
+            // check, 7 Dec: a Meet room, in a tab and in an installed app,
+            // offered nothing and logged nothing).
+            let apps = webAppPages.map { read in
+                "\(running.first { $0.processIdentifier == read.pid }?.bundleIdentifier ?? "?") meeting=\(read.page.meeting != nil) room=\(read.page.room)"
             }
+            skipped.append("browser \(id) capturing=\(capturing) playing=\(playing) frontOnly=\(frontOnly): own page meeting=\(page.meeting != nil) room=\(page.room) host=\(page.host != nil); \(installed.count) web apps, read: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))")
             if capturing, playing, !page.excluded, lookalike == nil { lookalike = .browser(bundleID: id, host: page.host ?? name) }
+        }
+        if lookalike == nil, let audio, !audio.inputBundleIDs.isEmpty || !audio.outputBundleIDs.isEmpty {
+            // And whose the sound was, in case no browser above took it.
+            skipped.append("sound capturing: \(audio.inputBundleIDs.sorted().joined(separator: ", ")); playing: \(audio.outputBundleIDs.sorted().joined(separator: ", "))")
+            logOnce(skipped.joined(separator: " | "))
         }
         return lookalike.map { ($0, false) }
     }
@@ -309,7 +314,7 @@ import os
     /// Logs `message` unless it is the last one logged: detection polls every 5 s.
     private nonisolated static func logOnce(_ message: String) {
         guard lastSkip.withLock({ last in defer { last = message }; return last != message }) else { return }
-        Log.meeting.info("call detector: no call from \(message, privacy: .public)")
+        Log.meeting.info("call detector: no call. \(message, privacy: .public)")
     }
 
     /// The meeting a browser shows, when it counts as a call (captured, a

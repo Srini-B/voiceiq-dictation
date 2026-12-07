@@ -48,14 +48,16 @@ Chrome window alike. So:
   Detection (#301) and `CallWindowText.address` both read it.
 - `CallWindowText.title` takes the top group's title before the title bar's
   text.
-- `CallDetector` logs, once per change, why a browser with sound and
-  installed web apps gave no call: what its own page and each web app's page
-  showed (meeting page, joined room). Nothing was logged before.
+- When no call is found while something plays or captures sound,
+  `CallDetector` logs once per change why: for each browser with sound,
+  whether it captured or played and what its own page and each web app's
+  page showed (meeting page, joined room); then which bundle IDs captured and
+  played. Nothing was logged before.
 
 The probe saw Chrome's sound only in its audio-service helper
 (`com.google.Chrome.helper`), never in the shim or Chrome itself; the mock
-never takes the mic. A browser with no running audio is never read for a call,
-so a room page that plays nothing is not offered, by design.
+never takes the mic. The checker's room did play and took the mic, in a
+normal tab too, and was still not offered; the log above is there to say why.
 
 ## Checks (Mac mini, 2026-12-07)
 

@@ -479,9 +479,10 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    window's top AXGroup still carries the page's title and URL with the
    page's tree closed: `CallWindowText.title` reads that title (then the
    title bar's text), and `CallWindowText.address` that URL
-   (`BrowserPages.webAreaURL`, which detection uses too). When a browser
-   with sound and installed web apps gives no call, `CallDetector` logs what
-   each page showed, once per change. The snapshot then
+   (`BrowserPages.webAreaURL`, which detection uses too). When something
+   plays or captures sound and no call is found, `CallDetector` logs once
+   per change what each browser with sound and its web apps' pages showed,
+   and which bundle IDs captured and played. The snapshot then
    captures the web app's own window, and the speaking marks below are read
    from its process.
 2. With Screen Recording granted, every 3 s the sampler captures one window of the call app or browser
