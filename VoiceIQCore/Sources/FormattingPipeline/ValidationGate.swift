@@ -259,6 +259,10 @@ public enum ValidationGate {
             guard phrase.count <= list.count else { return 0 }
             return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
         }
+        // The words that restart the field's unfinished sentence, which the writer drops.
+        let restart = restartFragment(before: before, transcript: transcript)
+        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
+        let restarted = opening..<min(said.count, opening + restart.count)
         var taken = Set<Int>()
         for (phrase, cue) in corrections {
             var index = 0
@@ -355,16 +359,21 @@ public enum ValidationGate {
                         // with pronouns, so one gone word must be other than a name.
                         // A word of the clause written more often than it was said
                         // outside it ("Tell them in private, we should tell everyone")
-                        // shows the clause stayed.
+                        // shows the clause stayed; words another cue took back don't
+                        // count as said elsewhere. Words restarting the field's
+                        // sentence are dropped by the writer, so they aren't gone words.
                         let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
-                            !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word)
-                                || spokenNumbers.contains(token.word) || numberWords[token.word] != nil || token.word.contains(where: \.isNumber))
+                            !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word) || spokenNumbers.contains(token.word)
+                                || numberWords[token.word] != nil || ordinals.contains(token.word) || token.word.contains(where: \.isNumber))
                         }
                         let outside = Set(said[..<clauseStart] + said[index...])
-                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
+                        let own = (clauseStart..<clauseEnd).filter { !restarted.contains($0) }.map { said[$0] }
+                        let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
                             .subtracting(fillers).subtracting(outside)
-                        let names = Set(spoken[clauseStart..<clauseEnd].filter { $0.capitalized && (!$0.startsSentence || field.contains($0.word)) }.map(\.word))
-                        let rest = Array(said[..<clauseStart] + said[index...])
+                        let names = Set(spoken[clauseStart..<clauseEnd].filter {
+                            $0.capitalized && (!$0.startsSentence || field.contains($0.word) || !(spelledAs[$0.word] ?? []).isDisjoint(with: field))
+                        }.map(\.word))
+                        let rest = said.indices.filter { ($0 < clauseStart || $0 >= index) && !taken.contains($0) }.map { said[$0] }
                         let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(fillers)
                             .contains { count([$0], in: output) > count([$0], in: rest) }
                         if marks, !reshaped, !repeated, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
@@ -381,8 +390,6 @@ public enum ValidationGate {
         // continuation), or a new sentence lost its first word because the
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
-        let restart = restartFragment(before: before, transcript: transcript)
-        let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
             !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
@@ -438,6 +445,14 @@ public enum ValidationGate {
         "do", "does", "did", "can", "cannot", "will", "is", "are", "am", "was", "were", "have", "has", "had",
         "would", "could", "should", "must", "need", "not", "us", "don", "doesn", "didn", "won", "isn", "aren",
         "wasn", "weren", "haven", "hasn", "hadn", "wouldn", "couldn", "shouldn", "mustn", "needn",
+        "ain", "shan", "mightn", "oughtn", "daren",
+        "gonna", "wanna", "gotta", "gimme", "lemme", "dunno", "kinda", "sorta",
+    ]
+    /// Ordinals past "tenth", written as digits ("12th").
+    private static let ordinals: Set<String> = [
+        "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth",
+        "nineteenth", "twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth", "seventieth", "eightieth",
+        "ninetieth", "hundredth", "thousandth", "millionth", "billionth",
     ]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
@@ -678,7 +693,7 @@ public enum ValidationGate {
         return total
     }
 
-    private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "point"])
+    private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "billion", "trillion", "point"])
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
 
     private static let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
