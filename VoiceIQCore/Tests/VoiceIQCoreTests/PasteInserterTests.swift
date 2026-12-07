@@ -68,12 +68,30 @@ final class PasteInserterTests: XCTestCase {
     }
 
     /// A uniquely named pasteboard holding `text`, and an inserter that
-    /// pastes there without posting a real ⌘V.
-    private func makeInserter(clipboard text: String) -> (PasteInserter, NSPasteboard) {
+    /// pastes there without posting a real ⌘V. `canServeReads` stands for
+    /// VoiceiQ's main run loop being in its default mode.
+    private func makeInserter(clipboard text: String,
+                              canServeReads: @escaping @Sendable () -> Bool = { true })
+        -> (PasteInserter, NSPasteboard) {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.blue.voiceiq.test.\(UUID().uuidString)"))
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.setString(text, forType: .string))
-        return (PasteInserter(pasteboard: pasteboard, mayPost: { true }, sendCmdV: { true }), pasteboard)
+        let inserter = PasteInserter(pasteboard: pasteboard, mayPost: { true },
+                                     canServeReads: canServeReads, sendCmdV: { true })
+        return (inserter, pasteboard)
+    }
+
+    /// Flipped by a test while a paste waits; read off the main thread.
+    final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: Bool
+
+        init(_ value: Bool) { self.value = value }
+
+        var isSet: Bool {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
     }
 
     /// An app that reads the paste 1.3 s after ⌘V, later than the old fixed
@@ -83,7 +101,7 @@ final class PasteInserterTests: XCTestCase {
         let (inserter, pasteboard) = makeInserter(clipboard: "old")
         defer { pasteboard.releaseGlobally() }
 
-        let posted = await inserter.paste("new")
+        let posted = await inserter.paste("new", waitsForRead: true)
         XCTAssertTrue(posted)
         try await Task.sleep(for: .milliseconds(1300))
         // As a reading app does; the same path as the snapshot tests above.
@@ -100,7 +118,7 @@ final class PasteInserterTests: XCTestCase {
         let (inserter, pasteboard) = makeInserter(clipboard: "old")
         defer { pasteboard.releaseGlobally() }
 
-        let posted = await inserter.paste("new")
+        let posted = await inserter.paste("new", waitsForRead: true)
         XCTAssertTrue(posted)
         let offered = pasteboard.changeCount
         let start = ContinuousClock.now
@@ -110,6 +128,59 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertNotEqual(pasteboard.changeCount, offered, "the text was not written out")
         XCTAssertEqual(pasteboard.string(forType: .string), "new")
         XCTAssertEqual(PasteInserter.snapshot(pasteboard).first?[.string], Data("new".utf8))
+    }
+
+    /// A field draft's paste that nothing reads never costs the user their
+    /// clipboard: it comes back on the fixed ~1 s timer, as before.
+    func testUnreadDraftPasteGivesTheClipboardBack() async {
+        let (inserter, pasteboard) = makeInserter(clipboard: "old")
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("draft", waitsForRead: false)
+        XCTAssertTrue(posted)
+        // Nothing reads it: a lazy offer would wait the full 2 s and keep it.
+        let start = ContinuousClock.now
+        await inserter.finishPendingRestore()
+
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(1500), "waited for a read")
+        XCTAssertEqual(pasteboard.string(forType: .string), "old")
+    }
+
+    /// While VoiceiQ's main loop can't answer a read (a menu is open), the
+    /// text is written as data and the paste ends on the fixed timer.
+    func testPasteWhileReadsCantBeServedRestoresOnTheTimer() async {
+        let (inserter, pasteboard) = makeInserter(clipboard: "old", canServeReads: { false })
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("new", waitsForRead: true)
+        XCTAssertTrue(posted)
+        // Nothing reads it: a lazy offer would wait the full 2 s and keep it.
+        let start = ContinuousClock.now
+        await inserter.finishPendingRestore()
+
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(1500), "waited for a read")
+        XCTAssertEqual(pasteboard.string(forType: .string), "old")
+    }
+
+    /// A menu opening while a lazy paste waits: the text is written out at
+    /// once, so a later read still gets it, and the clipboard comes back on
+    /// the fixed timer rather than being left with the dictation.
+    func testReadsStoppingMidWaitWritesTheTextOutAndRestoresOnTheTimer() async throws {
+        let servable = Flag(true)
+        let (inserter, pasteboard) = makeInserter(clipboard: "old", canServeReads: { servable.isSet })
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("new", waitsForRead: true)
+        XCTAssertTrue(posted)
+        let promised = pasteboard.changeCount
+        try await Task.sleep(for: .milliseconds(300))
+        servable.isSet = false
+        try await Task.sleep(for: .milliseconds(300))
+
+        XCTAssertNotEqual(pasteboard.changeCount, promised, "the text was not written out")
+        XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(pasteboard.string(forType: .string), "old")
     }
 }
 #endif

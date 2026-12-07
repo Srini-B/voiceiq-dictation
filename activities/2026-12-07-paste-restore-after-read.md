@@ -11,14 +11,16 @@ Hex fixed the same bug in `b494462ca` ("macOS: restore the clipboard only after 
 - The paste item still carries the session marker and the transient and auto-generated markers as data. `.string` is now only promised through an `NSPasteboardItemDataProvider` (`LazyText`). The pasteboard asks it for the text when an app reads the clipboard, and that request is the read signal.
 - After a read, the snapshot comes back at whichever is later: 1 s after ⌘V (`restoreDelay`, as before) or 0.25 s after the read. The 1 s floor stays because a clipboard manager that ignores the transient marker may read before the target app, and the floor keeps that case no worse than before. The `changeCount` and session-marker guard is unchanged.
 - If nothing reads the text within 2 s of ⌘V (`readDeadline`), the text is written out as plain data, the way `copyOnly` writes it, and stays on the clipboard. The user's old clipboard is not restored in that case. The session marker is left off, so the next paste saves the text as the user's clipboard instead of dropping it and leaving the clipboard empty.
-- A quit during the wait (`NSApplication.willTerminateNotification`) and a failed ⌘V post do the same, so the clipboard never points at a provider that has gone.
+- A quit during the wait (`NSApplication.willTerminateNotification`) does the same, so the clipboard never points at a provider that has gone. A failed ⌘V post leaves a dictation's text on the clipboard, as before, and puts a draft's clipboard back at once.
 - `pasteboardFinishedWithDataProvider` (another copy replaced ours) ends the wait at once. The guard then skips the restore.
-- `copyOnly` is unchanged. `PasteInserter` gained an internal init that takes a pasteboard and stubs for the posting grant and ⌘V. The public `init()` passes `.general`, `KeystrokeAccess.mayPost` and the real ⌘V.
+- **Only while reads can be served** (Hex's `reads_can_be_served`). The text is offered lazily only when VoiceiQ's main run loop is in its default mode at paste time (`CFRunLoopCopyCurrentMode(CFRunLoopGetMain()) == .defaultMode`), not tracking a menu or running a modal. Otherwise it is written as plain data and the old fixed 1 s restore applies. During the wait, the mode is rechecked every 50 ms. If it leaves default mode, the text is written out as data straight away, with the markers kept, and the paste ends on the old fixed timer. Hex keeps the dictation in that case; VoiceiQ restores, so a menu opening never costs the clipboard.
+- **Only for dictations, not field drafts.** `PasteInserter.paste(_:waitsForRead:)` takes the choice from its caller. `InsertionCoordinator.paste(_:)`, used only by `FieldDraft`'s swap, passes false. `insertReportingTier` passes `announcesMiss`, which is false only for `FieldDraft.show`. A draft's paste keeps today's behaviour: a concrete write, the old clipboard back on the fixed 1 s timer, and the draft never left on the clipboard (on a failed post too).
+- `copyOnly` is unchanged. `PasteInserter` gained an internal init that takes a pasteboard and stubs for the posting grant, the run-loop check and ⌘V. The public `init()` passes `.general`, `KeystrokeAccess.mayPost`, `mainLoopServesReads()` and the real ⌘V.
 
 ## Threading
 
 - AppKit calls the provider on the main thread: another app's read reaches VoiceiQ through the main run loop. `PasteInserter` is `@MainActor`, but its restore task waits suspended in `await`, never blocked, so the main thread stays free to answer the read. The provider uses only an immutable string and an `AsyncStream` continuation, which is thread-safe, so it doesn't depend on which thread calls it.
-- The wait races the first provider event against a sleep to the deadline in a task group. The children run off the main actor, and the group cancels the loser.
+- The wait races the first provider event, a sleep to the deadline and the 50 ms run-loop-mode poll in a task group. The children run off the main actor, and the group cancels the rest. `CFRunLoopCopyCurrentMode` on the main run loop is safe from any thread. The main actor still runs while a menu is tracking (the main queue is drained in common modes), so the write-out happens at once.
 - The quit observer runs synchronously on the main thread (`queue: nil`, `MainActor.assumeIsolated`), so the text is written out before the process exits.
 
 ## Tests (to run on the Mac mini)
@@ -27,6 +29,10 @@ In `VoiceIQCore/Tests/VoiceIQCoreTests/PasteInserterTests.swift`, on a uniquely 
 
 - `testLateReaderGetsTheDictationThenTheClipboardComesBack`: the clipboard holds "old", the paste is "new", and a reader reads `.string` at 1.3 s. It must get "new", and the clipboard must then hold "old". On the old code the restore ran at 1.0 s, so the reader got "old".
 - `testUnreadPasteStaysOnTheClipboardAsText`: nothing reads the paste. After about 2 s, `changeCount` has moved because the text was rewritten, the clipboard holds "new", and the next snapshot saves it.
+
+- `testUnreadDraftPasteGivesTheClipboardBack`: a draft paste (`waitsForRead: false`) that nothing reads. The clipboard is "old" again in under 1.5 s.
+- `testPasteWhileReadsCantBeServedRestoresOnTheTimer`: a dictation paste while reads can't be served. The clipboard is "old" again in under 1.5 s.
+- `testReadsStoppingMidWaitWritesTheTextOutAndRestoresOnTheTimer`: reads stop being servable 0.3 s into the wait. By 0.6 s `changeCount` has moved and a read gets "new"; then the clipboard comes back to "old".
 
 ```
 swift test --package-path VoiceIQCore --filter PasteInserterTests
@@ -41,8 +47,10 @@ Nothing was compiled or run. The orb is Linux, so all of it waits for the Mac mi
 
 ## Risks
 
-- A paste that nothing reads, such as a ⌘V that lands nowhere, now replaces the user's clipboard with the dictation instead of restoring it. This is the intended trade-off.
+- A dictation's paste that nothing reads, such as a ⌘V that lands nowhere, now replaces the user's clipboard with the dictation instead of restoring it. This is the intended trade-off, and the text on the clipboard is the existing "copied" fallback. Field drafts are excluded: their pastes keep the fixed restore.
 - An early reader, such as a clipboard manager that ignores the transient marker or Universal Clipboard, counts as the read. The restore then runs at 1 s, which is the old behaviour.
-- While VoiceiQ's main thread is busy or tracking a menu, an app's read waits for it, so that app's paste can stall. Before this change, the app got the wrong text instead. Hex also offers the text lazily only when the main run loop is in its default mode, and stops waiting once the mode changes. That was not ported.
-- `finishPendingRestore`, and with it the next dictation's insert, can now wait up to about 2.3 s instead of 1 s. That happens only when the previous paste was read late or not at all.
-- A crash or `_exit` during the wait leaves `.string` with no provider, so the clipboard reads as empty, as in Hex.
+- While VoiceiQ's main thread is plainly busy (not in another run-loop mode), an app's read waits for it, so that app's paste can stall. A menu or modal no longer causes this, because the run-loop check catches it. Before this change, the app got the wrong text instead.
+- The mode check can also see no mode for a moment while the main thread handles an event outside the run loop. A wait that sees that falls back to the old fixed restore. Hex has the same check.
+- If the mode leaves default after 1 s, the write-out is followed by an immediate restore, so a reader later than that gets the old clipboard, as before this change.
+- `finishPendingRestore`, and with it the next insert, can now wait up to about 2.3 s instead of 1 s. That happens only when the previous dictation paste was read late or not at all.
+- A crash or `_exit` during a lazy wait leaves `.string` with no provider, so the clipboard reads as empty, as in Hex.

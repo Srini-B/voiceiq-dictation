@@ -38,10 +38,11 @@ public struct InsertionCoordinator: TextInserting {
     }
 
     /// A plain guarded ⌘V, for writing over a selection the caller set
-    /// and checked (`FieldDraft`).
+    /// and checked (`FieldDraft`). A draft's text never stays on the
+    /// clipboard: the user's clipboard comes back on the fixed timer.
     @MainActor
     public func paste(_ text: String) async -> Bool {
-        await paster.paste(text)
+        await paster.paste(text, waitsForRead: false)
     }
 
     /// Waits out the last paste's read-back and clipboard restore (up to
@@ -60,7 +61,8 @@ public struct InsertionCoordinator: TextInserting {
     /// `insert`, saying whether the text went in by Accessibility (tier 1),
     /// which was then verified, or by a paste or typing. With
     /// `announcesMiss` false, a paste the field never shows is neither
-    /// copied nor announced: a draft's caller handles that itself. When
+    /// copied nor announced (a draft's caller handles that itself), and
+    /// the pasted text never stays on the clipboard. When
     /// `stillWanted` turns false while Accessibility was tried, nothing more
     /// is typed or pasted, and nothing is copied.
     @MainActor
@@ -172,7 +174,9 @@ public struct InsertionCoordinator: TextInserting {
         // read back afterwards (PasteCheck) and a certain miss is copied.
         let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
         let before = drawsOwnText ? nil : PasteCheck.focusedReading()
-        if await paster.paste(text) {
+        // A draft's paste (`announcesMiss` false) never leaves its text on
+        // the clipboard, so only a dictation's waits for the read.
+        if await paster.paste(text, waitsForRead: announcesMiss) {
             Log.insertion.info("⌘V posted")
             guard let before else {
                 // Where the field never shows the paste, nothing proves it
