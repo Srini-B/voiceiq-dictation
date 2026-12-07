@@ -441,7 +441,7 @@ struct DraftCheck: FieldCheck {
         guard !rebased, purpose == .swap, !typed.isEmpty else { return nil }
         let shapes: [(String, String)] = ending == .insert
             ? [(typed, draft), (typed, "")]
-            : [("", typed), (typed, "")]
+            : (keepsBehindApart ? [("", typed)] : []) + [(typed, "")]
         var shifted = [reading]
         if let first = reading.after.first {
             shifted.append(Reading(before: reading.before + String(first), after: String(reading.after.dropFirst())))
@@ -467,7 +467,7 @@ struct DraftCheck: FieldCheck {
         case .swap:
             let clean = fits(reading, before + typed, after)
             let stray = ending == .insert && fits(reading, before + typed, draft + after)
-            let keptBehind = ending == .unmark && fits(reading, before, typed + after)
+            let keptBehind = ending == .unmark && keepsBehindApart && fits(reading, before, typed + after)
             switch (clean, stray, keptBehind) {
             case (true, false, false):
                 return finish(.clean)
@@ -508,7 +508,8 @@ struct DraftCheck: FieldCheck {
             // `ok`. Saying it was refused would send the user to Paste last,
             // doubling it. In a spaceless script (`好.` after `好.`) no word
             // edge marks the cut, so `fits` misses it and the suffix doesn't.
-            let couldBeWritten = written || (!before.isEmpty && (before + typed).lowercased().hasSuffix(before.lowercased()))
+            let couldBeWritten = written
+                || (!reading.before.isEmpty && (before + typed).lowercased().hasSuffix(reading.before.lowercased()))
             if atBefore, couldBeWritten {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
@@ -563,7 +564,7 @@ struct DraftCheck: FieldCheck {
             // back, and taking it for one broke every one-character swap.
             return ending == .insert
                 ? [(before + typed, after), (before + typed, draft + after)]
-                : [(before + typed, after), (before, typed + after)]
+                : [(before + typed, after)] + (keepsBehindApart ? [(before, typed + after)] : [])
         case .cleared, .recovered:
             return [(before + typed, after), (before, after)]
         case .deleted(let count, let from):
@@ -631,6 +632,11 @@ struct DraftCheck: FieldCheck {
         let after = String.UnicodeScalarView(reading.after.unicodeScalars.dropFirst())
         return Reading(before: String(before), after: String(after), marked: reading.marked)
     }
+
+    /// Whether a draft kept behind the cursor can be told from the clean
+    /// state seen with the nudge's -1: not for a single character (`I`),
+    /// where both read `before|I after`. Such a keep is taken as clean.
+    private var keepsBehindApart: Bool { typed.count > 1 }
 
     /// Whether `reading` is the text around the draft exactly, whole.
     private func asBefore(_ reading: Reading) -> Bool {

@@ -229,6 +229,26 @@ final class DraftCheckTests: XCTestCase {
         }
     }
 
+    /// A one-character draft kept as heard (`I`) in a field that took it:
+    /// the -1 reads like a draft kept behind the cursor, which can't be told
+    /// apart for one character. The check calls it clean and leaves the
+    /// cursor after it, with text after the cursor or none.
+    func testAOneCharacterKeptDraftIsClean() throws {
+        for rest in ["", "there"] {
+            let field = nativeField("Hi ")
+            field.hostDid { $0.insertAfterCursor(rest) }
+            let draft = try XCTUnwrap(KeyboardDraft.type("I", id: UUID(), documentID: UUID(), into: field, fit: fit))
+            field.endTurn()
+            XCTAssertTrue(draft.keep(field, .alone))
+            field.endTurn()
+            let check = DraftCheck(before: draft.before, after: draft.after, typed: draft.text, draft: draft.text, ending: .unmark)
+            XCTAssertEqual(run(check, in: field), .clean, rest)
+            field.insertText("!")
+            field.endTurn()
+            XCTAssertEqual(field.string, "Hi I!" + rest)
+        }
+    }
+
     /// The user dictates a phrase in front of an earlier copy of it, in a
     /// field that takes the swap. However the host cuts its report, the
     /// field's own text after the cursor also reads as a stray draft, so the
@@ -451,6 +471,21 @@ final class DraftCheckTests: XCTestCase {
         let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
         guard case .stopped = run(check, in: spaceless) else { return XCTFail("not stopped: spaceless") }
         XCTAssertEqual(spaceless.string, "好.好.")
+
+        // The same after an earlier sentence: the report is cut shorter
+        // than the text before the draft.
+        let later = nativeField("Hi. 好.")
+        later.reportsSentence = true
+        later.refusesInsertsOverMarkedText = true
+        let second = try XCTUnwrap(KeyboardDraft.type("好.", id: UUID(), documentID: UUID(), into: later, fit: asIs))
+        later.endTurn()
+        guard case .replaced(let typedAgain) = second.replace(second.parts[0].id, with: "好.", in: later, fit: asIs) else {
+            return XCTFail("no swap")
+        }
+        later.endTurn()
+        let laterCheck = DraftCheck(before: second.before, after: second.after, typed: typedAgain, draft: second.text, ending: .insert)
+        guard case .stopped = run(laterCheck, in: later) else { return XCTFail("not stopped: after a sentence") }
+        XCTAssertEqual(later.string, "Hi. 好.好.")
     }
 
     /// In an empty field a refusal's push shows nothing before the cursor,
