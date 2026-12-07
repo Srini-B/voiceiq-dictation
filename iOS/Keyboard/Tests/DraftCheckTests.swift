@@ -397,6 +397,13 @@ final class DraftCheckTests: XCTestCase {
         guard case .stopped = try dictate("ok.", written: "Ok.", into: field) else { return XCTFail("not stopped") }
         XCTAssertEqual(field.string, "Ok. Ok.")
 
+        // A host that cuts its report at a word, with no sentence mark.
+        let cut = nativeField("ok")
+        cut.wordWindow = 3
+        cut.refusesInsertsOverMarkedText = true
+        guard case .stopped = try dictate("ok", written: "ok", into: cut) else { return XCTFail("not stopped: word cut") }
+        XCTAssertEqual(cut.string, "ok ok")
+
         // A spaceless script: no word edge marks where the report was cut.
         let spaceless = nativeField("好.")
         spaceless.reportsSentence = true

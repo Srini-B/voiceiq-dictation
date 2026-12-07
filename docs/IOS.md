@@ -317,11 +317,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      exactly what it held before the dictation (`refused`); the keyboard
      says "This field didn't take it. Paste last has it", and History has
      the written text.
-   - After a refusal's plain insert, a field that may cut its report back
-     to the text before (from a sentence's or line's start, or a window)
-     and reads exactly that text ends the check (`stopped`), not `refused`:
-     `Ok.` after `Ok.` may have gone in, and "Paste last has it" would
-     double it.
+   - After a refusal's plain insert, a report exactly equal to the text
+     before, which the written text also ends with, ends the check
+     (`stopped`), not `refused`: a host may have cut its report back to it
+     (at a sentence, a word or a window), so `Ok.` after `Ok.` may have gone
+     in, and "Paste last has it" would double it.
    - A check owes the field the moves it made: a -1 from the start of the
      text moves nothing, so no +1 follows. The start is known from a report
      with nothing before the cursor, or from an empty copy where the field

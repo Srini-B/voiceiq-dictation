@@ -498,14 +498,14 @@ struct DraftCheck: FieldCheck {
         case .recovered:
             let unchanged = asBefore(reading)
             let written = fits(reading, before + typed, after)
-            // Where the host may cut its report back to `before` (from a
-            // sentence's or line's start, or a window), `Ok.` after `Ok.`
-            // took the plain insert and reads as before it. Saying it was
-            // refused would send the user to Paste last, doubling it. In a
-            // spaceless script (`好.` after `好.`) no word edge marks the cut,
-            // so `fits` misses it: the written text ending in `before` does.
+            // A report equal to `before` that the written text also ends with
+            // may be the plain insert cut back to it (at a sentence's or
+            // line's start, a word, a window): `Ok.` after `Ok.`, `ok` after
+            // `ok`. Saying it was refused would send the user to Paste last,
+            // doubling it. In a spaceless script (`好.` after `好.`) no word
+            // edge marks the cut, so `fits` misses it and the suffix doesn't.
             let couldBeWritten = written || (!before.isEmpty && (before + typed).lowercased().hasSuffix(before.lowercased()))
-            if unchanged, couldBeWritten, Self.mayCut(before, typed) {
+            if unchanged, couldBeWritten {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
             if !unchanged, written { return finish(.refusedAndRecovered) }
@@ -621,14 +621,6 @@ struct DraftCheck: FieldCheck {
         before.append(scalar)
         let after = String.UnicodeScalarView(reading.after.unicodeScalars.dropFirst())
         return Reading(before: String(before), after: String(after), marked: reading.marked)
-    }
-
-    /// Whether a host may report `before + typed` as `before` alone: from
-    /// the start of a sentence or line `typed` begins, or cut to a window.
-    static func mayCut(_ before: String, _ typed: String) -> Bool {
-        let start = typed.drop { $0.isWhitespace }
-        return (before.last.map { ".!?\n。！？".contains($0) } == true && !start.isEmpty)
-            || (before + typed).count >= window
     }
 
     /// Whether `reading` is the text around the draft exactly, whole.
