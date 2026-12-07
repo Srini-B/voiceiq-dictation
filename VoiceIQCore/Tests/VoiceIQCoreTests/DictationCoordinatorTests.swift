@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import VoiceIQCore
 
 final class CallCount: @unchecked Sendable {
@@ -30,9 +31,20 @@ final class DictationCoordinatorTests: XCTestCase {
         private var _stoppedWhileStarting = false
         private var inStart = false
         private var _gate: DispatchSemaphore?
+        private var _whenStarting: (@Sendable () -> Void)?
+        private var _result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
         nonisolated(unsafe) private static var _inStartCount = 0
         nonisolated(unsafe) private static var _overlappingStarts = false
-        var result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
+        /// Read by stop(), off the main actor.
+        var result: AudioCaptureResult {
+            get { locked { _result } }
+            set { locked { _result = newValue } }
+        }
+        /// Runs as start() begins, on the start's thread.
+        var whenStarting: (@Sendable () -> Void)? {
+            get { locked { _whenStarting } }
+            set { locked { _whenStarting = newValue } }
+        }
 
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         var startError: Error? {
@@ -57,10 +69,11 @@ final class DictationCoordinatorTests: XCTestCase {
         private static let startsLock = NSLock()
 
         func start(writingTo url: URL) throws {
-            let (error, gate) = locked { () -> (Error?, DispatchSemaphore?) in
+            let (error, gate, hook) = locked { () -> (Error?, DispatchSemaphore?, (@Sendable () -> Void)?) in
                 inStart = true
-                return (_startError, _gate)
+                return (_startError, _gate, _whenStarting)
             }
+            hook?()
             Self.startsLock.lock()
             Self._inStartCount += 1
             if Self._inStartCount > 1 { Self._overlappingStarts = true }
@@ -78,7 +91,7 @@ final class DictationCoordinatorTests: XCTestCase {
                 if inStart { _stoppedWhileStarting = true }
                 _stopCount += 1
             }
-            return result
+            return locked { _result }
         }
     }
 
@@ -326,6 +339,7 @@ final class DictationCoordinatorTests: XCTestCase {
         capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
         c.handle(.begin)
         await waitUntil { capture.isStarting }
+        XCTAssertEqual(c.state, .warming, "the stop comes mid-start")
         fakeNow = fakeNow.addingTimeInterval(0.4)
         c.handle(.finalize)
         // The fake clock stands still, so let it move as a real one would
@@ -350,6 +364,7 @@ final class DictationCoordinatorTests: XCTestCase {
         capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
         c.handle(.begin)
         await waitUntil { capture.isStarting }
+        XCTAssertEqual(c.state, .warming, "the stop comes mid-start")
         c.handle(.finalize)
         gate.signal()
         await waitUntil { c.state.isTerminal }
@@ -361,6 +376,7 @@ final class DictationCoordinatorTests: XCTestCase {
     func testBeginAfterCancelDuringAStartDoesNotOverlapStarts() async {
         FakeCapture.overlappingStarts = false
         var made: [FakeCapture] = []
+        let firstStopsAtSecondStart = OSAllocatedUnfairLock<Int?>(initialState: nil)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() } // never leave a start blocked
         let c = DictationCoordinator(
@@ -368,6 +384,9 @@ final class DictationCoordinatorTests: XCTestCase {
                 let next = FakeCapture()
                 // The first start is held until the second press has come.
                 if made.isEmpty { next.startGate = gate }
+                if let first = made.first {
+                    next.whenStarting = { firstStopsAtSecondStart.withLock { $0 = first.stopCount } }
+                }
                 made.append(next)
                 return next
             },
@@ -378,6 +397,7 @@ final class DictationCoordinatorTests: XCTestCase {
         )
         c.handle(.begin)
         await waitUntil { made.first?.isStarting == true }
+        XCTAssertEqual(c.state, .warming, "the cancel comes mid-start")
         c.handle(.cancel)
         c.handle(.begin)
         // The second start must wait for the first, still held here.
@@ -388,6 +408,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .recording(locked: false))
         XCTAssertEqual(made.count, 2)
         XCTAssertEqual(made.first?.stopCount, 1)
+        XCTAssertEqual(firstStopsAtSecondStart.withLock { $0 }, 1, "the first capture stopped before the second started")
         XCTAssertFalse(FakeCapture.overlappingStarts, "two mic starts ran at once")
     }
 

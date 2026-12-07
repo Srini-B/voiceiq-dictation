@@ -140,8 +140,9 @@ public final class DictationCoordinator: ObservableObject {
     /// A stop waits for it: stopping an engine mid-start races its build.
     private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
     /// Stops a capture that was cancelled or finalized mid-start. The next
-    /// start waits for it, so two voice-processing graphs never overlap.
-    private var releasing: Task<Void, Never>?
+    /// start waits for it, so two voice-processing graphs never overlap, and
+    /// so does a later stop of the same capture.
+    private var releasing: (capture: AudioCapturing, task: Task<Void, Never>)?
     /// The first audio arrived before the start returned; `audioFlowing`
     /// follows `.recording`, which the start tone and pill rely on.
     private var firstAudioWhileWarming = false
@@ -375,7 +376,9 @@ public final class DictationCoordinator: ObservableObject {
     /// mic for a dead session would record with no session to own the audio.
     private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) async {
         if let releasing {
-            await releasing.value
+            await releasing.task.value
+            // A later stop may have replaced it while this one waited.
+            if self.releasing?.task == releasing.task { self.releasing = nil }
         }
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
@@ -402,7 +405,7 @@ public final class DictationCoordinator: ObservableObject {
         }
         starting = (capture, task)
         let failure = await task.value
-        if starting?.capture === capture { starting = nil }
+        if starting?.task == task { starting = nil }
         // A cancel or stop during the start took the capture over and stops it.
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine started after the session moved on — its stop releases it")
@@ -439,9 +442,19 @@ public final class DictationCoordinator: ObservableObject {
         }
     }
 
-    private func startTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
+    /// Hands the start of `capture` to the stop that takes the capture over,
+    /// once: a later session that reuses the capture never gets it.
+    private func takeStartTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
         guard let capture, let starting, starting.capture === capture else { return nil }
+        self.starting = nil
         return starting.task
+    }
+
+    /// An earlier stop of the same capture still releasing it: a stop of a
+    /// reused capture waits for it, so it never runs inside that start.
+    private func releaseInFlight(of capture: AudioCapturing?) -> Task<Void, Never>? {
+        guard let capture, let releasing, releasing.capture === capture else { return nil }
+        return releasing.task
     }
 
     // MARK: - Disk failure (F22)
@@ -490,7 +503,8 @@ public final class DictationCoordinator: ObservableObject {
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
         let engine = capture
-        let start = startTask(of: engine)
+        let start = takeStartTask(of: engine)
+        let prior = releaseInFlight(of: engine)
         capture = nil
         micRMS = 0
         audioFlowing = false
@@ -498,6 +512,7 @@ public final class DictationCoordinator: ObservableObject {
         // a slow start (Voice isolation) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
         let stop = Task { @MainActor in
+            await prior?.value
             let startError = await start?.value ?? nil
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
             // The tail is streamed; a warm engine reused later must not feed this stream.
@@ -505,7 +520,7 @@ public final class DictationCoordinator: ObservableObject {
             return (result, startError)
         }
         pendingStop = stop
-        if start != nil { releasing = Task { _ = await stop.value } }
+        if let engine, start != nil || prior != nil { releasing = (engine, Task { _ = await stop.value }) }
         Task { @MainActor [weak self] in
             let (result, startError) = await stop.value
             // A cancel while the engine was stopping took the result over.
@@ -938,15 +953,17 @@ public final class DictationCoordinator: ObservableObject {
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
         if let engine = capture {
-            let start = startTask(of: engine)
+            let start = takeStartTask(of: engine)
+            let prior = releaseInFlight(of: engine)
             capture = nil
             let stop = Task { @MainActor [weak self] in
+                await prior?.value
                 _ = await start?.value
                 let result = await engine.stop()
                 engine.onSamples = nil
                 self?.completeCancel(cancelled, result: result)
             }
-            if start != nil { releasing = stop }
+            if start != nil || prior != nil { releasing = (engine, stop) }
             return
         }
         // ⌘Esc with a Command trigger: the ⌘ press already began finalizing,

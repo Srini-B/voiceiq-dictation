@@ -42,13 +42,20 @@ public struct DraftSpan: Equatable, Sendable {
     /// the draft, and that text is `written` but for its whitespace. Safari's
     /// rich page fields write a pasted "\n\n" as paragraphs and read back
     /// an extra line break (measured 2026-12-01), so the written text landed
-    /// though it doesn't read as itself. Nil otherwise.
+    /// though it doesn't read as itself. Line breaks alone after the draft
+    /// may read back otherwise too: Gmail in Chrome drops the empty line
+    /// below from its value once the written text adds a paragraph above it
+    /// (#247). Nil otherwise.
     public func replacement(from old: String, to new: String, loosely written: String) -> String? {
+        guard isIntact(in: old) else { return nil }
         let before = Array(old.utf16), after = Array(new.utf16)
-        let tail = before.count - end
-        guard isIntact(in: old), after.count >= location + tail,
+        var tail = before.count - end
+        if !after.suffix(tail).elementsEqual(before[end...]), before[end...].allSatisfy({ $0 == 0x0A }) {
+            tail = min(tail, after.reversed().prefix { $0 == 0x0A }.count)
+        }
+        guard after.count >= location + tail,
               after[..<location].elementsEqual(before[..<location]),
-              after[(after.count - tail)...].elementsEqual(before[end...]) else { return nil }
+              after.suffix(tail).elementsEqual(before.suffix(tail)) else { return nil }
         let found = String(decoding: after[location..<(after.count - tail)], as: UTF16.self)
         func words(_ text: String) -> [Substring] {
             text.split(whereSeparator: { $0.isWhitespace })

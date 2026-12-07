@@ -62,6 +62,9 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private let stateLock = NSLock()
     private var framesWritten: Int64 = 0
     private var stopped = false
+    /// From the start of `stop()`: no rebuild may start a graph that stop
+    /// would no longer tear down. Guarded by `stateLock`.
+    private var stopping = false
     private var startedAt: Date?
     private var gapMarkers: [Double] = []
     /// Circuit breaker: a config-change storm must never eat a session
@@ -83,6 +86,13 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Host time (ns) the previous buffer's audio ran up to, nil at a new
     /// graph. Guarded by `stateLock`.
     private var capturedThrough: UInt64?
+    /// Bumped by every graph built. A buffer the previous graph delivered,
+    /// still queued after a rebuild, is dropped: it would reset the timeline
+    /// and reach a converter made for another format. Guarded by `stateLock`.
+    private var graphGeneration = 0
+    /// Set for each voice-processing graph until it delivers sound (#213).
+    /// Guarded by `stateLock`.
+    private var silenceWatch: DigitalSilenceWatch?
     private var peakLevel: Float = 0
     /// The authoritative peak: computed on the WRITE queue from the converted
     /// buffer, which is 16kHz mono Int16 by construction. No hardware change, no
@@ -116,6 +126,9 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// (MIT, github.com/anomalyco/hex 492d8c28). Guarded by `fallbackLock`.
     nonisolated(unsafe) private static var voiceProcessingFallback: Set<AudioDeviceID> = []
     private static let fallbackLock = NSLock()
+    /// Turns voice processing off on discarded engines, one at a time,
+    /// process-wide (each dictation takes a new engine).
+    private static let voiceProcessingRelease = DispatchQueue(label: "io.blue.voiceiq.audio.vp-release", qos: .userInitiated)
 
     /// `onEngineDied` message when the microphone never delivered audio.
     public static let noAudioMessage = "Mic didn't start"
@@ -137,10 +150,19 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             Log.audio.info("prewarm skipped: voice isolation builds its graph at start")
             return
         }
+        // Nor on a Bluetooth input: a prepared graph may hold the headset's
+        // mic open and keep it in call-quality audio while the app sits idle.
+        // Not measured (no headset on the test Mac, #260); Hex closes
+        // Bluetooth mics after dictating for this reason (MIT,
+        // github.com/anomalyco/hex 1374f33ea). Such an input starts cold.
+        guard !AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") else {
+            Log.audio.info("prewarm skipped: Bluetooth input starts at the key press")
+            return
+        }
         do {
             try buildEngine(reason: "prewarm", start: false)
             // The setting or the input changed while the graph was built.
-            if graphUsesVoiceProcessing {
+            if graphUsesVoiceProcessing || AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") {
                 tearDownEngine()
                 return
             }
@@ -167,6 +189,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         stateLock.lock()
         framesWritten = 0
         stopped = false
+        stopping = false
         gapMarkers = []
         startedAt = Date()
         peakLevel = 0
@@ -222,20 +245,18 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     public func stop() async -> AudioCaptureResult {
         let alreadyStopped = withStateLock { () -> Bool in
             startGeneration += 1 // disarms the first-buffer watchdog
+            stopping = true
             return stopped
         }
 
-        if let configObserver {
-            NotificationCenter.default.removeObserver(configObserver)
-            self.configObserver = nil
-        }
         if !alreadyStopped {
             // Audio arrives in whole I/O buffers (~10 ms at 512 frames/48 kHz)
             // after the input's own latency, so tearing the engine down here
             // discards the end of the user's last word (never-lose-words).
             // Wait until the audio captured up to key-up has LANDED: a signal,
             // not a sleep, capped so a dead engine can never stall finalize.
-            if engine?.isRunning == true {
+            // Rebuilds run on the write queue, so the engine is read there.
+            if queue.sync(execute: { engine?.isRunning == true }) {
                 let keyUp = DispatchTime.now().uptimeNanoseconds
                 let before = withStateLock { framesWritten }
                 await awaitTail(through: keyUp, timeoutSeconds: 0.16)
@@ -244,9 +265,13 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                     Log.audio.info("tail drained: +\(Double(recovered) / self.targetFormat.sampleRate * 1000, format: .fixed(precision: 0))ms written while stopping, up to key-up")
                 }
             }
-            tearDownEngine()
-            // Barrier on the write queue so every queued buffer lands before
-            // close. The converter goes inside it: `ingest` reads it there.
+            // The teardown runs on the write queue after any rebuild already
+            // queued (a raw rebuild after silence, a config change), so the
+            // graph it started is the one stopped (Neon on #305).
+            queue.sync { tearDownEngine() }
+            // Then a barrier so every buffer the stopped engine delivered,
+            // queued behind the teardown, lands before close. The converter
+            // goes inside it: `ingest` reads it there.
             queue.sync {
                 flushLevelWindows()
                 converter = nil
@@ -426,14 +451,23 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             Double(DispatchTime.now().uptimeNanoseconds - from.uptimeNanoseconds) / 1_000_000
         }
         tearDownEngine()
+        // A graph built while the last one still releases voice processing
+        // would start into a reconfiguring input.
+        Self.voiceProcessingRelease.sync {}
         // A new graph starts a new timeline: the step from the old one is a
         // device change (gap marker), not a dropout to fill.
-        withStateLock { capturedThrough = nil }
+        let graph = withStateLock { () -> Int in
+            capturedThrough = nil
+            graphGeneration += 1
+            return graphGeneration
+        }
 
         let engine = AVAudioEngine()
         self.engine = engine
         let input = engine.inputNode
         graphUsesVoiceProcessing = wantsVoiceProcessing() && enableVoiceProcessing(on: input)
+        let watch = graphUsesVoiceProcessing ? DigitalSilenceWatch() : nil
+        withStateLock { silenceWatch = watch }
 
         // Tap at the hardware format; conversion to 16k mono happens on our queue.
         let hwFormat = input.outputFormat(forBus: 0)
@@ -458,7 +492,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // whatever bufferSize asks for, which held the first audio back ~100 ms
         // and made stop() wait up to ~100 ms for the last of it.
         let sink = AVAudioSinkNode { [weak self] timestamp, frameCount, audio in
-            self?.receive(audio, frames: frameCount, at: timestamp.pointee, format: hwFormat)
+            self?.receive(audio, frames: frameCount, at: timestamp.pointee, format: hwFormat, graph: graph)
             return noErr
         }
         // Voice processing records into the same sink. Hex also routes the
@@ -528,6 +562,34 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
     }
 
+    /// Write queue. Whether a voice-processing graph has delivered only digital
+    /// silence for `DigitalSilenceWatch.limit` since it started: on the Mac
+    /// mini's virtual inputs it recorded nothing else, and the take ended
+    /// silent with no fallback (#213).
+    private func voiceProcessingIsSilent(_ buffer: AVAudioPCMBuffer) -> Bool {
+        guard withStateLock({ silenceWatch != nil }), let rms = Self.meanSquareRoot(of: buffer) else { return false }
+        let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
+        return withStateLock {
+            guard !stopping, var watch = silenceWatch else { return false }
+            let verdict = watch.add(rms: rms, seconds: seconds)
+            silenceWatch = verdict == .watching ? watch : nil
+            return verdict == .silent
+        }
+    }
+
+    /// Write queue. Rebuilds the take's graph raw and keeps recording into the
+    /// same file; the input records raw until relaunch.
+    private func recordRawAfterSilence() {
+        abandonVoiceProcessing("digital silence")
+        do {
+            try buildAndStartEngine(reason: "silent")
+            onDeviceChange?("Mic restarted — say that again")
+        } catch {
+            Log.audio.error("AudioCaptureEngine: raw rebuild after silence failed: \(error)")
+            onEngineDied?(Self.noAudioMessage)
+        }
+    }
+
     /// Records this input raw from now on.
     private func abandonVoiceProcessing(_ why: String) {
         guard let device = AudioDeviceQuery.defaultInputDevice() else { return }
@@ -546,24 +608,44 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            self?.handleConfigurationChange()
+        ) { [weak self, weak engine] _ in
+            self?.handleConfigurationChange(of: engine)
         }
     }
 
     private func tearDownEngine() {
         // A stop() parked on the tail must never outlive the engine.
         resumeTailWaiter()
+        // The discarded engine's own configuration change (stopping it,
+        // turning voice processing off) must not rebuild the next graph.
+        if let configObserver {
+            NotificationCenter.default.removeObserver(configObserver)
+            self.configObserver = nil
+        }
         if let engine {
             // Stopping can raise during a device change too; the engine is
             // being discarded either way.
             try? Self.catchingException("teardown") { engine.stop() }
+            // A stopped voice-processing engine keeps the input doubled for
+            // every other client (8 → 8+8 channels) as long as it lives,
+            // which emptied meeting mic tracks (#208). Turning voice
+            // processing off on it frees the input in about 285 ms (Mac mini
+            // probe, 7 Dec 2026); off the caller's thread, so key-up does
+            // not wait, and before any new graph is built (`buildEngine`).
+            let releasesVoiceProcessing = graphUsesVoiceProcessing
             // Never deallocate an AVAudioEngine on the same turn a device
             // change lands: AVFAudio's IO unit dispatches its property listener
             // asynchronously and dereferences the unit after we free it
             // (SIGSEGV in AVAudioIOUnit::IOUnitPropertyListener, 2026-09-26).
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
-                withExtendedLifetime(engine) {}
+            Self.voiceProcessingRelease.async {
+                if releasesVoiceProcessing {
+                    try? Self.catchingException("voice processing off") {
+                        try? engine.inputNode.setVoiceProcessingEnabled(false)
+                    }
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
+                    withExtendedLifetime(engine) {}
+                }
             }
         }
         engine = nil
@@ -573,28 +655,29 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         prewarmedFormat = nil
     }
 
-    private func handleConfigurationChange() {
+    private func handleConfigurationChange(of changed: AVAudioEngine?) {
         stateLock.lock()
-        let isStopped = stopped
+        let isStopped = stopped || stopping
         let frames = framesWritten
         stateLock.unlock()
         guard !isStopped else { return }
 
-        // The notification means "the engine stopped because its configuration
-        // changed". If our engine is in fact still running (spurious/self-induced
-        // notification), there is nothing to rebuild.
-        if let engine, engine.isRunning {
-            Log.audio.debug("AudioCaptureEngine: config-change while engine still running — ignored")
-            return
-        }
-
+        // Rebuilds replace `engine` on the write queue, so it is read there.
         queue.async { [weak self] in
             guard let self else { return }
             // stop() may have completed while this rebuild was queued (audit L2).
             self.stateLock.lock()
-            let stoppedNow = self.stopped
+            let stoppedNow = self.stopped || self.stopping
             self.stateLock.unlock()
             guard !stoppedNow else { return }
+            // The notification means "the engine stopped because its
+            // configuration changed". One from an engine already replaced, or
+            // from ours while it still runs (spurious/self-induced), needs no
+            // rebuild.
+            guard let engine = self.engine, engine === changed, !engine.isRunning else {
+                Log.audio.debug("AudioCaptureEngine: config-change from a replaced or running engine — ignored")
+                return
+            }
             self.rebuildCount += 1
             // Voice processing that keeps reconfiguring falls back to raw,
             // well before the circuit breaker (Hex: more than 3 in 30 s).
@@ -652,7 +735,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Runs on the real-time I/O thread: copy the buffer and leave. Everything
     /// else happens on the write queue.
     private func receive(_ audio: UnsafePointer<AudioBufferList>, frames: AVAudioFrameCount,
-                         at timestamp: AudioTimeStamp, format: AVAudioFormat) {
+                         at timestamp: AudioTimeStamp, format: AVAudioFormat, graph: Int) {
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         buffer.frameLength = frames
         let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: audio))
@@ -666,14 +749,15 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // here; only the write queue reads it from now on.
         nonisolated(unsafe) let copy = buffer
         queue.async { [weak self] in
-            self?.ingest(copy, capturedAt: hostTime)
+            self?.ingest(copy, capturedAt: hostTime, graph: graph)
         }
     }
 
     /// Write queue.
-    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?) {
+    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?, graph: Int) {
         let hwRate = buffer.format.sampleRate
         let (isStopped, previousEnd) = withStateLock { () -> (Bool, UInt64?) in
+            guard graph == graphGeneration else { return (true, nil) }
             let previous = capturedThrough
             if let hostTime {
                 capturedThrough = hostTime + UInt64(Double(buffer.frameLength) / hwRate * 1e9)
@@ -683,6 +767,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         guard !isStopped else { return }
         logFirstBufferIfNeeded(buffer)
         meterLevel(of: buffer)
+        if voiceProcessingIsSilent(buffer) {
+            recordRawAfterSilence()
+            return
+        }
         guard let converter, let writer else { return }
 
         if let hostTime, let previousEnd {
@@ -862,6 +950,23 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         case engineStart(String)
         /// AVFAudio raised while the input device was changing.
         case deviceChanging(String)
+    }
+}
+
+/// Tells digital silence from a quiet room at the start of a voice-processing
+/// graph. A real microphone's noise floor sits far above `floor` (about
+/// −120 dBFS); a graph that delivers nothing but zeros for `limit` is broken,
+/// not quiet (#213).
+struct DigitalSilenceWatch {
+    enum Verdict { case watching, sound, silent }
+    static let floor: Float = 1e-6
+    static let limit: TimeInterval = 1.0
+    private var silentSeconds: TimeInterval = 0
+
+    mutating func add(rms: Float, seconds: TimeInterval) -> Verdict {
+        guard rms <= Self.floor else { return .sound }
+        silentSeconds += seconds
+        return silentSeconds >= Self.limit ? .silent : .watching
     }
 }
 

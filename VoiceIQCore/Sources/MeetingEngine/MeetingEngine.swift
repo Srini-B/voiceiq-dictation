@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Network
@@ -56,6 +57,12 @@ import VoiceIQSpeech
             }
         }
     }
+
+    /// A start was refused because microphone access is off. The caller says
+    /// why, as a refused dictation does (`MicrophoneAccess.offNotice`).
+    public var onMicrophoneOff: ((String) -> Void)?
+    /// Read at every start; tests set it.
+    var microphoneStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
 
     /// The mic track records silence while set; the far side keeps
     /// recording. Hex has the same switch (anomalyco/hex `6118eb82`).
@@ -300,9 +307,23 @@ import VoiceIQSpeech
     /// Record); otherwise the one under way now, when the calendar is on.
     /// `joining`: the call that meeting links to, whose window speaker names
     /// are read from once it opens.
+    /// False only when the microphone is off and nothing was tried.
+    @discardableResult
     public func startRecording(source: CallSource? = nil, event: CalendarMeetings.Event? = nil,
-                               joining: CalendarMeetings.Upcoming.Join? = nil) {
-        if case .recording = phase { return }
+                               joining: CalendarMeetings.Upcoming.Join? = nil) -> Bool {
+        if case .recording = phase { return true }
+        #if os(macOS)
+        // A denied or restricted mic records silence: the meeting would hold
+        // the far side alone, with nothing of "You", and say so only in the
+        // notes. Not yet asked still starts, so macOS shows its prompt.
+        if let notice = MicrophoneAccess.pressBlocker(micStatus: microphoneStatus()) {
+            Log.meeting.info("meeting not started — microphone access is off")
+            // The offer is answered: the same call is not offered again.
+            if case .callDetected = phase { phase = .idle; onCallEnded?() }
+            onMicrophoneOff?(notice)
+            return false
+        }
+        #endif
         let id = MeetingID(), now = Date()
         var meta = MeetingMeta(id: id, startedAt: now, source: source)
         if SettingsStore().calendarForMeetings { meta.calendarEvent = event ?? CalendarMeetings.event(at: now, source: source) }
@@ -341,6 +362,7 @@ import VoiceIQSpeech
                 onNotice?("\(MeetingFailure.listName) now use AssemblyAI (On device removed). Discard to cancel.")
             }
         } catch { fail(id, error) }
+        return true
     }
 
     public func stopRecording() {
@@ -611,7 +633,7 @@ import VoiceIQSpeech
     /// the detector losing sight of the call (muting in Meet drops the mic
     /// capture it watches), and nothing starts until someone accepts. A
     /// different call seen while one is offered replaces the offer.
-    private func detected(_ source: CallSource?) {
+    func detected(_ source: CallSource?) {
         detectedSource = source
         if let source {
             if let until = quietUntil[Self.offerKey(source)], until > Date() {

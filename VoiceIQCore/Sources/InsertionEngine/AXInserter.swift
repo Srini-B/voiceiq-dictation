@@ -123,14 +123,28 @@ public enum AXInserter {
               let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
         guard AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) else { return nil }
-        // A caret on an empty line under text reads in Chromium as the end of
-        // the line above ("Hi Priya,\n", caret 9): its text then starts after
-        // that line break. Only in web content, where it was measured; a
-        // native app's caret at a line's end is left as it reads.
-        if PasteCheck.endsALineOfText(PasteCheck.Reading(value: value, caret: range.location,
-                                                            selectionLength: range.length)),
-           FieldDraft.isInWebArea(element), caretStartsEmptyLine(element) {
-            range.location += 1
+        // Only in web content with a line break, where it was measured; a
+        // native app's offsets index its value, and its caret at a line's end
+        // is left as it reads.
+        if value.utf16.contains(0x0A), FieldDraft.isInWebArea(element) {
+            // Chromium's offsets skip the "\n" its value writes for each block
+            // break: past a second paragraph, an offset indexes the value too
+            // early (#247). The offsets' own text puts it in the value.
+            let end = range.location + range.length
+            if let string = PasteCheck.string(of: element, upTo: end),
+               let first = PasteCheck.valueRange(of: range.location, string: string, value: value),
+               let last = PasteCheck.valueRange(of: end, string: string, value: value) {
+                let start = range.length == 0 ? first.lowerBound : first.upperBound
+                range = CFRange(location: start, length: last.lowerBound - start)
+            }
+            // A caret on an empty line under text reads in Chromium as the end
+            // of the line above ("Hi Priya,\n", caret 9): its text then starts
+            // after that line break.
+            if PasteCheck.endsALineOfText(PasteCheck.Reading(value: value, caret: range.location,
+                                                                selectionLength: range.length)),
+               caretStartsEmptyLine(element) {
+                range.location += 1
+            }
         }
         return SurroundingText(value: value, selectionLocation: range.location, selectionLength: range.length)
     }

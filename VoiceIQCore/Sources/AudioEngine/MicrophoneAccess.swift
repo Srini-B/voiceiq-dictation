@@ -2,7 +2,8 @@
 import AVFoundation
 import Foundation
 
-/// What the Mac app does about the microphone grant when a dictation starts.
+/// What the Mac app does about the microphone grant when a dictation or a
+/// meeting starts.
 ///
 /// A denied or restricted microphone records only silence, so a press must
 /// not start a dictation the user would talk through for nothing. Not yet

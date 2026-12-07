@@ -33,6 +33,15 @@ preflight (tools, identity, credentials)
 3. Confirm the production models are available with a real dictation
    (STT-3.7 Realtime and `gpt-6-luna` on the LLM Gateway) and a short
    meeting (STT-3.7 with speaker labels).
+4. Run the keyboard memory check on the release commit, on the Mac mini
+   with a release queue slot:
+   `scripts/mac-queue.sh wait <thread> release "keyboard memory"`, then
+   `scripts/keyboard-memory/check.sh`, then `scripts/mac-queue.sh done <thread>`.
+   It takes about 10 minutes (20 when over budget) and must print PASS (exit 0). Over budget in two
+   runs (exit 1) stops the release until the growth is explained and fixed,
+   or the budget in `scripts/keyboard-memory/budget.py` is raised on
+   purpose. Exit 2 means the harness made no usable run (see its message),
+   not a pass. Budget and method: [IOS.md](IOS.md), Memory.
 
 No model weights ship in either app bundle; downloaded on-device models live
 in Application Support. The Mac UI links `VoiceIQCore`; the keyboard

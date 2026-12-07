@@ -289,7 +289,8 @@ public final class EditLearner {
                 window: match.window,
                 edits: EditDiff.edits(
                     original: insertion.2, replacement: match.window, earlier: insertion.3,
-                    context: String(current[..<match.range.lowerBound].suffix(200))
+                    context: String(current[..<match.range.lowerBound].suffix(200)),
+                    logRejected: match.window != insertion.1
                 )
             )
         }

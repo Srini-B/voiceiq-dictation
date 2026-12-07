@@ -787,6 +787,25 @@ meeting's id (its UUID, as `list_meetings` gives it), and to search with
 `list_meetings` and a query. The prompt says to turn access on if the agent
 has no VoiceiQ tools. With access off, the item is not shown.
 
+## Microphone off
+
+A denied or restricted microphone records silence, so a meeting would hold
+the far side alone, with nothing said by You, and nothing would say why.
+On the Mac, `MeetingEngine.startRecording` checks the grant first
+(`MicrophoneAccess.pressBlocker`, the check a dictation press uses) and starts
+nothing: no meeting is saved. Every start goes through it: Option-M, Record
+in Meetings, Record on the call offer, and Join and Record from the card or
+the menu. The pill shows "Microphone access is off — re-enable it in System
+Settings → Privacy & Security" with the error sound, the menu bar icon asks
+for attention, and System Settings opens at Microphone, as for a refused
+dictation. Record on the offer closes the offer, and the same call is not
+offered again. Join and Record doesn't open the call either, so System
+Settings stays in front; once the microphone is on, Join and Record records
+and joins. Not yet asked still
+starts, so macOS shows its prompt. On iPhone and iPad, Record checks the
+grant before it starts (`AppModel.startMeeting`) and shows the setup banner
+instead.
+
 ## Other side not heard
 
 When macOS does not allow VoiceiQ to record system audio, the tap still

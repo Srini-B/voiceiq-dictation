@@ -279,7 +279,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
-            let text = EmailLayout.apply(numbered, customRules: settings.customWritingRules)
+            // After the email layout: a spoken "new line" wins over it.
+            let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: settings.customWritingRules),
+                                                              transcript: raw)
             // "" is the writer's no-speech answer; an answer that was only
             // artifacts ("CLEAN:") is a writer failure, tidied below.
             if text.isEmpty {
