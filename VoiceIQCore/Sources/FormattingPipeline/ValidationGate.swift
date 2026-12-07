@@ -206,8 +206,9 @@ public enum ValidationGate {
         }
         // The comma before a correction cue stays, so the cue still opens its clause.
         let transcript = PromptV1.withSpellingNotesApplied(transcript) { rest in
-            let next = words(String(rest.prefix(40)))
-            return corrections.contains { next.starts(with: $0.0) }
+            // Hesitations and chained words ("uh wait", "ok, scratch that") lead into a cue too.
+            let next = words(String(rest.prefix(40))).filter { !hesitations.contains($0) }
+            return corrections.contains { next.starts(with: $0.0) || next.drop(while: chained.contains).starts(with: $0.0) }
         }
         // The answer writes a spelled word as spelled, or any way when the spelling is the writer's to work out.
         func respelled(_ heard: String, as answer: String?) -> Bool {
@@ -285,7 +286,8 @@ public enum ValidationGate {
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
-           words(trimmed).last == said[opening], output.first != said[opening],
+           let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
+           output.first != said[opening],
            !respelled(said[opening], as: output.first) { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"

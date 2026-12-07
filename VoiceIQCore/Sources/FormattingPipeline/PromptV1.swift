@@ -84,7 +84,7 @@ public enum PromptV1 {
     /// as a cut-off word ("Smith- with a Y"), which is the word itself, and
     /// a hesitation between them ("Smith, uh, spelled with a Y") isn't one.
     nonisolated(unsafe) private static let notedWord = try! NSRegularExpression(pattern:
-        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*\p{L})-?(,?)[ \t]*(?:(?i:um|uh|er|erm|ah|hmm)\b[ \t]*,?[ \t]*)?((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
+        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*\p{L})(-?,|-|)[ \t]*(?:(?i:um|uh|er|erm|ah|hmm)\b[ \t]*,?[ \t]*)?((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
     /// "Spell Smith with a Y" asks someone to spell; it is not a note.
     nonisolated(unsafe) private static let spellRequest = try! NSRegularExpression(pattern: #"(?i)\bspell(?:s|ing)?\b[^.!?,]*$"#)
     /// Letters said on their own spell a word only after "spelled" or "name is".
@@ -145,7 +145,7 @@ public enum PromptV1 {
             let letters = parts.count >= 4 && parts.allSatisfy { $0.count == 1 }
             // A note right after another spells the same word: one stretch, both notes.
             if let last = notes.last, let word = last.word, !letters, covered <= range.lowerBound,
-               raw[covered..<range.lowerBound].allSatisfy({ $0 == "," || $0.isWhitespace }) {
+               raw[covered..<range.lowerBound].allSatisfy({ $0 == "," || $0 == " " || $0 == "\t" }) {
                 let spelled = last.spelled.flatMap { spelling(of: $0, by: note) }
                 let notesSaid = String(raw[last.span]).dropFirst(word.count).trimmingCharacters(in: CharacterSet(charactersIn: ",- \t"))
                     .split(whereSeparator: \.isWhitespace).joined(separator: " ") + ", " + note

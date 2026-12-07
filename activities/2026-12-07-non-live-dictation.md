@@ -76,3 +76,15 @@ dictations and 10 meeting hours, comes to about ₹490.
   PromptV1 and ValidationGate. They pass, and the new assertions crash or
   fail on main.
 - The package tests and builds ran on the Mac mini (see the PR).
+
+## Review
+
+Neon (gemini-4-neon-high, one pass, plan mode) reviewed 74b91ee8 and scored it 93/100. It closed every earlier finding (0.11.0's H1, M1, M2, L1 and L3, and #291's four Lows) and found no new High or Medium. Cost: 166k input, 45k output and 42k thinking tokens. gemini-weekly went from 0.936 to 0.925, and gemini-5h from 0.806 to 0.762. All five of its new Lows are fixed in the next commit:
+
+- The comma before a cue now stays after a hesitation or a chained word ("uh wait", "ok, scratch that").
+- Two notes merge only within a line.
+- STT's cut-off mark ("Hannah- without the H") sets the word apart like a comma.
+- A dropped opening name is checked against the field's spelled form.
+- `heard` races the stream against the recording: a recording that finishes first goes to the writer at once, with no draft, and the stand-in limit counts from key-up.
+
+CI on 74b91ee failed only on a Swift 6 Sendable error in the new test file; that is fixed too.

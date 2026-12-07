@@ -40,6 +40,21 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
 
+    /// A recording in before the stream goes to the writer at once, with no
+    /// draft that would be swapped out straight away (Neon on #303).
+    func testARecordingInFirstNeedsNoDraft() async throws {
+        let drafts = Drafts()
+        let started = Date()
+        let heard = try await AssemblyAITranscriptionService.heard(
+            recording: { ("Ask Smyth to review.", Self.recorded) },
+            stream: { try await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
+            overStream: 5, onStream: drafts.add)
+        XCTAssertEqual(heard.text, "Ask Smyth to review.")
+        XCTAssertFalse(heard.streamed)
+        XCTAssertEqual(drafts.all, [])
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+    }
+
     /// The stream writes noise as words; the recording says there was no speech.
     func testARecordingWithNoSpeechIsNoSpeechWhateverTheStreamHeard() async {
         do {

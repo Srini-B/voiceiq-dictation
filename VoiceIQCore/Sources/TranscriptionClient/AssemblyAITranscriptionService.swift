@@ -90,30 +90,55 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     /// STT-3.7, which hears names and formatting better than the stream
     /// (cyron, 2026-12-04). It starts at once, alongside the end of `stream`,
     /// the realtime transcript when the dictation streamed. That one only
-    /// gives the field its draft meanwhile (`onStream`), and stands in when
-    /// the recording fails or takes longer than `overStream`. A recording
+    /// gives the field its draft meanwhile (`onStream`), when it ends before
+    /// the recording's, and stands in when the recording fails or isn't in
+    /// within `overStream` of key-up. A recording
     /// with no speech is no speech, whatever the stream made of it.
     /// `streamed` says whether `onStream` showed a draft.
     static func heard(recording: @escaping @Sendable () async throws -> (text: String, model: String),
                       stream: (@Sendable () async throws -> String)?, overStream: TimeInterval,
                       onStream: (String) -> Void) async throws -> (text: String, model: String, streamed: Bool) {
+        let started = ContinuousClock.now
         let job = Task { try await recording() }
-        defer { job.cancel() }
+        // Whichever ends first: the recording (true) or the stream (false).
+        let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
+        let watcher = Task { _ = try? await job.value; ended.yield(true) }
+        let streaming = stream.map { stream in
+            Task { () -> String? in
+                defer { ended.yield(false) }
+                do { return try await stream() } catch {
+                    Log.transcription.notice("realtime transcript unavailable (\(String(describing: error), privacy: .public))")
+                    return nil
+                }
+            }
+        }
+        defer { job.cancel(); watcher.cancel(); streaming?.cancel() }
         // Waiting on a task doesn't pass a cancel (Esc) on to it.
         let transcribed: @Sendable () async throws -> (text: String, model: String) = {
             try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         }
         var streamed: String?
-        if let stream {
-            do {
-                let text = try await stream()
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    streamed = text
+        if let streaming {
+            var first = true
+            for await recordingFirst in ends { first = recordingFirst; break }
+            try Task.checkCancellation()
+            if first {
+                // The recording is in before the stream: no draft, unless the stream must stand in.
+                do {
+                    let heard = try await transcribed()
+                    return (heard.text, heard.model, false)
+                } catch {
+                    try Task.checkCancellation()
+                    if (error as? TranscriptionError) == .emptyTranscript { throw error }
+                    guard let text = await streaming.value, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw error }
+                    Log.transcription.notice("recording not transcribed (\(String(describing: error), privacy: .public)), writing from the stream")
                     onStream(text)
+                    return (text, AssemblyAIConfig.realtimeModel, true)
                 }
-            } catch {
-                try Task.checkCancellation()
-                Log.transcription.notice("realtime transcript unavailable (\(String(describing: error), privacy: .public))")
+            }
+            if let text = await streaming.value, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                streamed = text
+                onStream(text)
             }
         }
         guard let streamed else {
@@ -121,7 +146,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             return (heard.text, heard.model, false)
         }
         do {
-            let heard = try await AssemblyAIClient.withDeadline(seconds: overStream, transcribed)
+            // The wait counts from key-up, not from the stream's end.
+            let left = overStream - (ContinuousClock.now - started) / .seconds(1)
+            let heard = try await AssemblyAIClient.withDeadline(seconds: left, transcribed)
             return (heard.text, heard.model, true)
         } catch {
             try Task.checkCancellation()

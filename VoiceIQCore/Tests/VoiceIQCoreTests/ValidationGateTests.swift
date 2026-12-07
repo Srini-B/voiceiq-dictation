@@ -574,6 +574,18 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
                                                                   transcript: "Ask Smith, with a Y, \(cue), ask Jones."), cue)
         }
+        // ...also after a hesitation or a chained word (Neon on #303).
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
+                                                              transcript: "Ask Smith, with a Y, uh wait, ask Jones."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith, ask Jones.", before: "Smith is available.",
+                                                             transcript: "Ask Smith, with a Y, ok, scratch that, ask Jones."))
+        // A note on the next line spells nothing on this one.
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Smith, with a Y,\nwith an A, he passed."), "Ask Smith\nwith an A, he passed.")
+        // STT-3.7's cut-off mark sets the word apart like a comma.
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah- without the H."), "Ask Hannah.")
+        // A dropped opening name asks again when the field ends with it as spelled.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Will reply.", before: "I emailed Smyth.",
+                                                             transcript: "Smith, with a Y, will reply."))
         // A spelled name dropped from the answer asks again when the field holds it as spelled.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smyth yesterday.",
                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
