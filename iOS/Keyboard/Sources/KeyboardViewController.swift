@@ -123,8 +123,9 @@ final class KeyboardViewController: UIInputViewController {
         typing.learning.finish(nil)
         // Before the model: a result it types while appearing keeps its undo step.
         editor.appeared()
-        model.appeared()
+        // Before the model: a result it types while appearing ends the copy offer.
         dictionaryOffer.appeared(hasFullAccess: hasFullAccess)
+        model.appeared()
         typing.appeared()
         Self.onScreen.appeared(keyboardID, in: TypingLogTraits.documentIdentifier(of: textDocumentProxy))
         updateBackdrop()

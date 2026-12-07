@@ -119,8 +119,10 @@ for ((i = 0; i < ${#steps[@]} - 1; i++)); do
   echo "UNUSABLE: Settings did not open '${steps[i]}'"; exit 2
 done
 if [[ "$(ui value "Allow Full Access")" != 1 ]]; then
-  ui tap "Allow Full Access"; sleep 2
-  ui tap Allow Button; sleep 2
+  # A late alert under load makes ui exit 1, which set -e would turn into a
+  # silent exit 1, read as over budget: the value check below decides.
+  ui tap "Allow Full Access" || true; sleep 2
+  ui tap Allow Button || true; sleep 2
 fi
 [[ "$(ui value "Allow Full Access")" == 1 ]] || { echo "UNUSABLE: Full Access did not turn on"; exit 2; }
 xcrun simctl terminate "$D" com.apple.Preferences
@@ -164,7 +166,8 @@ measure() {
   typestr "dog and it is a good day "; sleep 3
   mark slides
   for pair in "t o" "w e" "u p" "i t" "y o"; do slide $pair; sleep 1.5; done; sleep 3
-  for i in $(seq 1 12); do dismiss; sleep 2; mark "reopen$i"; reopen; sleep 4; done
+  # Each reopenN ends with the keyboard up, each dismissN with it down.
+  for i in $(seq 1 12); do mark "dismiss$i"; dismiss; sleep 2; mark "reopen$i"; reopen; sleep 4; done
   mark emoji
   t 78 777; sleep 3; t 103 780; sleep 2; t 332 780; sleep 3; t 28 781; sleep 3
   mark memwarn

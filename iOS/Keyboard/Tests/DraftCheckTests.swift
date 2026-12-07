@@ -396,6 +396,30 @@ final class DraftCheckTests: XCTestCase {
         field.refusesInsertsOverMarkedText = true
         guard case .stopped = try dictate("ok.", written: "Ok.", into: field) else { return XCTFail("not stopped") }
         XCTAssertEqual(field.string, "Ok. Ok.")
+
+        // A spaceless script: no word edge marks where the report was cut.
+        let spaceless = nativeField("好.")
+        spaceless.reportsSentence = true
+        spaceless.refusesInsertsOverMarkedText = true
+        let asIs: KeyboardDraft.Fit = { text, _, _ in text }
+        let draft = try XCTUnwrap(KeyboardDraft.type("好.", id: UUID(), documentID: UUID(), into: spaceless, fit: asIs))
+        spaceless.endTurn()
+        guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: "好.", in: spaceless, fit: asIs) else {
+            return XCTFail("no swap")
+        }
+        spaceless.endTurn()
+        let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+        guard case .stopped = run(check, in: spaceless) else { return XCTFail("not stopped: spaceless") }
+        XCTAssertEqual(spaceless.string, "好.好.")
+    }
+
+    /// In an empty field a refusal's push shows nothing before the cursor,
+    /// which every written text ends with: it is still a refusal, and the
+    /// recovery starts.
+    func testARefusalPushInAnEmptyFieldRecovers() {
+        var check = DraftCheck(before: "", after: "", typed: "XYZ", draft: "abc", ending: .insert)
+        _ = check.start()
+        XCTAssertEqual(check.pushed(DraftCheck.Reading(before: "", after: "", marked: nil)), .write(.clearMarked))
     }
 
     /// A field reporting from the sentence's start, and a short sentence

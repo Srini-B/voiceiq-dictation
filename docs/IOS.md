@@ -1251,7 +1251,7 @@ the emoji panel, a memory warning, more typing. `sample.py` reads the keyboard's
 measured keyboard process has had no accessibility query: each one loads
 about 8 MB of bundles a phone doesn't have (2026-12-04), so the check asks
 axe what is on screen only before that process starts and after the run.
-The budget: 46 MB steady in every phase (each reopen included) but the memory warning's, a kernel peak
+The budget: 46 MB steady in every phase but the memory warning's (each dismissal and reopen included), a kernel peak
 of 56 MB over the run, and 3 MB kept over 10 reopens. Main at 0.11.0
 (2026-12-07) measured 38.7 to 42.6 MB steady (the emoji panel), a 48.4 to
 50.8 MB peak and no growth. A session takes about 5 minutes; a run over

@@ -19,9 +19,10 @@ import sys
 
 BUDGET = {name: float(os.environ.get(f"KBM_{name}", default))
           for name, default in (("STEADY", 46), ("PEAK", 56), ("GROWTH", 3))}
-# Every phase but `memwarn`, the warning's own few seconds. The reopens'
-# steady values are each reopen's dismissed tail: memory the process keeps.
-SHOWN = ("appear", "typing", "slides", *(f"reopen{i}" for i in range(1, 13)), "emoji", "after_warn")
+# Phases a usable run has. The steady budget covers every phase but
+# `memwarn`, the warning's own few seconds: reopenN ends with the keyboard
+# up, dismissN with it down, and both are memory the process holds.
+NEEDED = ("appear", "typing", "slides", "dismiss1", "reopen2", "reopen12", "emoji", "after_warn", "end")
 
 
 def main():
@@ -46,7 +47,7 @@ def main():
         pids.update(s[1] for s in inside)
         print(f"{name:<12}{steady:>8.1f}{max(s[2] for s in inside):>8.1f}{len(inside):>6}")
     measured = [s for s in samples if marks and s[0] >= marks[0][0]]
-    missing = [name for name in SHOWN + ("reopen2", "end") if name not in phases]
+    missing = [name for name in NEEDED if name not in phases]
     if missing or len(pids) != 1:
         # A second process means the keyboard was ended and started again
         # mid-run, which hides what the first one held.
@@ -54,7 +55,7 @@ def main():
         return 2
     peak = measured[-1][3]
     growth = phases["reopen12"] - phases["reopen2"]
-    worst = max(SHOWN, key=lambda name: phases[name])
+    worst = max((name for name in phases if name != "memwarn"), key=lambda name: phases[name])
     checks = [(f"steady ({worst})", phases[worst], BUDGET["STEADY"]),
               ("kernel peak", peak, BUDGET["PEAK"]),
               ("growth over 10 reopens", growth, BUDGET["GROWTH"])]

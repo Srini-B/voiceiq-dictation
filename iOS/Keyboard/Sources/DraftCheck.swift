@@ -221,7 +221,8 @@ struct DraftCheck: FieldCheck {
             // marked, as every measured refusal pushed it: a recovery would
             // type the text twice. Otherwise the 50 ms reading decides.
             guard refused(reading) else { return .listen }
-            let couldBeAccepted = (before + typed).lowercased().hasSuffix(reading.before.lowercased())
+            let couldBeAccepted = !reading.before.isEmpty
+                && (before + typed).lowercased().hasSuffix(reading.before.lowercased())
             return couldBeAccepted && (reading.marked ?? "").isEmpty ? .listen : recover()
         case .lateRefusal:
             return refused(reading) ? recover() : .listen
@@ -389,7 +390,9 @@ struct DraftCheck: FieldCheck {
     /// host that reports from the line's start, it is empty with text before.
     private func atStart(for purpose: Purpose) -> Bool {
         if let news, news.before.isEmpty { return true }
-        return copy.before.isEmpty && states(for: purpose).contains { $0.before.isEmpty }
+        // The kept-behind state is one only for a draft kept with `unmarkText` (`settled`).
+        let states = purpose == .swap && ending == .insert ? Array(states(for: purpose).prefix(2)) : states(for: purpose)
+        return copy.before.isEmpty && states.contains { $0.before.isEmpty }
     }
 
     private mutating func recover() -> Step {
@@ -498,8 +501,11 @@ struct DraftCheck: FieldCheck {
             // Where the host may cut its report back to `before` (from a
             // sentence's or line's start, or a window), `Ok.` after `Ok.`
             // took the plain insert and reads as before it. Saying it was
-            // refused would send the user to Paste last, doubling it.
-            if unchanged, written, Self.mayCut(before, typed) {
+            // refused would send the user to Paste last, doubling it. In a
+            // spaceless script (`好.` after `好.`) no word edge marks the cut,
+            // so `fits` misses it: the written text ending in `before` does.
+            let couldBeWritten = written || (!before.isEmpty && (before + typed).lowercased().hasSuffix(before.lowercased()))
+            if unchanged, couldBeWritten, Self.mayCut(before, typed) {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
             if !unchanged, written { return finish(.refusedAndRecovered) }
@@ -621,7 +627,7 @@ struct DraftCheck: FieldCheck {
     /// the start of a sentence or line `typed` begins, or cut to a window.
     static func mayCut(_ before: String, _ typed: String) -> Bool {
         let start = typed.drop { $0.isWhitespace }
-        return (before.last.map { ".!?\n".contains($0) } == true && !start.isEmpty)
+        return (before.last.map { ".!?\n。！？".contains($0) } == true && !start.isEmpty)
             || (before + typed).count >= window
     }
 
