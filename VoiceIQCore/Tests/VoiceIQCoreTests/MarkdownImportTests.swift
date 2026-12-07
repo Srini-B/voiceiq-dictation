@@ -293,4 +293,37 @@ final class MarkdownImportTests: XCTestCase {
         try "# Weekly sync\n\nNov 20, 2026\n\n- Ship it\n".write(to: url, atomically: true, encoding: .utf8)
         XCTAssertEqual(try GranolaImport.read([url]).meetings.map(\.title), ["Weekly sync"])
     }
+
+    /// Round 2 of the review: bold headings over notes, repeated labels,
+    /// titled transcript files, header lines, WebVTT headers and titles with dates.
+    func testNotesAndTranscriptsThatLookAlike() throws {
+        let headed = try read("# Q4 Planning\n\nNov 26, 2026\n\n**Launch Timeline:**\nShip in December.\n\n**Customer Feedback:**\nBeta users liked it.\n\n**Open Items:**\nLegal sign-off.\n")
+        XCTAssertEqual(headed.transcript, "")
+        XCTAssertEqual(GranolaImport.notes(headed)?.sections?.map(\.title), ["Launch Timeline", "Customer Feedback", "Open Items"])
+        let above = try read("**Launch Timeline:**\nShip in December.\n\n**Ada Lovelace:**\nHello.\n\n**Grace Hopper:**\nHi.\n\n**Ada Lovelace:**\nLet's start.\n")
+        XCTAssertEqual(GranolaImport.notes(above)?.sections?.map(\.title), ["Launch Timeline"])
+        XCTAssertEqual(GranolaImport.transcript(above.transcript).map(\.speaker), ["Ada Lovelace", "Grace Hopper", "Ada Lovelace"])
+        let hosted = try read("**Host:**\nWelcome everyone.\n\n**Ada:**\nThanks.\n\n**Host:**\nLet's begin.\n")
+        XCTAssertEqual(GranolaImport.transcript(hosted.transcript).map(\.speaker), ["Host", "Ada", "Host"])
+
+        let dated = try read("# Launch review\nDate: 2026-11-26\n\n## Decisions\n- Date: TBD with marketing\n")
+        XCTAssertEqual(day(dated.createdAt), [2026, 11, 26, 0, 0])
+
+        let titled = try read("# Weekly sync - Transcript\n\nNov 26, 2026\n30 minutes\n\nAda: Hello.\nBob: Hi.\nAda: Ok.\nBob: Sure.\n")
+        XCTAssertEqual(titled.title, "Weekly sync")
+        XCTAssertEqual(day(titled.createdAt), [2026, 11, 26, 0, 0])
+        XCTAssertEqual(GranolaImport.transcript(titled.transcript).first?.text, "Hello.")
+        XCTAssertEqual(try read("# Weekly sync - Transcript:\n\nAda: Hello.\nAda: More.\n").title, "Weekly sync")
+        XCTAssertEqual(try read("# 📖 Meeting Transcript\n\nAda: Hello.\nAda: More.\n", file: "standup.md").title, "standup")
+
+        let invited = try read("Invited Ada Lovelace, Grace Hopper, and Bob Smith\n\nAda Lovelace: Hi.\nGrace Hopper: Hello.\nBob Smith: Morning.\n")
+        XCTAssertEqual(invited.participants, ["Ada Lovelace", "Grace Hopper", "Bob Smith"])
+
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT - Design review\n\n00:00:01.000 --> 00:00:02.000\nHello.\n", file: "n.vtt").transcript),
+                       [TranscriptSegment(speaker: GranolaImport.unlabeledSpeaker, text: "Hello.", chunkIndex: 0)])
+
+        let barred = try read("# Weekly sync - Nov 20, 2026 | 10:00 AM\n\n- Ship it\n")
+        XCTAssertEqual(barred.title, "Weekly sync")
+        XCTAssertEqual(day(barred.createdAt), [2026, 11, 20, 10, 0])
+    }
 }

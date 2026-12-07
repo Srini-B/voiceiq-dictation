@@ -85,10 +85,7 @@ enum MarkdownMeetingImport {
         }
         metadata(&head, into: &fields, now: now)
         let participants = people(fields["participants"] ?? [])
-        if titled, let start = head.firstIndex(where: { transcriptHeading($0) == 1 }) {
-            transcript = Array(head[(start + 1)...])
-            head = Array(head[...start])
-        } else if transcript.isEmpty, head.contains(where: { !$0.isEmpty }), let start = transcriptStart(head, participants: participants) {
+        if !titled, transcript.isEmpty, head.contains(where: { !$0.isEmpty }), let start = transcriptStart(head, participants: participants) {
             transcript = Array(head[start...])
             head = Array(head[..<start])
         }
@@ -101,8 +98,16 @@ enum MarkdownMeetingImport {
             head.remove(at: gemini)
             if let notes = head.firstIndex(where: { $0.hasPrefix("# ") && $0.lowercased().hasSuffix(" notes") }) { head[notes] = "# \(title!)" }
         }
+        // A titled transcript heading's place: the transcript starts below it
+        // and the date and length lines under it, once those are read.
+        let titledAt = titled ? head.firstIndex(where: { transcriptHeading($0) == 1 }) : nil
         var index = head.firstIndex { $0.hasPrefix("# ") }
-        if let found = index {
+        if let found = titledAt {
+            let h1 = GranolaImport.plain(String(head[found].dropFirst(2))).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+            title = title ?? h1
+            head.remove(at: found)
+            index = found
+        } else if let found = index {
             let h1 = GranolaImport.plain(String(head[found].dropFirst(2)))
             if title == nil || title == h1 { title = h1; head.remove(at: found) }
         } else if title == nil {
@@ -126,6 +131,10 @@ enum MarkdownMeetingImport {
                 head.remove(at: next)
             }
         }
+        if titledAt != nil {
+            transcript = Array(head[top...])
+            head = Array(head[..<top])
+        }
 
         // Titles that carry their date: "Weekly sync - 2026/11/26 - Notes by Gemini", "Meeting summary for Weekly sync (11/26/2026)".
         var titleDate: String?
@@ -134,11 +143,19 @@ enum MarkdownMeetingImport {
                 name = String(name.dropFirst(prefix.count))
             }
             for suffix in [" - Notes by Gemini", " - Transcript"] where name.hasSuffix(suffix) { name = String(name.dropLast(suffix.count)) }
-            // The last spaced separator: dates have hyphens ("2026-11-26", "GMT-05:00").
-            if let match = name.wholeMatch(of: #/(.+?)\s*\(([^()]+)\)|(.+)\s+[-–|]\s+(.+)/#),
-               let part = match.1 ?? match.3, let when = match.2 ?? match.4, date(String(when), now: now) != nil {
-                name = String(part)
-                titleDate = String(when)
+            if let match = name.wholeMatch(of: #/(.+?)\s*\(([^()]+)\)/#), date(String(match.2), now: now) != nil {
+                name = String(match.1)
+                titleDate = String(match.2)
+            } else {
+                // The last spaced separator with a date after it: dates have hyphens
+                // ("2026-11-26", "GMT-05:00") and bars ("Nov 20, 2026 | 10:00 AM").
+                for separator in name.ranges(of: #/\s+[-–|]\s+/#).reversed() {
+                    let when = String(name[separator.upperBound...])
+                    guard date(when, now: now) != nil else { continue }
+                    titleDate = when
+                    name = String(name[..<separator.lowerBound])
+                    break
+                }
             }
             title = name
         }
@@ -250,7 +267,8 @@ enum MarkdownMeetingImport {
             let value = bare[bare.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             let repeated = labels[bare[..<colon].lowercased(), default: 0] > 1
             switch key {
-            case _ where repeated && key != "participants" || repeated && !value.isEmpty,
+            // A name said more than once ("Host:" turns, inline or over the words) is a speaker.
+            case "participants" where repeated && name(String(bare[..<colon])) != nil,
                  "date" where date(value, now: now) == nil, "time" where value.wholeMatch(of: timePattern) == nil,
                  "title" where value.isEmpty, "link" where !value.hasPrefix("http"),
                  "skip" where !value.contains(where: \.isNumber),
@@ -268,13 +286,18 @@ enum MarkdownMeetingImport {
 
     /// "Ada Lovelace, Grace <grace@example.test>, bob@example.test": names or addresses only.
     private static func isPeople(_ value: String) -> Bool {
-        let parts = value.split(whereSeparator: { ",;|".contains($0) }).map {
+        let parts = split(people: value)
+        return !parts.isEmpty && parts.allSatisfy { $0.contains("@") && !$0.contains(" ") || name($0) != nil }
+    }
+
+    /// "Ada, Grace <grace@example.test>; and Bob" as ["Ada", "Grace", "Bob"].
+    private static func split(people value: String) -> [String] {
+        value.split(whereSeparator: { ",;|".contains($0) }).map {
             var part = GranolaImport.plain(String($0))
             if let open = part.firstIndex(of: "<"), open != part.startIndex { part = String(part[..<open]) }
             part = part.trimmingCharacters(in: .whitespaces)
             return part.hasPrefix("and ") ? String(part.dropFirst(4)) : part
         }.filter { !$0.isEmpty }
-        return !parts.isEmpty && parts.allSatisfy { $0.contains("@") && !$0.contains(" ") || name($0) != nil }
     }
 
     private static var timePattern: Regex<Substring> { #/\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp]\.?\s?[Mm]\.?)?(?:\s+[A-Z]{2,4})?/# }
@@ -316,7 +339,8 @@ enum MarkdownMeetingImport {
 
     /// A transcript heading that also names the meeting ("# Weekly sync - Transcript").
     private static func isTitled(_ line: String) -> Bool {
-        let text = GranolaImport.plain(String(line.drop { $0 == "#" })).lowercased()
+        let text = String(GranolaImport.plain(String(line.drop { $0 == "#" })).drop { !$0.isLetter })
+            .trimmingCharacters(in: CharacterSet(charactersIn: ": ")).lowercased()
         return text.hasSuffix(" transcript") && !["full transcript", "meeting transcript", "call transcript", "raw transcript"].contains(text)
     }
 
@@ -357,14 +381,7 @@ enum MarkdownMeetingImport {
 
     private static func people(_ values: [String]) -> [String] {
         var seen = Set<String>(), names: [String] = []
-        for value in values {
-            for part in value.split(whereSeparator: { ",;|".contains($0) }) {
-                var name = GranolaImport.plain(String(part))
-                if let open = name.firstIndex(of: "<"), open != name.startIndex { name = String(name[..<open]) }
-                name = name.trimmingCharacters(in: .whitespaces)
-                if !name.isEmpty, seen.insert(name.lowercased()).inserted { names.append(name) }
-            }
-        }
+        for name in values.flatMap(split(people:)) where seen.insert(name.lowercased()).inserted { names.append(name) }
         return names
     }
 

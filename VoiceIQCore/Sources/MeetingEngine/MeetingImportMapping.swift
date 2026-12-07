@@ -159,9 +159,12 @@ extension GranolaImport {
     }
 
     enum LabelForm: Equatable {
-        /// "Me", "You", "Them", "Speaker 2", WebVTT's "<v Ada>", "**Ada:**" on
-        /// its own line: always a speaker.
+        /// "Me", "You", "Them", "Speaker 2", WebVTT's "<v Ada>": always a speaker.
         case generic
+        /// "**Ada:**" on its own line, the words below: a speaker once some
+        /// such label repeats, from its first repeat's line on; before that, or
+        /// with none repeating, a bold heading over notes ("**Open Items:**").
+        case boldHeader
         /// A name with a time ("Ada  0:03", "Ada (00:01:02):", "[00:01:02] Ada:"):
         /// a speaker when the transcript does it twice.
         case timed
@@ -220,10 +223,15 @@ extension GranolaImport {
         let known = Set(participants.flatMap { name in
             [name.lowercased(), name.split(separator: " ").first.map { $0.lowercased() } ?? ""]
         })
-        return parsed.map { line in
+        let firstBoldSpeaker = parsed.firstIndex { line in
+            if case .said(let label, _, .boldHeader, _) = line { return counts[label.lowercased(), default: 0] > 1 }
+            return false
+        }
+        return parsed.enumerated().map { index, line in
             guard case .said(let label, _, let form, let original) = line else { return line }
             switch form {
             case .generic: return line
+            case .boldHeader where firstBoldSpeaker.map { index >= $0 } ?? false: return line
             case .timed where timed > 1: return line
             default:
                 let lower = label.lowercased()
@@ -242,7 +250,7 @@ extension GranolaImport {
 
     private static func transcriptLine(_ raw: String, vtt: Bool) -> TranscriptLine {
         var line = raw.trimmingCharacters(in: .whitespaces)
-        if line.isEmpty || (vtt && (line == "WEBVTT" || line.contains("-->") || line.allSatisfy(\.isNumber))) { return .skip }
+        if line.isEmpty || (vtt && (line == "WEBVTT" || line.hasPrefix("WEBVTT ") || line.hasPrefix("WEBVTT\t") || line.contains("-->") || line.allSatisfy(\.isNumber))) { return .skip }
         // Regexes cost far more than a scan: most lines have no time near their start.
         let clock = hasClock(line.prefix(90))
         // A time on a line of its own (Google Meet's "00:00:00"), or before the words.
@@ -292,7 +300,7 @@ extension GranolaImport {
             guard !words.hasPrefix("//") else { return .text(line) }
             // "**Ada:**" alone on a line, the words below, is a speaker's heading.
             let header = words.isEmpty && line.hasPrefix("**")
-            let form: LabelForm = isGeneric(label.lowercased()) || header ? .generic : timed ? .timed : .named
+            let form: LabelForm = isGeneric(label.lowercased()) ? .generic : header ? .boldHeader : timed ? .timed : .named
             return .said(label: label, words: words, form: form, line: line)
         }
         return .text(line)

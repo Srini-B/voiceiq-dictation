@@ -80,3 +80,14 @@ a meeting whose file gives only the day no longer shows "12:00 AM"; the
 note header keeps listing the voices heard ("You, Speaker 1"), as it does
 for every meeting, since "Them" may be several people. The file's
 participants are listed in the notes and offered when naming speakers.
+
+## Neon review, round 2 (81/100: 3 Medium, 3 Low open)
+
+All six fixed: "**Label:**" lines count as speakers only once such a label
+repeats, from its first repeat on, so bold headings over notes stay notes;
+only a repeated name ("Host:") is kept as a speaker, so a second "Date:"
+line no longer hides the first; a "# Title - Transcript" file reads its
+date and length lines before the transcript starts, and its heading is
+recognised with an emoji or a trailing colon; "and Bob" in a list is Bob;
+"WEBVTT - title" headers stay out of the transcript; a title's date is
+found after its last separator that has one.
