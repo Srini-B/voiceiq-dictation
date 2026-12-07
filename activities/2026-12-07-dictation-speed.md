@@ -63,3 +63,5 @@ Neon reviewed PR #319 (3ae81096) and scored it 74/100: three Mediums and two Low
 - The quick polls ignored a 429, an offline answer and errors, which cost about 30 requests in 3 s. Now any of those ends the quick polls. A 429 waits for its Retry-After, or 1 s without one; the others wait at least 0.25 s.
 - A second request for the body (a redirect or a retried connection) could send an empty body. Now it fails the upload, so the FLAC goes up.
 - The test server's chunked parser returned before the last chunk's line end arrived.
+
+Neon re-reviewed PR #319 (6d3ab353) and scored it 95/100, with all five findings closed. Cost: 38k input and 22k output tokens; gemini-weekly 0.660 → 0.656. Its one new Low is fixed: the abandoned-upload test waited no time for queued writes that briefly hold the upload, so it could fail by chance under load. It now waits up to 0.5 s before checking.

@@ -103,6 +103,8 @@ final class AssemblyAIClientTests: XCTestCase {
             upload.append([1, 2, 3])
             abandoned = upload
         }
+        // Its queued writes may hold it for a moment while they run.
+        for _ in 0..<50 where abandoned != nil { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertNil(abandoned)
     }
 
