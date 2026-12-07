@@ -1,4 +1,5 @@
 import XCTest
+import VoiceIQBridge
 @testable import VoiceIQCore
 
 final class PasteCheckTests: XCTestCase {
@@ -90,5 +91,47 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertFalse(PasteCheck.endsALineOfText(reading("A\n\nB", caret: 2)), "already on an empty line")
         XCTAssertFalse(PasteCheck.endsALineOfText(reading("\nSam", caret: 0)))
         XCTAssertFalse(PasteCheck.isBeforeALineBreak(reading("A\nB", caret: 1, selected: 1)), "a selection")
+    }
+
+    /// #247, modelled on Gmail in Chrome: "Hi Priya," Return "Thanks for the
+    /// note." Return. The value writes both block breaks; the offsets count
+    /// neither, only the empty line's <br>, and the caret on that empty line
+    /// is offset 29, at "." in the value.
+    func testAnOffsetFallsInTheValuePastEachBlockBreak() {
+        let value = "Hi Priya,\nThanks for the note.\n", offsets = "Hi Priya,Thanks for the note.\n"
+        func range(_ offset: Int) -> ClosedRange<Int>? {
+            PasteCheck.valueRange(of: offset, string: String(offsets.utf16.prefix(offset))!, value: value)
+        }
+        func before(_ index: Int) -> String? {
+            SurroundingText(value: value, selectionLocation: index, selectionLength: 0)?.before
+        }
+        // The empty line: a caret takes the end of "note.", where
+        // `caretStartsEmptyLine` then moves it onto that line.
+        XCTAssertEqual(range(29), 30...31)
+        XCTAssertTrue(PasteCheck.endsALineOfText(reading(value, caret: 30)))
+        XCTAssertEqual(before(30 + 1), value)
+        XCTAssertEqual(range(12).map { before($0.lowerBound) }, "Hi Priya,\nTha", "inside the second paragraph")
+        XCTAssertEqual(range(9), 9...10, "the first paragraph's end and the second's start")
+        XCTAssertEqual(range(0), 0...0)
+        // A selection of the second paragraph takes its start and its end.
+        let selected = PasteCheck.valueRange(of: 9, string: String(offsets.utf16.prefix(29))!, value: value)
+        XCTAssertEqual(selected, 9...10)
+        XCTAssertEqual(SurroundingText(value: value, selectionLocation: 10, selectionLength: 30 - 10)?.after, "\n")
+        // A blank paragraph between two others: its <br> is the value's one "\n".
+        let blank = "Hi Priya,\nThanks,\nSam"
+        XCTAssertEqual(PasteCheck.valueRange(of: 10, string: "Hi Priya,\n", value: blank), 10...10)
+        XCTAssertEqual(PasteCheck.valueRange(of: 17, string: "Hi Priya,\nThanks,", value: blank), 17...18)
+        // Two blank paragraphs: one "\n" in the value, a <br> "\n" each in the offsets.
+        let twoBlank = "Hi Priya,\nBest,\nSam\n", twoBlankOffsets = "Hi Priya,\n\nBest,Sam\n"
+        XCTAssertEqual(PasteCheck.valueRange(of: 11, string: String(twoBlankOffsets.utf16.prefix(11))!, value: twoBlank),
+                       10...10, "the start of \"Best,\"")
+        XCTAssertEqual(PasteCheck.valueRange(of: 15, string: String(twoBlankOffsets.utf16.prefix(15))!, value: twoBlank),
+                       14...14, "inside \"Best,\"")
+        XCTAssertEqual(PasteCheck.valueRange(of: 4, string: "A\n\n\n", value: "A\nB"), 2...2, "three blank lines")
+        // Offsets that index the value map to themselves; text that doesn't line up maps nowhere.
+        XCTAssertEqual(PasteCheck.valueRange(of: 2, string: "A\n", value: "A\nB"), 2...2)
+        XCTAssertEqual(PasteCheck.valueRange(of: 3, string: "😀\n", value: "😀\n\nB"), 3...4)
+        XCTAssertNil(PasteCheck.valueRange(of: 2, string: "AC", value: "A\nB"))
+        XCTAssertNil(PasteCheck.valueRange(of: 3, string: "AB", value: "A\nB"), "past the offsets' text")
     }
 }
