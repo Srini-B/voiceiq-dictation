@@ -291,6 +291,12 @@ SOFTWARE.
   pasteboard types the clipboard backup does not read
   (`FILE_PROMISE_FLAVORS` in `src/paste/macos.rs`), in
   `VoiceIQCore/Sources/InsertionEngine/PasteInserter.swift`
+- Also, from Hex at `b494462ca`, rewritten in Swift: offering the pasted
+  text lazily through a pasteboard data provider, restoring the clipboard
+  only after the target reads it, and leaving the text on the clipboard as
+  plain data when nothing reads it within 2 s (`src/paste/macos/promise.rs`
+  and `src/paste/macos.rs`), in
+  `VoiceIQCore/Sources/InsertionEngine/PasteInserter.swift`
 - License: MIT
 
 ```
