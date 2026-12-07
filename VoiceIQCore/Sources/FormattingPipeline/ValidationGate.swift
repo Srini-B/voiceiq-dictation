@@ -253,10 +253,6 @@ public enum ValidationGate {
         let output = words(written).filter { !hesitations.contains($0) }
         let present = Set(output).union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let found = present.union(spelledFreely)
-        // The answer's words with each contraction also read the other way
-        // ("don't" also "do not", "we are" also "we're"). More words can only
-        // make a clause look kept, so this never hides a missed name.
-        let written = present.union(bothWays(output))
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         func count(_ phrase: [String], in list: [String]) -> Int {
@@ -349,15 +345,20 @@ public enum ValidationGate {
                         // only in the clause before are gone, so its words were taken
                         // back. With one ("Tell Devika, I mean, …" → "Tell her, …")
                         // the clause may have stayed with a name changed, so it
-                        // still counts. Words compare as said, and a word the writer
-                        // may write another way (a filler, a number, a contraction's
-                        // tail, a word to spell from a note) doesn't count.
-                        // Read both ways too, so a contraction said outside the clause
-                        // and kept ("Arun's handling it") isn't the clause's own word.
-                        let outside = bothWays(Array(said[..<clauseStart] + said[index...]))
-                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely).subtracting(outside)
-                            .filter { !fillers.contains($0) && !spokenNumbers.contains($0) && numberWords[$0] == nil && !$0.contains(where: \.isNumber) }
-                        if marks, only.count >= 2, only.isDisjoint(with: written) { taken.formUnion(clauseStart..<index) }
+                        // still counts. A word to spell from a note, a filler or a
+                        // contraction's tail doesn't count. A clause with a word the
+                        // writer may write another way (a number, "don't" for "do
+                        // not", "we're" for "we are") is never taken back on absence:
+                        // the gate asks again rather than miss a name. A name
+                        // capitalized mid-sentence ("Will", "Don") stays a name.
+                        let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
+                            !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word)
+                                || spokenNumbers.contains(token.word) || numberWords[token.word] != nil || token.word.contains(where: \.isNumber))
+                        }
+                        let outside = Set(said[..<clauseStart] + said[index...])
+                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
+                            .subtracting(fillers).subtracting(outside)
+                        if marks, !reshaped, only.count >= 2, only.isDisjoint(with: present) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }
@@ -420,25 +421,12 @@ public enum ValidationGate {
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
     private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
-    private static let tailWords: [String: [String]] = ["s": ["is", "has"], "m": ["am"], "re": ["are"], "ve": ["have"],
-                                                        "ll": ["will"], "d": ["would", "had"]]
-    /// The words with each contraction also read the other way.
-    private static func bothWays(_ list: [String]) -> Set<String> {
-        var out = Set(list)
-        for (i, word) in list.enumerated() {
-            let next = i + 1 < list.count ? list[i + 1] : nil
-            if next == "t", let full = negations[word] { out.formUnion([full, "not"]) }
-            if word == "cannot" { out.formUnion(["can", "t"]) }
-            if next == "not", let stem = negations.first(where: { $0.value == word })?.key { out.insert(stem) }
-            if i > 0, let full = tailWords[word] { out.formUnion(full) }
-        }
-        return out
-    }
-    /// The stem of an n't contraction as `words` splits it ("don't" is "don", "t") and its full word.
-    private static let negations: [String: String] = [
-        "don": "do", "doesn": "does", "didn": "did", "can": "can", "won": "will", "isn": "is", "aren": "are",
-        "wasn": "was", "weren": "were", "haven": "have", "hasn": "has", "hadn": "had", "wouldn": "would",
-        "couldn": "could", "shouldn": "should", "mustn": "must", "needn": "need",
+    /// Words the writer may write as or from a contraction ("do not" and
+    /// "don't", "we are" and "we're", "cannot" and "can't", "let us" and "let's").
+    private static let reshapes: Set<String> = [
+        "do", "does", "did", "can", "cannot", "will", "is", "are", "am", "was", "were", "have", "has", "had",
+        "would", "could", "should", "must", "need", "not", "us", "don", "doesn", "didn", "won", "isn", "aren",
+        "wasn", "weren", "haven", "hasn", "hadn", "wouldn", "couldn", "shouldn", "mustn", "needn",
     ]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
