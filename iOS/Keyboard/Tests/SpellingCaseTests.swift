@@ -272,6 +272,94 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
+    /// A quoted word is corrected inside its quotes, at space and from the strip
+    /// (`0020-voiceiq-quoted-word-range.patch`): since Hex `ce5b6349` the word read before the
+    /// cursor leaves out the closing quote, and replacing it deleted the quote and a letter
+    /// ("'tthe "). Without a closing quote it is the plain case. Delete then offers the revert
+    /// as for an unquoted word ("I said teh"), and it puts the word back inside the quotes.
+    func testAQuotedWordIsCorrectedInsideItsQuotes() throws {
+        for (text, spaced, deleted, reverted) in [
+            ("I said teh", "I said the ", "I said the", "I said teh"),
+            ("I said 'teh'", "I said 'the' ", "I said 'the'", "I said 'teh'"),
+            ("I said 'teh", "I said 'the ", "I said 'the", "I said 'teh"),
+        ] {
+            let field = Field(text: text)
+            field.smartQuotesType = .no
+            let keys = try engine(field)
+            tap(.space, keys)
+            XCTAssertEqual(field.text, spaced, "space after \(text)")
+            tap(.delete, keys)
+            XCTAssertEqual(field.text, deleted, "delete after \(text)")
+            let revert = try XCTUnwrap(keys.suggestions.first, "the strip offers the revert after \(text)")
+            XCTAssertEqual(revert.kind, .revert, "after \(text)")
+            XCTAssertEqual(revert.replacement, "teh", "after \(text)")
+            keys.acceptSuggestion(revert)
+            XCTAssertEqual(field.text, reverted, "reverted after \(text)")
+        }
+
+        let picked = Field(text: "I said 'teh'")
+        picked.smartQuotesType = .no
+        let picking = try engine(picked)
+        picking.acceptSuggestion(KeyboardSuggestion(displayText: "the", replacement: "the", kind: .secondary))
+        XCTAssertEqual(picked.text, "I said 'the' ", "picked from the strip")
+    }
+
+    /// Backspace-retype undo of a quoted word (`0020-voiceiq-quoted-word-range.patch`): the
+    /// correction erased with its closing quote and typed again as it was, quote included,
+    /// stays as typed, as an unquoted word does. Without a closing quote it is the plain case.
+    func testRetypeUndoKeepsAQuotedWord() throws {
+        for (text, spaced, deletes, retype, want) in [
+            ("I said teh", "I said the ", 4, "teh", "I said teh "),
+            ("I said 'teh'", "I said 'the' ", 5, "teh'", "I said 'teh' "),
+            ("I said 'teh", "I said 'the ", 4, "teh", "I said 'teh "),
+        ] {
+            let field = Field(text: text)
+            field.smartQuotesType = .no
+            let keys = try engine(field)
+            tap(.space, keys)
+            XCTAssertEqual(field.text, spaced, "space after \(text)")
+            for _ in 0..<deletes { tap(.delete, keys) }
+            XCTAssertEqual(field.text, String(spaced.dropLast(deletes)), "erased after \(text)")
+            for letter in retype {
+                let kind = KeyKind.character(String(letter))
+                if keys.layout.key(kind) == nil { tap(.layerSwitch(.numbers), keys) }
+                tap(kind, keys)
+            }
+            tap(.space, keys)
+            XCTAssertEqual(field.text, want, "erased and retyped after \(text)")
+        }
+    }
+
+    /// Delete with a word selected removes the selection, not the character before the cursor
+    /// (`0021-voiceiq-selection-delete-shadow.patch`): Space right after must read the text
+    /// as the host has it ("I said teh "), not as if a letter went ("I said teh", giving
+    /// "I said tthe ").
+    func testDeletingASelectionLeavesTheWordBeforeIt() throws {
+        let field = Field(text: "I said teh dog", cursor: 11)
+        field.selected = 3
+        let keys = try engine(field)
+        keys.textDidChange()
+        tap(.delete, keys)
+        XCTAssertEqual(field.text, "I said teh ", "delete takes the selection")
+        tap(.space, keys)
+        XCTAssertTrue(field.text.hasPrefix("I said teh "), "space leaves the word before as it is: \(field.text)")
+    }
+
+    /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
+    /// type off, a switch left off in the App Group, and without Full Access, where Hex since
+    /// `35d68e7f` turns it off.
+    func testAdaptiveTouchIsOnWithoutFullAccessOrLearning() throws {
+        let suite = "adaptive-touch-\(UUID().uuidString)"
+        suites.append(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(false, forKey: "experiments.typingJournal")
+        defaults.set(false, forKey: "experiments.adaptiveTouch")
+        let settings = AdaptiveTouchSettings(defaults: defaults)
+        XCTAssertTrue(settings.isEnabled)
+        XCTAssertTrue(settings.isEnabled(fullAccess: true))
+        XCTAssertTrue(settings.isEnabled(fullAccess: false), "on without Full Access, in memory")
+    }
+
     /// A loop whose end is not back on its start point: the start point's departure stays
     /// before the next point's arrival (`0018-voiceiq-loop-times.patch`).
     func testALoopLeavesItsStartBeforeTheNextPointArrives() {
@@ -302,7 +390,7 @@ final class SpellingCaseTests: XCTestCase {
         let site = SwipeDecoder.RepeatSite(point: p, strength: 1)
         let bonus = vertices.withUnsafeBufferPointer {
             SwipeDecoder.repeatScore(
-                $0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6, unmatchedLoopCost: 0
+                $0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6
             )
         }
         XCTAssertEqual(bonus, 6, accuracy: 1e-9)
@@ -328,13 +416,14 @@ final class SpellingCaseTests: XCTestCase {
     }
 
     /// The engine with the English model attached as `FullKeyboardView.syncSpatialAutocorrect`
-    /// attaches it with Spatial autocorrect on (the default).
+    /// attaches it with Spatial autocorrect on (the default). Its strip is worked out at once,
+    /// not on Hex's suggestion queue (since Hex `c81acad3`), so `suggestions` is current.
     private func engine(_ field: Field, learned: (LearnedWordsStore) -> Void = { _ in }) throws -> FullKeyboardEngine {
         let suite = "spelling-case-\(UUID().uuidString)"
         suites.append(suite)
         let store = LearnedWordsStore(defaults: UserDefaults(suiteName: suite)!)
         learned(store)
-        let keys = FullKeyboardEngine(target: field, autocorrect: AutocorrectEngine(learnedWords: store))
+        let keys = FullKeyboardEngine(suggestionExecution: .immediate, target: field, autocorrect: AutocorrectEngine(learnedWords: store))
         keys.width = 393
         keys.language = .english
         let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
@@ -388,7 +477,9 @@ private final class Field: KeyboardTextTarget {
     var smartDashesType: UITextSmartDashesType?
     var isSecureTextEntry: Bool?
     var textContentType: UITextContentType?
-    var selectedText: String?
+    /// Characters selected after the cursor; Delete removes them, as a host does.
+    var selected = 0
+    var selectedText: String? { selected > 0 ? String(text.dropFirst(cursor).prefix(selected)) : nil }
     var documentIdentifier: UUID?
     /// As a real iPhone: nil, not "", before the cursor in an empty field.
     private let nilBeforeWhenEmpty: Bool
@@ -401,16 +492,27 @@ private final class Field: KeyboardTextTarget {
     var documentContextBeforeInput: String? {
         nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor))
     }
-    var documentContextAfterInput: String? { String(text.dropFirst(cursor)) }
+    var documentContextAfterInput: String? { String(text.dropFirst(cursor + selected)) }
     var hasText: Bool { !text.isEmpty }
     func insertText(_ string: String) {
+        deleteSelection()
         text.insert(contentsOf: string, at: text.index(text.startIndex, offsetBy: cursor))
         cursor += string.count
     }
     func deleteBackward() {
+        if selected > 0 { return deleteSelection() }
         guard cursor > 0 else { return }
         text.remove(at: text.index(text.startIndex, offsetBy: cursor - 1))
         cursor -= 1
     }
-    func adjustTextPosition(byCharacterOffset offset: Int) { cursor = max(0, min(text.count, cursor + offset)) }
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        selected = 0
+        cursor = max(0, min(text.count, cursor + offset))
+    }
+    private func deleteSelection() {
+        guard selected > 0 else { return }
+        let start = text.index(text.startIndex, offsetBy: cursor)
+        text.removeSubrange(start..<text.index(start, offsetBy: selected))
+        selected = 0
+    }
 }
