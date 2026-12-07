@@ -1,0 +1,20 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
+index 020ca233..546b92df 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
+@@ -832,9 +832,12 @@ final class FullKeyboardView: UIView {
+         guard !modelRefreshPending else { return }
+         modelRefreshPending = true
+         RunLoop.main.perform { [weak self] in
+-            guard let self else { return }
+-            self.modelRefreshPending = false
+-            self.refreshFromModel()
++            // VoiceiQ: the main run loop runs this on the main thread; Swift 6 needs it said.
++            MainActor.assumeIsolated {
++                guard let self else { return }
++                self.modelRefreshPending = false
++                self.refreshFromModel()
++            }
+         }
+     }
+ 
