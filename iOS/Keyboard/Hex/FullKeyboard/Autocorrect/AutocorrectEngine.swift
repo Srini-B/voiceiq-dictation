@@ -296,8 +296,8 @@ final class AutocorrectEngine {
         dismantledTypedAny = false
     }
 
-    func recordAppliedCorrection(original: String, corrected: String, anchor: String, changes: [AppliedCorrection.Change]) {
-        lastCorrection = AppliedCorrection(original: original, corrected: corrected, changes: changes, anchor: anchor)
+    func recordAppliedCorrection(original: String, corrected: String, anchor: String, changes: [AppliedCorrection.Change], tail: String = "") {
+        lastCorrection = AppliedCorrection(original: original, corrected: corrected, changes: changes, anchor: anchor, tail: tail)
         clearDismantledCorrection()
     }
 

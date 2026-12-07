@@ -281,8 +281,14 @@ quote:
   characters. In Hex that holds for any quoted word, corrected or not.
 - The emoji chip is not offered for a quoted word.
 
-The strip's revert is not offered for a quoted correction (its record must
-end the text). Test:
+The correction record carries the quote too (second Codex comment on #299:
+without it, Delete after `I said 'the' ` offered no revert, because
+`AppliedCorrection.isAtEnd` wanted the text to end in `the`).
+`AppliedCorrection.tail` holds the closing quote; `recordCorrection` anchors
+on `the'`, `isAtEnd` and `prefixAnchor` read `corrected + tail`, and
+`revertCorrection` deletes and puts back the quote with the word. Delete
+after `I said 'the' ` leaves `I said 'the'` and offers `teh`, as `I said
+the` does; taking it gives `I said 'teh'`. Test:
 `SpellingCaseTests.testAQuotedWordIsCorrectedInsideItsQuotes`. To report to
 Hex upstream.
 

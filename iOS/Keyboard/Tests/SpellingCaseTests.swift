@@ -275,14 +275,26 @@ final class SpellingCaseTests: XCTestCase {
     /// A quoted word is corrected inside its quotes, at space and from the strip
     /// (`0020-voiceiq-quoted-word-range.patch`): since Hex `ce5b6349` the word read before the
     /// cursor leaves out the closing quote, and replacing it deleted the quote and a letter
-    /// ("'tthe "). Without a closing quote it is the plain case.
+    /// ("'tthe "). Without a closing quote it is the plain case. Delete then offers the revert
+    /// as for an unquoted word ("I said teh"), and it puts the word back inside the quotes.
     func testAQuotedWordIsCorrectedInsideItsQuotes() throws {
-        for (text, want) in [("I said 'teh'", "I said 'the' "), ("I said 'teh", "I said 'the ")] {
+        for (text, spaced, deleted, reverted) in [
+            ("I said teh", "I said the ", "I said the", "I said teh"),
+            ("I said 'teh'", "I said 'the' ", "I said 'the'", "I said 'teh'"),
+            ("I said 'teh", "I said 'the ", "I said 'the", "I said 'teh"),
+        ] {
             let field = Field(text: text)
             field.smartQuotesType = .no
             let keys = try engine(field)
             tap(.space, keys)
-            XCTAssertEqual(field.text, want, "space after \(text)")
+            XCTAssertEqual(field.text, spaced, "space after \(text)")
+            tap(.delete, keys)
+            XCTAssertEqual(field.text, deleted, "delete after \(text)")
+            let revert = try XCTUnwrap(keys.suggestions.first, "the strip offers the revert after \(text)")
+            XCTAssertEqual(revert.kind, .revert, "after \(text)")
+            XCTAssertEqual(revert.replacement, "teh", "after \(text)")
+            keys.acceptSuggestion(revert)
+            XCTAssertEqual(field.text, reverted, "reverted after \(text)")
         }
 
         let picked = Field(text: "I said 'teh'")

@@ -55,14 +55,15 @@ extension FullKeyboardEngine {
             TypingLogField("inserted", .string(correction.original)),
             TypingLogField("src", .string("strip")),
         ])
-        let prefix = before.map { String($0.dropLast(correction.corrected.count)) }
-        let rendered = smartened(correction.original, after: .some(prefix?.last))
+        // VoiceiQ: a quoted word's closing quote (`tail`) is deleted and put back with it.
+        let prefix = before.map { String($0.dropLast(correction.corrected.count + correction.tail.count)) }
+        let rendered = smartened(correction.original + correction.tail, after: .some(prefix?.last))
         rememberTypingContext(before: prefix, inserted: rendered)
         tokenTaps.removeAll()
         finishedWord = nil
         adaptiveLearning?.undone(original: correction.original)
         withOwnEdit {
-            for _ in 0..<correction.corrected.count {
+            for _ in 0..<(correction.corrected.count + correction.tail.count) {
                 target.deleteBackward()
             }
             target.insertText(rendered)
@@ -104,18 +105,21 @@ extension AutocorrectEngine {
         let changes: [Change]
         /// The text before the cursor right after `corrected`.
         let anchor: String
+        /// VoiceiQ: what follows `corrected` before the cursor: a quoted word's closing quote
+        /// ("'the'"), else "". The revert deletes and puts it back with the word.
+        var tail = ""
 
         /// How much of the text before the cursor must read as `anchor`: hosts give a window of
         /// it, which may start elsewhere once the text is long.
         static let anchorTail = 64
 
         var prefixAnchor: String {
-            anchor.hasSuffix(corrected) ? String(anchor.dropLast(corrected.count)) : ""
+            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : ""
         }
 
         /// Whether the cursor is right after `corrected`, with the same text before it.
         func isAtEnd(of before: String?) -> Bool {
-            guard let before, before.hasSuffix(corrected) else { return false }
+            guard let before, before.hasSuffix(corrected + tail) else { return false }
             guard anchor.count >= Self.anchorTail, before.count >= Self.anchorTail else { return before == anchor }
             return before.suffix(Self.anchorTail) == anchor.suffix(Self.anchorTail)
         }
