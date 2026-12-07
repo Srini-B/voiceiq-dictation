@@ -157,6 +157,16 @@ public struct DraftLedger: Equatable, Sendable {
         case edited, deleted
     }
 
+    /// Where an edited draft's text is now: the draft and the edit that
+    /// touched it, followed until a change takes all of it (`deleted`).
+    private var remnants: [UUID: Remnant] = [:]
+
+    private struct Remnant: Equatable, Sendable {
+        var location: Int
+        var length: Int
+        var end: Int { location + length }
+    }
+
     public init(value: String) {
         self.value = value
     }
@@ -212,6 +222,20 @@ public struct DraftLedger: Equatable, Sendable {
     private mutating func apply(_ edit: FieldEdit, giving new: String) {
         value = new
         let editEnd = edit.location + edit.removed
+        let delta = edit.insertedLength - edit.removed
+        for (id, remnant) in remnants {
+            if editEnd <= remnant.location {
+                remnants[id]?.location += delta
+            } else if edit.location >= remnant.end {
+                continue
+            } else if edit.location <= remnant.location, editEnd >= remnant.end {
+                remnants[id] = nil
+                losses[id] = .deleted
+            } else {
+                let start = min(remnant.location, edit.location)
+                remnants[id] = Remnant(location: start, length: max(remnant.end, editEnd) + delta - start)
+            }
+        }
         for (id, span) in drafts {
             var moved = span
             // The change could be anywhere from `earliest` to its end: a
@@ -225,7 +249,13 @@ public struct DraftLedger: Equatable, Sendable {
                 moved.location += edit.insertedLength - edit.removed
             } else if edit.location < span.end {
                 // It touched the draft: the text is the user's now.
-                drop(id, edit.location <= span.location && editEnd >= span.end ? .deleted : .edited)
+                if edit.location <= span.location, editEnd >= span.end {
+                    drop(id, .deleted)
+                } else {
+                    drop(id, .edited)
+                    let start = min(span.location, edit.location)
+                    remnants[id] = Remnant(location: start, length: max(span.end, editEnd) + delta - start)
+                }
                 continue
             }
             if moved.isIntact(in: new) { drafts[id] = moved } else { drop(id, .deleted) }
@@ -252,5 +282,6 @@ public struct DraftLedger: Equatable, Sendable {
     public mutating func remove(_ id: UUID) {
         drafts[id] = nil
         losses[id] = nil
+        remnants[id] = nil
     }
 }

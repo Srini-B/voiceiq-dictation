@@ -34,6 +34,11 @@ final class DraftLedgerTests: XCTestCase {
         edited.observe("Hi so this is what I really said")
         XCTAssertNil(edited.draft(a))
         XCTAssertEqual(edited.loss(a), .edited)
+        // Typing after it leaves the edited text; Send's emptied field doesn't.
+        edited.observe("Hi so this is what I really said. Ok")
+        XCTAssertEqual(edited.loss(a), .edited)
+        edited.observe("")
+        XCTAssertEqual(edited.loss(a), .deleted)
 
         var deleted = DraftLedger(value: "Please call Alice.")
         _ = deleted.add(a, text: " call Bob tomorrow", at: 18, over: 0, landedIn: "Please call Alice. call Bob tomorrow")
