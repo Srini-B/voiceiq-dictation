@@ -152,7 +152,16 @@ struct DictionaryOfferChip: View {
                 // iOS fixes the paste button at about 34pt tall, whatever
                 // the control size, so the capsule is sized to hold it.
                 HStack(spacing: 8) {
-                    Text("Add copied text to Dictionary")
+                    // The whole label where it fits beside the button, else
+                    // a shorter one, else the shorter one giving way at its
+                    // end: never cut in the middle, and never the button
+                    // (it was squeezed to nothing at 320 pt).
+                    ViewThatFits(in: .horizontal) {
+                        Text("Add copied text to Dictionary").fixedSize()
+                        Text("Add to Dictionary").fixedSize()
+                        Text("Add to Dictionary").truncationMode(.tail)
+                    }
+                    .layoutPriority(-1)
                     // The system paste button: the only way a keyboard may
                     // read what another app copied, and it asks nothing.
                     PasteButton(payloadType: String.self) { strings in
@@ -161,6 +170,7 @@ struct DictionaryOfferChip: View {
                     .labelStyle(.iconOnly)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
+                    .fixedSize()
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, 1)
@@ -185,4 +195,3 @@ struct DictionaryOfferChip: View {
         .frame(maxWidth: 320)
     }
 }
-

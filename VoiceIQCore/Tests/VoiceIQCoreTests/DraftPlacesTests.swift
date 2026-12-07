@@ -70,4 +70,18 @@ final class DraftPlacesTests: XCTestCase {
         XCTAssertEqual(SharedStore(defaults: UserDefaults(suiteName: suite)).draftPlaces, places)
         UserDefaults().removePersistentDomain(forName: suite)
     }
+
+    /// A draft gets one kept report: a later keyboard's "left its field"
+    /// doesn't follow the holding keyboard's report of where the text is.
+    func testADraftIsReportedKeptOnce() {
+        let suite = "DraftPlacesTests.\(UUID())"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: UserDefaults(suiteName: suite))
+        let first = UUID(), second = UUID()
+        store.reportKeptDrafts([first], reason: "the keyboard was dismissed", inField: true)
+        store.reportKeptDrafts([first, second, second], reason: "the keyboard left its field", inField: false)
+        XCTAssertEqual(store.keptDrafts.map(\.draftID), [first, second])
+        XCTAssertEqual(store.keptDrafts.map(\.reason), ["the keyboard was dismissed", "the keyboard left its field"])
+        XCTAssertEqual(store.keptDrafts.first?.isDraftInField, true)
+    }
 }
