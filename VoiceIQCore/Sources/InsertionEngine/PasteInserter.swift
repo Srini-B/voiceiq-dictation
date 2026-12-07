@@ -229,23 +229,22 @@ public final class PasteInserter {
         if let observer = paste.quitObserver { NotificationCenter.default.removeObserver(observer) }
         paste.quitObserver = nil
         if isCurrent(paste) {
-            // NSPasteboard has no compare-and-swap: another app's copy can
-            // land between the check above and `clearContents`, which then
-            // drops it. The count shows it (one past ours only when nothing
-            // came between), and the paste ends here with the text left as
-            // plain data, so no older snapshot is restored over that copy
-            // and the next paste saves the text rather than an empty clipboard.
+            // NSPasteboard has no compare-and-swap, so a copy another app
+            // makes in the microseconds between the check above and
+            // `clearContents` is lost; that gap can't be closed. The count
+            // shows it (one past ours only when nothing came between): the
+            // paste then ends with the text written as plain data into the
+            // board this clear already emptied (no second clear), so no older
+            // snapshot is restored over anything and the next paste saves
+            // the text rather than an empty clipboard.
             let cleared = pasteboard.clearContents()
-            guard cleared == paste.changeCount + 1 else {
-                pending = nil
-                copyOnly(paste.text)
-                return
-            }
-            let item = Self.markedItem()
+            let ours = cleared == paste.changeCount + 1
+            let item = ours ? Self.markedItem() : NSPasteboardItem()
             item.setString(paste.text, forType: .string)
+            if !ours { item.setString("", forType: Self.transientType) }
             // A copy after `clearContents` owns the clipboard: ours fails or
             // the count moves, and the paste is no longer ours to restore.
-            guard pasteboard.writeObjects([item]), pasteboard.changeCount == cleared else {
+            guard pasteboard.writeObjects([item]), pasteboard.changeCount == cleared, ours else {
                 pending = nil
                 return
             }
