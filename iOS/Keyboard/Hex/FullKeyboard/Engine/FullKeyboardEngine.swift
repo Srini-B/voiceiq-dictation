@@ -526,15 +526,21 @@ final class FullKeyboardEngine {
                 }
             }
         }
+        // VoiceiQ: a quoted word's closing quote goes back after the pick.
+        var tail = ""
+        if let token = replacing, before?.hasSuffix(token) != true {
+            tail = AutocorrectEngine.currentTokenTail(in: before)
+            guard before?.hasSuffix(token + tail) == true else { return }
+        }
         if let token = replacing {
             adaptiveLearning?.picked(
                 token: token, replacement: suggestion.replacement,
                 overCorrection: suggestion.kind == .keepLiteral && suggestions.contains(where: \.willAutoReplace),
                 before: typingContext
             )
-            rememberShadowDelete(before: before, count: token.count)
+            rememberShadowDelete(before: before, count: token.count + tail.count)
             withOwnEdit {
-                for _ in 0..<token.count {
+                for _ in 0..<(token.count + tail.count) {
                     target.deleteBackward()
                 }
             }
@@ -542,7 +548,7 @@ final class FullKeyboardEngine {
                 autocorrect.suppressAndKeep(token)
             }
         }
-        insertPicked(suggestion.replacement)
+        insertPicked(suggestion.replacement + tail)
     }
 
     /// Types an emoji from the emoji panel: no spacing or autocorrect around it.
@@ -1249,11 +1255,14 @@ final class FullKeyboardEngine {
             )
         }
         guard let fix else { return false }
+        // VoiceiQ: a quoted word ("'teh'") is corrected inside its quotes.
+        let tail = before.hasSuffix(fix.original) ? "" : AutocorrectEngine.currentTokenTail(in: before)
+        guard before.hasSuffix(fix.original + tail) else { return false }
         let decodeUs = Int((DispatchTime.now().uptimeNanoseconds - decodeStarted) / 1_000)
         retroactiveRepair.clearTransient()
         adaptiveLearning?.finish(token: token, corrected: fix.replacement, previousRevised: false, before: before)
-        let inserted = word + ending
-        let prefix = String(before.dropLast(fix.original.count))
+        let inserted = word + tail + ending
+        let prefix = String(before.dropLast(fix.original.count + tail.count))
         ownWordEnded(nil, before: prefix)
         let rendered = smartened(inserted, after: .some(prefix.last))
         rememberTypingContext(before: prefix, inserted: rendered)
@@ -1269,7 +1278,7 @@ final class FullKeyboardEngine {
         if ending != " " { fields.append(TypingLogField("ending", .string(ending))) }
         typingLog?.edit("autocorrect", fields)
         withOwnEdit {
-            for _ in 0..<fix.original.count {
+            for _ in 0..<(fix.original.count + tail.count) {
                 target.deleteBackward()
             }
             target.insertText(rendered)

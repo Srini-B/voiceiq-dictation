@@ -382,6 +382,8 @@ extension FullKeyboardView {
               !suggestions.contains(where: { $0.kind == .swiped }),
               let token = AutocorrectEngine.currentToken(in: engine.typingContext ?? engine.textBefore),
               token.count >= 2, token.allSatisfy(\.isLetter),
+              // VoiceiQ: not for a quoted word ("'pizza'"): the chip replaces only what ends the text.
+              (engine.typingContext ?? engine.textBefore)?.hasSuffix(token) == true,
               !(engine.target.documentContextAfterInput?.first.map { $0.isLetter || $0.isNumber } ?? false),
               !suggestions.contains(where: { $0.willAutoReplace && $0.replacement.caseInsensitiveCompare(token) != .orderedSame }),
               let library = loadEmojiLibrary(),

@@ -251,6 +251,41 @@ What this sync loads at keyboard start or keeps:
 
 Not run here: the Xcode build and `KeyboardTests`. The Mac mini runs them.
 
+## Review follow-up: quoted words (Codex, PR #299)
+
+Real, and from Hex (`ce5b63491`, `currentToken` in
+`AutocorrectEngine+TokenPolicy.swift`): for a word in single quotes it now
+leaves out the closing quote (`'teh'` gives `teh`, Hex's own unit test checks
+`'hi'` → `hi`), so the token is no longer the end of the text before the
+cursor. Every edit that replaces the token deletes `token.count` characters
+backward. With smart quotes off, `'teh'` + space: `replacementOnSpace` gives
+(`teh`, `the`) from the English fixes table, and `finishWord` deletes `eh'`
+and types `the `: `'tthe `. Accepting `the` from the strip does the same, and
+the emoji chip would. `'teh` (no closing quote) is fine: the token is the
+end. Before this sync (`main`) the trailing quote was never part of a token,
+so `'teh'` had no token and stayed as typed. Hex's tests type `'hi'` only as
+a valid word (nothing to replace), so none catches it. With smart quotes on
+the keys read `’` as `'` too, so it likely happens there as well (not run).
+
+`0020-voiceiq-quoted-word-range.patch`, the smallest change that keeps the
+quote:
+
+- `AutocorrectEngine.currentTokenTail(in:)`: the closing quote after the
+  token, else "".
+- `finishWord` (space, return, closing marks) and `acceptSuggestion` delete
+  the tail with the token and put it back after the replacement:
+  `'teh'` + space → `'the' `.
+- `rememberFinishedWord` doesn't keep a quoted word for the previous-word
+  repair: its span (`rawWord`, the last `word.count` characters before the
+  space) would be `he'`, so a later repair could rewrite the wrong
+  characters. In Hex that holds for any quoted word, corrected or not.
+- The emoji chip is not offered for a quoted word.
+
+The strip's revert is not offered for a quoted correction (its record must
+end the text). Test:
+`SpellingCaseTests.testAQuotedWordIsCorrectedInsideItsQuotes`. To report to
+Hex upstream.
+
 ## Risks for KeyboardTests on the Mac mini
 
 - Concurrency: `SuggestionWorker` and `KeyboardNeuralLM` use

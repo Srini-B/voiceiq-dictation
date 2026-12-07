@@ -272,6 +272,26 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
+    /// A quoted word is corrected inside its quotes, at space and from the strip
+    /// (`0020-voiceiq-quoted-word-range.patch`): since Hex `ce5b6349` the word read before the
+    /// cursor leaves out the closing quote, and replacing it deleted the quote and a letter
+    /// ("'tthe "). Without a closing quote it is the plain case.
+    func testAQuotedWordIsCorrectedInsideItsQuotes() throws {
+        for (text, want) in [("I said 'teh'", "I said 'the' "), ("I said 'teh", "I said 'the ")] {
+            let field = Field(text: text)
+            field.smartQuotesType = .no
+            let keys = try engine(field)
+            tap(.space, keys)
+            XCTAssertEqual(field.text, want, "space after \(text)")
+        }
+
+        let picked = Field(text: "I said 'teh'")
+        picked.smartQuotesType = .no
+        let picking = try engine(picked)
+        picking.acceptSuggestion(KeyboardSuggestion(displayText: "the", replacement: "the", kind: .secondary))
+        XCTAssertEqual(picked.text, "I said 'the' ", "picked from the strip")
+    }
+
     /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
     /// type off, a switch left off in the App Group, and without Full Access, where Hex since
     /// `35d68e7f` turns it off.

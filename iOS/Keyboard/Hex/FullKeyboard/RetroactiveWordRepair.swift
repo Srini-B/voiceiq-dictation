@@ -315,7 +315,9 @@ extension FullKeyboardEngine {
 
     func rememberFinishedWord(typed: String?, taps: [CGPoint]?, space: CGPoint?) {
         guard let typed, let before = typingContext, before.last == " ",
-              let word = AutocorrectEngine.currentToken(in: String(before.dropLast())) else {
+              let word = AutocorrectEngine.currentToken(in: String(before.dropLast())),
+              // VoiceiQ: not a quoted word ("'the' "): its span would take in the closing quote.
+              before.dropLast().hasSuffix(word) else {
             finishedWord = nil
             return
         }

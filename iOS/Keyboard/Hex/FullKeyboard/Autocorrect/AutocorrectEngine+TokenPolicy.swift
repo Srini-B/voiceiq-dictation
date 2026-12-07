@@ -45,6 +45,15 @@ extension AutocorrectEngine {
         return token
     }
 
+    /// VoiceiQ: what follows `currentToken` before the caret: the closing quote of a quoted
+    /// word ("'teh'" gives "'"), else "". An edit that replaces the word deletes and puts back
+    /// this too, so the quote stays where it was.
+    static func currentTokenTail(in beforeInput: String?) -> String {
+        guard let beforeInput, let token = currentToken(in: beforeInput), !beforeInput.hasSuffix(token),
+              beforeInput.hasSuffix(token + "'") else { return "" }
+        return "'"
+    }
+
     /// The existing corpus's capitalization shares disambiguate names that also have a
     /// lowercase dictionary sense (Tom, John). Ordinary code nouns like Data do not qualify.
     func isProperName(_ word: String) -> Bool {
