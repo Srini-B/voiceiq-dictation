@@ -21,3 +21,9 @@ In a Chromium rich field, the selection offsets skip the "\n" that AXValue write
 - d) Caret at the end of "Hi Priya," with an empty line below: a draft showed, and the swap counted as landed though the empty line dropped out of the value. No "Couldn't see the text land".
 - e) TextEdit: unchanged.
 - Settings were restored exactly, the 0.10.0 (96) build was reinstalled, and the scratch files were removed. Safari and Gmail weren't used.
+
+## Review (Neon, gemini-4-neon-high, on BlueLobster)
+
+- First pass at 4037d4e3: 84/100. Medium: the mapping gave up past two or more blank paragraphs, which AXValue writes as one "\n". Low: `DraftSpan.replacement` dropped the whole "\n" tail when only part of it was dropped. Both were fixed in 2b6d8a80, with unit cases; CI was green. Usage: 109,279 tokens; weekly 57.83% → 57.12%, 5 h 37.66% → 34.80%.
+- Re-review at 2b6d8a80 (base 4037d4e3): 97/100. Both findings were closed, and there were no new findings. Usage: 59,314 tokens; weekly 56.03% → 55.69%, 5 h 30.46% → 29.07%.
+- The two blank-paragraph cases are covered by unit tests only. The Mac cases above don't touch them.
