@@ -33,3 +33,7 @@ Not changed: STT-3.7 also writes a cut-off word with a hyphen ("Deepak- no, wait
   - Low: a hesitation next to a spoken "new line" ("New line. Um, I will…") hid it; hesitations are skipped on both sides.
   - Low: the replacement ate the next line's indentation and edited a copy with the original's indices; it now builds the text forward and keeps indentation.
   - Low: skipping a kept "So" broke a restart whose fragment says "so" ("I said so we"); both are tried.
+
+## The 0.12.0 delta review (Neon 86)
+
+The release review of cd87e64f..1a4ecc4f raised the same two problems as #306 (both already fixed here) and asked whether the other `aside` cues ("sorry", "wait", "or rather") conflict with the clean-verbatim rules. They did: the rules keep those words when they aren't a correction, and the gate took the clause before a kept one as a correction the writer ignored ("It's a small change, sorry, we can ship it today." written as said asked again, and the tidied transcript went in). An `aside` cue the writer kept with the words after it now takes nothing back unless it corrects like for like (at most three words, or the clause said again: "Ask Raghav, wait, ask Imran" kept word for word is still asked again). The release thread's two cases are tests: "We should ship it today, I mean, the tests are already green." and "Tag Priya, I mean, Arun, on the PR." → "Tag Arun on the PR.".

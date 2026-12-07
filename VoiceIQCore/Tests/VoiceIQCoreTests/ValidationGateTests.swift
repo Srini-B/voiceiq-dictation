@@ -215,6 +215,14 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith. Ask Jones.", before: "Smith is available.",
                                                              transcript: "Ask Smith. No, wait, ask Jones."))
         // "I mean" that only fills a pause takes nothing back; one that swaps like for like does.
+        // An aside cue the writer kept as content takes nothing back either.
+        for (written, said) in [("We should ship it today, the tests are already green.", "We should ship it today, I mean, the tests are already green."),
+                                ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
+                                ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
+                                ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
+                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR.")] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Sounds good.", transcript: said), said)
+        }
         let mean = "It's a small change, I mean, we can ship it today."
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("It's a small change, we can ship it today.",
                                                               before: "Thanks, that fixed the build.", transcript: mean))

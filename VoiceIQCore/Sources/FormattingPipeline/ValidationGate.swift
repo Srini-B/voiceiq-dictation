@@ -313,11 +313,13 @@ public enum ValidationGate {
                 let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
                 // "I mean" also only fills a pause ("It's a small change, I
-                // mean, we can ship it today"), which the writer drops; then it
-                // neither takes back nor replaces anything. It corrects like for
-                // like: a replacement of a few words, or one that says the
-                // clause again ("send it to Priya, I mean, send it to Arun").
-                if phrase == ["i", "mean"] {
+                // mean, we can ship it today"), which the writer drops, and an
+                // aside the writer kept with the words after it ("…, sorry, we
+                // can ship it today") is content, which the rules keep. Then it
+                // neither takes back nor replaces anything, unless it corrects
+                // like for like: a replacement of a few words, or one that says
+                // the clause again ("ask Raghav, wait, ask Imran").
+                if cue == .aside, phrase == ["i", "mean"] || keptWithNext {
                     let stop = spoken[(index + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
                     guard stop - index <= 3 || (!after.isEmpty && after.first == span.first) else { continue }
                 }
