@@ -321,7 +321,10 @@ public enum ValidationGate {
                 // the clause again ("ask Raghav, wait, ask Imran"). A clause
                 // opening with a pronoun says it again only with the word after
                 // it too ("I asked Priya, I mean, I asked Arun"; not "It's a
-                // small change, I mean, it only touches two files").
+                // small change, I mean, it only touches two files"). One said
+                // another way keeps much of the clause ("send it to Priya, I
+                // mean, forward it to Arun": "it to"); a pause filler shares at
+                // most a word with it.
                 // Kept means not dropped: the words after a kept aside may be
                 // written another way ("sorry, five minutes" → "sorry, 5 minutes").
                 // The replacement stays in the cue's sentence.
@@ -332,10 +335,11 @@ public enum ValidationGate {
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
-                    guard (start < sentenceEnd && stop - start <= 2) || again else {
-                        // A longer correction said another way, which the writer
-                        // applied ("Send it to Priya, I mean, forward it to Arun."
-                        // → "Forward it to Arun."): the clause before is gone, down
+                    let shared = span.filter(said[start..<stop].contains).count
+                    guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= span.count) else {
+                        // A longer correction in other words, which the writer
+                        // applied ("Send it to Priya, I mean, Arun should review
+                        // it." → "Arun should review it."): the clause before is gone, down
                         // to its last word, so its words were taken back.
                         if marks, let last = span.last, !output.contains(last) { taken.formUnion(clauseStart..<index) }
                         continue

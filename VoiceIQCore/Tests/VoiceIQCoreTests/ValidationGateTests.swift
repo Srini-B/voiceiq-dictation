@@ -242,6 +242,8 @@ final class ValidationGateTests: XCTestCase {
                                                               before: "Thanks, that fixed the build.", transcript: mean))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Forward it to Arun.", before: "Priya has the file.",
                                                               transcript: "Send it to Priya, I mean, forward it to Arun."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+                                                              transcript: "Send it to Priya, I mean, Arun should review it."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her it's a small change, we can ship it today.",
                                                              before: "Hi Devika, thanks for the draft.",
                                                              transcript: "Tell Devika it's a small change, I mean, we can ship it today."))
@@ -250,7 +252,9 @@ final class ValidationGateTests: XCTestCase {
                                 ("Send it to Priya, send it to Arun on Monday.", "Send it to Priya, no, I mean, send it to Arun on Monday."),
                                 ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday."),
                                 ("I asked Priya, I asked Arun about it.", "I asked Priya, I mean, I asked Arun about it."),
-                                ("It's on Monday, it's on Tuesday this week.", "It's on Monday, I mean, it's on Tuesday this week.")] {
+                                ("It's on Monday, it's on Tuesday this week.", "It's on Monday, I mean, it's on Tuesday this week."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, I mean, forward it to Arun."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, sorry, forward it to Arun.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
         }
         // A cue kept with the word after it is content only within its sentence.
