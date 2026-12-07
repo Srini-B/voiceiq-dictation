@@ -146,8 +146,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: mind))
     }
 
-    /// A cue at a sentence's end, at the start of the next sentence, or
-    /// chained after another cue reaches only its own sentence's clause.
+    /// A cue at a sentence's end, or at the start of the next sentence
+    /// without a clause of its own, takes nothing back. Chained after a cue
+    /// word that opens a sentence, only "scratch that", "strike that" and
+    /// the `alone` cues reach into the sentence before.
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
         for said in ["I'm running late, sorry. I'll join in five.", "Thanks for catching that, sorry. I'll push a fix.",
@@ -164,6 +166,7 @@ final class ValidationGateTests: XCTestCase {
                                 ("Run it on the whole repo, only on the changed files.",
                                  "Run it on the whole repo, scratch that only on the changed files."),
                                 ("Ask Raghav – ask Imran to look.", "Ask Raghav – wait – ask Imran to look."),
+                                ("Ask Raghav - ask Imran to look.", "Ask Raghav - wait - ask Imran to look."),
                                 ("Send it to Priya. Send it to Arun.", "Send it to Priya. No wait, send it to Arun."),
                                 (#"Label it "beta." Label it "alpha.""#, #"Label it "beta." Scratch that, label it "alpha.""#)] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: field, transcript: said), said)
@@ -183,6 +186,16 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Send it to Karthik, no Imran, no rush."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no, we're good.", before: devika,
                                                              transcript: "No, tell Devika, no, we're good."))
+        // "On second thought" after a sentence-opening "So," takes nothing from the sentence before.
+        let hold = "The tests are green. So, on second thought, let's hold the deploy."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("The tests are green. Let's hold the deploy.", before: field, transcript: hold))
+        // A cue kept as content later ("sorry, I missed") doesn't make the first "sorry" content.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Tell Imran, sorry, I missed your ping.", before: "Karthik and Imran have the draft.",
+                                                              transcript: "Tell Karthik, sorry, I meant Imran, sorry, I missed your ping."))
+        // "Never mind" after a sentence-opening "Sorry," takes back the sentence before.
+        let sorry = "Send it to Priya. Sorry, never mind, send it to Arun."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: sorry))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya. Send it to Arun.", before: "Priya has the file.", transcript: sorry))
         // "Scratch that" after a cue word reaches into the sentence before.
         let chain = "Ask Raghav. No, scratch that, ask Imran."
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav. Ask Imran.", before: field, transcript: chain))

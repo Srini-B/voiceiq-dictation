@@ -51,7 +51,7 @@ Second audio run, `max_accuracy` alone against `max_accuracy` + `min_turn_silenc
 
 The end-to-end p90 above 3 s in this run is the writer gateway's time that evening, the same in both arms; the speech side adds 0.3 s.
 
-Other languages and accents take the same settings (the owner speaks Tamil, Tamil-English and English, never Hindi):
+Other languages and accents were checked with the same settings (the owner speaks Tamil, Tamil-English and English, never Hindi):
 - English with a Tamil, Indian and US accent (acc_01, acc_02, name_01, long_01, ctrl_01, screen_01; `--language en`): the same words with and without the change (word agreement with the script 0.95 both); one comma became a period. STT tail 0.19–0.27 s against 0.15–0.23 s.
 - Tamil and Tamil-English (ml_ta to ml_ta_4) with Detect (`--language none`): STT-3.7 Realtime writes them in the wrong script (Korean, Devanagari) or as English sound-alikes with and without the change, a known limit of the realtime model with Detect; in one case (ml_ta_3) the settings gave Devanagari where no mode gave Latin letters, in 3 of 3 runs each way. So the settings go with English only; Detect streams as before (checked: ml_ta_3 back in Latin letters). Choosing Tamil uses Universal-2 after key-up and was never affected. Detect sending Tamil to STT-3.7 Realtime at all is issue #280.
 

@@ -227,9 +227,11 @@ public enum ValidationGate {
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
                 let continues = index < spoken.count && !spoken[index].startsSentence
                 // The writer left the cue out, so it acted on it; a cue it kept
-                // was content (", no rush though"). One kept with the word after
-                // it is content here, whatever happened to the same word elsewhere.
-                let keptWithNext = index < spoken.count && contains(output, Array(said[at...index]))
+                // was content (", no rush though"). One kept with the two words
+                // after it is content here, whatever happened to the same word
+                // elsewhere: one word would match a later "sorry, I …" kept as content.
+                let keptWithNext = index < spoken.count
+                    && contains(output, Array(said[at...min(index + 1, spoken.count - 1)]))
                 let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
@@ -247,10 +249,15 @@ public enum ValidationGate {
                 var clauseEnd = at
                 var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 // ", actually, no, scratch that," takes back the clause before
-                // the chained cue words. Only "scratch that" and its kind reach
-                // into the sentence before ("Ask Raghav. No, scratch that, …").
+                // the chained cue words. Past a cue word that opens a sentence,
+                // only "scratch that", "strike that" and the `alone` cues reach
+                // into the sentence before ("Ask Raghav. No, scratch that, …",
+                // "Send it to Priya. Sorry, never mind, …"), as they do when
+                // they open it themselves; "So, on second thought" and "So,
+                // wait" stay in their own sentence.
+                let reachesBack = cue == .alone || scratches.contains(phrase)
                 while clauseStart > 0, clauseEnd - clauseStart == 1,
-                      cue == .firm || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
+                      reachesBack || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
                     clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
@@ -307,6 +314,9 @@ public enum ValidationGate {
         case lead
     }
 
+    /// The `firm` cues that reach past a sentence-opening cue word into the sentence before.
+    private static let scratches: Set<[String]> = [["scratch", "that"], ["strike", "that"]]
+
     private static let corrections: [([String], Cue)] = [
         (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
         (["no", "wait"], .alone), (["wait", "no"], .alone), (["actually", "no"], .alone),
@@ -347,7 +357,7 @@ public enum ValidationGate {
             flush()
             let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
             if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
-            let dash = c == "–" && spaced && (i == 0 || chars[i - 1].isWhitespace)
+            let dash = "–-".contains(c) && spaced && (i == 0 || chars[i - 1].isWhitespace)
                 || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }

@@ -106,8 +106,8 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("label")
     ap.add_argument("--language", default="en", help="'none' for no steering (native code-switching)")
-    ap.add_argument("--mode", default="max_accuracy", help="'none' sends no mode (the server's preset); with --min-turn-silence 0, as builds before 2026-12-03 streamed")
-    ap.add_argument("--min-turn-silence", type=int, default=1000, help="ms of silence before a confident end of turn, as the app sends; 0 sends none (server default 400)")
+    ap.add_argument("--mode", default="max_accuracy", help="English only (--language en), as the app sends it; 'none' sends no mode (the server's preset); with --min-turn-silence 0, as builds before 2026-12-03 streamed")
+    ap.add_argument("--min-turn-silence", type=int, default=1000, help="English only (--language en): ms of silence before a confident end of turn, as the app sends; 0 sends none (server default 400)")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--keyterms", choices=["dictionary", "none", "dictionary+screen"], default="none",
@@ -116,6 +116,10 @@ async def main() -> None:
     spec = json.loads((HERE / "cases.json").read_text())
     cases = [c for c in spec["cases"] if not args.only or c["id"] in args.only]
     language = None if args.language == "none" else args.language
+    # What is sent: transcribe() sends both settings with English only.
+    english = language == "en"
+    mode = args.mode if english and args.mode != "none" else None
+    min_turn_silence = args.min_turn_silence if english and args.min_turn_silence > 0 else None
     keyterms = [] if args.keyterms == "none" else list(spec["dictionary"])
     if args.keyterms == "dictionary+screen":
         words = " ".join(spec["screen"]["lines"]).replace(",", " ").split()
@@ -135,7 +139,7 @@ async def main() -> None:
             result = await transcribe(case["id"], keyterms, language, args.mode, args.min_turn_silence)
             print(f"{case['id']:<18} tail={result['tail']}s  {result['transcript'][:90]}", flush=True)
             done[case["id"]] = result
-            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": args.mode, "min_turn_silence": args.min_turn_silence, "keyterms": args.keyterms,
+            out.write_text(json.dumps({"label": args.label, "model": MODEL, "language": language, "mode": mode, "min_turn_silence": min_turn_silence, "keyterms": args.keyterms,
                                        "results": list(done.values())}, indent=1, ensure_ascii=False))
 
     await asyncio.gather(*(one(c) for c in cases if c["id"] not in done))

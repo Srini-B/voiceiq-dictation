@@ -45,7 +45,8 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// API (`DictationCoordinator`), so none of it is streamed either.
     static let minimumSamples = 3_200
 
-    public init(apiKey: String, languageCode: String?) {
+    /// The streaming URL for a session in `languageCode` (nil for Detect).
+    static func url(languageCode: String?) -> URL {
         var components = URLComponents(url: AssemblyAIConfig.streaming, resolvingAgainstBaseURL: false)!
         var query = [URLQueryItem(name: "sample_rate", value: "16000"),
                      URLQueryItem(name: "speech_model", value: AssemblyAIConfig.realtimeModel),
@@ -71,7 +72,11 @@ public final class RealtimeTranscription: @unchecked Sendable {
             query.append(URLQueryItem(name: "language_codes", value: String(decoding: json, as: UTF8.self)))
         }
         components.queryItems = query
-        var request = URLRequest(url: components.url!)
+        return components.url!
+    }
+
+    public init(apiKey: String, languageCode: String?) {
+        var request = URLRequest(url: Self.url(languageCode: languageCode))
         request.setValue(apiKey, forHTTPHeaderField: "Authorization")
         request.setValue(AssemblyAIClient.userAgent, forHTTPHeaderField: "User-Agent")
         session = URLSession(configuration: .ephemeral)
