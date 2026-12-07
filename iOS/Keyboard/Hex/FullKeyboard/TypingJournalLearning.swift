@@ -167,7 +167,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
         var out: [String] = []
         for fix in fixes {
             let word = fix.meant.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard word.count >= 2, !word.contains(" "),
+            // VoiceiQ: any space (tab, no-break space), not only " ".
+            guard word.count >= 2, !word.contains(where: \.isWhitespace),
                   seen.insert(word.lowercased()).inserted else { continue }
             out.append(word)
         }

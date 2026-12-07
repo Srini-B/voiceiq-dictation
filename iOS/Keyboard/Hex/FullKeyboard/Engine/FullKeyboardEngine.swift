@@ -1139,8 +1139,11 @@ final class FullKeyboardEngine {
         guard let last = before?.last, last.isLetter || last == "'", let token = AutocorrectEngine.currentToken(in: before) else { return false }
         // "approx." and "etc." are abbreviations, not typos.
         if mark == ".", AutocorrectEngine.abbreviations.contains(token.lowercased()) { return false }
-        learning?.didFinish(word: token, language: autocorrect.language.rawValue)
-        syncLearning()
+        // VoiceiQ: learned after the correction, as Return does (0017).
+        defer {
+            learning?.didFinish(word: token, language: autocorrect.language.rawValue)
+            syncLearning()
+        }
         autocorrect.decoderTaps = currentTokenTaps
         guard finishWord(ending: text, sureOnly: beforeSlash) else { return false }
         finishedWord = nil
@@ -1395,8 +1398,12 @@ final class FullKeyboardEngine {
         let ending = " "
         let token = AutocorrectEngine.currentToken(in: beforeSpace)
         let taps = currentTokenTaps
-        learning?.didFinish(word: token, language: autocorrect.language.rawValue)
-        syncLearning()
+        // VoiceiQ: learned after the correction, as Return does (0017): an autocorrection
+        // records itself and drops the erased word, so a retype it then fixed teaches nothing.
+        defer {
+            learning?.didFinish(word: token, language: autocorrect.language.rawValue)
+            syncLearning()
+        }
         autocorrect.decoderTaps = taps
         if !afterSwipe, applyTextReplacement(ending: ending) {
             lastSpaceAt = now

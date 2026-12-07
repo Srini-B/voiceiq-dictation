@@ -105,7 +105,7 @@ nonisolated extension SwipeDecoder {
         maxExtentLimit: Double = 0.95
     ) -> (clean: [Vec], arrivals: [Double], departures: [Double], loops: [RepeatSite]) {
         guard raw.count >= 5 else { return (raw, arrivals, departures, []) }
-        let hasTimes = arrivals.count == raw.count
+        let hasTimes = arrivals.count == raw.count && departures.count == raw.count
         var clean: [Vec] = []
         var cleanArr: [Double] = []
         var cleanDep: [Double] = []

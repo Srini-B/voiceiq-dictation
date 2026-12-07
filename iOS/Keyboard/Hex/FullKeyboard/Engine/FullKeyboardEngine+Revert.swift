@@ -113,8 +113,10 @@ extension AutocorrectEngine {
         /// it, which may start elsewhere once the text is long.
         static let anchorTail = 64
 
-        var prefixAnchor: String {
-            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : ""
+        /// VoiceiQ: nil when `anchor` doesn't end with the correction, so no text is read as
+        /// the retype (an empty prefix would take all of it).
+        var prefixAnchor: String? {
+            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : nil
         }
 
         /// VoiceiQ: whether `typed`, after `prefixAnchor`, is what you typed again: `original`,
@@ -134,7 +136,7 @@ extension AutocorrectEngine {
         /// The text in `before` that follows `prefixAnchor`, comparing up to `anchorTail`
         /// characters so long fields with sliding host windows still match; nil elsewhere.
         func suffixAfterPrefix(in before: String) -> Substring? {
-            let prefix = prefixAnchor
+            guard let prefix = prefixAnchor else { return nil }
             if prefix.count < Self.anchorTail {
                 guard before.hasPrefix(prefix) else { return nil }
                 return before.dropFirst(prefix.count)

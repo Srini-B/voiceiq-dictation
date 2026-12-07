@@ -619,7 +619,9 @@ nonisolated struct SwipeDecoder: Sendable {
     }
 
     static func normalized(_ points: [Vec]) -> [Vec] {
-        points.withUnsafeBufferPointer { buf in
+        // VoiceiQ: an empty array has no base address.
+        guard !points.isEmpty else { return [] }
+        return points.withUnsafeBufferPointer { buf in
             let (centre, scale) = framePtr(buf.baseAddress!, count: buf.count)
             return points.map { Vec(x: ($0.x - centre.x) * scale, y: ($0.y - centre.y) * scale) }
         }

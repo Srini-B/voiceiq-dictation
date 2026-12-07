@@ -661,12 +661,15 @@ final class AutocorrectEngine {
         self.beforeInput = beforeInput
 
         let lower = token.lowercased()
+        // VoiceiQ: read for every word, before the checks that end the chain early, because
+        // it also sets `dismantledTypedAny` when anything was typed after the erase.
+        let dismantledRetype = isDismantledRetype(beforeInput: beforeInput)
         // Chat shorthand ("brb") and an autocorrection you just erased and retyped stay as typed.
         let allowAuto = !suppressedInSession.contains(lower)
             && !learning.rejected.contains(lower)
             && !learnedWords.contains(lower)
             && !Self.shorthandAllowlist.contains(lower)
-            && !isDismantledRetype(beforeInput: beforeInput)
+            && !dismantledRetype
 
         partner?.beforeInput = beforeInput
         // Autocorrect off: your text replacements only.
