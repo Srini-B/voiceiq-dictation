@@ -345,14 +345,16 @@ public enum ValidationGate {
                         // only in the clause before are gone, so its words were taken
                         // back. With one ("Tell Devika, I mean, …" → "Tell her, …")
                         // the clause may have stayed with a name changed, so it
-                        // still counts. A word spelled out with a note counts only
-                        // where the answer writes it.
-                        // A name capitalized mid-sentence ("Will", "Don") stays a name.
-                        func plainly(_ token: Token) -> [String] { token.capitalized && !token.startsSentence ? [token.word] : plain(token.word) }
-                        let outside = Set((spoken[..<clauseStart] + spoken[index...]).flatMap(plainly))
-                        let own = spoken[clauseStart..<clauseEnd].drop { fillers.contains($0.word) }.flatMap(plainly)
-                        let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
-                        if marks, only.count >= 2, only.isDisjoint(with: present.flatMap(plain)) { taken.formUnion(clauseStart..<index) }
+                        // still counts. Words compare as said: a word the writer may
+                        // write another way (a filler, a number, a contraction's
+                        // tail) doesn't count, and a contraction written out
+                        // ("don't" → "do not") reads as kept, so the gate asks again
+                        // rather than miss a name. A word spelled out with a note
+                        // counts only where the answer writes it.
+                        let outside = Set(said[..<clauseStart] + said[index...])
+                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
+                            .filter { !fillers.contains($0) && !spokenNumbers.contains($0) && numberWords[$0] == nil && Int($0) == nil }
+                        if marks, only.count >= 2, only.isDisjoint(with: present) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }
@@ -415,19 +417,6 @@ public enum ValidationGate {
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
     private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
-    /// One spelling for a word said in full or contracted ("do not" and
-    /// "don't" are both "do t"; "he is" and "he's" are both "he s"), so a
-    /// contraction the writer writes out or makes matches what was said.
-    private static func plain(_ word: String) -> [String] {
-        if word == "cannot" { return ["can", "t"] }
-        return [shortForms[word] ?? word]
-    }
-    private static let shortForms: [String: String] = [
-        "is": "s", "has": "s", "am": "m", "are": "re", "have": "ve", "will": "ll", "would": "d", "had": "d", "not": "t",
-        "don": "do", "doesn": "does", "didn": "did", "isn": "s", "aren": "re", "wasn": "was", "weren": "were",
-        "hasn": "s", "haven": "ve", "hadn": "d", "won": "ll", "wouldn": "d", "couldn": "could", "shouldn": "should",
-        "mustn": "must", "needn": "need",
-    ]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
