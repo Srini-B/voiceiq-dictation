@@ -645,9 +645,8 @@ struct MeetingsPane: View {
     /// "11:50 PM · 17 min · Zoom": the day is the section's. An import has no
     /// length (Granola's export has none); anything in flight or failed says so.
     private func timeLine(_ meeting: MeetingMeta) -> String {
-        let time = meeting.startedAt.formatted(date: .omitted, time: .shortened)
-        if let app = meeting.importedFrom { return "\(time) · \(app)" }
-        let line = "\(time) · \(durationLine(meeting))"
+        if let app = meeting.importedFrom { return [meeting.timeText, app].compactMap { $0 }.joined(separator: " · ") }
+        let line = "\(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(durationLine(meeting))"
         return meeting.source.map { "\(line) · \(MeetingEngine.name($0))" } ?? line
     }
     /// A finished meeting shows only its length; anything still in flight or failed says so.

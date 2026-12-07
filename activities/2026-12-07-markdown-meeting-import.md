@@ -135,3 +135,18 @@ Round 3's five items closed. The one Low, fixed before merging: attendees
 written for a meeting with no notes yet keep their baseline under the
 title already there, so a later notes file whose title is cased
 differently still updates the notes (test added for that path).
+
+## 0.12.0 release check (two Lows, fixed after the merge)
+
+The release check passed the import on a signed build and found two Lows,
+fixed in a follow-up PR:
+
+- A meeting dated by day only showed "12:00 AM · Granola" in the meetings
+  list on both apps, while its header showed no time. `MeetingMeta.timeText`
+  is now nil for such an import, and the Mac and iPhone lists, the Markdown
+  export and the import preview's skipped rows all use it.
+- A footer link written as a Markdown link ("Chat with meeting transcript:
+  [link](https://…)", or a lone `[Open in Granola](…)`) right after the
+  action items, with no `---` above it, became another action item in raw
+  Markdown. Link lines in `<…>` or `[text](…)` form are now read as the
+  meeting's link and left out of the notes, as bare addresses already were.

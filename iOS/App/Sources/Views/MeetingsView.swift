@@ -457,8 +457,7 @@ private struct MeetingRow: View {
 
     /// The time (the day is the section's header), then where the note came from.
     private var metaLine: String {
-        let time = meta.startedAt.formatted(date: .omitted, time: .shortened)
-        return [time, rowSource(meta)].compactMap { $0 }.joined(separator: " · ")
+        [meta.timeText, rowSource(meta)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

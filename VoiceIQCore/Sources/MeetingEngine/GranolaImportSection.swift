@@ -150,8 +150,7 @@ public struct GranolaImportSection<Header: View>: View {
             DisclosureGroup(title) {
                 // Newest first, as Meetings lists them.
                 ForEach(Array(meetings.reversed().prefix(200).enumerated()), id: \.offset) { _, meeting in
-                    LabeledContent(meeting.title, value: meeting.createdAt.formatted(
-                        date: .abbreviated, time: GranolaImport.isDayOnly(meeting.createdAt) ? .omitted : .shortened))
+                    LabeledContent(meeting.title, value: GranolaImport.place(meeting.createdAt))
                 }
                 if meetings.count > 200 { Text("and \(meetings.count - 200) more").foregroundStyle(VQ.Colors.muted) }
             }

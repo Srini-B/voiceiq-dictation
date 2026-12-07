@@ -410,6 +410,11 @@ public enum GranolaImport {
         return parts.hour == 0 && parts.minute == 0 && parts.second == 0 && (parts.nanosecond ?? 0) < 1_000_000
     }
 
+    /// "Nov 17, 2026 at 10:00 AM", or "Nov 17, 2026" for a day without a time.
+    static func place(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: isDayOnly(date) ? .omitted : .shortened)
+    }
+
     static func meta(_ meeting: GranolaMeeting) -> MeetingMeta {
         var meta = MeetingMeta(id: meeting.id, startedAt: meeting.createdAt, status: .done, title: meeting.title)
         meta.importedFrom = meeting.source
@@ -438,7 +443,7 @@ public enum GranolaImport {
                     if let refresh, refresh.meta != refresh.old { plan.recordsBaselines = true }
                 }
             } else if deleted.contains(meeting.id.uuid.uuidString) {
-                plan.skipped.append(GranolaSkip(place: meeting.createdAt.formatted(date: .abbreviated, time: .shortened),
+                plan.skipped.append(GranolaSkip(place: place(meeting.createdAt),
                                                 title: meeting.title, reason: "You deleted it in VoiceiQ"))
             } else {
                 plan.new.append(meeting)
@@ -463,7 +468,7 @@ public enum GranolaImport {
         report.unchanged = plan.unchanged.count - unchanged.count
         for (index, meeting) in (plan.new + plan.updated + unchanged).enumerated() {
             if index % 10 == 0 { progress(min(index, work)); await Task.yield() }
-            let place = meeting.createdAt.formatted(date: .abbreviated, time: .shortened)
+            let place = place(meeting.createdAt)
             // Deleted since the preview: never brought back.
             guard !deleted.contains(meeting.id.uuid.uuidString) else {
                 report.skipped.append(GranolaSkip(place: place, title: meeting.title, reason: "You deleted it in VoiceiQ"))
