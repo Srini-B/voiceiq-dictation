@@ -376,6 +376,8 @@ public final class DictationCoordinator: ObservableObject {
     private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) async {
         if let releasing {
             await releasing.value
+            // A later stop may have replaced it while this one waited.
+            if self.releasing == releasing { self.releasing = nil }
         }
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
@@ -439,8 +441,11 @@ public final class DictationCoordinator: ObservableObject {
         }
     }
 
-    private func startTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
+    /// Hands the start of `capture` to the stop that takes the capture over,
+    /// once: a later session that reuses the capture never gets it.
+    private func takeStartTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
         guard let capture, let starting, starting.capture === capture else { return nil }
+        self.starting = nil
         return starting.task
     }
 
@@ -490,7 +495,7 @@ public final class DictationCoordinator: ObservableObject {
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
         let engine = capture
-        let start = startTask(of: engine)
+        let start = takeStartTask(of: engine)
         capture = nil
         micRMS = 0
         audioFlowing = false
@@ -938,7 +943,7 @@ public final class DictationCoordinator: ObservableObject {
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
         if let engine = capture {
-            let start = startTask(of: engine)
+            let start = takeStartTask(of: engine)
             capture = nil
             let stop = Task { @MainActor [weak self] in
                 _ = await start?.value
