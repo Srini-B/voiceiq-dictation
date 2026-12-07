@@ -151,21 +151,12 @@ struct DictionaryOfferChip: View {
             } else if current == .copied {
                 // iOS fixes the paste button at about 34pt tall, whatever
                 // the control size, so the capsule is sized to hold it.
-                HStack(spacing: 8) {
-                    Text("Add copied text to Dictionary")
-                    // The system paste button: the only way a keyboard may
-                    // read what another app copied, and it asks nothing.
-                    PasteButton(payloadType: String.self) { strings in
-                        Task { @MainActor in offer.addCopied(strings) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
+                // The whole label where it fits, else a shorter one: never
+                // a label cut in the middle.
+                ViewThatFits(in: .horizontal) {
+                    copiedChip("Add copied text to Dictionary")
+                    copiedChip("Add to Dictionary")
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 1)
-                .frame(height: DictionaryOfferChip.height)
-                .background(Capsule().fill(Color(.secondarySystemFill)))
             } else if case .selection(let term, let saved)? = current {
                 Button { offer.add(term) } label: {
                     Label(saved ? "“\(term)” is in your Dictionary" : "Add “\(term)” to Dictionary", systemImage: saved ? "checkmark" : "plus")
@@ -183,6 +174,24 @@ struct DictionaryOfferChip: View {
         .lineLimit(1)
         .truncationMode(.middle)
         .frame(maxWidth: 320)
+    }
+
+    private func copiedChip(_ title: LocalizedStringKey) -> some View {
+        HStack(spacing: 8) {
+            Text(title).fixedSize()
+            // The system paste button: the only way a keyboard may
+            // read what another app copied, and it asks nothing.
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in offer.addCopied(strings) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 1)
+        .frame(height: DictionaryOfferChip.height)
+        .background(Capsule().fill(Color(.secondarySystemFill)))
     }
 }
 
