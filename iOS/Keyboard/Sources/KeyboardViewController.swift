@@ -35,12 +35,22 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         model.controller = self
         model.editor = editor
-        model.onWillInsertDictation = { [weak typing] in typing?.willInsertDictation() }
+        // A dictation, its draft and its result are the user moving on, as
+        // a key is: the copied-text offer ends (`DictionaryOffer.willEdit`).
+        // Drafts and results reach the field without `EditController`.
+        model.onMicTapped = { [weak dictionaryOffer] in dictionaryOffer?.willEdit() }
+        model.onWillInsertDictation = { [weak typing, weak dictionaryOffer] in
+            dictionaryOffer?.willEdit()
+            typing?.willInsertDictation()
+        }
         model.onPoll = { [weak typing] in typing?.learning.tick() }
         model.onDidInsertDictation = { [weak typing] text, before, after in
             typing?.didInsertDictation(text, before: before, after: after)
         }
-        model.onDraftChange = { [weak typing] in typing?.draftChanged() }
+        model.onDraftChange = { [weak typing, weak dictionaryOffer] in
+            dictionaryOffer?.willEdit()
+            typing?.draftChanged()
+        }
         editor.controller = self
         editor.onExternalEdit = { [weak typing] in typing?.textDidChange(fromKeys: true) }
         editor.willEdit = { [weak model, weak dictionaryOffer] in

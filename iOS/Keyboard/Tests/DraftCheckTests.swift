@@ -155,6 +155,50 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Aso this")
     }
 
+    /// The same through a page whose script made the draft plain with the
+    /// cursor before it: the keyboard's copy has the draft before the
+    /// cursor, the field after it. The -1 from the field's start moves
+    /// nothing, its report says the cursor is at the start, and the check
+    /// moves past the kept draft without a +1 first.
+    func testAKeptDraftAtAPagesStartOwesNoMove() throws {
+        for rest in ["", " more"] {
+            let field = rewrittenField("")
+            field.hostDid { $0.insertAfterCursor(rest) }
+            let draft = try XCTUnwrap(KeyboardDraft.type("so this", id: UUID(), documentID: UUID(), into: field, fit: fit))
+            field.endTurn()
+            XCTAssertTrue(draft.keep(field, .alone))
+            field.endTurn()
+            let check = DraftCheck(before: draft.before, after: draft.after, typed: draft.text, draft: draft.text, ending: .unmark)
+            _ = run(check, in: field)
+            field.insertText("!")
+            field.endTurn()
+            XCTAssertEqual(field.string, "so this!" + rest)
+        }
+    }
+
+    /// An empty copy is no start of the text where the field has text
+    /// before the cursor: after 100 Deletes in a page field reporting 100
+    /// characters each side, a nudge whose -1 is never reported still gets
+    /// its +1, and the next key goes at the end.
+    func testAnEmptiedCopyStillOwesThePlus() throws {
+        let field = rewrittenField("Start.")
+        field.reportsStaleFirst = false
+        field.window = 100
+        field.copyKeepsWindow = true
+        var moves = 0
+        // The nudge after the first batch of Deletes is the 6th move.
+        field.reportDelay = { move in
+            guard move != nil else { return 0.005 }
+            moves += 1
+            return moves > 5 ? .infinity : 0.1
+        }
+        let heard = (1...120).map { "word\($0)" }.joined(separator: " ").prefix(599)
+        XCTAssertEqual(try dictate(String(heard), written: "Words.", into: field), .unconfirmed)
+        field.insertText("!")
+        field.endTurn()
+        XCTAssertEqual(field.string.last, "!")
+    }
+
     /// A check left mid-nudge owes the field the +1 (`owedMove`), which the
     /// keyboard makes while it still reaches the field.
     func testACheckLeftAfterTheMinusOwesThePlus() {
@@ -340,6 +384,18 @@ final class DraftCheckTests: XCTestCase {
         field.refusesInsertsOverMarkedText = true
         XCTAssertEqual(try dictate("ok", written: "ok", into: field), .refusedAndRecovered)
         XCTAssertEqual(field.string, "ok ok")
+    }
+
+    /// A field that refuses the swap and takes the plain insert, reporting
+    /// from the sentence's start: after `Ok.` the written `Ok.` reads `Ok.`
+    /// as if refused. The check stops instead of saying it was refused, which
+    /// would send the user to Paste last and double it.
+    func testAPlainInsertThatReadsAsBeforeIsNotCalledRefused() throws {
+        let field = nativeField("Ok.")
+        field.reportsSentence = true
+        field.refusesInsertsOverMarkedText = true
+        guard case .stopped = try dictate("ok.", written: "Ok.", into: field) else { return XCTFail("not stopped") }
+        XCTAssertEqual(field.string, "Ok. Ok.")
     }
 
     /// A field reporting from the sentence's start, and a short sentence

@@ -45,6 +45,8 @@ final class KeyboardModel: ObservableObject {
     /// tells a keyboard only of changes made elsewhere, so without this the
     /// keys keep the Shift they had before the draft went in.
     var onDraftChange: (() -> Void)?
+    /// The user tapped the mic: start, stop or cancel a dictation.
+    var onMicTapped: (() -> Void)?
     /// Called just before a dictation delivery or its draft is typed, while the field is
     /// as it was, so the dictation before it settles on that text
     /// (`DictationLearning.willInsert`).
@@ -388,6 +390,7 @@ final class KeyboardModel: ObservableObject {
     // MARK: - Actions
 
     func micTapped() {
+        onMicTapped?()
         guard hasFullAccess else {
             controller?.openURL(BridgeURL.setup)
             return

@@ -188,7 +188,7 @@ struct DraftCheck: FieldCheck {
 
     var owedMove: Int {
         switch phase {
-        case .back: copy.before.isEmpty ? 0 : 1
+        case .back(let purpose): atStart(for: purpose) ? 0 : 1
         // The +1 is asked for and not made yet.
         case .forth, .undoing: writing ? 1 : 0
         default: 0
@@ -303,10 +303,9 @@ struct DraftCheck: FieldCheck {
             return refused(reading) ? recover() : finish(.stopped("the field kept marked text and reported no refusal"))
         case .back(let purpose):
             phase = .forth(purpose)
-            // A -1 from the start of the text moves nothing, and hosts say
-            // nothing of a move that can't be made: no +1 is owed, and one
-            // would put the cursor a character into the text.
-            if copy.before.isEmpty { return elapsed(reading) }
+            // A -1 from the start of the text moves nothing: no +1 is owed,
+            // and one would put the cursor a character into the text.
+            if atStart(for: purpose) { return elapsed(reading) }
             // No report showed the -1: the +1 is owed all the same.
             return write(.move(1))
         case .forth(let purpose):
@@ -377,9 +376,20 @@ struct DraftCheck: FieldCheck {
     /// Stops the check; a -1 written and not yet undone gets its +1 first,
     /// so the cursor is left where the write put it.
     private mutating func stop(_ reason: String) -> Step {
-        guard case .back(let purpose) = phase, !copy.before.isEmpty else { return finish(.stopped(reason)) }
+        guard case .back(let purpose) = phase, !atStart(for: purpose) else { return finish(.stopped(reason)) }
         phase = .undoing(purpose, reason)
         return write(.move(1))
+    }
+
+    /// Whether the -1 was sent from the start of the text, so it moved
+    /// nothing. A host report since that shows the cursor at the start says
+    /// so (a page that left a kept draft after the cursor). An empty copy
+    /// alone says so only where the field may have nothing before the
+    /// cursor: after Deletes in a windowed copy, or after a line break in a
+    /// host that reports from the line's start, it is empty with text before.
+    private func atStart(for purpose: Purpose) -> Bool {
+        if let news, news.before.isEmpty { return true }
+        return copy.before.isEmpty && states(for: purpose).contains { $0.before.isEmpty }
     }
 
     private mutating func recover() -> Step {
@@ -484,7 +494,15 @@ struct DraftCheck: FieldCheck {
             return write(.insert(typed))
         case .recovered:
             let unchanged = asBefore(reading)
-            if !unchanged, fits(reading, before + typed, after) { return finish(.refusedAndRecovered) }
+            let written = fits(reading, before + typed, after)
+            // Where the host may cut its report back to `before` (from a
+            // sentence's or line's start, or a window), `Ok.` after `Ok.`
+            // took the plain insert and reads as before it. Saying it was
+            // refused would send the user to Paste last, doubling it.
+            if unchanged, written, Self.mayCut(before, typed) {
+                return finish(.stopped("the field reads the same with the written text and without it"))
+            }
+            if !unchanged, written { return finish(.refusedAndRecovered) }
             if unchanged || fits(reading, before, after) { return finish(.refused) }
             return finish(.stopped("the field holds something else after the plain insert"))
         case .movedPastKept:
@@ -597,6 +615,14 @@ struct DraftCheck: FieldCheck {
         before.append(scalar)
         let after = String.UnicodeScalarView(reading.after.unicodeScalars.dropFirst())
         return Reading(before: String(before), after: String(after), marked: reading.marked)
+    }
+
+    /// Whether a host may report `before + typed` as `before` alone: from
+    /// the start of a sentence or line `typed` begins, or cut to a window.
+    static func mayCut(_ before: String, _ typed: String) -> Bool {
+        let start = typed.drop { $0.isWhitespace }
+        return (before.last.map { ".!?\n".contains($0) } == true && !start.isEmpty)
+            || (before + typed).count >= window
     }
 
     /// Whether `reading` is the text around the draft exactly, whole.

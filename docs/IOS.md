@@ -317,8 +317,16 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      exactly what it held before the dictation (`refused`); the keyboard
      says "This field didn't take it. Paste last has it", and History has
      the written text.
+   - After a refusal's plain insert, a field that may cut its report back
+     to the text before (from a sentence's or line's start, or a window)
+     and reads exactly that text ends the check (`stopped`), not `refused`:
+     `Ok.` after `Ok.` may have gone in, and "Paste last has it" would
+     double it.
    - A check owes the field the moves it made: a -1 from the start of the
-     text moves nothing and hosts don't report it, so no +1 follows; a check
+     text moves nothing, so no +1 follows. The start is known from a report
+     with nothing before the cursor, or from an empty copy where the field
+     may hold nothing before it; an empty copy after Deletes in a windowed
+     field still owes the +1; a check
      ended by the keyboard being dismissed makes the move that puts the
      cursor back first (`FieldCheck.owedMove`), while the connection still
      reaches the field; a check whose keyboard moved to another field ends
@@ -1567,7 +1575,8 @@ without a paste prompt. The offer ends, for that copy, as soon as the user
 types, moves the cursor, dictates or goes to another field: any of the
 keyboard's own edits (`EditController.willEdit`), or a host report of text,
 selection or field other than the one read when the keyboard appeared
-(`DictionaryOffer.hostChanged`). Only one line of 1–60 characters is accepted, the
+(`DictionaryOffer.hostChanged`). A mic tap, a draft and a typed result
+end it too: they reach the field without `EditController`. Only one line of 1–60 characters is accepted, the
 dictionary's own limit. Results VoiceiQ itself put on the clipboard are not
 offered (`SharedStore.appPasteboardChangeCount`).
 

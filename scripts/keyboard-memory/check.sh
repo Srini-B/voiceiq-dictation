@@ -144,7 +144,9 @@ done
 voiceiq_showing || { echo "UNUSABLE: VoiceiQ's keyboard did not come up"; exit 2; }
 
 # One measured session, in a keyboard process no accessibility query has
-# touched: those load about 8 MB of bundles a phone doesn't have.
+# touched: those load about 8 MB of bundles a phone doesn't have. Called
+# as `measure N || status=$?`, which turns errexit off inside it, so each
+# step that makes a run unusable is checked by hand.
 measure() {
   log="$work/mem-$1.log"
   dismiss; sleep 2
@@ -166,7 +168,8 @@ measure() {
   mark emoji
   t 78 777; sleep 3; t 103 780; sleep 2; t 332 780; sleep 3; t 28 781; sleep 3
   mark memwarn
-  "$work/memwarn" "$D" "$(xcode-select -p)" >/dev/null; sleep 6
+  "$work/memwarn" "$D" "$(xcode-select -p)" >/dev/null || { echo "UNUSABLE: the memory warning was not sent"; return 2; }
+  sleep 6
   mark after_warn
   slide t o; sleep 1.5; typestr "the"; sleep 3
   mark end; sleep 2

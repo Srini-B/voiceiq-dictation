@@ -20,7 +20,7 @@ while True:
     r = subprocess.run(["footprint", "-p", pid, "-f", "bytes", "--noCategories"], capture_output=True, text=True)
     m = re.search(r"phys_footprint: (\d+) B", r.stdout)
     pk = re.search(r"phys_footprint_peak: (\d+) B", r.stdout)
-    if not m:
+    if not m or not pk:
         pid = None; continue
     mb = lambda x: int(x.group(1)) / 1048576
     out.write(f"{time.time():.3f} {pid} {mb(m):.2f} {mb(pk):.2f}\n")
