@@ -15,14 +15,14 @@ public protocol TranscriptionServicing: Sendable {
     func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult
     /// Opens a stream that transcribes the dictation while it is recorded;
     /// nil when this service does not.
-    func listen(context: DictationContext) -> RealtimeTranscription?
+    func listen(context: DictationContext) -> LiveDictation?
     /// `transcribe`, with the transcript `live` streamed when it finished;
     /// the recording on disk otherwise. `onHeard` gets the transcript, with
     /// the Dictionary's replacements, the moment it is known and only when
     /// the writing model is about to rewrite it, so the field can show it
     /// as a draft meanwhile.
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                    live: RealtimeTranscription?,
+                    live: LiveDictation?,
                     onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult
     /// Connects to the writing model ahead of the dictation's transcript, at
     /// key-down and at key-up. Sends nothing of the dictation.
@@ -36,11 +36,11 @@ public extension TranscriptionServicing {
     func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult {
         transcript
     }
-    func listen(context: DictationContext) -> RealtimeTranscription? { nil }
+    func listen(context: DictationContext) -> LiveDictation? { nil }
     func warmUpWriter() {}
     func warmUpTranscriber() {}
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                    live: RealtimeTranscription?,
+                    live: LiveDictation?,
                     onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         live?.cancel()
         return try await transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)

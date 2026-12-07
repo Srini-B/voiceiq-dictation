@@ -54,6 +54,60 @@ final class AssemblyAIClientTests: XCTestCase {
         XCTAssertEqual(AssemblyAIClient.keyCheck(status: 200, body: Data()), .valid)
     }
 
+    /// A dictation uploads as it is recorded: a WAV of the samples sent, and
+    /// key-up gets the upload's URL.
+    func testRecordingUploadsWhileRecorded() async throws {
+        let server = try ScriptedServer(reply: #"{"upload_url": "https://cdn.example/abc"}"#)
+        defer { server.stop() }
+        let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+        upload.append([1, -2])
+        upload.append([300])
+        let url = try await upload.finish()
+        XCTAssertEqual(url, "https://cdn.example/abc")
+        let request = try XCTUnwrap(server.requests.first)
+        XCTAssertEqual(request.headers["authorization"], "test")
+        XCTAssertEqual(request.body.prefix(4), Data("RIFF".utf8))
+        XCTAssertEqual(Array(request.body[24..<28]), [0x80, 0x3E, 0, 0], "16 kHz")
+        XCTAssertEqual(Array(request.body.dropFirst(44)), [1, 0, 0xFE, 0xFF, 0x2C, 0x01])
+    }
+
+    /// A refused upload fails key-up's wait, so the recording goes up instead.
+    func testARefusedRecordingUploadFails() async throws {
+        let server = try ScriptedServer(status: 500, reply: #"{"error": "nope"}"#)
+        defer { server.stop() }
+        let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+        upload.append([1, 2, 3])
+        do {
+            _ = try await upload.finish()
+            XCTFail("expected a failure")
+        } catch {}
+    }
+
+    /// A dropped upload is a cancel, and one nobody finishes or cancels goes
+    /// away with its connection rather than holding it open.
+    func testADroppedRecordingUploadEnds() async throws {
+        let server = try ScriptedServer(reply: #"{"upload_url": "https://cdn.example/abc"}"#)
+        defer { server.stop() }
+        let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+        upload.append([1, 2, 3])
+        upload.cancel()
+        do {
+            _ = try await upload.finish()
+            XCTFail("expected a cancel")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        weak var abandoned: RecordingUpload?
+        do {
+            let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+            upload.append([1, 2, 3])
+            abandoned = upload
+        }
+        // Its queued writes may hold it for a moment while they run.
+        for _ in 0..<50 where abandoned != nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertNil(abandoned)
+    }
+
     /// A cancelled request (Esc) is a cancel, not a network failure to retry.
     func testACancelledRequestIsACancel() {
         XCTAssertTrue(AssemblyAIClient.error(for: URLError(.cancelled)) is CancellationError)

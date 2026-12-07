@@ -189,6 +189,23 @@ final class ScriptedServer: @unchecked Sendable {
             guard let colon = line.firstIndex(of: ":") else { continue }
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
+        if headers["transfer-encoding"] == "chunked" {
+            // A streamed body: whole once its last, empty chunk is in.
+            var body = Data()
+            var at = end.upperBound
+            while let line = buffer[at...].range(of: Data("\r\n".utf8)) {
+                guard let size = Int(String(decoding: buffer[at..<line.lowerBound], as: UTF8.self), radix: 16) else { return nil }
+                if size == 0 {
+                    // The last chunk's own line end, so a keep-alive's next request starts clean.
+                    guard buffer.count >= line.upperBound + 2 else { return nil }
+                    return (headers, body)
+                }
+                guard buffer.count >= line.upperBound + size + 2 else { return nil }
+                body.append(buffer[line.upperBound..<(line.upperBound + size)])
+                at = line.upperBound + size + 2
+            }
+            return nil
+        }
         let length = Int(headers["content-length"] ?? "0") ?? 0
         guard buffer.count - end.upperBound >= length else { return nil }
         return (headers, Data(buffer[end.upperBound..<(end.upperBound + length)]))

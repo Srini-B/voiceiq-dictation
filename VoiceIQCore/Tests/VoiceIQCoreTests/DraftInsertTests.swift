@@ -18,7 +18,7 @@ final class DraftInsertTests: XCTestCase {
                                 notice: notice)
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                        live: RealtimeTranscription?,
+                        live: LiveDictation?,
                         onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             onHeard?("raw words")
             try? await Task.sleep(nanoseconds: 30_000_000)
@@ -220,7 +220,7 @@ final class DraftInsertTests: XCTestCase {
             throw TranscriptionError.emptyTranscript
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                        live: RealtimeTranscription?,
+                        live: LiveDictation?,
                         onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             onHeard?("thank you")
             try? await Task.sleep(nanoseconds: 30_000_000)
@@ -287,7 +287,7 @@ final class DraftInsertTests: XCTestCase {
             fatalError("drafts come through the streamed path")
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                        live: RealtimeTranscription?,
+                        live: LiveDictation?,
                         onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             let line = await MainActor.run { lines.removeFirst() }
             onHeard?(line.heard)
