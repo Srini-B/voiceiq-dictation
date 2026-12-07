@@ -307,9 +307,11 @@ import VoiceIQSpeech
     /// Record); otherwise the one under way now, when the calendar is on.
     /// `joining`: the call that meeting links to, whose window speaker names
     /// are read from once it opens.
+    /// False only when the microphone is off and nothing was tried.
+    @discardableResult
     public func startRecording(source: CallSource? = nil, event: CalendarMeetings.Event? = nil,
-                               joining: CalendarMeetings.Upcoming.Join? = nil) {
-        if case .recording = phase { return }
+                               joining: CalendarMeetings.Upcoming.Join? = nil) -> Bool {
+        if case .recording = phase { return true }
         #if os(macOS)
         // A denied or restricted mic records silence: the meeting would hold
         // the far side alone, with nothing of "You", and say so only in the
@@ -319,7 +321,7 @@ import VoiceIQSpeech
             // The offer is answered: the same call is not offered again.
             if case .callDetected = phase { phase = .idle; onCallEnded?() }
             onMicrophoneOff?(notice)
-            return
+            return false
         }
         #endif
         let id = MeetingID(), now = Date()
@@ -360,6 +362,7 @@ import VoiceIQSpeech
                 onNotice?("\(MeetingFailure.listName) now use AssemblyAI (On device removed). Discard to cancel.")
             }
         } catch { fail(id, error) }
+        return true
     }
 
     public func stopRecording() {

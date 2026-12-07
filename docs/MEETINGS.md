@@ -799,7 +799,9 @@ the menu. The pill shows "Microphone access is off — re-enable it in System
 Settings → Privacy & Security" with the error sound, the menu bar icon asks
 for attention, and System Settings opens at Microphone, as for a refused
 dictation. Record on the offer closes the offer, and the same call is not
-offered again. Join and Record still opens the call. Not yet asked still
+offered again. Join and Record doesn't open the call either, so System
+Settings stays in front; once the microphone is on, Join and Record records
+and joins. Not yet asked still
 starts, so macOS shows its prompt. On iPhone and iPad, Record checks the
 grant before it starts (`AppModel.startMeeting`) and shows the setup banner
 instead.

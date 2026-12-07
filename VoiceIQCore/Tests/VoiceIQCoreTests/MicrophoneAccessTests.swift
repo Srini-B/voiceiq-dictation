@@ -27,7 +27,7 @@ final class MicrophoneAccessTests: XCTestCase {
         meetings.onMicrophoneOff = { notices.append($0) }
         for status in [AVAuthorizationStatus.denied, .restricted] {
             meetings.microphoneStatus = { status }
-            meetings.startRecording(source: .app(bundleID: "us.zoom.xos", name: "Zoom"))
+            XCTAssertFalse(meetings.startRecording(source: .app(bundleID: "us.zoom.xos", name: "Zoom")))
             XCTAssertEqual(meetings.phase, .idle)
         }
         XCTAssertEqual(notices, [MicrophoneAccess.offNotice, MicrophoneAccess.offNotice])

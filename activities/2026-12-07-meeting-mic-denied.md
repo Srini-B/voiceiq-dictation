@@ -34,7 +34,7 @@ Refuse every Mac meeting start with the mic denied or restricted. Save nothing, 
 - **Manual starts** (Option-M, Record, Join and Record) go through this. A meeting with no microphone track looks like it is recording, then gives notes without the owner. That is the silent failure #300 removed from dictation.
 - **The call offer.** There is no auto-start. Detection only offers, and Record on the offer is a click like the others, so it gets the same refusal. A call-audio-only recording was considered and rejected. The far side alone has value as a transcript, but the notes are written as if the owner said nothing: decisions and actions lose half the conversation. The owner would learn this only from the notes, after the call. Asked plainly, the owner can fix the grant in seconds while the offer's call is still under way, then press Option-M. Accepting closes the offer (`.callDetected` → `.idle`), and since `CallDetector` reports a call only once, the same call is not offered again. Nothing retries.
 - **Not yet asked** still starts, as in #300, so macOS shows its prompt.
-- **Join and Record** still opens the call link after the refusal. The user asked to join a meeting, and blocking the call would be worse than not recording it. System Settings opens first and the call app opens over it.
+- **Join and Record** doesn't open the call link after a microphone refusal (changed after Neon's second review, below). A capture failure still opens it.
 
 ## Change
 
@@ -59,7 +59,7 @@ Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LO
 2. Press Option-M. Expect the error sound, the pill notice "Microphone access is off — re-enable it in System Settings → Privacy & Security", the attention icon, and System Settings at Microphone. No recording pill, and no new row in Meetings.
 3. Press Record in Meetings. Expect the same.
 4. Join a test call (FaceTime or a Meet page) so the offer shows, then press Record on it. Expect the same, and the offer gone and not offered again for that call.
-5. With a calendar event that has a call link, press Join and Record. Expect the refusal, and the call link still opens.
+5. With a calendar event that has a call link, press Join and Record. Expect the refusal, with System Settings in front and the call link not opened.
 6. Turn VoiceiQ back on and press Option-M. Expect a normal recording with a moving mic meter.
 7. Optional: `tccutil reset Microphone io.blue.voiceiq` and press Option-M. Expect the system prompt and a recording, not the refusal.
 
@@ -68,3 +68,7 @@ Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LO
 - **Medium: a refused offer stayed on the pill.** Closing the offer set the phase to idle but didn't call `onCallEnded`, so `MeetingHUDController` kept the offer. It could re-show the offer once a dictation finished, or leave it on screen while locked. Its Record then did nothing, and the pill stayed in use. The refusal now calls `onCallEnded`, as `detected(_:)` does when an offer ends.
 - **Low: the pill showed on a locked screen.** `onMicrophoneOff` showed the pill before `reportMicrophoneOff`'s lock check. Now it returns early while the screen is locked, reports first, then shows the pill.
 - **Low: the test only covered the idle path.** The test now checks that the meetings folder doesn't exist after a refusal, not just that the store lists nothing. A new test, `testADeniedMicClosesTheCallOffer`, raises an offer through `detected(_:)` (now internal so the test can call it), accepts it with the mic denied, and checks four things: the phase is idle, `onCallEnded` and `onMicrophoneOff` each fired once, and no folder was created.
+
+## Neon's re-review at 0abd271e (86, one Medium)
+
+The three earlier findings are closed. Neon opened `MeetingEngine.join` (`NextMeetingCard.swift`) and found the opposite of my first decision. With the mic denied, the refusal opened System Settings, then the call link opened over it, and the owner landed in a call nothing recorded. That's the silent failure this PR removes, so the decision is reversed: `startRecording` now returns false only for a microphone refusal, and `join` then returns without opening the link. A capture failure still opens it, as before. A phase check wouldn't do here: a refusal leaves an earlier `.failed` phase as it was. Once the microphone is on, Join and Record records and joins as usual.
