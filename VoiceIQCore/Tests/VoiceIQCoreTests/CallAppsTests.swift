@@ -117,6 +117,11 @@ final class CallAppsTests: XCTestCase {
         XCTAssertEqual(CallDetector.webAppPIDs(of: "com.microsoft.edgemac", in: running), [102])
         XCTAssertEqual(CallDetector.webAppPIDs(of: "com.brave.Browser", in: running), [103])
         XCTAssertEqual(CallDetector.webAppPIDs(of: "com.microsoft.edgemac.Beta", in: running), [])
+        // The speaker-name sampler reads a web app's window as its browser's.
+        XCTAssertEqual(ScreenNameSampler.webAppBrowser("com.google.Chrome.app.boghcakoofjmnhbofmfhjggkpfgcgjod"), "com.google.Chrome")
+        XCTAssertEqual(ScreenNameSampler.webAppBrowser("com.microsoft.edgemac.Beta.app.x"), "com.microsoft.edgemac.Beta")
+        XCTAssertNil(ScreenNameSampler.webAppBrowser("com.google.Chrome"))
+        XCTAssertNil(ScreenNameSampler.webAppBrowser("us.zoom.xos"))
     }
 
     /// Google Meet installed as a Chrome app shows its call from its own

@@ -135,14 +135,29 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// instance the system lists first. A call site's page alone (a Teams or
     /// WhatsApp chat) counts only when no instance shows a joined room, since
     /// not every site's room address is known (Codex on #146).
-    /// `joined`: the pick is final, the only instance or one showing a joined room.
+    /// A browser's installed web apps (Google Meet's, say) run as processes
+    /// of their own and show their windows from them (`CallDetector.webAppPIDs`),
+    /// so they are instances too.
+    /// `joined`: the pick is final, an app's only instance (not a browser's)
+    /// or one showing a joined room.
     static func callPID(bundleID: String, chats: Bool) -> (pid: pid_t, joined: Bool)? {
-        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier)
-        guard pids.count > 1, CallApps.browsers.contains(bundleID) else { return pids.first.map { ($0, true) } }
+        let running = NSWorkspace.shared.runningApplications
+        let instances = running.filter { $0.bundleIdentifier == bundleID }.map(\.processIdentifier)
+        guard CallApps.browsers.contains(bundleID) else { return instances.first.map { ($0, true) } }
+        let webApps = CallDetector.webAppPIDs(of: bundleID, in: running.compactMap { app in
+            app.bundleIdentifier.map { (bundleID: $0, pid: app.processIdentifier) }
+        })
+        // Even one process is checked: a browser left alone after its web
+        // app quit is no final pick, so the call is found again once the web
+        // app reopens (CodeRabbit on #307).
+        let pids = instances + webApps
         let windows = Dictionary(pids.map { ($0, CallWindowText.callWindowFrames(pid: $0, chats: chats)) }, uniquingKeysWith: { first, _ in first })
         let joined = Set(pids.filter { windows[$0]?.joined.isEmpty == false })
         let rooms = joined.isEmpty ? Set(pids.filter { windows[$0]?.pages.isEmpty == false }) : joined
-        guard !rooms.isEmpty else { return nil }
+        // One browser whose windows, and web apps' (an installed Gmail), show
+        // no call: the browser, picked again on each tick in case the call
+        // opens in a web app later.
+        guard !rooms.isEmpty else { return instances.count == 1 ? (instances[0], false) : nil }
         // Front to back, as `frontCallApp` reads them.
         let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let front = onScreen.lazy.filter { $0[kCGWindowLayer as String] as? Int == 0 }
@@ -162,7 +177,9 @@ public final class ScreenNameSampler: @unchecked Sendable {
         var browsersRead = Set<pid_t>()
         for window in windows where window[kCGWindowLayer as String] as? Int == 0 {
             guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
-                  let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { continue }
+                  let owner = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { continue }
+            // A browser's installed web app's window is the browser's.
+            let id = webAppBrowser(owner) ?? owner
             if CallApps.known[id] != nil, apps?.contains(id) ?? true {
                 // Behind a chat app's window, another call app's window counts
                 // only when its title shows a meeting ("Zoom Meeting"): an idle
@@ -176,11 +193,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 continue
             }
             guard CallApps.browsers.contains(id) else { continue }
+            let title = window[kCGWindowName as String] as? String
+            if let title, CallApps.meetingPages.contains(where: { CallApps.shows(title, page: $0) }) { return id }
             // Window titles need Screen Recording; without it, Accessibility
-            // reads the browser's pages, once per browser.
-            if let title = window[kCGWindowName as String] as? String {
-                if CallApps.meetingPages.contains(where: { CallApps.shows(title, page: $0) }) { return id }
-            } else if AXIsProcessTrusted(), browsersRead.insert(pid).inserted, BrowserPages.read(pid: pid).meeting != nil {
+            // reads the browser's pages, once per process. So it does for a web
+            // app, whose window title is its name ("Google Meet"), and for an
+            // empty title (Neon on #307).
+            if title?.isEmpty != false || owner != id, AXIsProcessTrusted(), browsersRead.insert(pid).inserted,
+               BrowserPages.read(pid: pid).meeting != nil {
                 return id
             }
         }
@@ -450,7 +470,15 @@ public final class ScreenNameSampler: @unchecked Sendable {
     private static let pulsedKey = "screenNamesPulsedBrowserPID"
 
     static func isChromium(_ pid: pid_t) -> Bool {
-        NSRunningApplication(processIdentifier: pid)?.bundleURL.map { !TypingInserter.chromiumMajorVersions(in: $0).isEmpty } == true
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        // An installed web app's shim holds no framework of its own; only Chromium makes them.
+        if let id = app.bundleIdentifier, webAppBrowser(id) != nil { return true }
+        return app.bundleURL.map { !TypingInserter.chromiumMajorVersions(in: $0).isEmpty } == true
+    }
+
+    /// The browser whose installed web app `bundleID` is, by `CallDetector.webAppPIDs`'s rule.
+    static func webAppBrowser(_ bundleID: String) -> String? {
+        CallApps.browsers.first { !CallDetector.webAppPIDs(of: $0, in: [(bundleID: bundleID, pid: 0)]).isEmpty }
     }
 
     /// The call's own window, read even while other windows cover it (a shared
@@ -461,8 +489,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
         guard let bundleID else { return nil }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         let windows = content.windows.filter { window in
-            window.owningApplication?.bundleIdentifier == bundleID && window.windowLayer == 0 && window.frame.width >= 320
-                && pid.map { window.owningApplication?.processID == $0 } ?? true
+            // The read process's windows. Without Accessibility there is no
+            // pid: the app's windows, a browser's with its web apps' (Codex on #307).
+            window.windowLayer == 0 && window.frame.width >= 320
+                && pid.map { window.owningApplication?.processID == $0 }
+                    ?? window.owningApplication.map { [$0.bundleIdentifier, Self.webAppBrowser($0.bundleIdentifier)].contains(bundleID) } == true
         }
         // A browser has other windows; the call is the one whose tab is a call
         // page. Its title is the page's own ("Owner" on vdo.ninja), so the

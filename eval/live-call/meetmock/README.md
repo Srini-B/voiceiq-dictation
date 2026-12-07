@@ -47,6 +47,15 @@ cp $REPO/eval/live-call/meetmock/serve.py site/
    check `right` too, and that the log shows `reading Meet's speaking marks`
    and `speaking 1 of 3` on most ticks while someone talks.
 
+To test Meet as an installed web app, install the page from the throwaway
+Chrome's menu (⋮ › Cast, save and share › Install page as app; DevTools'
+`PWA.install` needs a manifest, which the mock has none of) and open it from
+there. Add `--ignore-certificate-errors-spki-list=<base64 SHA-256 of
+cert.pem's public key>` to the Chrome flags: with
+`--ignore-certificate-errors` alone the app window shows Chrome's "Your
+connection is not private" page (Mac mini, Chrome 158, 2026-12-07). Close
+the mock's normal tab so only the app window shows the room.
+
 Keep other call apps (Zoom, Slack, Teams) off screen: a recording started
 by hand reads the frontmost one. Chat apps such as Messages no longer win
 over the Meet window.
