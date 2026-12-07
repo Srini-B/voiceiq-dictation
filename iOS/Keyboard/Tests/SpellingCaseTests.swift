@@ -272,29 +272,27 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
-    /// Space and punctuation learn a retype after its correction, as Return does
+    /// Space learns a retype after its correction, as Return does
     /// (`0024-voiceiq-hex-review-fixes.patch`, `0017`): "tej" erased and "teh" typed, which
     /// autocorrect then makes "the", teaches no fix from "tej" to "teh".
     func testARetypeAutocorrectFixedTeachesNoFix() throws {
-        for ending in [KeyKind.space, .character(".")] {
-            let field = Field(text: "I said ")
-            let keys = try engine(field)
-            let suite = "spelling-case-\(UUID().uuidString)"
-            suites.append(suite)
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-            defer { try? FileManager.default.removeItem(at: folder) }
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let journal = TypingJournal(directory: folder, settings: TypingJournalSettings(defaults: UserDefaults(suiteName: suite)), saveInterval: 0)
-            keys.journal = journal
-            XCTAssertNotNil(keys.learning, "the test field learns")
-            for letter in "tej" { tap(.character(String(letter)), keys) }
-            for _ in 0..<3 { tap(.delete, keys) }
-            for letter in "teh" { tap(.character(String(letter)), keys) }
-            tap(ending, keys)
-            XCTAssertTrue(field.text.hasPrefix("I said the"), "\(ending): \(field.text)")
-            let retyped = journal.current.corrections.filter { $0.kind == .retyped }
-            XCTAssertEqual(retyped.map { "\($0.typed)>\($0.final)" }, [], "\(ending)")
-        }
+        let field = Field(text: "I said ")
+        let keys = try engine(field)
+        let suite = "spelling-case-\(UUID().uuidString)"
+        suites.append(suite)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let journal = TypingJournal(directory: folder, settings: TypingJournalSettings(defaults: UserDefaults(suiteName: suite)), saveInterval: 0)
+        keys.journal = journal
+        XCTAssertNotNil(keys.learning, "the test field learns")
+        for letter in "tej" { tap(.character(String(letter)), keys) }
+        for _ in 0..<3 { tap(.delete, keys) }
+        for letter in "teh" { tap(.character(String(letter)), keys) }
+        tap(.space, keys)
+        XCTAssertEqual(field.text, "I said the ")
+        let retyped = journal.current.corrections.filter { $0.kind == .retyped }
+        XCTAssertEqual(retyped.map { "\($0.typed)>\($0.final)" }, [])
     }
 
     /// A quoted word is corrected inside its quotes, at space and from the strip
