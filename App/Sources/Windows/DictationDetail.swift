@@ -16,8 +16,10 @@ struct DictationDetail: View {
 
     /// The written text or, when they differ, what was heard.
     @State private var showsHeard = false
-    /// Copy reads "Copied" with a checkmark for 1.5 s, as on iOS.
-    @State private var copied = false
+    /// Copy reads "Copied" with a checkmark for 1.5 s, as on iOS. A new
+    /// token per click restarts the 1.5 s.
+    @State private var copyToken: UUID?
+    private var copied: Bool { copyToken != nil }
 
     private var heard: String? {
         guard let raw = record.rawTranscript, raw != (record.cleanedTranscript ?? raw), !raw.isEmpty else { return nil }
@@ -87,8 +89,8 @@ struct DictationDetail: View {
             Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(shownText, forType: .string)
-                copied = true
-                AccessibilityNotification.Announcement("Copied").post()
+                copyToken = UUID()
+                announceCopied()
             } label: {
                 // Sized for "Copied", so the buttons beside it don't shift.
                 ZStack {
@@ -101,11 +103,13 @@ struct DictationDetail: View {
             .animation(.default, value: copied)
             .fixedSize()
             .help("Copy")
-            .task(id: copied) {
+            .task(id: copyToken) {
                 guard copied else { return }
                 try? await Task.sleep(for: .seconds(1.5))
-                if !Task.isCancelled { copied = false }
+                if !Task.isCancelled { copyToken = nil }
             }
+            // "Copied" belongs to the version that was copied.
+            .onChange(of: showsHeard) { _, _ in copyToken = nil }
         }
         .padding(.horizontal, VQ.Spacing.page + 4)
         .padding(.top, VoiceIQUI.Spacing.l)

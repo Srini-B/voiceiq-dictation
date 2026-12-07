@@ -20,9 +20,10 @@ struct HistoryPane: View {
     @FocusState private var searchFocused: Bool
     @State private var showAllAttention = false
     @State private var confirmingDiscardAll = false
-    /// The row whose ⋯ button shows a checkmark after its Copy, for 1.5 s.
+    /// The row whose ⋯ button shows a checkmark after its Copy, for 1.5 s;
+    /// a new token per Copy restarts the 1.5 s.
     @State private var copiedID: String?
-    @State private var copiedReset: Task<Void, Never>?
+    @State private var copyToken: UUID?
     @Environment(\.colorScheme) private var scheme
     private var grad: CGFloat { scheme == .dark ? 25 : 0 }
 
@@ -57,6 +58,14 @@ struct HistoryPane: View {
             }
         }
         .onAppear(perform: reload)
+        // Cancelled when the pane goes away, unlike a stored Task.
+        .task(id: copyToken) {
+            guard copyToken != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copiedID = nil; copyToken = nil }
+        }
+        // No stale checkmark when the pane comes back.
+        .onDisappear { copiedID = nil; copyToken = nil }
         // Live pane: dictations landing, retries draining, and deletions all
         // announce themselves — no polling, no guessed delays.
         .onReceive(
@@ -425,12 +434,8 @@ struct HistoryPane: View {
         pasteboard.setString(record.displayText, forType: .string)
         // As on iOS: Copy confirms itself for 1.5 s, here in the ⋯ button's place.
         copiedID = record.id
-        AccessibilityNotification.Announcement("Copied").post()
-        copiedReset?.cancel()
-        copiedReset = Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { copiedID = nil }
-        }
+        copyToken = UUID()
+        announceCopied()
     }
 
     private func delete(_ record: DictationRecord) {

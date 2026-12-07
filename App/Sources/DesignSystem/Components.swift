@@ -77,6 +77,14 @@ struct CircleButtonStyle: ButtonStyle {
     }
 }
 
+/// Tells VoiceOver "Copied" at high priority, so the focus change of a
+/// closing menu doesn't cut it off.
+@MainActor func announceCopied() {
+    var text = AttributedString("Copied")
+    text.accessibilitySpeechAnnouncementPriority = .high
+    AccessibilityNotification.Announcement(text).post()
+}
+
 /// A list row's ⋯ button, holding every action on the row. It is always
 /// visible, so no action is hidden behind right-click or hover; the row's
 /// context menu shows the same items (`.rowActions`).
