@@ -110,3 +110,7 @@ part of a transcript ("## Transcript (0:00 to 1:00)") is read as a
 transcript; a blank line between "Participants:" and its list no longer
 ends the list; any WebVTT cue identifier ("cue-1") is skipped by its place
 above the cue's time.
+Its review of 1b6500f6 raised one more P2, fixed: a transcript file with
+attendees, imported after the meeting's notes file, adds its participants to
+notes that name no one, so separate imports end where a joint one does. A
+newer notes file later replaces those notes as before, attendees included.

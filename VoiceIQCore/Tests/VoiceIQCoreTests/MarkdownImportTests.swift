@@ -169,6 +169,34 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(try store.loadTranscript(id: meetings[0].id).last?.text, "I'll have it by Friday.")
     }
 
+    /// The notes file first and the transcript file later make the same
+    /// meeting as both at once, attendees included.
+    @MainActor
+    func testATranscriptFileImportedAfterItsNotesAddsItsParticipants() async throws {
+        let folder = root.deletingLastPathComponent().appendingPathComponent("pair-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let notes = folder.appendingPathComponent("notes.md"), words = folder.appendingPathComponent("words.md")
+        try "# Sync\n\nNov 20, 2026\n\n- Ship it\n".write(to: notes, atomically: true, encoding: .utf8)
+        try "# Sync\n\nNov 20, 2026\nParticipants: Ada Lovelace, Bob Smith\n\n## Transcript\nAda Lovelace: Hi.\nBob Smith: Hello.\n"
+            .write(to: words, atomically: true, encoding: .utf8)
+        _ = try await importFiles([notes])
+        let report = try await importFiles([words])
+        XCTAssertEqual([report.imported, report.updated], [0, 1])
+        let id = try XCTUnwrap(store.list().first?.id)
+        XCTAssertEqual(store.list().count, 1)
+        XCTAssertEqual(try store.loadNotes(id: id).summary, "• Ship it")
+        XCTAssertEqual(try store.loadNotes(id: id).participants, ["Ada Lovelace", "Bob Smith"])
+        XCTAssertEqual(try store.loadTranscript(id: id).map(\.speaker), ["Ada Lovelace", "Bob Smith"])
+        // Nothing more on a third import, and the notes still take a newer notes file.
+        let again = try await importFiles([words])
+        XCTAssertEqual([again.imported, again.updated], [0, 0])
+        try "# Sync\n\nNov 20, 2026\n\n- Ship it on Friday\n".write(to: notes, atomically: true, encoding: .utf8)
+        let newer = try await importFiles([notes])
+        XCTAssertEqual(newer.updated, 1)
+        XCTAssertEqual(try store.loadNotes(id: id).summary, "• Ship it on Friday")
+    }
+
     /// A meeting exported from VoiceiQ as Markdown comes back as it was.
     @MainActor
     func testVoiceiQsOwnExportComesBackTheSame() async throws {

@@ -533,8 +533,9 @@ public enum GranolaImport {
         guard let old = try? store.load(MeetingMeta.self, from: file("meta.json")) else { return nil }
         let notes = notes(meeting), transcript = transcript(meeting.transcript, participants: meeting.participants)
         let theirs = baseline(meeting)
+        let stored = try? store.load(MeetingNotes.self, from: file("notes.json"))
         let here = ImportBaseline(
-            notes: digest(TitledNotes(title: old.title, notes: try? store.load(MeetingNotes.self, from: file("notes.json")))),
+            notes: digest(TitledNotes(title: old.title, notes: stored)),
             transcript: transcriptDigest((try? store.load([TranscriptSegment].self, from: file("transcript.json"))) ?? [],
                                          names: old.speakerNames))
         // Before 0.8.1 no baseline was kept: a part that differs may be the
@@ -556,6 +557,14 @@ public enum GranolaImport {
         }
         if meeting.hasTranscriptColumn, here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript
+        }
+        // A file without notes may still list who attended (a meeting's
+        // transcript file, imported after its notes file): they join notes
+        // that name no one, which stay otherwise as they are.
+        if !meeting.hasNotesColumns, !meeting.participants.isEmpty, var joined = stored, joined.participants?.isEmpty ?? true {
+            joined.participants = meeting.participants
+            refresh.notes = .some(joined)
+            if here.notes == last?.notes { refresh.meta.importBaseline?.notes = digest(TitledNotes(title: old.title, notes: joined)) }
         }
         return refresh
     }
