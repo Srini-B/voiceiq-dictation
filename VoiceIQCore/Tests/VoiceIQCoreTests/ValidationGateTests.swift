@@ -566,6 +566,8 @@ final class ValidationGateTests: XCTestCase {
             .components(separatedBy: "is written \"Smyth\"").count, 2)
         let many = ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0), without a double Q." }.joined(separator: " ")
         XCTAssertEqual(line(many)?.components(separatedBy: "; ").count, 8)
+        // The checks still see every note past the prompt's eight (Neon on 0.12.0).
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied(many), ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0)." }.joined(separator: " "))
         // A repeated note doesn't use up the eight.
         let repeated = String(repeating: "Ask Smith, with a Y. ", count: 8) + "Ask Bea, with two Es."
         XCTAssertEqual(line(repeated)?.components(separatedBy: "; ").count, 2)

@@ -55,6 +55,25 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
     }
 
+    /// Esc while the stream stands in for a failed recording ends the wait at
+    /// once and shows no draft (Neon on 0.12.0).
+    func testEscWhileWaitingForTheStreamEndsAtOnce() async {
+        let drafts = Drafts()
+        let started = Date()
+        let task = Task {
+            try await AssemblyAITranscriptionService.heard(
+                recording: { throw TranscriptionError.offline },
+                stream: { try? await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
+                overStream: 5, onStream: drafts.add)
+        }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        task.cancel()
+        let result = await task.result
+        XCTAssertThrowsError(try result.get())
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        XCTAssertEqual(drafts.all, [])
+    }
+
     /// The stream writes noise as words; the recording says there was no speech.
     func testARecordingWithNoSpeechIsNoSpeechWhateverTheStreamHeard() async {
         do {
