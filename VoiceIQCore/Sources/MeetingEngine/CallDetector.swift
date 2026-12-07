@@ -280,12 +280,13 @@ import os
             let installed = webAppPIDs(of: id, in: running.compactMap { other in
                 other.bundleIdentifier.map { (bundleID: $0, pid: other.processIdentifier) }
             })
-            let webApps = { () -> [pid_t] in
-                installed.isEmpty ? [] : webAppReadOrder(installed, browser: app.processIdentifier, windows: onScreenWindows(),
-                                                         frontOnly: frontOnly)
+            let order = { () -> [pid_t] in
+                installed.isEmpty ? [app.processIdentifier]
+                    : pageReadOrder(installed, browser: app.processIdentifier, windows: onScreenWindows(), frontOnly: frontOnly)
             }
             var webAppPages: [(pid: pid_t, page: BrowserPages.Page)] = []
-            if let source = browserMeeting(id: id, page: page, capturing: capturing, held: held, webApps: webApps, read: { pid in
+            if let source = browserMeeting(id: id, browser: app.processIdentifier, page: page, capturing: capturing, held: held,
+                                           order: order, read: { pid in
                 let read = BrowserPages.read(pid: pid, frontOnly: frontOnly, seeking: held)
                 webAppPages.append((pid, read))
                 return read
@@ -326,41 +327,37 @@ import os
     }
 
     /// The meeting a browser shows, when it counts as a call (captured, a
-    /// joined room, or the call already held): its own page's, else the first
-    /// page of its installed web apps that does. A call in an installed web
-    /// app (Google Meet's) shows its window from the web app's own process,
-    /// not the browser's (Hex `43d797cbb`). `webApps` lists the web apps to
-    /// read, in order (`webAppReadOrder`), and `read` reads one's pages; both
-    /// run only when the browser's own page counts as no call.
-    nonisolated static func browserMeeting(id: String, page: BrowserPages.Page, capturing: Bool, held: String?,
-                                           webApps: () -> [pid_t], read: (pid_t) -> BrowserPages.Page) -> CallSource? {
-        func call(_ page: BrowserPages.Page) -> CallSource? {
-            guard let match = page.meeting, capturing || page.room || match == held else { return nil }
-            return .browser(bundleID: id, host: match)
-        }
-        if let source = call(page) { return source }
-        for pid in webApps() {
-            if let source = call(read(pid)) { return source }
+    /// joined room, or the call already held): the first in `order` whose
+    /// page does. `order` lists the browser (`browser`, whose page is `page`)
+    /// and its installed web apps to read (`pageReadOrder`), and `read` reads
+    /// a web app's pages. A call in an installed web app (Google Meet's) shows
+    /// its window from the web app's own process, not the browser's (Hex
+    /// `43d797cbb`).
+    nonisolated static func browserMeeting(id: String, browser: pid_t, page: BrowserPages.Page, capturing: Bool, held: String?,
+                                           order: () -> [pid_t], read: (pid_t) -> BrowserPages.Page) -> CallSource? {
+        for pid in order() {
+            let page = pid == browser ? page : read(pid)
+            if let match = page.meeting, capturing || page.room || match == held { return .browser(bundleID: id, host: match) }
         }
         return nil
     }
 
-    /// Which of a browser's web apps to read, front to back by their normal
-    /// (layer 0) windows in `windows`, the on-screen list front to back.
-    /// `frontOnly` (the browser only plays, #138): only the web app whose
+    /// Which of a browser (`browser`) and its web apps to read, by their
+    /// normal (layer 0) windows in `windows`, the on-screen list front to
+    /// back. `frontOnly` (the browser only plays, #138): only the one whose
     /// window is in front of every other window of the browser and its web
-    /// apps, else none, so a room in a web app's back, minimized or hidden
-    /// window does not start a call. Otherwise every web app, those with no
-    /// window on screen last, in the order given: a Meet app in front comes
-    /// before a Teams app launched earlier.
-    nonisolated static func webAppReadOrder(_ webApps: [pid_t], browser: pid_t, windows: [(pid: pid_t, layer: Int)],
-                                            frontOnly: Bool) -> [pid_t] {
+    /// apps, else none, so a room in a back, minimized or hidden window does
+    /// not start a call, the browser's own included (Neon on 0.12.0: an idle
+    /// Meet tab behind a YouTube web app). Otherwise the browser first, then
+    /// every web app, those with no window on screen last, in the order
+    /// given: a Meet app in front comes before a Teams app launched earlier.
+    nonisolated static func pageReadOrder(_ webApps: [pid_t], browser: pid_t, windows: [(pid: pid_t, layer: Int)],
+                                          frontOnly: Bool) -> [pid_t] {
         let owners = windows.filter { $0.layer == 0 }.map { $0.pid }
         if frontOnly {
-            guard let front = owners.first(where: { $0 == browser || webApps.contains($0) }), front != browser else { return [] }
-            return [front]
+            return owners.first { $0 == browser || webApps.contains($0) }.map { [$0] } ?? []
         }
-        var order: [pid_t] = []
+        var order = [browser]
         for pid in owners where webApps.contains(pid) && !order.contains(pid) { order.append(pid) }
         return order + webApps.filter { !order.contains($0) }
     }
