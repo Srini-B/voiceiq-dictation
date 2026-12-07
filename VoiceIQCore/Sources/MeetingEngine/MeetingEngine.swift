@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Network
@@ -56,6 +57,12 @@ import VoiceIQSpeech
             }
         }
     }
+
+    /// A start was refused because microphone access is off. The caller says
+    /// why, as a refused dictation does (`MicrophoneAccess.offNotice`).
+    public var onMicrophoneOff: ((String) -> Void)?
+    /// Read at every start; tests set it.
+    var microphoneStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
 
     /// The mic track records silence while set; the far side keeps
     /// recording. Hex has the same switch (anomalyco/hex `6118eb82`).
@@ -303,6 +310,18 @@ import VoiceIQSpeech
     public func startRecording(source: CallSource? = nil, event: CalendarMeetings.Event? = nil,
                                joining: CalendarMeetings.Upcoming.Join? = nil) {
         if case .recording = phase { return }
+        #if os(macOS)
+        // A denied or restricted mic records silence: the meeting would hold
+        // the far side alone, with nothing of "You", and say so only in the
+        // notes. Not yet asked still starts, so macOS shows its prompt.
+        if let notice = MicrophoneAccess.pressBlocker(micStatus: microphoneStatus()) {
+            Log.meeting.info("meeting not started — microphone access is off")
+            // The offer is answered: the same call is not offered again.
+            if case .callDetected = phase { phase = .idle }
+            onMicrophoneOff?(notice)
+            return
+        }
+        #endif
         let id = MeetingID(), now = Date()
         var meta = MeetingMeta(id: id, startedAt: now, source: source)
         if SettingsStore().calendarForMeetings { meta.calendarEvent = event ?? CalendarMeetings.event(at: now, source: source) }
