@@ -150,8 +150,9 @@ final class DictationController {
                 }
                 // While a dictation records (hands-free from the pill), the press
                 // is its stop: the refused-begin path below finalizes it.
-                var recording = false
-                if case .recording = self.coordinator.state { recording = true }
+                // A warming session counts too: it is already the pill's.
+                var capturing = self.coordinator.state == .warming
+                if case .recording = self.coordinator.state { capturing = true }
                 // A refused press of a modifier trigger keeps its grammar
                 // session open until the chord check ends, so ⌥-letter can
                 // still abort it and stay silent. ⌘Esc, and a stop while the
@@ -174,13 +175,13 @@ final class DictationController {
                         // Pressed again. The grammar is idle already; a reset
                         // here would wipe a press queued behind it.
                         self.dropMicrophoneRefusal()
-                        guard recording || self.coordinator.state == .warming else {
+                        guard capturing else {
                             self.reportMicrophoneOff(MicrophoneAccess.offNotice)
                             continue
                         }
                     }
                 }
-                if intent == .begin, !recording, let notice = Self.microphoneBlocker {
+                if intent == .begin, !capturing, let notice = Self.microphoneBlocker {
                     if SettingsStore().dictationTrigger.isModifier {
                         // .begin comes at modifier-down, before the grammar can
                         // tell a dictation press from ⌥-letter: no recording now,

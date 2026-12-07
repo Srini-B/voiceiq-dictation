@@ -64,6 +64,12 @@ Swallowing `.lockIn` and `.abortAccidental` while a refusal is pending is safe o
 
 No test was added: this logic is `DictationController` state over the event tap, in the app target, which no test target reaches.
 
+## Neon's re-review at bf027006 (95, one Low)
+
+Neon confirmed the three fixes. It also confirmed that the 1 s timeout leaves no stuck engine: the timeout resets only the grammar phase, and a later key-up still clears the held keys.
+
+The Low: a press while a hands-free session was still warming got the refusal. The press's check counted only `.recording` as a live session, but the stop path already treated `.warming` as live too. The mic could turn off during warming (for example, "Don't Allow" on the first prompt), and the user could then press the key. The refusal then fired over the session once it started recording. Now a warming session counts as live for both checks. The press goes to the coordinator, which rejects it and resets the grammar.
+
 ## Checks
 
 Written in a Linux orb; nothing was compiled or run here. To run on the Mac mini:
