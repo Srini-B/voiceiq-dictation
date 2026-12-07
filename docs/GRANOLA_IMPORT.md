@@ -1,7 +1,12 @@
-# Importing meetings from Granola
+# Importing meetings from Granola and Markdown notes
 
 VoiceiQ imports every meeting in a Granola account from Granola's own
-account export. The import needs no Granola login and no audio.
+account export, and single meetings from Markdown or text files: notes
+copied from Granola, or exported from Otter, Fireflies, Zoom, Google Meet or
+VoiceiQ itself. The import needs no login and no audio. Both kinds of file
+go through the same preview, the same updates on a later import, and the
+same protection against duplicates; see
+[Markdown notes](#markdown-notes) for how a file is read.
 
 ## Using it
 
@@ -70,19 +75,40 @@ timestamps, so imported meetings have none. Granola has no other bulk export.
   way is still found, until its title changes in Granola; then the next
   import adds it again under the new fingerprint.
 - **Summary.** Text before the first heading becomes the summary. With none,
-  the summary reads "Imported from Granola." Each `#` heading, or a line that
-  is all bold, starts a section of bullet items; a nested bullet becomes an
-  indented `◦` line of the item above it. A section titled like action items, next steps, to-dos or
+  a section titled Summary, Overview, Quick recap, Recap or TL;DR becomes
+  it; with neither, the summary reads "Imported from Granola." Each `#`
+  heading, or a line that is all bold, starts a section of bullet items; a
+  nested bullet (or a `◦` line) becomes an indented `◦` line of the item
+  above it. A section titled like action items, next steps, to-dos or
   follow-ups becomes action items; one titled like decisions becomes
-  decisions. Bold markers and checkboxes are removed.
+  decisions; one titled Notes or My notes becomes typed notes. Bold markers
+  and checkboxes are removed.
+- **Action item owners.** "Send the deck (Ada)" and "[Ada] Send the deck"
+  are Ada's; "Send the deck (Ada · Friday)", as VoiceiQ's Export writes it,
+  also has a deadline. A bold name on a line of its own among action items
+  (Fireflies) owns the items under it. A word in brackets that isn't a name
+  ("(optional)", "(Friday)") stays in the text, and a time after an item,
+  "(00:04:12)", is dropped.
 - **Typed notes.** Each line becomes an item under Notes.
 - **Transcript.** Lines labelled `Me:` or `You:` are the note owner. Lines
-  labelled `Them:` or `Speaker X:` are Speaker 1, 2 and so on, which can be
-  named in Assign speakers. Unlabelled lines continue the turn before, or
-  form paragraphs under the speaker "Transcript".
-- **Meeting.** Status done, `importedFrom` "Granola", duration 0, no end time.
-  Exports and the coding-agent Markdown show "Imported from Granola" where a
-  recorded meeting shows its length.
+  labelled `Them:`, `Speaker 2:` or `Speaker B:` are Speaker 1, 2 and so on, which can be
+  named in Assign speakers. A person's name is that person: "Ada Lovelace:",
+  "**Ada Lovelace** (00:00:05):", "[00:01:02] Ada:", WebVTT's `<v Ada>`,
+  or Otter's "Ada Lovelace  0:03" on a line of its own with the words
+  below. A name counts when the transcript gives it more than once, with a
+  time on two or more lines, or when it is a listed participant, so
+  "Remember: the deck" said once stays words. Times on a line of their own
+  and WebVTT cue lines are dropped. Unlabelled lines continue the turn
+  before, or form paragraphs under the speaker "Transcript".
+- **Meeting.** Status done, `importedFrom` "Granola" (or the app a Markdown
+  file came from), duration 0, no end time. Exports and the coding-agent
+  Markdown show "Imported from Granola" where a recorded meeting shows its
+  length.
+
+The summary, owner and speaker rules above arrived with Markdown notes,
+after VoiceiQ 0.11.0. A Granola meeting imported before then whose notes they read
+differently, such as one with an Overview section, lists once as updated on
+the next import, and only when its notes were not changed in VoiceiQ.
 
 Imported meetings are ordinary meetings. They list in Meetings, sync to the
 user's other devices through iCloud, can be chatted with, and are readable by
@@ -139,10 +165,56 @@ they update like the others.
   CSV, holds no Granola CSV, is damaged (a CRC check fails), is
   password-protected or ZIP64, or is over 512 MB.
 
+## Markdown notes
+
+**Import Markdown notes…**, beside **Import from Granola…**, takes one or
+more `.md`, `.markdown`, `.txt` or `.vtt` files, or a ZIP of Markdown or
+`.vtt` files (text files in a ZIP, such as a readme, are left out). Each file
+is one meeting. The preview, the import and later imports work as above.
+
+| Part | Where it is read from |
+| --- | --- |
+| Title | `title` in YAML front matter, else the first `#` heading, else a `Meeting Title:` line, else a first line followed by a date line (Otter), else the file name. "Meeting summary for …" (Zoom) and "… - Notes by Gemini" (Google Meet) are trimmed, and a date in the title ("Design review (11/20/2026)") is used as the date. |
+| Date | A date that gives its year wins over one that doesn't, then in this order: `date` in front matter, a `Date:` line (with a `Time:` line), the line under the title ("Thu, 26 Nov 26", "November 26, 2026 at 11:50 AM", "Mon, Nov 30, 2026 10:00AM • 32:15", "11/26/2026"), the title, a `yyyy-MM-dd` in the file name, then the file's modification date. Zoom's "Nov 20, 2026 | 10:00 AM" keeps its time, and a zone written with the time ("10:00 AM GMT-05:00", "IST" for India) sets the moment. A date with no time is midnight on the device that imports it; one with no year is the latest one not after tomorrow. |
+| Participants | `attendees` or `participants` in front matter, `Meeting participants:`, `Participants:` or `Attendees:` lines (or a list under them), Otter's `SPEAKERS`, Google Meet's `Invited …`. They are listed in the notes and suggested when naming speakers. |
+| Notes | Everything else above the transcript, read as Granola's summary is (sections, decisions, action items with owners, typed notes). Header and footer lines (date, participants, links to the meeting, length) are taken out. |
+| Transcript | All of a `.vtt` file. Else lines under a heading or line that reads Transcript (`## Transcript`, `Transcript:`, `# 📖 Transcript`, "… - Transcript"), to the next heading of the same level. A file with no such heading that ends in speakers' lines (Otter's text, a WebVTT file) has its transcript found where those begin, when at least three turns are found, a quarter of the lines from there are speakers' lines, and no heading or list follows. |
+| Source | "Imported from Granola", "Otter", "Fireflies", "Zoom" or "Google Meet", from the links and markers each app writes; otherwise "Markdown". |
+
+**The same meeting again.** A file's meeting keeps one id on every import
+and every device:
+
+- Granola's Markdown links to the note (`notes.granola.ai/t/<uuid>…`); that
+  UUID is the meeting's id.
+- An `id` in front matter, an Otter (`otter.ai/u/…`) or Fireflies
+  (`fireflies.ai/view/…`) link is hashed into the id.
+- Otherwise the title and the date as written (day, and minute when given)
+  are. The key is the text of the date, not the moment, so the same file
+  imported in another time zone is the same meeting. Two meetings with the
+  same title on the same day and no time are taken as one; the second
+  updates the first. A file without a date is known by its title and file
+  name.
+
+So importing the same file again, from another folder or under another name,
+changes nothing, and a newer version of it updates the meeting part by part,
+keeping what was changed in VoiceiQ. A file with only the notes and another
+with only the transcript of the same meeting (Zoom's summary and its `.vtt`)
+make one meeting, in one import or across two: a file without a transcript
+leaves the transcript alone, and one without notes leaves the notes alone.
+
+A file is skipped, with the reason, when it has neither notes nor a
+transcript or is not text. Choosing a single file that can't be imported
+shows why instead of a preview.
+
 ## Code
 
 - `VoiceIQCore/Sources/MeetingEngine/GranolaImport.swift` reads the export,
   maps rows to meetings, plans the import and runs it.
+- `VoiceIQCore/Sources/MeetingEngine/MarkdownMeetingImport.swift` reads a
+  Markdown or text file into the same meeting record: front matter, title,
+  date, participants, transcript and id.
+- `VoiceIQCore/Sources/MeetingEngine/MeetingImportMapping.swift` turns notes
+  and transcripts from either into VoiceiQ's notes and transcript turns.
 - `VoiceIQCore/Sources/MeetingEngine/MeetingFolderSync.swift` syncs the ids
   of deleted imports, beside the folder list.
 - `VoiceIQCore/Sources/MeetingEngine/ZipArchive.swift` unzips stored and
@@ -150,5 +222,6 @@ they update like the others.
 - `VoiceIQCore/Sources/MeetingEngine/GranolaImportSection.swift` is the
   Settings section both apps show.
 - `VoiceIQCore/Tests/VoiceIQCoreTests/GranolaImportTests.swift` runs against a
-  synthetic export written by `Fixtures/make_granola_export.py`. No real
-  export is committed.
+  synthetic export written by `Fixtures/make_granola_export.py`, and
+  `MarkdownImportTests.swift` against `Fixtures/markdown`, one made-up
+  meeting in each app's layout. No real export or notes are committed.
