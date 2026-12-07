@@ -509,6 +509,32 @@ final class DraftCheckTests: XCTestCase {
         }
     }
 
+    /// A refused swap at a field's start with text after it: the clearing's
+    /// -1 moves nothing and no report shows it. The written text never went
+    /// in, so the check stops, without an Undo step or learning for it, and
+    /// the cursor stays at the start.
+    func testARefusalAtTheStartWithTextAfterStops() throws {
+        let field = nativeField("")
+        field.hostDid { $0.insertAfterCursor(" there") }
+        field.refusesInsertsOverMarkedText = true
+        guard case .stopped = try dictate("hi", written: "Hi", into: field) else { return XCTFail("not stopped") }
+        field.insertText("A")
+        field.endTurn()
+        XCTAssertEqual(field.string, "A there")
+    }
+
+    /// A refusal after the same word with a long text after the cursor: the
+    /// text before is short and whole, so the clearing's report is that text,
+    /// and the written text goes in once.
+    func testARefusalAfterTheSameWordWithALongTextAfterRecovers() throws {
+        let tail = " " + String(repeating: "and more words ", count: 6)
+        let field = nativeField("ok")
+        field.hostDid { $0.insertAfterCursor(tail) }
+        field.refusesInsertsOverMarkedText = true
+        XCTAssertEqual(try dictate("ok", written: "ok", into: field), .refusedAndRecovered)
+        XCTAssertEqual(field.string, "ok ok" + tail)
+    }
+
     /// In an empty field a refusal's push shows nothing before the cursor,
     /// which every written text ends with: it is still a refusal, and the
     /// recovery starts.

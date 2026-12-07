@@ -320,7 +320,9 @@ struct DraftCheck: FieldCheck {
                 phase = .inserting
                 return write(.insert(typed))
             }
-            return finish(.unconfirmed)
+            // After a refusal's clearing nothing says the written text went
+            // in: unconfirmed would give it an Undo step and learning.
+            return finish(purpose == .cleared ? .stopped("the field did not report after the clearing") : .unconfirmed)
         default:
             return .listen
         }
@@ -647,8 +649,8 @@ struct DraftCheck: FieldCheck {
 
     /// Whether `reading` is the text around the draft exactly, whole.
     private func asBefore(_ reading: Reading) -> Bool {
-        before.count < Self.window && after.count < Self.window
-            && reading.before.lowercased() == before.lowercased() && reading.after.lowercased() == after.lowercased()
+        before.count < Self.window && reading.before.lowercased() == before.lowercased()
+            && Self.startsLike(reading.after, after)
     }
 
     private func fits(_ reading: Reading, _ expectedBefore: String, _ expectedAfter: String) -> Bool {
