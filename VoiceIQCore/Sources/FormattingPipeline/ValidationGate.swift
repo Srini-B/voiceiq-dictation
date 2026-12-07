@@ -251,8 +251,8 @@ public enum ValidationGate {
             spelledFreely.contains(heard) || answer.map { spelledAs[heard]?.contains($0) == true } == true
         }
         let output = words(written).filter { !hesitations.contains($0) }
-        let found = Set(output).union(spelledFreely)
-            .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
+        let present = Set(output).union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
+        let found = present.union(spelledFreely)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         func count(_ phrase: [String], in list: [String]) -> Int {
@@ -343,9 +343,15 @@ public enum ValidationGate {
                         // applied ("Send it to Priya, I mean, Arun should review
                         // it." → "Arun should review it."): every word said only in
                         // the clause before is gone ("Tell her, we can ship it" keeps
-                        // "tell"), so its words were taken back.
-                        let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
-                        if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
+                        // "tell"), and no word of it is written more often than it
+                        // was said elsewhere ("Tell her, we should tell everyone"),
+                        // so its words were taken back. A word spelled out with a
+                        // note counts only where the answer writes it.
+                        let outside = Array(said[..<clauseStart]) + Array(said[index...])
+                        let only = span.filter { !outside.contains($0) }
+                        let kept = only.contains(where: present.contains)
+                            || Set(span).contains { count([$0], in: output) > count([$0], in: outside) }
+                        if marks, !only.isEmpty, !kept { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }
