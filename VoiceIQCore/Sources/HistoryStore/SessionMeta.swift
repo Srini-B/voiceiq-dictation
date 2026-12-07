@@ -95,8 +95,8 @@ public struct SessionMeta: Codable, Equatable, Sendable {
 public struct KeptDraft: Codable, Equatable, Sendable {
     /// Why, in a few words: "you were typing", "the field lost focus".
     public var reason: String
-    /// The text left in the field: the transcript as heard, or as the user
-    /// edited it. Nil when the field may not hold it (a paste it never
+    /// The transcript as heard, as the draft put it in the field; an edit the
+    /// user made to it afterwards isn't here. Nil when the field may not hold it (a paste it never
     /// showed, a draft deleted or never seen, an unreadable field, a swap
     /// that changed the field otherwise, an iPhone keyboard that left the
     /// field); History then says "Couldn't see the text land" instead of

@@ -25,6 +25,32 @@ final class DraftLedgerTests: XCTestCase {
         ledger.replace(id, with: written, landedIn: new)
     }
 
+    /// A dropped draft says why: an edit that leaves part of it is the
+    /// transcript as the user made it; one that takes all of it, or Send's
+    /// emptied field, is a deletion, whatever is typed after.
+    func testADroppedDraftSaysWhetherPartOfItIsLeft() {
+        var edited = DraftLedger(value: "Hi")
+        _ = edited.add(a, text: " so this is what i said", at: 2, over: 0, landedIn: "Hi so this is what i said")
+        edited.observe("Hi so this is what I really said")
+        XCTAssertNil(edited.draft(a))
+        XCTAssertEqual(edited.loss(a), .edited)
+
+        var deleted = DraftLedger(value: "Please call Alice.")
+        _ = deleted.add(a, text: " call Bob tomorrow", at: 18, over: 0, landedIn: "Please call Alice. call Bob tomorrow")
+        deleted.observe("Please call Alice.")
+        deleted.observe("Tomorrow, please ask Bob.")
+        XCTAssertEqual(deleted.loss(a), .deleted)
+
+        var sent = DraftLedger(value: "")
+        _ = sent.add(a, text: "thank you", at: 0, over: 0, landedIn: "thank you")
+        sent.observe("")
+        sent.observe("are you there")
+        XCTAssertEqual(sent.loss(a), .deleted)
+
+        sent.remove(a)
+        XCTAssertNil(sent.loss(a))
+    }
+
     func testBackToBackDictationsEachSwapOnlyTheirOwnText() {
         var ledger = twoDrafts()
         swap(a, with: " The build is green.", in: &ledger)

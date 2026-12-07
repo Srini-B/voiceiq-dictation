@@ -148,6 +148,14 @@ public struct FieldEdit: Equatable, Sendable {
 public struct DraftLedger: Equatable, Sendable {
     public private(set) var value: String
     public private(set) var drafts: [UUID: DraftSpan] = [:]
+    /// Why each dropped draft was dropped, read from the change that touched
+    /// it: `edited` when part of it is still there, `deleted` when the change
+    /// took all of it or can't be placed.
+    public private(set) var losses: [UUID: Loss] = [:]
+
+    public enum Loss: Equatable, Sendable {
+        case edited, deleted
+    }
 
     public init(value: String) {
         self.value = value
@@ -209,7 +217,7 @@ public struct DraftLedger: Equatable, Sendable {
             // The change could be anywhere from `earliest` to its end: a
             // draft in that stretch may be the copy that changed.
             if edit.earliest < edit.location, span.location < editEnd, span.end > edit.earliest {
-                drafts[id] = nil
+                drop(id, .deleted)
                 continue
             }
             if editEnd <= span.location {
@@ -217,11 +225,16 @@ public struct DraftLedger: Equatable, Sendable {
                 moved.location += edit.insertedLength - edit.removed
             } else if edit.location < span.end {
                 // It touched the draft: the text is the user's now.
-                drafts[id] = nil
+                drop(id, edit.location <= span.location && editEnd >= span.end ? .deleted : .edited)
                 continue
             }
-            drafts[id] = moved.isIntact(in: new) ? moved : nil
+            if moved.isIntact(in: new) { drafts[id] = moved } else { drop(id, .deleted) }
         }
+    }
+
+    private mutating func drop(_ id: UUID, _ loss: Loss) {
+        drafts[id] = nil
+        losses[id] = loss
     }
 
     private static func slice(_ value: String, _ location: Int, _ length: Int) -> String {
@@ -232,8 +245,12 @@ public struct DraftLedger: Equatable, Sendable {
     /// This dictation's draft, if it is still exactly there.
     public func draft(_ id: UUID) -> DraftSpan? { drafts[id] }
 
+    /// Why this dictation's draft was dropped, if a change dropped it.
+    public func loss(_ id: UUID) -> Loss? { losses[id] }
+
     /// Forgets a draft: swapped, kept, or ended.
     public mutating func remove(_ id: UUID) {
         drafts[id] = nil
+        losses[id] = nil
     }
 }
