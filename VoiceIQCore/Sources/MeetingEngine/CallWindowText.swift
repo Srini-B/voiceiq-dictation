@@ -208,7 +208,7 @@ enum CallWindowText {
     /// ("Meet - abc-defg-hij 🔊", MEASURED 2026-12-07 on Chrome 158, five
     /// groups down), the first text outside the page.
     static func title(_ window: AXUIElement) -> String? {
-        if let title = value(window, kAXTitleAttribute) as? String { return title }
+        if let title = value(window, kAXTitleAttribute) as? String, !title.isEmpty { return title }
         var queue = [(window, 0)], visited = 0
         while !queue.isEmpty, visited < 300 {
             let (element, depth) = queue.removeFirst(); visited += 1
