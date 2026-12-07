@@ -116,4 +116,5 @@ notes, so separate imports end where a joint one does. Its next review
 pointed out that a newer notes file then dropped them: the notes digest now
 leaves participants out (unchanged for every earlier import, which had
 none), a replacement that lists no one keeps the attendees already here,
-and a file's own attendees update them.
+and a notes file's own attendees update them, while a transcript file only fills
+an empty list.
