@@ -437,7 +437,9 @@ public enum ValidationGate {
     private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
 
     private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
-    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm"]
+    /// The hesitations `PromptV1.rules` deletes, read the same way in the
+    /// transcript and the answer. Not "mm", which is also millimetres ("5 mm").
+    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm", "er", "ah", "eh", "hmm"]
     /// Cue words that can open the clause of a following correction
     /// (", no, scratch that,"), so that correction reaches past them.
     private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]

@@ -63,6 +63,8 @@ The fidelity "rewrite" cases ask only for fillers, restarts and corrections, so 
 
 Round 1 (3f44d572): 78, with 3 Medium and 2 Low findings, all fixed in round 2: the `alone` cue reaching back with nothing after it, the kept opening "So"/"Okay" taken for a lost first word, the leftover "one item per action" in `layoutReminder`, R6 still forbidding "basically", and `keptWithNext` reading into the next sentence. Each ValidationGate fix has a test that fails without it (6 assertions).
 
+Round 2 (cbfb6682): 96, all five closed, one new Low: `ValidationGate` read only um, uh, uhm and erm as hesitations, while the rules now delete er, ah, eh and hmm too. Fixed in round 3 (not "mm", which is also millimetres), with 2 assertions that fail without it.
+
 ## Also in this change
 
 - #282 (Lows from Neon's review of #262), in `ValidationGate.writesAgainWithoutField`: a spaced single hyphen ends a clause like a spaced en dash; past a cue word that opens a sentence, only "scratch that", "strike that" and the `alone` cues ("never mind", "no wait" and the like) with words after them reach into the sentence before ("Did you check? Okay, never mind." takes nothing back), so "So, on second thought" stays in its sentence and "Sorry, never mind" takes back the sentence before; a cue counts as kept content only when the writer kept it with the two words after it in the same sentence. An opening "So" or "Okay" the writer now keeps is not taken for a lost first word. Each has a test that fails on main (5 assertions in `testCuesStayInsideTheirSentence`); the activity note of #262 is corrected.

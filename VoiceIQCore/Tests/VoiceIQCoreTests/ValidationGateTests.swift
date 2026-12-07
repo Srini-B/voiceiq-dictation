@@ -196,6 +196,10 @@ final class ValidationGateTests: XCTestCase {
         let sorry = "Send it to Priya. Sorry, never mind, send it to Arun."
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: sorry))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya. Send it to Arun.", before: "Priya has the file.", transcript: sorry))
+        // A "hmm" between the clause and the cue doesn't stop the cue taking it back.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav, wait, ask Imran to look at the pager alert.",
+                                                             before: "Raghav is on call this week.",
+                                                             transcript: "Ask Raghav, hmm, wait, ask Imran to look at the pager alert."))
         // With nothing after it in its sentence, it answers and takes nothing back.
         for said in ["Did you check the logs? Okay, never mind.", "Did you check the logs? Sorry, never mind.",
                      "Did you check the logs? So, actually no."] {
@@ -372,6 +376,9 @@ final class ValidationGateTests: XCTestCase {
     /// a sign-off, the next labelled line, or a spoken "new paragraph",
     /// which also decides it when the writer missed it.
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
+        // A leading "hmm" doesn't hide a lost first word.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed.", before: "Deploy to staging.",
+                                                             transcript: "Hmm, staging needs a new API key."))
         // An opening "So" or "Okay" the writer keeps is not a lost first word.
         for (field, said) in [("Deploy to staging.", "So staging needs a new API key before that."),
                               ("I pinged Raghav.", "Okay, Raghav says the build is green.")] {
