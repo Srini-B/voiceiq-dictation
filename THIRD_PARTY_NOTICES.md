@@ -297,6 +297,11 @@ SOFTWARE.
   plain data when nothing reads it within 2 s (`src/paste/macos/promise.rs`
   and `src/paste/macos.rs`), in
   `VoiceIQCore/Sources/InsertionEngine/PasteInserter.swift`
+- Also, from Hex at `37959a415`, rewritten in Swift: reading a picked file
+  through `NSFileCoordinator`, off the main actor, so a file on a remote file
+  provider is fetched first (`ios/HEXMobile/HexWords/HexInbox.swift`), in the
+  Granola import (`VoiceIQCore/Sources/MeetingEngine/GranolaImport.swift`) and
+  the iPhone Dictionary CSV import (`iOS/App/Sources/Views/DictionaryView.swift`)
 - License: MIT
 
 ```
@@ -382,6 +387,9 @@ SOFTWARE.
 - `SurroundingText.isOpening` follows its rule that `#` opens only at the
   start of a word, so "C#" is not taken for a hashtag
   (`Sources/BlurtEngine/Injection/InsertionSeparator.swift`, at `a1a7b35`).
+- `MicrophoneAccess.pressBlocker` follows its refusal of a press while the
+  microphone is denied (`43f6b51`, "Route a denied microphone to setup"). The
+  behaviour only; no code was used.
 - Source: [AssemblyAI/blurt](https://github.com/AssemblyAI/blurt) at
   `264d0ccb`, MIT License, Copyright (c) 2026 Alex Kroman.
 
