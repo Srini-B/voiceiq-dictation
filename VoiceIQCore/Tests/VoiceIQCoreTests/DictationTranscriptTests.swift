@@ -56,7 +56,10 @@ final class DictationTranscriptTests: XCTestCase {
     /// recording however long it takes, and show no draft of their own.
     func testWithoutAStreamOnlyTheRecordingCounts() async throws {
         let drafts = Drafts()
-        for stream: (@Sendable () async throws -> String)? in [nil, { throw TranscriptionError.network("realtime_closed") }, { " " }] {
+        let failed: @Sendable () async throws -> String = { throw TranscriptionError.network("realtime_closed") }
+        let blank: @Sendable () async throws -> String = { " " }
+        let streams: [(@Sendable () async throws -> String)?] = [nil, failed, blank]
+        for stream in streams {
             let heard = try await AssemblyAITranscriptionService.heard(
                 recording: { try await Task.sleep(nanoseconds: 300_000_000); return ("நாளைக்கு client call இருக்கு.", "universal-2") },
                 stream: stream, overStream: 0.05, onStream: drafts.add)
