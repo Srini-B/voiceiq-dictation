@@ -118,7 +118,7 @@ final class AssemblyAIClientTests: XCTestCase {
             func add() { lock.withLock { count += 1 } }
             var total: Int { lock.withLock { count } }
         }
-        func pause(_ ms: UInt64) async throws { try await Task.sleep(nanoseconds: ms * 1_000_000) }
+        @Sendable func pause(_ ms: UInt64) async throws { try await Task.sleep(nanoseconds: ms * 1_000_000) }
         let flacCalls = Calls()
         // Answers in time: the recording never goes up.
         var url = try await AssemblyAIClient.firstUploadURL(
