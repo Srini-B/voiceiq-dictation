@@ -321,11 +321,11 @@ SOFTWARE.
 
 - Files: everything under `iOS/Keyboard/Hex` (letters and number layers,
   suggestion bar, auto-correction, slide to type, emoji panel, trackpad
-  cursor, the English typing model `en.hextm` and its spellings
-  `en.spellings`), copied unchanged by
+  cursor, the English typing model `en.hextm`, its spellings
+  `en.spellings` and its names list `en.names`), copied unchanged by
   `scripts/sync-hex-keyboard.sh` except for the patches in
   `iOS/Keyboard/Hex/patches`. The commit is in `iOS/Keyboard/Hex/UPSTREAM`
-  (`5a9d956c`, 2026-12-03).
+  (`7b1d4281`, 2026-12-06).
 - Source: [anomalyco/hex](https://github.com/anomalyco/hex)
   (`ios/HEXShared/FullKeyboard`, `ios/HEXKeyboard`), MIT, the licence above;
   its text is also in `iOS/Keyboard/Hex/LICENSE`.
@@ -339,7 +339,11 @@ SOFTWARE.
   the Saxon Academy of Sciences and Humanities in Leipzig (D. Goldhahn,
   T. Eckart and U. Quasthoff, LREC 2012), CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/); only word counts, how many
-  sites use each word, and spellings are kept. `never-suggest.tsv` is curated
+  sites use each word, and spellings are kept. `en.names` (how often the books
+  write each English name with a capital) comes from Google Books Ngram
+  Viewer, version 3 (2020-02-17), by Google and the Google Books Ngram
+  contributors, CC BY 3.0
+  (https://creativecommons.org/licenses/by/3.0/). `never-suggest.tsv` is curated
   from LDNOOBW (CC BY 4.0); `Emoji/emoji-index-en.txt` is built from
   Unicode's emoji-test.txt and CLDR (Unicode License v3, text in
   `iOS/Keyboard/Hex/FullKeyboard/Emoji/LICENSE-Unicode.txt`).
