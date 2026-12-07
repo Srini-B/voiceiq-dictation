@@ -410,17 +410,7 @@ public actor AssemblyAIClient {
         } catch is DeadlineExceeded {
             throw TranscriptionError.timeout
         } catch let error as URLError {
-            switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
-                throw TranscriptionError.offline
-            case .timedOut:
-                throw TranscriptionError.timeout
-            case .cancelled:
-                // The caller was cancelled (Esc): no failure to retry or report.
-                throw CancellationError()
-            default:
-                throw TranscriptionError.network(error.code.rawValue.description)
-            }
+            throw Self.error(for: error)
         }
         guard let http = response as? HTTPURLResponse else { throw TranscriptionError.network("non-http") }
         let status = http.statusCode
@@ -455,6 +445,21 @@ public actor AssemblyAIClient {
             throw TranscriptionError.network("http_\(status)")
         default:
             throw TranscriptionError.network(Self.errorMessage(from: data) ?? "http_\(status)")
+        }
+    }
+
+    /// What a transport failure means to the callers.
+    static func error(for error: URLError) -> Error {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            return TranscriptionError.offline
+        case .timedOut:
+            return TranscriptionError.timeout
+        case .cancelled:
+            // The caller was cancelled (Esc): no failure to retry or report.
+            return CancellationError()
+        default:
+            return TranscriptionError.network(error.code.rawValue.description)
         }
     }
 

@@ -54,6 +54,14 @@ final class AssemblyAIClientTests: XCTestCase {
         XCTAssertEqual(AssemblyAIClient.keyCheck(status: 200, body: Data()), .valid)
     }
 
+    /// A cancelled request (Esc) is a cancel, not a network failure to retry.
+    func testACancelledRequestIsACancel() {
+        XCTAssertTrue(AssemblyAIClient.error(for: URLError(.cancelled)) is CancellationError)
+        XCTAssertEqual(AssemblyAIClient.error(for: URLError(.notConnectedToInternet)) as? TranscriptionError, .offline)
+        XCTAssertEqual(AssemblyAIClient.error(for: URLError(.cannotFindHost)) as? TranscriptionError,
+                       .network(URLError.Code.cannotFindHost.rawValue.description))
+    }
+
     private func refusal(from server: ScriptedServer) async throws -> TranscriptionError? {
         let client = AssemblyAIClient(apiKey: { "test" })
         do {
