@@ -299,11 +299,16 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    - Refused: within 50 ms of an insert the host pushes the text before the
      cursor not grown and the text after it unchanged. The private
      `markedText` on the proxy never starts a recovery alone, since a false
-     refusal would type the text twice. It only holds one off: still marked
-     at 50 ms with no push, the check waits for the refusal's push without a
-     nudge. A copy that reads like a refusal with no marked text (also a
-     sentence-cut copy of an accepted insert in a spaceless script) stops
-     the check with nothing written. A draft kept with `unmarkText` gets
+     refusal would type the text twice. It only holds a nudge or a recovery
+     off: still marked at 50 ms with no push, the check waits for the
+     refusal's push without a nudge, and a push that could also be the
+     accepted text cut at a sentence recovers only with the draft still
+     marked. A copy that reads like a refusal with no marked text stops the
+     check with nothing written. A field that reports from the sentence's
+     start does that for an accepted repeat of a short sentence (`Ok.` after
+     `Ok.`, `好.` after `好.`, any script): text and cursor are right, but
+     Undo and learning skip that dictation, and drafts end for the input
+     session. A draft kept with `unmarkText` gets
      no refusal test, since that call is not refused as an insert is and the
      recovery would type the draft again. The keyboard sends `setMarkedText("")`, then
      `unmarkText`, then the text as a plain insert, each alone in a turn, and
@@ -312,6 +317,26 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      exactly what it held before the dictation (`refused`); the keyboard
      says "This field didn't take it. Paste last has it", and History has
      the written text.
+   - After the clearing or a refusal's plain insert, a report that fits
+     both the text before and the written text (cut at a sentence, a word
+     or a window), ends the check
+     (`stopped`), not `refused`: a host may have cut its report back to it
+     (at a sentence, a word or a window), so `Ok.` after `Ok.` may have gone
+     in, and "Paste last has it" would double it.
+   - A check owes the field the moves it made: a -1 from the start of the
+     text moves nothing, so no +1 follows. The start is known from a report
+     with nothing before the cursor, or from an empty copy where the field
+     may hold nothing before it; an empty copy after Deletes in a windowed
+     field still owes the +1; a check
+     ended by the keyboard being dismissed makes the move that puts the
+     cursor back first (`FieldCheck.owedMove`), while the connection still
+     reaches the field; a check whose keyboard moved to another field ends
+     at once, so keys typed there are not held for it. A native text view's
+     -1 from after an emoji splits the UTF-16 pair of its last scalar (a
+     skin tone, a ZWJ family member, a flag's second letter) and reports
+     each half as U+FFFD; both checks join the halves back
+     (`DraftCheck.joined`). A result for the same field waits while the
+     held draft's keep is checked, and is marked typed only when it goes in.
    - Otherwise a nudge: the cursor one back, then one forward, each alone in
      a turn. Quiet time is never evidence: a host may push back only the
      keyboard's own copy (Safari's first push after a move; after 100
@@ -1200,7 +1225,8 @@ or reach the app's own undo.
 selection after each of its own edits (`EditController.selection`), because
 iOS does not report a keyboard's own edits to it. Text selected in another app
 or elsewhere on screen is not visible to a keyboard: copy it, and the next
-time the keyboard opens it offers "Add copied text to Dictionary".
+time the keyboard opens it offers "Add copied text to Dictionary", until the
+user types or moves on.
 
 **Instances and touches.** iOS makes a new `KeyboardViewController` each
 time the keyboard appears. Nothing in the view tree may hold the controller
@@ -1215,6 +1241,22 @@ and loads the English emoji index when the emoji panel opens. Measured in the
 iOS 27.2 Simulator (Debug, 2026-11-26): 31 to 37 MB after typing, the 123
 layer, cursor control, rotation and the recording strip on the iPhone SE and
 17 Pro, peaking at 44 MB with the emoji panel and a slide-to-type word. iOS ends keyboards near 60 to 70 MB.
+
+Before each release, `scripts/keyboard-memory/check.sh` measures it on the
+Mac mini and fails over budget (`budget.py`; RELEASING.md, Before any
+release). It builds a Release simulator app, makes its own iPhone 18 Pro
+simulator with Keyboard Clicks off, turns on VoiceiQ with Full Access, and
+types with axe in the repo's field zoo (a `UITextView`; no Safari): 65
+characters and a suggestion, 5 slides, 12 dismissals (Home) and reopens,
+the emoji panel, a memory warning, more typing. `sample.py` reads the keyboard's `phys_footprint` every ~70 ms. The
+measured keyboard process has had no accessibility query: each one loads
+about 8 MB of bundles a phone doesn't have (2026-12-04), so the check asks
+axe what is on screen only before that process starts and after the run.
+The budget: 46 MB steady in every phase but the memory warning's (each dismissal and reopen included), a kernel peak
+of 56 MB over the run, and 3 MB kept over 10 reopens. Main at 0.11.0
+(2026-12-07) measured 38.7 to 42.6 MB steady (the emoji panel), a 48.4 to
+50.8 MB peak and no growth. A session takes about 5 minutes; a run over
+budget is run once more, and the check fails only if both are over.
 
 **Learning.** Hex's "Learn how I type" is on, as in Hex: per-key tap offsets
 and word-level fixes (`TypingJournal`) stay on the iPhone,
@@ -1530,7 +1572,12 @@ is typing into, the keyboard shows "Add “…” to Dictionary" in the suggesti
 text selected anywhere else (a web page, a message) comes in through the
 clipboard: after a copy, the next time the keyboard opens it shows "Add copied
 text to Dictionary" with the system paste button, which reads the clipboard
-without a paste prompt. Only one line of 1–60 characters is accepted, the
+without a paste prompt. The offer ends, for that copy, as soon as the user
+types, moves the cursor, dictates or goes to another field: any of the
+keyboard's own edits (`EditController.willEdit`), or a host report of text,
+selection or field other than the one read when the keyboard appeared
+(`DictionaryOffer.hostChanged`). A mic tap, a draft and a typed result
+end it too: they reach the field without `EditController`. Only one line of 1–60 characters is accepted, the
 dictionary's own limit. Results VoiceiQ itself put on the clipboard are not
 offered (`SharedStore.appPasteboardChangeCount`).
 

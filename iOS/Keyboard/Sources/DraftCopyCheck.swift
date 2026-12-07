@@ -109,6 +109,13 @@ struct DraftCopyCheck: FieldCheck {
 
     static func abandoned(_ reason: String) -> Outcome { .unconfirmed(reason) }
 
+    var owedMove: Int {
+        switch phase {
+        case .waiting, .restoring: -offset
+        case .moving, .settling, .done: 0
+        }
+    }
+
     private mutating func move() -> Step {
         rounds += 1
         offset = copy.before.isEmpty ? 1 : -1
@@ -154,12 +161,10 @@ struct DraftCopyCheck: FieldCheck {
 
     /// Whether `reading` shows `expected`, the copy moved. A native text
     /// view's -1 from after an emoji stops between the halves of its UTF-16
-    /// pair and reports each half as a character (Simulator, 2026-12-02).
+    /// pair (`DraftCheck.joined`): joined back, that reading is the copy.
     private static func shows(_ reading: Reading, _ expected: Reading, from copy: Reading) -> Bool {
         if same(reading, expected) { return true }
-        guard let pair = copy.before.last, pair.utf16.count > 1,
-              reading.before.count == copy.before.count, reading.after.count == copy.after.count + 1 else { return false }
-        return same(Reading(before: String(reading.before.dropLast()), after: String(reading.after.dropFirst())),
-                    Reading(before: String(copy.before.dropLast()), after: copy.after))
+        guard let joined = DraftCheck.joined(reading, splitting: copy.before.unicodeScalars.last) else { return false }
+        return same(Reading(before: joined.before, after: joined.after), copy)
     }
 }

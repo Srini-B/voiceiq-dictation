@@ -145,7 +145,9 @@ final class HostField: NSObject, UITextDocumentProxy {
     /// cursor move, nil for a turn without one.
     var reportDelay: (Int?) -> TimeInterval = { _ in 0.005 }
     /// A native text view: a -1 from after an emoji stops between the halves
-    /// of its UTF-16 pair, and the report shows each half as a character.
+    /// of its UTF-16 pair, and the report shows each half as a character. In
+    /// a cluster of several scalars (ZWJ, skin tone, flag) it splits the last
+    /// one (assumed from the single emoji; unmeasured).
     var splitsPairs = false
     /// A host that first pushes back the keyboard's own copy after a move,
     /// this long after the turn, before its true report (Safari).
@@ -251,8 +253,11 @@ final class HostField: NSObject, UITextDocumentProxy {
         }
         var reading = DraftCheck.Reading(before: documentContextBeforeInput ?? "",
                                          after: documentContextAfterInput ?? "", marked: marked)
-        if splitsPairs, move == -1, let pair = reading.after.first, pair.utf16.count > 1 {
-            reading = DraftCheck.Reading(before: reading.before + "\u{FFFD}",
+        if splitsPairs, move == -1, let cluster = reading.after.first, let last = cluster.unicodeScalars.last,
+           last.value > 0xFFFF {
+            var before = String.UnicodeScalarView(reading.before.unicodeScalars)
+            before.append(contentsOf: cluster.unicodeScalars.dropLast())
+            reading = DraftCheck.Reading(before: String(before) + "\u{FFFD}",
                                          after: "\u{FFFD}" + reading.after.dropFirst(), marked: marked)
         }
         reports.append((reading, now + reportDelay(move), pushesLate ? copy : nil))

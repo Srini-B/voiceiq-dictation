@@ -39,10 +39,16 @@ final class DraftChecker<Check: FieldCheck> {
         act(check.pushed(reading))
     }
 
-    /// The keyboard is going or left the field: nothing more is written.
-    func abandon(_ reason: String) {
+    /// The keyboard is going or left the field: nothing more is written,
+    /// except, while the keyboard still reaches the field (`putsBack`), the
+    /// move that puts back a cursor the check moved.
+    func abandon(_ reason: String, putsBack: Bool = false) {
         guard !finished else { return }
         abandoned = true
+        if putsBack, check.owedMove != 0, let proxy {
+            note("move \(check.owedMove) on leaving")
+            proxy.adjustTextPosition(byCharacterOffset: check.owedMove)
+        }
         finish(Check.abandoned(reason))
     }
 
