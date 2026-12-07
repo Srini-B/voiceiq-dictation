@@ -20,6 +20,10 @@ struct HistoryPane: View {
     @FocusState private var searchFocused: Bool
     @State private var showAllAttention = false
     @State private var confirmingDiscardAll = false
+    /// The row whose ⋯ button shows a checkmark after its Copy, for 1.5 s;
+    /// a new token per Copy restarts the 1.5 s.
+    @State private var copiedID: String?
+    @State private var copyToken: UUID?
     @Environment(\.colorScheme) private var scheme
     private var grad: CGFloat { scheme == .dark ? 25 : 0 }
 
@@ -54,6 +58,15 @@ struct HistoryPane: View {
             }
         }
         .onAppear(perform: reload)
+        // Cancelled when the pane goes away, unlike a stored Task.
+        .task(id: copyToken) {
+            guard let token = copyToken else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            // A newer Copy owns the checkmark, even before this task is cancelled.
+            if !Task.isCancelled, copyToken == token { copiedID = nil; copyToken = nil }
+        }
+        // No stale checkmark when the pane comes back.
+        .onDisappear { copiedID = nil; copyToken = nil }
         // Live pane: dictations landing, retries draining, and deletions all
         // announce themselves — no polling, no guessed delays.
         .onReceive(
@@ -328,7 +341,7 @@ struct HistoryPane: View {
             statusChip(record)
         }
         .padding(.vertical, 5)
-        .rowActions {
+        .rowActions(done: copiedID == record.id) {
             Button("Copy") { copy(record) }
             if !record.isFromOtherDevice {
                 Button("Retry Transcription") { onRetry(record) }
@@ -420,6 +433,10 @@ struct HistoryPane: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(record.displayText, forType: .string)
+        // As on iOS: Copy confirms itself for 1.5 s, here in the ⋯ button's place.
+        copiedID = record.id
+        copyToken = UUID()
+        announceCopied()
     }
 
     private func delete(_ record: DictationRecord) {
