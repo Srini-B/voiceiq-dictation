@@ -270,16 +270,8 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            // A word the speaker spelled out this time keeps that spelling,
-            // whatever a Dictionary rule says ("Smith, with a Y" stays "Smyth"),
-            // also when it was heard spelled already or the writer works the
-            // spelling out ("Smyth, with a Y"), and in its possessive.
-            let spelled = Set(PromptV1.spelledWords(raw).flatMap { note -> [String] in
-                guard let word = (note.spelled ?? note.word)?.lowercased() else { return [] }
-                return word.hasSuffix("'s") || word.hasSuffix("’s") ? [word, String(word.dropLast(2))] : [word]
-            })
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(rules.filter { !spelled.contains($0.wrong.lowercased()) }, to: text),
+                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: raw), to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
@@ -291,6 +283,27 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             Log.transcription.error("Writing rules skipped: \(String(describing: error), privacy: .public)")
             return try tidied(notice: Self.notice(for: error))
         }
+    }
+
+    /// The Dictionary's rules without those that would undo a word the
+    /// speaker spelled out in `transcript`. Kept as spelled: a spelling the
+    /// code works out ("Smith, with a Y" is "Smyth": no rule turns "Smyth"
+    /// back), a word heard spelled already ("Smyth, with a Y"), and a
+    /// lowercase note ("kiran, with a lowercase k"). When the writer works the
+    /// spelling out ("Chris, with a K" may be "Kris"), the answer's spelling
+    /// is unknown, so no rule may write the heard word ("Kris" → "Chris").
+    /// Possessives count by their base word.
+    static func rules(_ rules: [ReplacementEngine.Rule], sparing transcript: String) -> [ReplacementEngine.Rule] {
+        func forms(_ word: String) -> [String] {
+            let word = word.lowercased()
+            return word.hasSuffix("'s") || word.hasSuffix("’s") ? [word, String(word.dropLast(2))] : [word]
+        }
+        var spelled = Set<String>(), workedOut = Set<String>()
+        for note in PromptV1.spelledWords(transcript) {
+            if let word = note.spelled ?? note.word { spelled.formUnion(forms(word)) }
+            if note.spelled == nil, let word = note.word { workedOut.formUnion(forms(word)) }
+        }
+        return rules.filter { !spelled.contains($0.wrong.lowercased()) && !workedOut.contains($0.right.lowercased()) }
     }
 
     /// The pill's note when the writer changed what was said, with and without the field.

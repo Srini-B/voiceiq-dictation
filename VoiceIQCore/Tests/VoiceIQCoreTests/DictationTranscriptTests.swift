@@ -102,4 +102,26 @@ final class DictationTranscriptTests: XCTestCase {
         }
         XCTAssertEqual(drafts.all, [])
     }
+
+    /// A Dictionary rule never undoes a word spelled out in the dictation.
+    func testDictionaryRulesSpareSpelledWords() {
+        func kept(_ rules: [(String, String)], _ transcript: String) -> [String] {
+            AssemblyAITranscriptionService.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)
+                .map(\.wrong)
+        }
+        // Worked out by the code, heard spelled already, a possessive, a lowercase note.
+        XCTAssertEqual(kept([("Smyth", "Smith"), ("Jira", "JIRA")], "Ask Smith, with a Y, to review."), ["Jira"])
+        XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smyth, with a Y, to review."), [])
+        XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smith's, with a Y, team to review."), [])
+        XCTAssertEqual(kept([("kiran", "Kiran")], "Her handle is Kiran, with a lowercase k."), [])
+        // Worked out by the writer: no rule may write the heard word back (Neon on 0.12.0).
+        for (rule, transcript) in [(("Kris", "Chris"), "Ask Chris, with a K, to review."),
+                                   (("Philip", "Phillip"), "Ask Phillip, without an L, to review."),
+                                   (("Katy", "Katie"), "Ask Katie, with a Y, to review."),
+                                   (("Kris", "Chris"), "Ask Chris's, with a K, team to review.")] {
+            XCTAssertEqual(kept([rule], transcript), [], transcript)
+        }
+        // Without a note every rule applies.
+        XCTAssertEqual(kept([("Smyth", "Smith"), ("Kris", "Chris")], "Ask Smith and Chris to review."), ["Smyth", "Kris"])
+    }
 }
