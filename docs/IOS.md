@@ -1067,6 +1067,30 @@ VoiceiQ adds no row.
     app leaves the foreground.
   - Hex's split-keyboard layout of its Full Access hint and live dictation
     panel (iPhone Duo) don't apply: VoiceiQ has no Hex key, so neither shows.
+- Since Hex `7b1d4281` (activities/2026-12-07-hex-keyboard-sync.md):
+  - Own words: under Learn how I type, a word no dictionary knows, typed
+    whole on the keys with taps that fit its letters, and kept in three
+    keyboard sessions is learned (`LearnedWordsStore`: at most 10,000 words
+    or 256 KiB; counts on the way kept for at most 300 words and 60 days;
+    App Group keys `keyboard.learnedWords.*`). Nothing new is stored with
+    the switch off, in a secure field, or from a dictated word. Erase what
+    it learned removes these keys too.
+  - Adaptive touch also runs without Full Access (`0011`), in memory.
+  - English typing policy (`TypingDecoder+Policy.swift`): technical tokens
+    and precise unknown names are left alone, a missed space before a
+    shifted name is split, unknown name possessives get their apostrophe,
+    and an ambiguous shifted neighbour of I waits for the next word. It
+    reads `en.names` (236 KB, memory-mapped on the first name check, not at
+    keyboard start).
+  - With the number row on, the 123 page's band above the digits holds
+    `[ ] { } # % ^ * + =`.
+  - Two spaces after a closing mark (`)`, `]`, `”`, `’`, `"`, `'`) type
+    ". ", and the Paste chip no longer offers a copied file's path.
+  - Strip suggestions are worked out on a serial queue (`SuggestionWorker`);
+    space still decides at once.
+  - Hex's Labs features (Shift key targets, Smart context autocorrect) stay
+    off with no switch, and the Smart context model is not shipped or
+    downloaded.
 - The edit panel (`EditPanel`, `EditController`), in place of the keys, in
   three rows of one height: line start, previous word, left and right chevrons
   that repeat while held, next word and line end; then copy, cut, paste (Full
