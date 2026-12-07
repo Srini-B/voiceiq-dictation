@@ -45,7 +45,8 @@ public struct InsertionCoordinator: TextInserting {
     }
 
     /// Waits out the last paste's read-back and clipboard restore (up to
-    /// about 1.5 s), so a paste after it posts without waiting.
+    /// about 2.3 s when the paste is read late), so a paste after it posts
+    /// without waiting.
     @MainActor
     public func finishPendingPaste() async {
         await paster.finishPendingRestore()
