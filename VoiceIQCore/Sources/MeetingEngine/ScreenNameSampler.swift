@@ -138,7 +138,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// A browser's installed web apps (Google Meet's, say) run as processes
     /// of their own and show their windows from them (`CallDetector.webAppPIDs`),
     /// so they are instances too.
-    /// `joined`: the pick is final, the only instance or one showing a joined room.
+    /// `joined`: the pick is final, an app's only instance (not a browser's)
+    /// or one showing a joined room.
     static func callPID(bundleID: String, chats: Bool) -> (pid: pid_t, joined: Bool)? {
         let running = NSWorkspace.shared.runningApplications
         let instances = running.filter { $0.bundleIdentifier == bundleID }.map(\.processIdentifier)
@@ -146,15 +147,17 @@ public final class ScreenNameSampler: @unchecked Sendable {
         let webApps = CallDetector.webAppPIDs(of: bundleID, in: running.compactMap { app in
             app.bundleIdentifier.map { (bundleID: $0, pid: app.processIdentifier) }
         })
+        // Even one process is checked: a browser left alone after its web
+        // app quit is no final pick, so the call is found again once the web
+        // app reopens (CodeRabbit on #307).
         let pids = instances + webApps
-        guard pids.count > 1 else { return pids.first.map { ($0, true) } }
         let windows = Dictionary(pids.map { ($0, CallWindowText.callWindowFrames(pid: $0, chats: chats)) }, uniquingKeysWith: { first, _ in first })
         let joined = Set(pids.filter { windows[$0]?.joined.isEmpty == false })
         let rooms = joined.isEmpty ? Set(pids.filter { windows[$0]?.pages.isEmpty == false }) : joined
-        // One browser and web apps that show no call (an installed Gmail):
-        // the browser, as with no web apps, picked again on each tick in
-        // case the call opens in a web app later.
-        guard !rooms.isEmpty else { return instances.count == 1 && !webApps.isEmpty ? (instances[0], false) : nil }
+        // One browser whose windows, and web apps' (an installed Gmail), show
+        // no call: the browser, picked again on each tick in case the call
+        // opens in a web app later.
+        guard !rooms.isEmpty else { return instances.count == 1 ? (instances[0], false) : nil }
         // Front to back, as `frontCallApp` reads them.
         let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let front = onScreen.lazy.filter { $0[kCGWindowLayer as String] as? Int == 0 }
