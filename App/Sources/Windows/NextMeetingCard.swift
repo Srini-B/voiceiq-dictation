@@ -72,7 +72,10 @@ extension MeetingEngine {
     /// when it is joined early.
     func join(_ meeting: CalendarMeetings.Upcoming) {
         guard !isRecording, let url = meeting.join?.url else { return }
-        startRecording(event: meeting.event, joining: meeting.join)
+        // Refused for the microphone: System Settings stays in front, as
+        // joining now would put the owner in a call nothing records. A
+        // capture failure still joins.
+        guard startRecording(event: meeting.event, joining: meeting.join) else { return }
         NSWorkspace.shared.open(url)
     }
 }
