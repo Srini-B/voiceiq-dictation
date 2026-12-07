@@ -267,6 +267,7 @@ final class ValidationGateTests: XCTestCase {
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we should tell everyone.", "Tell Devika, I mean, we should tell everyone."),
                                 ("Not her, don't ask the whole team yet.", "Not Devika, I mean, don't ask the whole team yet."),
+                                ("Tell her we are ready, we should tell everyone tomorrow.", "Tell Devika we are ready, I mean, we should tell everyone tomorrow."),
                                 ("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)

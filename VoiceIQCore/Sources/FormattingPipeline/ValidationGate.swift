@@ -336,8 +336,8 @@ public enum ValidationGate {
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
-                    let clause = Set(span.flatMap(plain)).subtracting(contractionTails).subtracting(["t"])
-                    let shared = clause.filter(said[start..<stop].flatMap(plain).contains).count
+                    let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
+                    let shared = clause.filter(said[start..<stop].contains).count
                     guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count) else {
                         // A longer correction in other words, which the writer
                         // applied ("Send it to Priya, I mean, Arun should review
@@ -348,7 +348,7 @@ public enum ValidationGate {
                         // still counts. A word spelled out with a note counts only
                         // where the answer writes it.
                         let outside = Set((said[..<clauseStart] + said[index...]).flatMap(plain))
-                        let only = clause.subtracting(outside)
+                        let only = Set(span.flatMap(plain)).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
                         if marks, only.count >= 2, only.isDisjoint(with: present.flatMap(plain)) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
