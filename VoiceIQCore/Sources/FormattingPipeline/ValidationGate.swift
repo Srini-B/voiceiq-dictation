@@ -324,7 +324,8 @@ public enum ValidationGate {
                 // small change, I mean, it only touches two files"). One said
                 // another way keeps much of the clause ("send it to Priya, I
                 // mean, forward it to Arun": "it to"); a pause filler shares at
-                // most a word with it.
+                // most a word with it. Words count once, and a contraction's
+                // tail is not a word ("It's small, I mean, it's two files").
                 // Kept means not dropped: the words after a kept aside may be
                 // written another way ("sorry, five minutes" → "sorry, 5 minutes").
                 // The replacement stays in the cue's sentence.
@@ -335,13 +336,16 @@ public enum ValidationGate {
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
-                    let shared = span.filter(said[start..<stop].contains).count
-                    guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= span.count) else {
+                    let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
+                    let shared = clause.filter(said[start..<stop].contains).count
+                    guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count) else {
                         // A longer correction in other words, which the writer
                         // applied ("Send it to Priya, I mean, Arun should review
-                        // it." → "Arun should review it."): the clause before is gone, down
-                        // to its last word, so its words were taken back.
-                        if marks, let last = span.last, !output.contains(last) { taken.formUnion(clauseStart..<index) }
+                        // it." → "Arun should review it."): every word said only in
+                        // the clause before is gone ("Tell her, we can ship it" keeps
+                        // "tell"), so its words were taken back.
+                        let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
+                        if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }

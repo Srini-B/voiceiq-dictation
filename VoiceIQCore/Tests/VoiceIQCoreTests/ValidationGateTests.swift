@@ -234,7 +234,11 @@ final class ValidationGateTests: XCTestCase {
                                 ("Send it to Priya, okay. Send it to Arun too.", "Send it to Priya, I mean, okay. Send it to Arun too."),
                                 ("It's a small change, sorry, okay. Thanks.", "It's a small change, sorry, okay. Thanks."),
                                 ("I'm running late, sorry, 5 minutes behind.", "I'm running late, sorry, five minutes behind."),
-                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we are ready.")] {
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we are ready."),
+                                ("I'm running late, sorry, I'm stuck in traffic.", "I'm running late, sorry, I'm stuck in traffic."),
+                                ("I can't go, sorry, I won't be back in time.", "I can't go, sorry, I won't be back in time."),
+                                ("It's pretty small, it's only two files.", "It's pretty small, I mean, it's only two files."),
+                                ("Step by step, take it one step at a time.", "Step by step, I mean, take it one step at a time.")] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Sounds good.", transcript: said), said)
         }
         let mean = "It's a small change, I mean, we can ship it today."
@@ -244,6 +248,13 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Send it to Priya, I mean, forward it to Arun."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
                                                               transcript: "Send it to Priya, I mean, Arun should review it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+                                                              transcript: "Ask Priya to send it, I mean, Arun should review it."))
+        // A kept clause is not taken back, so a name the field holds is still missed.
+        for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)
+        }
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her it's a small change, we can ship it today.",
                                                              before: "Hi Devika, thanks for the draft.",
                                                              transcript: "Tell Devika it's a small change, I mean, we can ship it today."))
