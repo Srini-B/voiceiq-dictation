@@ -425,6 +425,14 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    of field that failed in two input sessions before it ever worked gets
    no drafts for a day (for a browser, on every page).
 
+   A keyboard switch makes the draft plain on the globe's touch, not when
+   the keyboard goes: from `viewWillDisappear`, a keyboard made during the
+   recording (after a trip to the app, or one iOS rebuilt) could not reach
+   the field, and the next keyboard dropped the marked text, so Messages
+   and Reminders were left empty (iOS 27 Simulator, 2026-12-07, #229).
+   A draft kept where the keyboard couldn't read its field is reported to
+   History as possibly not in it ("Couldn't see the text land").
+
    Known limit, dismissing the keyboard while a draft is up: the field
    keeps the transcript marked until the next input session in that app
    unmarks it (`settleLeftDraft`, as on main). In a page field whose script
@@ -506,6 +514,7 @@ ends in one of three ways, each one kind of call (`KeyboardDraft`):
 | --- | --- | --- |
 | The written text comes | `insertText(written)` | replaced |
 | A key, Delete, a cursor move, Paste last or Undo on this keyboard (`EditController.willEdit`) | `insertText(draft)`, then the edit in the same turn | plain text, as heard, with the edit after it |
+| A switch to another keyboard starts (the globe's touch, or the strip's next keyboard; `KeyboardViewController.handleInputModeList`), before the switch itself | `unmarkText()` | plain text, as heard |
 | The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), another dictation starts, or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
 
 A new draft is marked only in a poll that began with none, or that began

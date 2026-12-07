@@ -419,6 +419,22 @@ final class DraftInsertTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// A draft the field no longer holds as it went in: an edit inside it
+    /// leaves the transcript as the user made it, "Kept as heard"; a
+    /// deletion, Send's emptied field or an unreadable field leave nothing
+    /// for sure, "Couldn't see the text land".
+    func testALostDraftSaysWhetherItsTranscriptStayed() {
+        let landed = "so this is what i said"
+        XCTAssertEqual(FieldDraft.lost(now: "Hi so this is what I really said", landed: landed).inField, true)
+        XCTAssertEqual(FieldDraft.lost(now: "Hi so this is what I really said", landed: landed).reason,
+                       "the draft was edited before the swap")
+        XCTAssertEqual(FieldDraft.lost(now: "Hi so this was", landed: landed).inField, false)
+        XCTAssertEqual(FieldDraft.lost(now: "Hi said this", landed: landed).inField, false)
+        XCTAssertEqual(FieldDraft.lost(now: "", landed: landed).reason, "the draft was deleted before the swap")
+        XCTAssertEqual(FieldDraft.lost(now: nil, landed: landed).reason, "the field couldn't be read")
+        XCTAssertEqual(FieldDraft.lost(now: nil, landed: landed).inField, false)
+    }
+
     /// A single-line field 200 pt wide whose draft runs past its right edge:
     /// the underline stops at the edge, a line out of view gets none, and the
     /// spinner stays inside the field.

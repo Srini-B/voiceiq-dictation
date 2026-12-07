@@ -186,6 +186,16 @@ final class KeyboardModel: ObservableObject {
         if needsGlobe != showsGlobeKey { showsGlobeKey = needsGlobe }
     }
 
+    /// A switch to another keyboard is starting (the globe's touch, the
+    /// strip's next keyboard): a draft still marked becomes plain text now,
+    /// while this keyboard still reaches its field. From `willDisappear` an
+    /// `unmarkText` may not reach it, and the next keyboard then drops the
+    /// marked text: in the iOS 27 Simulator, every switch from a keyboard
+    /// made during the recording left Messages and Reminders empty (#229).
+    func willSwitchKeyboard() {
+        keepDraft(.alone, because: "you switched keyboards", checks: false)
+    }
+
     /// The keyboard is going: a draft still marked becomes plain text, as
     /// heard. Its written text is in Paste last and History.
     func willDisappear() {
@@ -312,8 +322,9 @@ final class KeyboardModel: ObservableObject {
         lastUnmark = Date()
         // Read before `keep` makes it plain: the field as the draft left it.
         // A field this keyboard can't read is another input session, or none.
-        var inField = false
+        var inField = false, read = false
         if documentID == held.documentID, let proxy = controller?.textDocumentProxy {
+            read = true
             inField = held.isInPlace(proxy)
             let unmarked = held.keep(proxy, commit)
             if unmarked { noteMarkedTextCall() }
@@ -326,7 +337,7 @@ final class KeyboardModel: ObservableObject {
                 return
             }
         }
-        KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason)")
+        KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason) (field \(read ? "read" : "not read"), in field: \(inField))")
         reportKept(held, because: reason, inField: inField, note: Self.keptForHistory)
     }
 

@@ -259,6 +259,28 @@ public final class FieldDraft: TextDraft {
         return .shown
     }
 
+    /// Why the ledger no longer holds the draft, and whether the transcript
+    /// may still be in the field. `now` is nil when the field couldn't be
+    /// read. When at least half the draft's words are still in the field, the
+    /// user edited it and the transcript stays as they made it; fewer, and it
+    /// was deleted (by the user, or Send emptied the field).
+    static func lost(now: String?, landed: String) -> (reason: String, inField: Bool) {
+        guard let now else { return ("the field couldn't be read", false) }
+        var left = words(now)
+        let draft = words(landed)
+        let kept = draft.filter { word in
+            guard let index = left.firstIndex(of: word) else { return false }
+            left.remove(at: index)
+            return true
+        }
+        if !draft.isEmpty, kept.count * 2 >= draft.count { return ("the draft was edited before the swap", true) }
+        return ("the draft was deleted before the swap", false)
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
     public func replace(with text: String) async -> Bool {
         tracking?.cancel()
         defer { marks.clear() }
@@ -280,10 +302,12 @@ public final class FieldDraft: TextDraft {
             return false
         }
         attemptStartedAt = Date()
-        guard let reading = field.sync(), let span = field.ledger.draft(id) else {
-            Log.insertion.info("draft: edited or gone — kept as it was")
-            keptReason = "the draft was edited or deleted before the swap"
-            keptDraftInField = false
+        let reading = field.sync()
+        guard let reading, let span = field.ledger.draft(id) else {
+            let lost = Self.lost(now: reading?.value, landed: landed ?? "")
+            Log.insertion.info("draft: \(lost.reason, privacy: .public) — kept as it was")
+            keptReason = lost.reason
+            keptDraftInField = lost.inField
             return false
         }
         // An empty text takes the draft out (`DraftStage.withdraw`): the

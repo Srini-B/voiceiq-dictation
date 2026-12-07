@@ -27,11 +27,12 @@ public final class DictationCoordinator: ObservableObject {
     private var drafting: Set<UUID> = [] {
         didSet { if writingDraft != !drafting.isEmpty { writingDraft = !drafting.isEmpty } }
     }
-    /// The pill's note when the draft stayed (edited, or not found for
-    /// certain); the written text is in History and Paste last.
+    /// The pill's note when the draft stayed as heard in the field
+    /// (`KeptDraft.heard` set); the written text is in History and Paste last.
     nonisolated static let keptDraftNotice = "Kept as heard. Paste last has the written text"
-    /// The pill's note when the field never showed the draft's paste
-    /// (`DraftShown.unseen`): nothing may be in the field.
+    /// The pill's note when the field may not hold the transcript
+    /// (`KeptDraft.heard` nil: a paste it never showed, a draft deleted, an
+    /// unreadable field, a swap that changed the field otherwise).
     nonisolated static let unseenDraftNotice = "Couldn't see the text land. Paste last has it"
     /// The note when a dictation without written text couldn't take its
     /// draft back out (`DraftStage.withdraw`).

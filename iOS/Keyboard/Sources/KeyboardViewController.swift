@@ -169,6 +169,18 @@ final class KeyboardViewController: UIInputViewController {
         #endif
     }
 
+    /// Every globe touch, from the keys and the strip's chip, comes here:
+    /// a held draft becomes plain on the touch's start (`willSwitchKeyboard`).
+    override func handleInputModeList(from view: UIView, with event: UIEvent) {
+        if event.allTouches?.contains(where: { $0.phase == .began }) == true { model.willSwitchKeyboard() }
+        super.handleInputModeList(from: view, with: event)
+    }
+
+    override func advanceToNextInputMode() {
+        model.willSwitchKeyboard()
+        super.advanceToNextInputMode()
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         // While the text connection still reaches the field.
