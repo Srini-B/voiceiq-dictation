@@ -148,6 +148,42 @@ public enum ValidationGate {
     /// think we should" and "Push the launch".
     static let needsMore = ["should", "the", "a", "an", "and"]
 
+    /// A spoken "new line" is one line break: where the writer left a blank
+    /// line between the words around it, the blank line goes. Seen 2026-12-07
+    /// on non-live STT-3.7: "Thanks for the update. New line. I will review
+    /// the draft tonight." came back as two paragraphs.
+    public static func keepingSpokenLineBreaks(_ text: String, transcript: String) -> String {
+        let laid = SpokenMarks.layout(in: transcript)
+        // The words around each line break and each paragraph break the speaker said.
+        var breaks = Set<[String]>(), paragraphs = Set<[String]>()
+        let chars = Array(laid)
+        var i = 0
+        while i < chars.count {
+            guard chars[i] == "\n" else { i += 1; continue }
+            var end = i
+            while end < chars.count, chars[end] == "\n" { end += 1 }
+            if let last = spokenWords(String(chars[..<i])).last, let first = spokenWords(String(chars[end...])).first {
+                if end - i == 1 { breaks.insert([last, first]) } else { paragraphs.insert([last, first]) }
+            }
+            i = end
+        }
+        // The same two words around a spoken paragraph too: which blank line is which can't be told.
+        breaks.subtract(paragraphs)
+        guard !breaks.isEmpty else { return text }
+        var out = "", cursor = text.startIndex
+        for match in text.matches(of: #/[ \t]*\n(?:[ \t]*\n)+/#) {
+            guard let last = spokenWords(String(text[..<match.range.lowerBound])).last,
+                  let first = spokenWords(String(text[match.range.upperBound...])).first,
+                  breaks.contains([last, first]) else { continue }
+            out += text[cursor..<match.range.lowerBound] + "\n"
+            cursor = match.range.upperBound
+        }
+        return out + text[cursor...]
+    }
+
+    /// `words` without hesitations, which the writer leaves out.
+    private static func spokenWords(_ text: String) -> [String] { words(text).filter { !hesitations.contains($0) } }
+
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
     /// is "3. Rent a car.", which the layout then puts on its own line. Only
@@ -229,8 +265,11 @@ public enum ValidationGate {
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
                 index = at + phrase.count
                 // "She said no. Wait for her reply." and "Actually, no, I
-                // haven't" are two clauses, not one cue.
-                guard !spoken[(at + 1)..<index].contains(where: \.startsClause) else { continue }
+                // haven't" are two clauses, not one cue. "No, wait" and "Wait,
+                // no" are one with a comma inside, as STT-3.7 writes them.
+                let inside = spoken[(at + 1)..<index]
+                guard !inside.contains(where: \.startsSentence),
+                      commaInside.contains(phrase) || !inside.contains(where: \.startsClause) else { continue }
                 let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
                 let closes = index == spoken.count || spoken[index].startsClause
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
@@ -273,6 +312,43 @@ public enum ValidationGate {
                 }
                 let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
+                // "I mean" also only fills a pause ("It's a small change, I
+                // mean, we can ship it today"), which the writer drops, and an
+                // aside the writer kept with the words after it ("…, sorry, we
+                // can ship it today") is content, which the rules keep. Then it
+                // neither takes back nor replaces anything, unless it corrects
+                // like for like: a replacement of a few words, or one that says
+                // the clause again ("ask Raghav, wait, ask Imran"). A clause
+                // opening with a pronoun says it again only with the word after
+                // it too ("I asked Priya, I mean, I asked Arun"; not "It's a
+                // small change, I mean, it only touches two files"). One said
+                // another way keeps much of the clause ("send it to Priya, I
+                // mean, forward it to Arun": "it to"); a pause filler shares at
+                // most a word with it. Words count once, and a contraction's
+                // tail is not a word ("It's small, I mean, it's two files").
+                // Kept means not dropped: the words after a kept aside may be
+                // written another way ("sorry, five minutes" → "sorry, 5 minutes").
+                // The replacement stays in the cue's sentence.
+                if cue == .aside, phrase == ["i", "mean"] || !dropped {
+                    let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
+                    let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
+                    let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
+                    let need = span.first.map(subjects.contains) == true
+                        ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
+                    let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
+                    let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
+                    let shared = clause.filter(said[start..<stop].contains).count
+                    guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count) else {
+                        // A longer correction in other words, which the writer
+                        // applied ("Send it to Priya, I mean, Arun should review
+                        // it." → "Arun should review it."): every word said only in
+                        // the clause before is gone ("Tell her, we can ship it" keeps
+                        // "tell"), so its words were taken back.
+                        let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
+                        if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
+                        continue
+                    }
+                }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
             }
@@ -327,6 +403,14 @@ public enum ValidationGate {
         /// marks the clause before as replaced.
         case lead
     }
+
+    /// Words a clause often opens with whatever it says, and the tails of
+    /// their contractions as `words` splits them ("it's" is "it", "s").
+    private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
+    private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
+
+    /// The cues still one cue with a comma inside ("No, wait, ask Jones").
+    private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
 
     /// The `firm` cues that reach past a sentence-opening cue word into the sentence before.
     private static let scratches: Set<[String]> = [["scratch", "that"], ["strike", "that"]]
@@ -412,19 +496,23 @@ public enum ValidationGate {
         guard said.starts(with: fragment) else { return nil }
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
-        let written = words(text)
-        for count in stride(from: fragment.count, through: 1, by: -1)
-            where (count == fragment.count || count > 1) && written.starts(with: fragment.suffix(count)) {
-            var seen = 0, index = text.startIndex
-            while index < text.endIndex, seen < count {
-                guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
-                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
-                seen += 1
+        // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
+        // "So" may also be said in the fragment ("I said so we").
+        let written = words(text), lead = written.prefix { fillers.contains($0) }.count
+        for skip in 0...lead {
+            for count in stride(from: fragment.count, through: 1, by: -1)
+                where (count == fragment.count || count > 1) && written.dropFirst(skip).starts(with: fragment.suffix(count)) {
+                var seen = 0, index = text.startIndex
+                while index < text.endIndex, seen < skip + count {
+                    guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+                    while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+                    seen += 1
+                }
+                // Never inside a word: "that" before "that's", "user" before "user-facing".
+                if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
+                let rest = text[index...].drop { $0.isWhitespace }
+                return rest.isEmpty ? nil : String(rest)
             }
-            // Never inside a word: "that" before "that's", "user" before "user-facing".
-            if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
-            let rest = text[index...].drop { $0.isWhitespace }
-            return rest.isEmpty ? nil : String(rest)
         }
         return nil
     }

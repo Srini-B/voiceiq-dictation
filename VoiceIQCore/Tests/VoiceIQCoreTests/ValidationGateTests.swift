@@ -24,6 +24,12 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "Can you send me the invoice?"), "the invoice?")
         XCTAssertEqual(ValidationGate.droppingEcho("send me the invoice?", before: "Thanks. Can you send me",
                                                    transcript: "um can you send me the invoice"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("So, can you send me the invoice?", before: "Thanks. Can you send me",
+                                                   transcript: "So, can you send me the invoice?"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("so we can ship it.", before: "I said so we",
+                                                   transcript: "I said so we can ship it."), "can ship it.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Okay, so we can ship it.", before: "I said so we",
+                                                   transcript: "Okay, I said so we can ship it."), "can ship it.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
                                                    transcript: "Tomas knows the API best."), "knows the API best.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
@@ -205,6 +211,63 @@ final class ValidationGateTests: XCTestCase {
                      "Did you check the logs? So, actually no."] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
         }
+        // STT-3.7 writes "No, wait" with a comma.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
+                                                              transcript: "Ask Smith. No, wait, ask Jones."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith. Ask Jones.", before: "Smith is available.",
+                                                             transcript: "Ask Smith. No, wait, ask Jones."))
+        // "I mean" that only fills a pause takes nothing back; one that swaps like for like does.
+        // An aside cue the writer kept as content takes nothing back either.
+        for (written, said) in [("We should ship it today, the tests are already green.", "We should ship it today, I mean, the tests are already green."),
+                                ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
+                                ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
+                                ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
+                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("We should ship it today, we already tested everything.", "We should ship it today, I mean, we already tested everything."),
+                                ("It's a small change, it only touches two files.", "It's a small change, I mean, it only touches two files."),
+                                ("I'm running late, sorry, I hit traffic on the highway.", "I'm running late, sorry, I hit traffic on the highway."),
+                                ("It's a small change, so we can ship it today.", "It's a small change, I mean, so, we can ship it today."),
+                                ("It's a small change, okay.", "It's a small change, I mean, okay."),
+                                ("I'm running late, sorry, traffic is bad.", "I'm running late, sorry, traffic is bad."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we're ready."),
+                                ("It's a small change, okay. Thanks.", "It's a small change, I mean, okay. Thanks."),
+                                ("Send it to Priya, okay. Send it to Arun too.", "Send it to Priya, I mean, okay. Send it to Arun too."),
+                                ("It's a small change, sorry, okay. Thanks.", "It's a small change, sorry, okay. Thanks."),
+                                ("I'm running late, sorry, 5 minutes behind.", "I'm running late, sorry, five minutes behind."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we are ready."),
+                                ("I'm running late, sorry, I'm stuck in traffic.", "I'm running late, sorry, I'm stuck in traffic."),
+                                ("I can't go, sorry, I won't be back in time.", "I can't go, sorry, I won't be back in time."),
+                                ("It's pretty small, it's only two files.", "It's pretty small, I mean, it's only two files."),
+                                ("Step by step, take it one step at a time.", "Step by step, I mean, take it one step at a time.")] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Sounds good.", transcript: said), said)
+        }
+        let mean = "It's a small change, I mean, we can ship it today."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("It's a small change, we can ship it today.",
+                                                              before: "Thanks, that fixed the build.", transcript: mean))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Forward it to Arun.", before: "Priya has the file.",
+                                                              transcript: "Send it to Priya, I mean, forward it to Arun."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+                                                              transcript: "Send it to Priya, I mean, Arun should review it."))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+                                                              transcript: "Ask Priya to send it, I mean, Arun should review it."))
+        // A kept clause is not taken back, so a name the field holds is still missed.
+        for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)
+        }
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her it's a small change, we can ship it today.",
+                                                             before: "Hi Devika, thanks for the draft.",
+                                                             transcript: "Tell Devika it's a small change, I mean, we can ship it today."))
+        for (written, said) in [("Send it to Priya, send it to Arun.", "Send it to Priya, I mean, send it to Arun."),
+                                ("Tag Priya, Arun, on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("Send it to Priya, send it to Arun on Monday.", "Send it to Priya, no, I mean, send it to Arun on Monday."),
+                                ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday."),
+                                ("I asked Priya, I asked Arun about it.", "I asked Priya, I mean, I asked Arun about it."),
+                                ("It's on Monday, it's on Tuesday this week.", "It's on Monday, I mean, it's on Tuesday this week."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, I mean, forward it to Arun."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, sorry, forward it to Arun.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
+        }
         // A cue kept with the word after it is content only within its sentence.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no rush. Ask Arun.", before: "Hi Devika, thanks for the draft.",
                                                              transcript: "No, tell Devika, no rush. Send it to Priya, scratch that, ask Arun."))
@@ -378,6 +441,26 @@ final class ValidationGateTests: XCTestCase {
     /// A break the writer asks for after a finished sentence stays only for
     /// a sign-off, the next labelled line, or a spoken "new paragraph",
     /// which also decides it when the writer missed it.
+    /// A spoken "new line" is one line break, also where the writer left a blank line.
+    func testASpokenNewLineIsOneLineBreak() {
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Thanks for the update.\n\nI will review the draft tonight.",
+                                                              transcript: "Thanks for the update. New line. I will review the draft tonight."),
+                       "Thanks for the update.\nI will review the draft tonight.")
+        let kept = "Hi team.\nThe build is green.\n\nNext, the offsite is booked."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(kept, transcript: "Hi team. New line. The build is green. Next, the offsite is booked."), kept)
+        let paragraph = "Thanks for the update.\n\nI will review the draft tonight."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(paragraph, transcript: "Thanks for the update. New paragraph. I will review the draft tonight."), paragraph)
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Thanks for the update.\n\nI will review the draft tonight.",
+                                                              transcript: "Thanks for the update. New line. Um, I will review the draft tonight."),
+                       "Thanks for the update.\nI will review the draft tonight.")
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Steps:\n\n  First item.", transcript: "Steps: new line. First item."),
+                       "Steps:\n  First item.")
+        let both = "We can ship it today.\nI will notify support. The docs are also ready today.\n\nI will update the website."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(both, transcript: "We can ship it today. New line. I will notify support. The docs are also ready today. New paragraph. I will update the website."), both)
+        let shoes = "We launched a new line of shoes.\n\nSocks come next."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(shoes, transcript: "We launched a new line of shoes. Socks come next."), shoes)
+    }
+
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
         // A leading "hmm" doesn't hide a lost first word.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed.", before: "Deploy to staging.",
