@@ -132,9 +132,9 @@ public final class DictationCoordinator: ObservableObject {
             live = nil
         }
     }
-    /// The dictation streaming to the realtime transcriber while it is
-    /// recorded, until key-up hands it to the job or the session ends.
-    private var live: RealtimeTranscription?
+    /// The dictation streaming to the realtime transcriber and uploading
+    /// while it is recorded, until key-up hands it to the job or the session ends.
+    private var live: LiveDictation?
     private var capture: AudioCapturing?
     /// The engine start running off the main actor, for the capture it starts.
     /// A stop waits for it: stopping an engine mid-start races its build.

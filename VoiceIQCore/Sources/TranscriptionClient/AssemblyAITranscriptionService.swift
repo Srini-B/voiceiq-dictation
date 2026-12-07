@@ -26,14 +26,14 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         self.settings = settings
     }
 
-    public func listen(context: DictationContext) -> RealtimeTranscription? {
+    public func listen(context: DictationContext) -> LiveDictation? {
         guard let key = KeychainStore.loadAPIKey() else { return nil }
         let language = settings.dictationLanguage
         // Not with Detect: the stream writes Tamil and other languages it
         // lacks in another script (#280), while the recording's language
         // detection sends them to Universal-2.
-        guard language.streams, let code = language.code else { return nil }
-        return RealtimeTranscription(apiKey: key, languageCode: code)
+        let stream = language.streams ? language.code.map { RealtimeTranscription(apiKey: key, languageCode: $0) } : nil
+        return LiveDictation(stream: stream, upload: RecordingUpload(apiKey: key))
     }
 
     /// Not when the writer won't run: On device dictation with writing Off.
@@ -51,7 +51,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     }
 
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                           live: RealtimeTranscription?,
+                           live: LiveDictation?,
                            onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let clock = ContinuousClock()
         let started = clock.now
@@ -65,8 +65,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             onHeard?(ReplacementEngine.apply(DictionaryStore().replacementRules(), to: text))
         }
         let heard = try await Self.heard(
-            recording: { [self] in try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds) },
-            stream: live.map { live -> @Sendable () async throws -> String in { try await live.finish() } },
+            recording: { [self] in
+                try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: live?.upload)
+            },
+            stream: live?.stream.map { live -> @Sendable () async throws -> String in { try await live.finish() } },
             overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
             onStream: { text in
                 Log.transcription.notice("timing: streamed draft \(ms(clock.now - started))ms")
@@ -161,9 +163,30 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         }
     }
 
-    /// The recording without its leading and trailing silence, as FLAC, through
-    /// pre-recorded transcription.
-    private func transcribeRecording(audioURL: URL, durationSeconds: Double) async throws -> (text: String, model: String) {
+    /// The recording through pre-recorded transcription: as uploaded while it
+    /// was recorded, or else without its leading and trailing silence, as FLAC.
+    private func transcribeRecording(audioURL: URL, durationSeconds: Double,
+                                     upload: RecordingUpload?) async throws -> (text: String, model: String) {
+        let language = settings.dictationLanguage
+        let request = AssemblyAIClient.TranscriptRequest(
+            speechModels: language.streams
+                ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
+            languageCode: language.code)
+        let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
+        if let upload {
+            let uploaded: String
+            do {
+                uploaded = try await upload.finish()
+            } catch {
+                try Task.checkCancellation()
+                Log.transcription.notice("upload while recording failed (\(String(describing: error), privacy: .public)), uploading the recording")
+                return try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: nil)
+            }
+            let transcript = try await withTransientRetry {
+                try await client.transcribe(uploaded: uploaded, request: request, deadline: deadline, stage: .transcribe)
+            }
+            return (transcript.text, transcript.model)
+        }
         let file = try AVAudioFile(forReading: audioURL, commonFormat: .pcmFormatInt16, interleaved: true)
         let range = SpeechRange.speechRange(in: file)
         let flacURL = audioURL.deletingLastPathComponent().appendingPathComponent("audio.flac")
@@ -171,15 +194,8 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         // Derived data, re-encoded from the CAF on any retry.
         defer { try? FileManager.default.removeItem(at: encoded.url) }
         let flac = try Data(contentsOf: encoded.url)
-        let language = settings.dictationLanguage
-        let request = AssemblyAIClient.TranscriptRequest(
-            speechModels: language.streams
-                ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
-            languageCode: language.code)
         let transcript = try await withTransientRetry {
-            try await client.transcribe(audio: flac, request: request,
-                                        deadline: TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds),
-                                        stage: .transcribe)
+            try await client.transcribe(audio: flac, request: request, deadline: deadline, stage: .transcribe)
         }
         return (transcript.text, transcript.model)
     }

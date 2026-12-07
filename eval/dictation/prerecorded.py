@@ -12,10 +12,14 @@ Arms:
   rt      STT-3.7 Realtime, streamed at real-time pace (stt37.py's session)
   pr      pre-recorded STT-3.7, as the app sends it (FLAC, language_code)
   pr-kt   the same with the Dictionary as keyterms_prompt
+  pr-poll pre-recorded as `pr`, on the poll schedule since 2026-12-07
+  pr-live uploaded while recording (a WAV streamed at real-time pace), then
+          that poll schedule: the app since 2026-12-07; key-up is the last byte
+  sync    the Sync API (Universal-3.6 Pro, no polling), for comparison only
 
 Each pre-recorded request runs as the app's does: a warm connection (opened
-at key-down), the upload, the job, then polls on the app's dictation
-schedule. "latency" is key-up (upload start) to the completed transcript.
+at key-down), the upload, the job, then polls on the dictation schedule
+of the arm. "latency" is key-up (upload start) to the completed transcript.
 
 Scores per arm: names (each target written exactly, per clip), controls
 (names not in the Dictionary that keyterms could pull, such as Karen and
@@ -169,14 +173,36 @@ def make_clip(case: dict) -> Path:
 
 
 def poll_waits():
-    """The app's dictation poll schedule (AssemblyAIClient.transcribe, dictation)."""
+    """The dictation poll schedule up to 0.12.0 (AssemblyAIClient.transcribe)."""
     wait = 0.25
     while True:
         yield wait
         wait = min(wait * 1.25, 1.0)
 
 
-def prerecorded(flac: Path, language: str | None, keyterms: list[str]) -> dict:
+def fast_poll_waits(created: float):
+    """The schedule since 2026-12-07: polls from 0.9 s after the job starts,
+    0.1 s apart (each also waits a round trip) for 4 s, then further apart."""
+    wait = 0.9
+    while True:
+        yield wait
+        wait = 0.1 if time.monotonic() - created < 4 else min(max(wait, 0.25) * 1.25, 1.0)
+
+
+def wav_stream(flac: Path):
+    """The clip as the app would stream it while recording: a WAV header with
+    unknown sizes, then 16 kHz mono PCM in 0.1 s pieces."""
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(flac), "-f", "s16le", "-ac", "1", "-ar", "16000", "-"],
+                         check=True, capture_output=True).stdout
+    import struct
+    header = (b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+              + b"data" + struct.pack("<I", 0xFFFFFFFF))
+    yield header
+    for i in range(0, len(pcm), 3200):
+        yield pcm[i:i + 3200]
+
+
+def prerecorded(flac: Path, language: str | None, keyterms: list[str], live: bool = False, fast: bool = False) -> dict:
     conn = http.client.HTTPSConnection("api.assemblyai.com", timeout=60)
     headers = {"Authorization": KEY}
 
@@ -185,9 +211,23 @@ def prerecorded(flac: Path, language: str | None, keyterms: list[str]) -> dict:
         return json.loads(conn.getresponse().read())
 
     call("GET", "/v2/transcript?limit=1")  # key-down: the connection is warm
-    audio = flac.read_bytes()
-    start = time.monotonic()
-    upload = call("POST", "/v2/upload", audio, "application/octet-stream")
+    if live:
+        # Uploaded while recording, at real-time pace; key-up is the last piece.
+        conn.putrequest("POST", "/v2/upload")
+        conn.putheader("Authorization", KEY)
+        conn.putheader("Content-Type", "application/octet-stream")
+        conn.putheader("Transfer-Encoding", "chunked")
+        conn.endheaders()
+        for piece in wav_stream(flac):
+            conn.send(f"{len(piece):X}\r\n".encode() + piece + b"\r\n")
+            time.sleep(len(piece) / 32000)
+        start = time.monotonic()
+        conn.send(b"0\r\n\r\n")
+        upload = json.loads(conn.getresponse().read())
+    else:
+        audio = flac.read_bytes()
+        start = time.monotonic()
+        upload = call("POST", "/v2/upload", audio, "application/octet-stream")
     uploaded = time.monotonic()
     body = {"audio_url": upload["upload_url"],
             "speech_models": ["assemblyai-stt-3-7", "universal-2"] if language != "ta" else ["universal-2"]}
@@ -202,7 +242,7 @@ def prerecorded(flac: Path, language: str | None, keyterms: list[str]) -> dict:
         raise RuntimeError(job)
     created = time.monotonic()
     polls = 0
-    for wait in poll_waits():
+    for wait in (fast_poll_waits(created) if fast else poll_waits()):
         time.sleep(wait)
         polls += 1
         result = call("GET", f"/v2/transcript/{job['id']}")
@@ -215,6 +255,37 @@ def prerecorded(flac: Path, language: str | None, keyterms: list[str]) -> dict:
             "latency": round(done - start, 3), "upload": round(uploaded - start, 3),
             "create": round(created - uploaded, 3), "processing": round(done - created, 3), "polls": polls,
             "audio_seconds": result.get("audio_duration")}
+
+
+SYNC_LANGUAGES = {"en", "es", "de", "fr", "it", "pt", "nl"}
+
+
+def sync(flac: Path, language: str | None) -> dict:
+    """The Sync API (Universal-3.6 Pro, one request, no polling) on a warm
+    connection, for comparison only: the app sends dictation to STT-3.7."""
+    import uuid
+    conn = http.client.HTTPSConnection("sync.assemblyai.com", timeout=60)
+    model = {"X-AAI-Model": "universal-3-6-pro"}
+    conn.request("GET", "/v1/warm", headers=model)
+    conn.getresponse().read()
+    audio = flac.read_bytes()
+    boundary = uuid.uuid4().hex
+    config = {"language_codes": language} if language in SYNC_LANGUAGES else {}
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"a.flac\"\r\n"
+            "Content-Type: audio/flac\r\n\r\n").encode() + audio + (
+            f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"config\"\r\n"
+            f"Content-Type: application/json\r\n\r\n{json.dumps(config)}\r\n--{boundary}--\r\n").encode()
+    start = time.monotonic()
+    conn.request("POST", "/v1/transcribe", body=body,
+                 headers={**model, "Authorization": KEY, "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    response = conn.getresponse()
+    result = json.loads(response.read())
+    done = time.monotonic()
+    conn.close()
+    if response.status != 200:
+        raise RuntimeError(result)
+    return {"transcript": result.get("text") or "", "model": "universal-3-6-pro", "latency": round(done - start, 3),
+            "server_ms": result.get("request_time_ms"), "audio_seconds": (result.get("audio_duration_ms") or 0) / 1000}
 
 
 async def realtime(flac: Path, language: str | None) -> dict:
@@ -301,9 +372,12 @@ async def main() -> None:
                 await asyncio.sleep(1)
             opened.append(time.monotonic())
             return await realtime(flac, case["language"])
+        if arm == "sync":
+            return await asyncio.to_thread(sync, flac, case["language"])
         # Universal-2 takes keyterms in English only, as the app sends them.
         terms = dictionary if arm == "pr-kt" and case["language"] != "ta" else []
-        return await asyncio.to_thread(prerecorded, flac, case["language"], terms)
+        return await asyncio.to_thread(prerecorded, flac, case["language"], terms,
+                                       arm == "pr-live", arm in ("pr-poll", "pr-live"))
 
     await asyncio.gather(*(one(arm, c) for arm in args.arms for c in chosen))
     report = [summary(arm, [r for r in results.values() if r["arm"] == arm and r["clip"] in specs], specs)
