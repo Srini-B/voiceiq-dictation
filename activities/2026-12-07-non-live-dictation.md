@@ -99,3 +99,5 @@ Neon reviewed v0.11.0..cd87e64f and scored it 84. All four findings it raised ar
 - **Low (0.11.0 L5):** a Dictionary rule whose wrong form is a word spelled out in this dictation is skipped, so "Smith, with a Y" stays "Smyth".
 
 The new Esc test fails all three of its checks on cd87e64f, and the nine-note test fails there too.
+
+Neon re-reviewed PR #308 (face3464) and scored it 94/100. All four earlier findings are closed. Cost: 100k input and 24k output tokens; gemini-weekly 0.874 → 0.868. Its two new Lows are fixed too. A Dictionary rule now also spares a word that was already heard spelled, or whose spelling the writer works out ("Smyth, with a Y", "kiran, with a lowercase k"). It also spares the possessive's base word ("Smith's, with a Y").

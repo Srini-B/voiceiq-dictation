@@ -271,8 +271,13 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             // A word the speaker spelled out this time keeps that spelling,
-            // whatever a Dictionary rule says ("Smith, with a Y" stays "Smyth").
-            let spelled = Set(PromptV1.spelledWords(raw).compactMap { $0.spelled?.lowercased() })
+            // whatever a Dictionary rule says ("Smith, with a Y" stays "Smyth"),
+            // also when it was heard spelled already or the writer works the
+            // spelling out ("Smyth, with a Y"), and in its possessive.
+            let spelled = Set(PromptV1.spelledWords(raw).flatMap { note -> [String] in
+                guard let word = (note.spelled ?? note.word)?.lowercased() else { return [] }
+                return word.hasSuffix("'s") || word.hasSuffix("’s") ? [word, String(word.dropLast(2))] : [word]
+            })
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
                                              cleanedTranscript: ReplacementEngine.apply(rules.filter { !spelled.contains($0.wrong.lowercased()) }, to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
