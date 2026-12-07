@@ -16,6 +16,8 @@ struct DictationDetail: View {
 
     /// The written text or, when they differ, what was heard.
     @State private var showsHeard = false
+    /// Copy reads "Copied" with a checkmark for 1.5 s, as on iOS.
+    @State private var copied = false
 
     private var heard: String? {
         guard let raw = record.rawTranscript, raw != (record.cleanedTranscript ?? raw), !raw.isEmpty else { return nil }
@@ -82,13 +84,28 @@ struct DictationDetail: View {
             Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                 .buttonStyle(CircleButtonStyle())
                 .help("Delete this dictation")
-            Button("Copy", systemImage: "doc.on.doc") {
+            Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(shownText, forType: .string)
+                copied = true
+                AccessibilityNotification.Announcement("Copied").post()
+            } label: {
+                // Sized for "Copied", so the buttons beside it don't shift.
+                ZStack {
+                    Label("Copied", systemImage: "checkmark").hidden()
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                }
             }
             .buttonStyle(InkPillButtonStyle())
+            .animation(.default, value: copied)
             .fixedSize()
             .help("Copy")
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { copied = false }
+            }
         }
         .padding(.horizontal, VQ.Spacing.page + 4)
         .padding(.top, VoiceIQUI.Spacing.l)

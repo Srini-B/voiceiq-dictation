@@ -20,6 +20,9 @@ struct HistoryPane: View {
     @FocusState private var searchFocused: Bool
     @State private var showAllAttention = false
     @State private var confirmingDiscardAll = false
+    /// The row whose ⋯ button shows a checkmark after its Copy, for 1.5 s.
+    @State private var copiedID: String?
+    @State private var copiedReset: Task<Void, Never>?
     @Environment(\.colorScheme) private var scheme
     private var grad: CGFloat { scheme == .dark ? 25 : 0 }
 
@@ -328,7 +331,7 @@ struct HistoryPane: View {
             statusChip(record)
         }
         .padding(.vertical, 5)
-        .rowActions {
+        .rowActions(done: copiedID == record.id) {
             Button("Copy") { copy(record) }
             if !record.isFromOtherDevice {
                 Button("Retry Transcription") { onRetry(record) }
@@ -420,6 +423,14 @@ struct HistoryPane: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(record.displayText, forType: .string)
+        // As on iOS: Copy confirms itself for 1.5 s, here in the ⋯ button's place.
+        copiedID = record.id
+        AccessibilityNotification.Announcement("Copied").post()
+        copiedReset?.cancel()
+        copiedReset = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copiedID = nil }
+        }
     }
 
     private func delete(_ record: DictationRecord) {
