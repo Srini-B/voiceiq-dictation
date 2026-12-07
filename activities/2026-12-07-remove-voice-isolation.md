@@ -37,7 +37,7 @@ The change ships in 0.12.0.
   launch, both apps delete the local value (`SettingsSync.start`, before the
   test-mode check). Outside test mode, once iCloud's first download is
   proved, and again on every later iCloud change, they write the synced copy
-  `settings.v1.voiceIsolation` as the default, stamped now, unless iCloud
+  `settings.v1.voiceIsolation` as the default, stamped now (or just after the value it replaces, when that device's clock is ahead), unless iCloud
   already holds the default (`SettingsSyncPlan.retirements`). Nothing is
   written before that proof: Neon's first review (74/100, one High) found
   that an earlier write would pass for the download on the next launch and

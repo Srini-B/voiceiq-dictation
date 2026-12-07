@@ -1470,7 +1470,7 @@ Retired (`SharedSetting.retired`): Voice isolation (`voiceIsolation`), removed
 in 0.12.0. On every launch, `SettingsSync.start` deletes the local value.
 Outside test mode, once iCloud's first download is proved (at start, or when
 the first download arrives), and again on every later iCloud change, it
-writes `settings.v1.voiceIsolation` as the default, stamped now, unless iCloud
+writes `settings.v1.voiceIsolation` as the default, stamped now (or just after the value it replaces, when that device's clock is ahead), unless iCloud
 already holds the default (`SettingsSyncPlan.retirements`). Before that proof
 it writes nothing: its own write would pass for the download on the next
 launch. A device still on an older build takes the newer default and turns

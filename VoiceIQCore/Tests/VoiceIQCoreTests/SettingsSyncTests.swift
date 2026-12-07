@@ -271,6 +271,16 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(SettingsSyncPlan.retirements(held: [:], keys: [key], now: now, cloudSeen: true),
                        [key: SyncedSetting(value: nil, updatedAt: now)])
 
+        // An older device whose clock is ahead still turns it off.
+        var aheadPhone = Device([key: .bool(true)], existingInstall: true)
+        cloud = [key: SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 100))]
+        aheadPhone.ledger = cloud
+        cloud.merge(SettingsSyncPlan.retirements(held: cloud, keys: [key], now: now, cloudSeen: true)) { $1 }
+        XCTAssertNil(cloud[key]?.value)
+        sync(&aheadPhone, at: 110)
+        XCTAssertNil(aheadPhone.value(key))
+        XCTAssertNil(cloud[key]?.value)
+
         sync(&olderPhone, at: 20)
         XCTAssertNil(olderPhone.value(key))
         sync(&olderPhone, at: 30)

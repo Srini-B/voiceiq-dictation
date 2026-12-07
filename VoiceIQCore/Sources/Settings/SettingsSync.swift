@@ -206,7 +206,10 @@ struct SettingsSyncPlan: Equatable {
         guard cloudSeen else { return [:] }
         var writes: [String: SyncedSetting] = [:]
         for key in keys where held[key].map({ $0.value != nil }) ?? true {
-            writes[key] = SyncedSetting(value: nil, updatedAt: now)
+            // Just after the value it replaces when that device's clock is
+            // ahead, or the older build keeps its value.
+            let after = held[key].map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
+            writes[key] = SyncedSetting(value: nil, updatedAt: max(now, after))
         }
         return writes
     }
