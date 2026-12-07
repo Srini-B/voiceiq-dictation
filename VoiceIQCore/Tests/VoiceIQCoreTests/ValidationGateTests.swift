@@ -256,10 +256,17 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Check Priya's draft, I mean, Arun is handling it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun is ready and he is handling it.", before: "Priya has the file.",
                                                               transcript: "Ask Priya who is on call, I mean, Arun is ready and he's handling it."))
+        for (written, said) in [("Arun said do not touch it.", "Ask Priya to do it, I mean, Arun said don't touch it."),
+                                ("Arun is ready and he is not busy.", "Ask Priya who is on call, I mean, Arun is ready and he isn't busy."),
+                                ("Arun cannot join today.", "Ask Priya if she cannot make it, I mean, Arun can't join today."),
+                                ("Arun said don't ship it.", "Don't ask Priya yet, I mean, Arun said do not ship it.")] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
+        }
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun's review is ready and he's on call.", before: "Priya has the file.",
                                                               transcript: "Check Priya's draft, I mean, Arun's review is ready and he is on call."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we should tell everyone.", "Tell Devika, I mean, we should tell everyone."),
+                                ("Not her, don't ask the whole team yet.", "Not Devika, I mean, don't ask the whole team yet."),
                                 ("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)

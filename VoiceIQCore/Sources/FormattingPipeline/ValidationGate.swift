@@ -336,24 +336,20 @@ public enum ValidationGate {
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
-                    let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
-                    let shared = clause.filter(said[start..<stop].contains).count
+                    let clause = Set(span.flatMap(plain)).subtracting(contractionTails).subtracting(["t"])
+                    let shared = clause.filter(said[start..<stop].flatMap(plain).contains).count
                     guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count) else {
                         // A longer correction in other words, which the writer
                         // applied ("Send it to Priya, I mean, Arun should review
-                        // it." → "Arun should review it."): every word said only in
-                        // the clause before is gone ("Tell her, we can ship it" keeps
-                        // "tell"), and no word of it is written more often than it
-                        // was said elsewhere ("Tell her, we should tell everyone"),
-                        // so its words were taken back. A word spelled out with a
-                        // note counts only where the answer writes it.
-                        // A contraction said elsewhere may be written out ("he's" →
-                        // "he is"), so its tail stands for the words it shortens.
-                        let outside = (Array(said[..<clauseStart]) + Array(said[index...])).flatMap { [$0] + (expansions[$0] ?? []) }
-                        let only = clause.filter { !outside.contains($0) }
-                        let kept = only.contains(where: present.contains)
-                            || clause.contains { count([$0], in: output) > count([$0], in: outside) }
-                        if marks, !only.isEmpty, !kept { taken.formUnion(clauseStart..<index) }
+                        // it." → "Arun should review it."): at least two words said
+                        // only in the clause before are gone, so its words were taken
+                        // back. With one ("Tell Devika, I mean, …" → "Tell her, …")
+                        // the clause may have stayed with a name changed, so it
+                        // still counts. A word spelled out with a note counts only
+                        // where the answer writes it.
+                        let outside = Set((said[..<clauseStart] + said[index...]).flatMap(plain))
+                        let only = clause.subtracting(outside)
+                        if marks, only.count >= 2, only.isDisjoint(with: present.flatMap(plain)) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }
@@ -416,8 +412,19 @@ public enum ValidationGate {
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
     private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
-    private static let expansions: [String: [String]] = ["s": ["is", "has"], "m": ["am"], "re": ["are"], "ve": ["have"],
-                                                         "ll": ["will"], "d": ["would", "had"], "t": ["not"]]
+    /// One spelling for a word said in full or contracted ("do not" and
+    /// "don't" are both "do t"; "he is" and "he's" are both "he s"), so a
+    /// contraction the writer writes out or makes matches what was said.
+    private static func plain(_ word: String) -> [String] {
+        if word == "cannot" { return ["can", "t"] }
+        return [shortForms[word] ?? word]
+    }
+    private static let shortForms: [String: String] = [
+        "is": "s", "has": "s", "am": "m", "are": "re", "have": "ve", "will": "ll", "would": "d", "had": "d", "not": "t",
+        "don": "do", "doesn": "does", "didn": "did", "isn": "s", "aren": "re", "wasn": "was", "weren": "were",
+        "hasn": "s", "haven": "ve", "hadn": "d", "won": "ll", "wouldn": "d", "couldn": "could", "shouldn": "should",
+        "mustn": "must", "needn": "need",
+    ]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
