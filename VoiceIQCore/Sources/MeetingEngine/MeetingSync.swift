@@ -174,7 +174,7 @@ public actor MeetingSync {
         for (_, result) in results {
             switch result {
             case .success(let record):
-                guard let meeting = Self.meeting(from: record), isCurrent() else { return false }
+                guard isCurrent(), let meeting = Self.meeting(from: record) else { return false }
                 await apply(meeting, Self.systemFields(of: record))
             case .failure(let error as CKError) where error.code == .unknownItem || error.code == .zoneNotFound:
                 break  // never uploaded, or no zone yet: nothing to overwrite
@@ -182,7 +182,8 @@ public actor MeetingSync {
                 return false
             }
         }
-        return true
+        // The last apply, or the read before an empty or failed list, may have spanned one.
+        return isCurrent()
     }
 
     private static func recordID(_ id: MeetingID) -> CKRecord.ID {

@@ -213,5 +213,18 @@ final class MeetingSyncTests: XCTestCase {
         let allIn = await MeetingSync.applyCopies(results, isCurrent: { true }, apply: { meeting, _ in applied.append(meeting.meta.id) })
         XCTAssertTrue(allIn)
         XCTAssertEqual(applied, [first])
+
+        // The account changes during the only apply, or while the read that found nothing ran.
+        var current = true
+        let lastOne = await MeetingSync.applyCopies([records[1].recordID: .success(records[1])], isCurrent: { current },
+                                                    apply: { _, _ in current = false })
+        XCTAssertFalse(lastOne)
+        applied = []
+        let stale = await MeetingSync.applyCopies([noZone: .failure(CKError(.unknownItem))], isCurrent: { false },
+                                                  apply: { meeting, _ in applied.append(meeting.meta.id) })
+        XCTAssertFalse(stale)
+        let none = await MeetingSync.applyCopies([:], isCurrent: { false }, apply: { _, _ in })
+        XCTAssertFalse(none)
+        XCTAssertEqual(applied, [])
     }
 }

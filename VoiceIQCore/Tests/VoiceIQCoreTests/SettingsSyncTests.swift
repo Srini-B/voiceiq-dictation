@@ -253,7 +253,7 @@ final class SettingsSyncTests: XCTestCase {
     /// do not go up, and once one shows they sync as usual.
     @MainActor
     func testAnICloudAccountChangeWaitsForTheNewAccountsDownload() {
-        let settingsSync = SettingsSync.shared
+        let settingsSync = SettingsSync()
         let key = SettingsSync.keyPrefix + "dictationLanguage"
         XCTAssertTrue(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreInitialSyncChange, keys: [key], isStored: { _ in true }))
         XCTAssertTrue(settingsSync.cloudSeen)
@@ -266,8 +266,8 @@ final class SettingsSyncTests: XCTestCase {
 
         // The new account's store holds none of the old account's values.
         let switched = Date(timeIntervalSince1970: 50)
-        XCTAssertTrue(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreAccountChange, keys: [key], now: switched,
-                                                 isStored: { _ in false }))
+        XCTAssertFalse(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreAccountChange, keys: [key], now: switched,
+                                                  isStored: { _ in false }), "nothing of the new account to reconcile with")
         XCTAssertFalse(settingsSync.cloudSeen)
         XCTAssertEqual(settingsSync.launchedAt, switched)
         let held = SettingsSyncPlan.make(current: mac.settings, ledger: mac.ledger, remote: [:],

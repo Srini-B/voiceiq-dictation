@@ -243,7 +243,8 @@ public final class SettingsSync {
         set { SettingsStore.defaults.set(newValue.isEmpty ? nil : newValue, forKey: Self.changedAtKey) }
     }
 
-    private init() {}
+    /// `shared` in the apps; tests make their own.
+    init() {}
 
     /// Call first at launch, before onboarding or anything else reads the
     /// settings. Test mode (`DebugDisableCloudSync` or `DebugDataFolder`)
@@ -304,6 +305,8 @@ public final class SettingsSync {
         // describes the initial-sync reason as a download in progress.
         let first = !cloudSeen && keys?.contains(where: isStored) == true
         if first { cloudSeen = true }
+        // Nothing of the new account to take yet: a reconcile now could only send this device's.
+        guard reason != NSUbiquitousKeyValueStoreAccountChange else { return first }
         // The first one also lets the settings held back for it go up.
         return first || keys?.contains(where: { $0.hasPrefix(Self.keyPrefix) }) ?? true
     }
