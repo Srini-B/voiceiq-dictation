@@ -488,9 +488,10 @@ struct DraftCheck: FieldCheck {
             // word from the written text after it (`ok` in `ok ok`).
             let unchanged = asBefore(reading)
             let written = fits(reading, before + typed, after), atBefore = fits(reading, before, after)
-            // A cut report that fits both (`ok` of `Hi ok` and of `Hi ok ok`)
-            // says neither: no second insert, and no clean either.
-            if !unchanged, written, atBefore {
+            // A cut report that fits both (`ok` of `Hi ok` and of `Hi ok ok`,
+            // `好.` of `Hi. 好.` and of `Hi. 好.好.`) says neither: no second
+            // insert, and no clean either.
+            if !unchanged, couldBeWritten(reading), atBefore {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
             if !unchanged, written { return finish(.clean) }
@@ -508,9 +509,7 @@ struct DraftCheck: FieldCheck {
             // `ok`. Saying it was refused would send the user to Paste last,
             // doubling it. In a spaceless script (`好.` after `好.`) no word
             // edge marks the cut, so `fits` misses it and the suffix doesn't.
-            let couldBeWritten = written
-                || (!reading.before.isEmpty && (before + typed).lowercased().hasSuffix(reading.before.lowercased()))
-            if atBefore, couldBeWritten {
+            if atBefore, couldBeWritten(reading) {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
             if written { return finish(.refusedAndRecovered) }
@@ -631,6 +630,14 @@ struct DraftCheck: FieldCheck {
         before.append(scalar)
         let after = String.UnicodeScalarView(reading.after.unicodeScalars.dropFirst())
         return Reading(before: String(before), after: String(after), marked: reading.marked)
+    }
+
+    /// Whether `reading` may show the written text in the field: it fits it,
+    /// or, in a spaceless script where no word edge marks a cut (`好.` after
+    /// `好.`), the written text ends with what it reports.
+    private func couldBeWritten(_ reading: Reading) -> Bool {
+        fits(reading, before + typed, after)
+            || (!reading.before.isEmpty && (before + typed).lowercased().hasSuffix(reading.before.lowercased()))
     }
 
     /// Whether a draft kept behind the cursor can be told from the clean

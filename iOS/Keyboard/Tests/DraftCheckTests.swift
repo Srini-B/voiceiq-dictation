@@ -471,21 +471,42 @@ final class DraftCheckTests: XCTestCase {
         let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
         guard case .stopped = run(check, in: spaceless) else { return XCTFail("not stopped: spaceless") }
         XCTAssertEqual(spaceless.string, "好.好.")
+    }
 
-        // The same after an earlier sentence: the report is cut shorter
-        // than the text before the draft.
-        let later = nativeField("Hi. 好.")
-        later.reportsSentence = true
-        later.refusesInsertsOverMarkedText = true
-        let second = try XCTUnwrap(KeyboardDraft.type("好.", id: UUID(), documentID: UUID(), into: later, fit: asIs))
-        later.endTurn()
-        guard case .replaced(let typedAgain) = second.replace(second.parts[0].id, with: "好.", in: later, fit: asIs) else {
-            return XCTFail("no swap")
+    /// `好.` after `Hi. 好.`, in a field that reports from the sentence's
+    /// start, so each report after a move (`好.`) is shorter than the text
+    /// before the draft. Driven step by step: the stale push of the text
+    /// before reads as a refusal, the field is cleared and nudged.
+    /// `stale`: the swap went in, and the cut report after the clearing may
+    /// show it, so nothing is typed again. Otherwise the clearing reads the
+    /// whole text before, the plain insert goes in, and its cut report is no
+    /// refusal either: the check stops instead of sending the user to Paste
+    /// last.
+    func testACutSpacelessReportIsNeitherTypedAgainNorRefused() {
+        typealias Reading = DraftCheck.Reading
+        let timing = DraftCheck.Timing()
+        let before = Reading(before: "Hi. 好.", after: "")
+        let cutBack = Reading(before: "好", after: "."), cut = Reading(before: "好.", after: "")
+        for stale in [true, false] {
+            var check = DraftCheck(before: "Hi. 好.", after: "", typed: "好.", draft: "好.", ending: .insert)
+            XCTAssertEqual(check.start(), .wait(timing.refusal))
+            XCTAssertEqual(check.pushed(before), .write(.clearMarked))
+            XCTAssertEqual(check.wrote(prior: before), .write(.unmark))
+            XCTAssertEqual(check.wrote(prior: before), .write(.move(-1)))
+            XCTAssertEqual(check.wrote(prior: before), .wait(timing.move))
+            XCTAssertEqual(check.pushed(stale ? cutBack : Reading(before: "Hi. 好", after: ".")), .write(.move(1)))
+            XCTAssertEqual(check.wrote(prior: before), .wait(timing.move))
+            if stale {
+                guard case .done(.stopped) = check.elapsed(cut) else { return XCTFail("typed again") }
+                continue
+            }
+            XCTAssertEqual(check.elapsed(before), .write(.insert("好.")))
+            XCTAssertEqual(check.wrote(prior: before), .write(.move(-1)))
+            XCTAssertEqual(check.wrote(prior: Reading(before: "Hi. 好.好.", after: "")), .wait(timing.move))
+            XCTAssertEqual(check.pushed(cutBack), .write(.move(1)))
+            XCTAssertEqual(check.wrote(prior: cutBack), .wait(timing.move))
+            guard case .done(.stopped) = check.elapsed(cut) else { return XCTFail("called refused") }
         }
-        later.endTurn()
-        let laterCheck = DraftCheck(before: second.before, after: second.after, typed: typedAgain, draft: second.text, ending: .insert)
-        guard case .stopped = run(laterCheck, in: later) else { return XCTFail("not stopped: after a sentence") }
-        XCTAssertEqual(later.string, "Hi. 好.好.")
     }
 
     /// In an empty field a refusal's push shows nothing before the cursor,
