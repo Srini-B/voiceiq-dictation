@@ -147,6 +147,13 @@ public enum EditDiff {
                        $0.words == span && isLetterRespelling($0.replacement, replacementText)
                    }) {
                     output.corrections.append(candidate)
+                } else if valid(originalText), valid(replacementText), originalText != replacementText {
+                    // Not a respelling or a sound-alike, such as a badly
+                    // misheard name retyped ("Kiki" → "Nkechi", #263): such
+                    // a name goes in the Dictionary by hand. A name for
+                    // another name ("Raj" → "Priya") looks the same, so it
+                    // isn't learned. The words stay out of the log.
+                    Log.learning.debug("Not learned: a \(removedPart.count)-word edit to \(addedPart.count) word(s), neither a respelling nor a sound-alike\(candidate.nameLike ? "; a name goes in the Dictionary by hand" : "", privacy: .public)")
                 }
             }
             previousBefore = pair.0
