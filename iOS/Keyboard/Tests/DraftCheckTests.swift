@@ -798,6 +798,21 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertNil(field.marked)
     }
 
+    /// An empty field that refuses the swap and the plain insert: no report
+    /// can show either. The written text is not in the field, so the check
+    /// never takes it as written (an Undo step and learning for it).
+    func testAnEmptyFieldThatRefusesEverythingIsNotTakenAsWritten() throws {
+        let field = nativeField("")
+        field.refusesInserts = true
+        let outcome = try dictate("abc", written: "XYZ", into: field)
+        switch outcome {
+        case .stopped, .refused: break
+        default: XCTFail("\(outcome)")
+        }
+        XCTAssertEqual(field.string, "")
+        XCTAssertNil(field.marked)
+    }
+
     // MARK: - Someone else changed the field
 
     /// The user sent the message while the check ran: it stops, and deletes

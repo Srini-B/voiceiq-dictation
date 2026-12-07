@@ -320,9 +320,15 @@ struct DraftCheck: FieldCheck {
                 phase = .inserting
                 return write(.insert(typed))
             }
-            // After a refusal's clearing nothing says the written text went
-            // in: unconfirmed would give it an Undo step and learning.
-            return finish(purpose == .cleared ? .stopped("the field did not report after the clearing") : .unconfirmed)
+            // After a refusal or a stray draft, no report means nothing says
+            // the written text is in the field as written: unconfirmed would
+            // give it an Undo step and learning.
+            switch purpose {
+            case .cleared: return finish(.stopped("the field did not report after the clearing"))
+            case .recovered: return finish(.stopped("the field did not report after the plain insert"))
+            case .movedPastStray: return finish(.stopped("the field did not report after the move past the stray draft"))
+            case .swap, .movedPastKept, .deleted: return finish(.unconfirmed)
+            }
         default:
             return .listen
         }
@@ -503,7 +509,7 @@ struct DraftCheck: FieldCheck {
             phase = .inserting
             return write(.insert(typed))
         case .recovered:
-            let atBefore = asBefore(reading) || fits(reading, before, after)
+            let atBefore = fits(reading, before, after)
             let written = fits(reading, before + typed, after)
             // A report that fits `before` and that the written text also ends with
             // may be the plain insert cut back to it (at a sentence's or
@@ -647,7 +653,8 @@ struct DraftCheck: FieldCheck {
     /// where both read `before|I after`. Such a keep is taken as clean.
     private var keepsBehindApart: Bool { typed.count > 1 }
 
-    /// Whether `reading` is the text around the draft exactly, whole.
+    /// Whether `reading` is the text before the draft exactly and whole,
+    /// with the text after it fitting.
     private func asBefore(_ reading: Reading) -> Bool {
         before.count < Self.window && reading.before.lowercased() == before.lowercased()
             && Self.startsLike(reading.after, after)
