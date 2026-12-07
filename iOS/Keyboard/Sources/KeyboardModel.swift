@@ -182,8 +182,9 @@ final class KeyboardModel: ObservableObject {
             Task { @MainActor in self?.refresh() }
         }
         refresh()
-        if snapshot.phase.hasDictation {
-            shownMidDictation = true
+        // Each appearance: iOS may show this instance again later, idle.
+        shownMidDictation = appAlive && snapshot.phase.hasDictation
+        if shownMidDictation {
             KeyboardLog.note("[\(instanceTag)] keyboard shown while \(snapshot.phase.rawValue) (session \(Self.tag(documentID)))")
         }
     }
@@ -199,8 +200,11 @@ final class KeyboardModel: ObservableObject {
     /// `unmarkText` may not reach it, and the next keyboard then drops the
     /// marked text: in the iOS 27 Simulator, every switch from a keyboard
     /// made during the recording left Messages and Reminders empty (#229).
-    func willSwitchKeyboard() {
-        keepDraft(.alone, because: "you switched keyboards", checks: false)
+    /// `immediate`: the switch follows in the same turn (the touch's end,
+    /// the strip's next keyboard), so from a keyboard shown mid-dictation the
+    /// field may drop the keep as it does on dismissal.
+    func willSwitchKeyboard(immediate: Bool = false) {
+        keepDraft(.alone, because: "you switched keyboards", checks: false, sure: !(immediate && shownMidDictation))
     }
 
     /// The keyboard is going: a draft still marked becomes plain text, as

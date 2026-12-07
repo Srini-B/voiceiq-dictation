@@ -57,6 +57,8 @@ public final class FieldDraft: TextDraft {
     public private(set) var keptDraftInField = true
     /// The text this dictation left in the field, once shown.
     private var landed: String?
+    /// The field's text around the draft as it went in (`lost`).
+    private var aroundDraft = ""
     /// The selected text the draft went in over, put back if the draft is
     /// taken out.
     private var replaced = ""
@@ -197,6 +199,9 @@ public final class FieldDraft: TextDraft {
                 if let span = field.ledger.add(id, text: fitted, at: before.caret, over: before.selectionLength,
                                                landedIn: now.value) {
                     landed = span.text
+                    let after = before.caret + before.selectionLength
+                    aroundDraft = Self.slice(before.value, 0, before.caret) + " "
+                        + Self.slice(before.value, after, before.value.utf16.count - after)
                     break
                 }
             }
@@ -261,19 +266,23 @@ public final class FieldDraft: TextDraft {
 
     /// Why the ledger no longer holds the draft, and whether the transcript
     /// may still be in the field. `now` is nil when the field couldn't be
-    /// read. When at least half the draft's words are still in the field, the
-    /// user edited it and the transcript stays as they made it; fewer, and it
-    /// was deleted (by the user, or Send emptied the field).
-    static func lost(now: String?, landed: String) -> (reason: String, inField: Bool) {
+    /// read. `around` is the field's text beside the draft as it went in:
+    /// its words don't count as the draft's. When at least half the draft's
+    /// words are still in the field besides those, the user edited it and
+    /// the transcript stays as they made it; fewer, and it was deleted (by
+    /// the user, or Send emptied the field).
+    static func lost(now: String?, landed: String, around: String = "") -> (reason: String, inField: Bool) {
         guard let now else { return ("the field couldn't be read", false) }
-        var left = words(now)
+        var left: [String: Int] = [:]
+        for word in words(now) { left[word, default: 0] += 1 }
+        for word in words(around) { left[word, default: 0] -= 1 }
         let draft = words(landed)
-        let kept = draft.filter { word in
-            guard let index = left.firstIndex(of: word) else { return false }
-            left.remove(at: index)
-            return true
+        var kept = 0
+        for word in draft where left[word, default: 0] > 0 {
+            left[word, default: 0] -= 1
+            kept += 1
         }
-        if !draft.isEmpty, kept.count * 2 >= draft.count { return ("the draft was edited before the swap", true) }
+        if !draft.isEmpty, kept * 2 >= draft.count { return ("the draft was edited before the swap", true) }
         return ("the draft was deleted before the swap", false)
     }
 
@@ -304,7 +313,7 @@ public final class FieldDraft: TextDraft {
         attemptStartedAt = Date()
         let reading = field.sync()
         guard let reading, let span = field.ledger.draft(id) else {
-            let lost = Self.lost(now: reading?.value, landed: landed ?? "")
+            let lost = Self.lost(now: reading?.value, landed: landed ?? "", around: aroundDraft)
             Log.insertion.info("draft: \(lost.reason, privacy: .public) — kept as it was")
             keptReason = lost.reason
             keptDraftInField = lost.inField
