@@ -162,6 +162,12 @@ final class KeyboardModel: ObservableObject {
     /// reaches any field; only this one may type.
     private static weak var onScreen: KeyboardModel?
     private let instanceTag = String(UUID().uuidString.prefix(4))
+    /// This keyboard first showed while a dictation ran (after a trip to the
+    /// app, or rebuilt by iOS). Its writes while it goes may be dropped: a
+    /// draft it held then vanished from Messages and Reminders on a switch
+    /// to another keyboard, whether kept by `unmarkText` or by an insert of
+    /// its own text (iOS 27 Simulator, 2026-12-07, #229).
+    private var shownMidDictation = false
 
     func appeared() {
         Self.onScreen = self
@@ -177,6 +183,7 @@ final class KeyboardModel: ObservableObject {
         }
         refresh()
         if snapshot.phase.hasDictation {
+            shownMidDictation = true
             KeyboardLog.note("[\(instanceTag)] keyboard shown while \(snapshot.phase.rawValue) (session \(Self.tag(documentID)))")
         }
     }
@@ -198,10 +205,12 @@ final class KeyboardModel: ObservableObject {
 
     /// The keyboard is going: a draft still marked becomes plain text, as
     /// heard. Its written text is in Paste last and History.
+    /// From a keyboard shown mid-dictation the field may not keep it, so
+    /// History doesn't say the transcript is there (`shownMidDictation`).
     func willDisappear() {
         checker?.abandon("the keyboard was dismissed", putsBack: true)
         copyChecker?.abandon("the keyboard was dismissed", putsBack: true)
-        keepDraft(.alone, because: "the keyboard was dismissed", checks: false)
+        keepDraft(.alone, because: "the keyboard was dismissed", checks: false, sure: !shownMidDictation)
     }
 
     /// The app and input session this keyboard last typed a draft in. When
@@ -314,9 +323,10 @@ final class KeyboardModel: ObservableObject {
     /// heard. Its written text is in Paste last and History. `moved`: the
     /// keyboard is in another field, so the draft's field can't be read.
     /// `checks`: the field is still here, so the write that kept it is
-    /// checked (`DraftCheck`).
+    /// checked (`DraftCheck`). `sure`: false when the field may drop the
+    /// write, so History isn't told the transcript stayed.
     private func keepDraft(_ commit: KeyboardDraft.Commit, because reason: String, moved: Bool = false,
-                           checks: Bool = true) {
+                           checks: Bool = true, sure: Bool = true) {
         guard let held = draft else { return }
         draft = nil
         lastUnmark = Date()
@@ -325,7 +335,7 @@ final class KeyboardModel: ObservableObject {
         var inField = false, read = false
         if documentID == held.documentID, let proxy = controller?.textDocumentProxy {
             read = true
-            inField = held.isInPlace(proxy)
+            inField = held.isInPlace(proxy) && sure
             let unmarked = held.keep(proxy, commit)
             if unmarked { noteMarkedTextCall() }
             if inField, checks, !moved {

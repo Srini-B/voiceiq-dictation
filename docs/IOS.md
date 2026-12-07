@@ -425,13 +425,21 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    of field that failed in two input sessions before it ever worked gets
    no drafts for a day (for a browser, on every page).
 
-   A keyboard switch makes the draft plain on the globe's touch, not when
-   the keyboard goes: from `viewWillDisappear`, a keyboard made during the
-   recording (after a trip to the app, or one iOS rebuilt) could not reach
-   the field, and the next keyboard dropped the marked text, so Messages
-   and Reminders were left empty (iOS 27 Simulator, 2026-12-07, #229).
-   A draft kept where the keyboard couldn't read its field is reported to
-   History as possibly not in it ("Couldn't see the text land").
+   Known limit, switching keyboards while a draft is up: on iPhones with
+   VoiceiQ's own globe key (`needsInputModeSwitchKey`, Home-button
+   iPhones), the globe's touch makes the draft plain before the switch
+   (`KeyboardModel.willSwitchKeyboard`; not yet seen on a device). On Face
+   ID iPhones the switch comes from the system's globe, which never calls
+   the extension, so the draft is kept only from `viewWillDisappear`. From a
+   keyboard that first showed during the dictation (after a trip to the app
+   and back, or one iOS rebuilt), the field may drop that write, whether
+   `unmarkText` or an insert of the draft's own text: Messages and
+   Reminders were left with only the text before the draft in 6 of 6 such
+   runs, and in 5 of 6 with the insert (iOS 27 Simulator, 2026-12-07,
+   #229). One keyboard from start to switch kept the transcript every time.
+   Such a keyboard reports the draft to History as possibly not in the
+   field ("Couldn't see the text land"), and the written text is in Paste
+   last. A keyboard that can't read its field reports the same.
 
    Known limit, dismissing the keyboard while a draft is up: the field
    keeps the transcript marked until the next input session in that app
