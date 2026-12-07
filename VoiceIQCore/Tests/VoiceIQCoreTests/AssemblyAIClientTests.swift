@@ -138,11 +138,17 @@ final class AssemblyAIClientTests: XCTestCase {
         url = try await AssemblyAIClient.firstUploadURL(
             streamed: { try await pause(400); return "streamed" }, flac: { throw Refused() }, after: 0.1)
         XCTAssertEqual(url, "streamed")
-        // Both fail: no upload.
-        do {
-            _ = try await AssemblyAIClient.firstUploadURL(streamed: { throw Refused() }, flac: { throw Refused() }, after: 0.1)
-            XCTFail("expected a failure")
-        } catch {}
+        // Both fail, in either order: the recording's (mapped) error is thrown.
+        for streamedFirst in [true, false] {
+            do {
+                _ = try await AssemblyAIClient.firstUploadURL(
+                    streamed: { try await pause(streamedFirst ? 0 : 400); throw Refused() },
+                    flac: { throw TranscriptionError.offline }, after: 0.1)
+                XCTFail("expected a failure")
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .offline, "streamed failed first: \(streamedFirst)")
+            }
+        }
     }
 
     /// A cancelled request (Esc) is a cancel, not a network failure to retry.

@@ -42,3 +42,12 @@ Baseline from this run, 10 dictations with the real Dictionary, p50 / p90 (the w
 |---|---|---|
 | Key-up → transcript | 2650 ms | 3225 ms |
 | Key-up → text | 3154 ms | 3716 ms |
+
+## Review
+
+Neon r1 (head daf2e3a): 82/100, one Medium and three Lows, all fixed. Cost: 80,603 tokens; agy weekly 37.88% → 37.35%.
+
+- Medium: when both uploads failed and the FLAC failed first, the streamed upload's raw error was thrown. That error isn't a mapped `TranscriptionError`, so offline queueing and transient retries skipped it. Now the FLAC's error is thrown (it comes from `send`). The test covers both orders.
+- Low: cancellation is now checked on entry, on every leg, and around the FLAC encoding.
+- Low: the fallback upload's deadline is computed when the upload starts, not at key-up.
+- Low: a non-positive or non-finite `after` no longer traps.

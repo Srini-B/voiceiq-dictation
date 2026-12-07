@@ -198,33 +198,39 @@ public actor AssemblyAIClient {
 
     /// The first `upload_url` of two uploads: `streamed`, then `flac` once
     /// `streamed` fails or `after` seconds pass without its answer. Throws
-    /// only when both failed.
+    /// only when both failed, with `flac`'s error: it comes from `send`, so
+    /// it's the mapped `TranscriptionError` callers retry or queue on.
     static func firstUploadURL(streamed: @escaping @Sendable () async throws -> String,
                                flac: @escaping @Sendable () async throws -> String,
                                after: TimeInterval) async throws -> String {
         enum Leg: Sendable { case streamed(Result<String, Error>), waited, flac(Result<String, Error>) }
+        try Task.checkCancellation()
         return try await withThrowingTaskGroup(of: Leg.self) { group in
             group.addTask {
                 do { return .streamed(.success(try await streamed())) } catch { return .streamed(.failure(error)) }
             }
             group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                if after.isFinite, after > 0 { try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000)) }
                 return .waited
             }
             var flacStarted = false
-            var failed: Error?
+            var streamedError: Error?
+            var flacError: Error?
             while let leg = try await group.next() {
+                try Task.checkCancellation()
                 switch leg {
                 case .streamed(.success(let url)), .flac(.success(let url)):
                     group.cancelAll()
                     return url
                 case .waited:
-                    guard !Task.isCancelled else { continue }
-                case .streamed(.failure(let error)), .flac(.failure(let error)):
-                    try Task.checkCancellation()
-                    // The other one failed already: there's no upload.
-                    if let failed { throw error is CancellationError ? failed : error }
-                    failed = error
+                    break
+                // When the other one failed already there's no upload.
+                case .streamed(.failure(let error)):
+                    if let flacError { throw flacError is CancellationError ? error : flacError }
+                    streamedError = error
+                case .flac(.failure(let error)):
+                    if let streamedError { throw error is CancellationError ? streamedError : error }
+                    flacError = error
                 }
                 if !flacStarted {
                     flacStarted = true
@@ -234,7 +240,7 @@ public actor AssemblyAIClient {
                 }
             }
             try Task.checkCancellation()
-            throw failed ?? TranscriptionError.network("upload")
+            throw flacError ?? streamedError ?? TranscriptionError.network("upload")
         }
     }
 
@@ -242,7 +248,7 @@ public actor AssemblyAIClient {
                             request: TranscriptRequest, deadline: TimeInterval,
                             stage: UsageStage) async throws -> Transcript {
         let started = Date()
-        func remaining() throws -> TimeInterval {
+        let remaining: @Sendable () throws -> TimeInterval = {
             let left = deadline - Date().timeIntervalSince(started)
             guard left > 0 else { throw TranscriptionError.timeout }
             return left
@@ -255,10 +261,9 @@ public actor AssemblyAIClient {
         let dictation = stage == .transcribe
         let session = dictation ? takeWarm(.transcriber) ?? Self.makeSession() : nil
         defer { session?.finishTasksAndInvalidate() }
-        let left = try remaining()
         let upload: @Sendable (Data) async throws -> String = { [self] audio in
             let answer = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
-                                        contentType: "application/octet-stream", deadline: left,
+                                        contentType: "application/octet-stream", deadline: try remaining(),
                                         modelLabel: model, stage: stage, session: session)
             guard let url = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["upload_url"] as? String
             else { throw TranscriptionError.network("upload_unparseable") }
@@ -270,7 +275,10 @@ public actor AssemblyAIClient {
                 streamed: { try await streamed.upload.finish() },
                 flac: {
                     Log.transcription.notice("streamed upload not in after \(Self.flacAfter, privacy: .public)s or failed: uploading the recording too")
-                    return try await upload(try streamed.flac())
+                    try Task.checkCancellation()
+                    let audio = try streamed.flac()
+                    try Task.checkCancellation()
+                    return try await upload(audio)
                 },
                 after: Self.flacAfter)
         } else if let audio {
