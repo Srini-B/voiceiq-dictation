@@ -149,7 +149,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         do {
             try buildEngine(reason: "prewarm", start: false)
             // The setting or the input changed while the graph was built.
-            if graphUsesVoiceProcessing {
+            if graphUsesVoiceProcessing || AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") {
                 tearDownEngine()
                 return
             }
