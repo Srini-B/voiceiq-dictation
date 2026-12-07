@@ -46,7 +46,7 @@ public struct InsertionCoordinator: TextInserting {
     }
 
     /// Waits out the last paste's read-back and clipboard restore (up to
-    /// about 2.3 s when the paste is read late), so a paste after it posts
+    /// about 2.4 s when a dictation's paste is read late or seems missed), so a paste after it posts
     /// without waiting.
     @MainActor
     public func finishPendingPaste() async {
@@ -186,8 +186,15 @@ public struct InsertionCoordinator: TextInserting {
                 return (.inserted, false)
             }
             let postedAt = Date()
+            // A dictation's paste may be offered lazily, and an app may read
+            // it as late as `PasteInserter.readDeadline`: one more read after
+            // that, so a late paste isn't called a miss (which would replace
+            // the clipboard the read is about to restore) before it lands.
+            let laterReads = announcesMiss
+                ? [PasteInserter.readDeadline + PasteInserter.afterReadDelay + 0.1] : []
             let check = Task { @MainActor [paster] () -> PasteCheck.Verdict in
-                await PasteCheck.watch(element: before.element, before: before.reading, text: text, postedAt: postedAt) {
+                await PasteCheck.watch(element: before.element, before: before.reading, text: text,
+                                       postedAt: postedAt, laterReads: laterReads) {
                     guard announcesMiss else { return }
                     Log.insertion.info("paste missed — text copied instead")
                     copy(text)

@@ -71,7 +71,7 @@ final class PasteInserterTests: XCTestCase {
     /// pastes there without posting a real ⌘V. `canServeReads` stands for
     /// VoiceiQ's main run loop being in its default mode.
     private func makeInserter(clipboard text: String,
-                              canServeReads: @escaping @Sendable () -> Bool = { true })
+                              canServeReads: @escaping @Sendable () -> Bool? = { true })
         -> (PasteInserter, NSPasteboard) {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("io.blue.voiceiq.test.\(UUID().uuidString)"))
         pasteboard.clearContents()
@@ -185,6 +185,63 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")
         await inserter.finishPendingRestore()
         XCTAssertEqual(pasteboard.string(forType: .string), "old")
+    }
+
+    /// Spelled out, as `filePromiseTypes` is.
+    private static let sessionMarker = NSPasteboard.PasteboardType("io.blue.voiceiq.transient")
+
+    /// A menu opening after the fixed restore time, with nothing read yet:
+    /// a reader may still be on its way, so the dictation stays, written
+    /// out, instead of the old clipboard coming back at once.
+    func testReadsStoppingAfterTheRestoreTimeLeaveTheDictation() async throws {
+        let servable = Flag(true)
+        let (inserter, pasteboard) = makeInserter(clipboard: "old", canServeReads: { servable.isSet })
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("new", waitsForRead: true)
+        XCTAssertTrue(posted)
+        let start = ContinuousClock.now
+        try await Task.sleep(until: start + .milliseconds(1100), clock: .continuous)
+        servable.isSet = false
+        await inserter.finishPendingRestore()
+
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(1800), "ended on the read deadline instead")
+        XCTAssertEqual(pasteboard.string(forType: .string), "new")
+        XCTAssertNil(pasteboard.pasteboardItems?.first?.string(forType: Self.sessionMarker), "not written out")
+    }
+
+    /// A quit after the paste was read gives the user's clipboard back at
+    /// once, rather than leaving the dictation and dropping the backup.
+    func testQuitAfterAReadGivesTheClipboardBack() async {
+        let (inserter, pasteboard) = makeInserter(clipboard: "old")
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("new", waitsForRead: true)
+        XCTAssertTrue(posted)
+        XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+
+        XCTAssertEqual(pasteboard.string(forType: .string), "old")
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(pasteboard.string(forType: .string), "old")
+    }
+
+    /// A quit before anything read the paste writes the dictation out, so
+    /// the clipboard holds it as data once VoiceiQ is gone.
+    func testQuitBeforeAReadLeavesTheDictationAsData() async {
+        let (inserter, pasteboard) = makeInserter(clipboard: "old")
+        defer { pasteboard.releaseGlobally() }
+
+        let posted = await inserter.paste("new", waitsForRead: true)
+        XCTAssertTrue(posted)
+        let promised = pasteboard.changeCount
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+
+        XCTAssertNotEqual(pasteboard.changeCount, promised, "the text was not written out")
+        XCTAssertEqual(pasteboard.string(forType: .string), "new")
+        XCTAssertNil(pasteboard.pasteboardItems?.first?.string(forType: Self.sessionMarker))
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(pasteboard.string(forType: .string), "new")
     }
 }
 #endif

@@ -40,7 +40,8 @@ public final class PasteInserter {
 
     private let pasteboard: NSPasteboard
     private let mayPost: @MainActor () -> Bool
-    private let canServeReads: @Sendable () -> Bool
+    /// True when a read can be served, false when not, nil when unknown.
+    private let canServeReads: @Sendable () -> Bool?
     private let sendCmdV: @MainActor () async -> Bool
 
     public convenience init() {
@@ -54,7 +55,7 @@ public final class PasteInserter {
     /// skip the real ⌘V.
     init(pasteboard: NSPasteboard,
          mayPost: @escaping @MainActor () -> Bool,
-         canServeReads: @escaping @Sendable () -> Bool,
+         canServeReads: @escaping @Sendable () -> Bool?,
          sendCmdV: @escaping @MainActor () async -> Bool) {
         self.pasteboard = pasteboard
         self.mayPost = mayPost
@@ -65,9 +66,12 @@ public final class PasteInserter {
     /// Whether AppKit can answer a lazy clipboard read right now: VoiceiQ's
     /// main run loop is in its default mode, not tracking a menu or running a
     /// modal. Otherwise another app's read would wait for VoiceiQ, stalling
-    /// its paste (Hex `b494462ca`, `reads_can_be_served`). Any thread.
-    nonisolated static func mainLoopServesReads() -> Bool {
-        CFRunLoopCopyCurrentMode(CFRunLoopGetMain()) == CFRunLoopMode.defaultMode
+    /// its paste (Hex `b494462ca`, `reads_can_be_served`). Any thread. Nil
+    /// when the main loop reports no mode, which it may do for a moment
+    /// between two passes: unknown, not "can't".
+    nonisolated static func mainLoopServesReads() -> Bool? {
+        guard let mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain()) else { return nil }
+        return mode == CFRunLoopMode.defaultMode
     }
 
     private var restoreTask: Task<Void, Never>?
@@ -140,7 +144,7 @@ public final class PasteInserter {
         // Lazily, the text is only promised: the pasteboard asks `provider`
         // for it when an app reads, and that read releases the restore.
         let (events, sink) = AsyncStream.makeStream(of: LazyText.Event.self)
-        let candidate = waitsForRead && canServeReads() ? LazyText(text: text, events: sink) : nil
+        let candidate = waitsForRead && canServeReads() == true ? LazyText(text: text, events: sink) : nil
         pasteboard.clearContents()
         let item = Self.markedItem()
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
@@ -149,8 +153,7 @@ public final class PasteInserter {
         }
         pasteboard.writeObjects([item])
         pending = PendingPaste(text: text, snapshot: snapshot, changeCount: pasteboard.changeCount,
-                               provider: provider,
-                               quitObserver: provider == nil ? nil : observeQuit())
+                               provider: provider, quitObserver: observeQuit())
 
         // No settle sleep: writeObjects commits synchronously (changeCount has
         // already advanced above) and ⌘V is posted only after, so no reader can
@@ -175,6 +178,9 @@ public final class PasteInserter {
             switch await Self.awaitRead(events, until: posted + .seconds(Self.readDeadline),
                                         servable: canServeReads) {
             case .read:
+                // Supplied: the pasteboard holds the text now, so a quit
+                // from here on restores (`observeQuit`).
+                self.pending?.provider = nil
                 // A moment after the read too, so a second read by the same
                 // app gets the text.
                 try? await Task.sleep(until: max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay)),
@@ -184,10 +190,18 @@ public final class PasteInserter {
                 self.settle(.leaveText)
             case .unservable:
                 // A menu or modal took the main loop: a read now would stall
-                // the target app, so the text is written out and the paste
-                // ends as before, on the fixed timer.
+                // the target app. Past the fixed restore time, a reader may
+                // still be coming, so the text stays, as when nothing reads
+                // it. Before it, the text is written out and the paste ends
+                // as before, on the fixed timer.
+                guard ContinuousClock.now < restoreAt else {
+                    self.settle(.leaveText)
+                    return
+                }
                 self.writeOut()
-                try? await Task.sleep(until: restoreAt, clock: .continuous)
+                guard self.pending != nil else { return }
+                try? await Task.sleep(until: max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay)),
+                                      clock: .continuous)
                 self.settle(.restore)
             }
         }
@@ -204,15 +218,27 @@ public final class PasteInserter {
         return item
     }
 
-    /// A quit while the text is only promised ends the paste, so the
-    /// clipboard never points at a provider that is gone.
+    /// A quit ends the pending paste at once. Text still only promised and
+    /// unread is written out and stays, so the clipboard never points at a
+    /// provider that is gone; otherwise (read, or written as data) the
+    /// user's clipboard comes back now rather than never.
     private func observeQuit() -> NSObjectProtocol {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { [weak self] _ in
             // AppKit posts it on the main thread, from terminate(_:).
-            MainActor.assumeIsolated { self?.settle(.leaveText) }
+            MainActor.assumeIsolated {
+                guard let self, let paste = self.pending else { return }
+                let unread = paste.provider.map { !$0.wasRead } ?? false
+                self.settle(unread ? .leaveText : .restore)
+            }
         }
+    }
+
+    /// Forgets the pending paste: it is over, or no longer ours.
+    private func dropPending() {
+        if let observer = pending?.quitObserver { NotificationCenter.default.removeObserver(observer) }
+        pending = nil
     }
 
     /// Whether our write is still the clipboard: a user copy mid-flight wins.
@@ -226,30 +252,31 @@ public final class PasteInserter {
     private func writeOut() {
         guard var paste = pending, paste.provider != nil else { return }
         paste.provider = nil
-        if let observer = paste.quitObserver { NotificationCenter.default.removeObserver(observer) }
-        paste.quitObserver = nil
-        if isCurrent(paste) {
-            // NSPasteboard has no compare-and-swap, so a copy another app
-            // makes in the microseconds between the check above and
-            // `clearContents` is lost; that gap can't be closed. The count
-            // shows it (one past ours only when nothing came between): the
-            // paste then ends with the text written as plain data into the
-            // board this clear already emptied (no second clear), so no older
-            // snapshot is restored over anything and the next paste saves
-            // the text rather than an empty clipboard.
-            let cleared = pasteboard.clearContents()
-            let ours = cleared == paste.changeCount + 1
-            let item = ours ? Self.markedItem() : NSPasteboardItem()
-            item.setString(paste.text, forType: .string)
-            if !ours { item.setString("", forType: Self.transientType) }
-            // A copy after `clearContents` owns the clipboard: ours fails or
-            // the count moves, and the paste is no longer ours to restore.
-            guard pasteboard.writeObjects([item]), pasteboard.changeCount == cleared, ours else {
-                pending = nil
-                return
-            }
-            paste.changeCount = cleared
+        // Replaced meanwhile: nothing left to restore or wait for.
+        guard isCurrent(paste) else {
+            dropPending()
+            return
         }
+        // NSPasteboard has no compare-and-swap, so a copy another app
+        // makes in the microseconds between the check above and
+        // `clearContents` is lost; that gap can't be closed. The count
+        // shows it (one past ours only when nothing came between): the
+        // paste then ends with the text written as plain data into the
+        // board this clear already emptied (no second clear), so no older
+        // snapshot is restored over anything and the next paste saves
+        // the text rather than an empty clipboard.
+        let cleared = pasteboard.clearContents()
+        let ours = cleared == paste.changeCount + 1
+        let item = ours ? Self.markedItem() : NSPasteboardItem()
+        item.setString(paste.text, forType: .string)
+        if !ours { item.setString("", forType: Self.transientType) }
+        // A copy after `clearContents` owns the clipboard: ours fails or
+        // the count moves, and the paste is no longer ours to restore.
+        guard pasteboard.writeObjects([item]), pasteboard.changeCount == cleared, ours else {
+            dropPending()
+            return
+        }
+        paste.changeCount = cleared
         pending = paste
     }
 
@@ -258,8 +285,7 @@ public final class PasteInserter {
     /// and restores like any clipboard.
     private func settle(_ ending: Ending) {
         guard let paste = pending else { return }
-        pending = nil
-        if let observer = paste.quitObserver { NotificationCenter.default.removeObserver(observer) }
+        dropPending()
         guard isCurrent(paste) else { return }
         switch ending {
         case .restore:
@@ -283,10 +309,12 @@ public final class PasteInserter {
     }
 
     /// Waits for the first read of the lazily offered text, until `deadline`,
-    /// rechecking `servable` every 50 ms.
+    /// rechecking `servable` every 50 ms off the main thread (a hop to it
+    /// would stall exactly when it is busy). Only two "can't" answers in a
+    /// row end the wait; an unknown answer neither counts nor ends it.
     private static func awaitRead(_ events: AsyncStream<LazyText.Event>,
                                   until deadline: ContinuousClock.Instant,
-                                  servable: @escaping @Sendable () -> Bool) async -> ReadWait {
+                                  servable: @escaping @Sendable () -> Bool?) async -> ReadWait {
         await withTaskGroup(of: ReadWait.self) { group in
             group.addTask {
                 for await event in events {
@@ -299,9 +327,12 @@ public final class PasteInserter {
                 return .unread
             }
             group.addTask {
+                var refusals = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(50))
-                    if !Task.isCancelled, !servable() { return .unservable }
+                    guard !Task.isCancelled else { break }
+                    refusals = servable() == false ? refusals + 1 : 0
+                    if refusals == 2 { return .unservable }
                 }
                 return .unread
             }
@@ -416,6 +447,11 @@ final class LazyText: NSObject, NSPasteboardItemDataProvider, @unchecked Sendabl
 
     private let text: String
     private let events: AsyncStream<Event>.Continuation
+    private let lock = NSLock()
+    private var read = false
+
+    /// Whether an app has asked for the text.
+    var wasRead: Bool { lock.withLock { read } }
 
     init(text: String, events: AsyncStream<Event>.Continuation) {
         self.text = text
@@ -428,6 +464,7 @@ final class LazyText: NSObject, NSPasteboardItemDataProvider, @unchecked Sendabl
         // `pasteboardFinishedWithDataProvider` inside `setString`, which
         // ends the stream, and a read yielded after that is lost (CI,
         // PR #302: the paste then counted as unread and kept the dictation).
+        lock.withLock { read = true }
         events.yield(.read)
         item.setString(text, forType: type)
     }
