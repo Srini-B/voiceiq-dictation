@@ -168,7 +168,8 @@ they update like the others.
 ## Markdown notes
 
 **Import Markdown notes…**, beside **Import from Granola…**, takes one or
-more `.md`, `.markdown`, `.txt` or `.vtt` files, or a ZIP of them. Each file
+more `.md`, `.markdown`, `.txt` or `.vtt` files, or a ZIP of Markdown or
+`.vtt` files (text files in a ZIP, such as a readme, are left out). Each file
 is one meeting. The preview, the import and later imports work as above.
 
 | Part | Where it is read from |

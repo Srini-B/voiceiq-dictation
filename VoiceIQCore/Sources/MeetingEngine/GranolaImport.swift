@@ -149,7 +149,8 @@ public enum GranolaImport {
         }
     }
 
-    /// The CSV, Markdown and text files in a ZIP.
+    /// The CSV, Markdown and WebVTT files in a ZIP. Text files there are
+    /// left out: a ZIP's readme is no meeting. A text file chosen on its own is read.
     private static func unzip(_ data: Data) throws -> [MarkdownMeetingImport.File] {
         let archive: ZipArchive
         do { archive = try ZipArchive(data: data) } catch {
@@ -159,7 +160,7 @@ public enum GranolaImport {
             let parts = entry.path.split(separator: "/")
             let kind = (entry.path as NSString).pathExtension.lowercased()
             return !entry.isDirectory && !parts.contains("__MACOSX") && !(parts.last?.hasPrefix(".") ?? true)
-                && (kind == "csv" || MarkdownMeetingImport.fileExtensions.contains(kind))
+                && (kind == "csv" || MarkdownMeetingImport.fileExtensions.subtracting(["txt", "text"]).contains(kind))
         }
         guard !candidates.isEmpty else {
             throw GranolaImportError.unreadable("This ZIP has no CSV or Markdown file in it. Choose the ZIP from Granola's export email.")
