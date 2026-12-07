@@ -25,6 +25,62 @@ final class DraftLedgerTests: XCTestCase {
         ledger.replace(id, with: written, landedIn: new)
     }
 
+    /// A dropped draft says why: an edit that leaves part of it is the
+    /// transcript as the user made it; one that takes all of it, or Send's
+    /// emptied field, is a deletion, whatever is typed after.
+    func testADroppedDraftSaysWhetherPartOfItIsLeft() {
+        var edited = DraftLedger(value: "Hi")
+        _ = edited.add(a, text: " so this is what i said", at: 2, over: 0, landedIn: "Hi so this is what i said")
+        edited.observe("Hi so this is what I really said")
+        XCTAssertNil(edited.draft(a))
+        XCTAssertEqual(edited.loss(a), .edited)
+        // Typing after it leaves the edited text; Send's emptied field doesn't.
+        edited.observe("Hi so this is what I really said. Ok")
+        XCTAssertEqual(edited.loss(a), .edited)
+        edited.observe("")
+        XCTAssertEqual(edited.loss(a), .deleted)
+
+        var deleted = DraftLedger(value: "Please call Alice.")
+        _ = deleted.add(a, text: " call Bob tomorrow", at: 18, over: 0, landedIn: "Please call Alice. call Bob tomorrow")
+        deleted.observe("Please call Alice.")
+        deleted.observe("Tomorrow, please ask Bob.")
+        XCTAssertEqual(deleted.loss(a), .deleted)
+
+        var sent = DraftLedger(value: "")
+        _ = sent.add(a, text: "thank you", at: 0, over: 0, landedIn: "thank you")
+        sent.observe("")
+        sent.observe("are you there")
+        XCTAssertEqual(sent.loss(a), .deleted)
+
+        sent.remove(a)
+        XCTAssertNil(sent.loss(a))
+    }
+
+    /// With repeated letters or words a change can't be placed exactly
+    /// (`FieldEdit.earliest`): one inside a draft is still an edit, and only
+    /// one that could take all of it is a deletion.
+    func testAnEditBesideRepeatedTextInsideADraftIsAnEdit() {
+        for (draft, after) in [("I will call you tomorrow", "I wil call you tomorrow"), ("helo", "hello"),
+                               ("the the cat", "the cat")] {
+            var ledger = DraftLedger(value: "")
+            _ = ledger.add(a, text: draft, at: 0, over: 0, landedIn: draft)
+            ledger.observe(after)
+            XCTAssertEqual(ledger.loss(a), .edited, "\(draft) → \(after)")
+        }
+        var twice = DraftLedger(value: "Hello ")
+        _ = twice.add(a, text: "Hello ", at: 6, over: 0, landedIn: "Hello Hello ")
+        twice.observe("Hello ")
+        XCTAssertEqual(twice.loss(a), .deleted)
+
+        // An edited draft deleted beside the same text is deleted too.
+        var edited = DraftLedger(value: "Hello ")
+        _ = edited.add(a, text: "Helo ", at: 0, over: 0, landedIn: "Helo Hello ")
+        edited.observe("Hello Hello ")
+        XCTAssertEqual(edited.loss(a), .edited)
+        edited.observe("Hello ")
+        XCTAssertEqual(edited.loss(a), .deleted)
+    }
+
     func testBackToBackDictationsEachSwapOnlyTheirOwnText() {
         var ledger = twoDrafts()
         swap(a, with: " The build is green.", in: &ledger)

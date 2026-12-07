@@ -1,0 +1,122 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+index bc93e1af..ee4bae18 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+@@ -661,12 +661,15 @@ final class AutocorrectEngine {
+         self.beforeInput = beforeInput
+ 
+         let lower = token.lowercased()
++        // VoiceiQ: read for every word, before the checks that end the chain early, because
++        // it also sets `dismantledTypedAny` when anything was typed after the erase.
++        let dismantledRetype = isDismantledRetype(beforeInput: beforeInput)
+         // Chat shorthand ("brb") and an autocorrection you just erased and retyped stay as typed.
+         let allowAuto = !suppressedInSession.contains(lower)
+             && !learning.rejected.contains(lower)
+             && !learnedWords.contains(lower)
+             && !Self.shorthandAllowlist.contains(lower)
+-            && !isDismantledRetype(beforeInput: beforeInput)
++            && !dismantledRetype
+ 
+         partner?.beforeInput = beforeInput
+         // Autocorrect off: your text replacements only.
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
+index a09cd825..168d3817 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
+@@ -113,8 +113,10 @@ extension AutocorrectEngine {
+         /// it, which may start elsewhere once the text is long.
+         static let anchorTail = 64
+ 
+-        var prefixAnchor: String {
+-            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : ""
++        /// VoiceiQ: nil when `anchor` doesn't end with the correction, so no text is read as
++        /// the retype (an empty prefix would take all of it).
++        var prefixAnchor: String? {
++            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : nil
+         }
+ 
+         /// VoiceiQ: whether `typed`, after `prefixAnchor`, is what you typed again: `original`,
+@@ -134,7 +136,7 @@ extension AutocorrectEngine {
+         /// The text in `before` that follows `prefixAnchor`, comparing up to `anchorTail`
+         /// characters so long fields with sliding host windows still match; nil elsewhere.
+         func suffixAfterPrefix(in before: String) -> Substring? {
+-            let prefix = prefixAnchor
++            guard let prefix = prefixAnchor else { return nil }
+             if prefix.count < Self.anchorTail {
+                 guard before.hasPrefix(prefix) else { return nil }
+                 return before.dropFirst(prefix.count)
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+index 03756704..c31bbd73 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+@@ -1139,8 +1139,11 @@ final class FullKeyboardEngine {
+         guard let last = before?.last, last.isLetter || last == "'", let token = AutocorrectEngine.currentToken(in: before) else { return false }
+         // "approx." and "etc." are abbreviations, not typos.
+         if mark == ".", AutocorrectEngine.abbreviations.contains(token.lowercased()) { return false }
+-        learning?.didFinish(word: token, language: autocorrect.language.rawValue)
+-        syncLearning()
++        // VoiceiQ: learned after the correction, as Return does (0017).
++        defer {
++            learning?.didFinish(word: token, language: autocorrect.language.rawValue)
++            syncLearning()
++        }
+         autocorrect.decoderTaps = currentTokenTaps
+         guard finishWord(ending: text, sureOnly: beforeSlash) else { return false }
+         finishedWord = nil
+@@ -1395,8 +1398,12 @@ final class FullKeyboardEngine {
+         let ending = " "
+         let token = AutocorrectEngine.currentToken(in: beforeSpace)
+         let taps = currentTokenTaps
+-        learning?.didFinish(word: token, language: autocorrect.language.rawValue)
+-        syncLearning()
++        // VoiceiQ: learned after the correction, as Return does (0017): an autocorrection
++        // records itself and drops the erased word, so a retype it then fixed teaches nothing.
++        defer {
++            learning?.didFinish(word: token, language: autocorrect.language.rawValue)
++            syncLearning()
++        }
+         autocorrect.decoderTaps = taps
+         if !afterSwipe, applyTextReplacement(ending: ending) {
+             lastSpaceAt = now
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
+index 8cee5101..63142609 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
+@@ -105,7 +105,7 @@ nonisolated extension SwipeDecoder {
+         maxExtentLimit: Double = 0.95
+     ) -> (clean: [Vec], arrivals: [Double], departures: [Double], loops: [RepeatSite]) {
+         guard raw.count >= 5 else { return (raw, arrivals, departures, []) }
+-        let hasTimes = arrivals.count == raw.count
++        let hasTimes = arrivals.count == raw.count && departures.count == raw.count
+         var clean: [Vec] = []
+         var cleanArr: [Double] = []
+         var cleanDep: [Double] = []
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
+index d8789601..fb69b740 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
+@@ -619,7 +619,9 @@ nonisolated struct SwipeDecoder: Sendable {
+     }
+ 
+     static func normalized(_ points: [Vec]) -> [Vec] {
+-        points.withUnsafeBufferPointer { buf in
++        // VoiceiQ: an empty array has no base address.
++        guard !points.isEmpty else { return [] }
++        return points.withUnsafeBufferPointer { buf in
+             let (centre, scale) = framePtr(buf.baseAddress!, count: buf.count)
+             return points.map { Vec(x: ($0.x - centre.x) * scale, y: ($0.y - centre.y) * scale) }
+         }
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
+index 87ec6733..8950adaf 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
+@@ -167,7 +167,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
+         var out: [String] = []
+         for fix in fixes {
+             let word = fix.meant.trimmingCharacters(in: .whitespacesAndNewlines)
+-            guard word.count >= 2, !word.contains(" "),
++            // VoiceiQ: any space (tab, no-break space), not only " ".
++            guard word.count >= 2, !word.contains(where: \.isWhitespace),
+                   seen.insert(word.lowercased()).inserted else { continue }
+             out.append(word)
+         }

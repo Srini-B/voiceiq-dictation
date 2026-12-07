@@ -280,10 +280,15 @@ public final class FieldDraft: TextDraft {
             return false
         }
         attemptStartedAt = Date()
-        guard let reading = field.sync(), let span = field.ledger.draft(id) else {
-            Log.insertion.info("draft: edited or gone — kept as it was")
-            keptReason = "the draft was edited or deleted before the swap"
-            keptDraftInField = false
+        let reading = field.sync()
+        guard let reading, let span = field.ledger.draft(id) else {
+            // Only an edit that left part of the draft says the transcript,
+            // as the user made it, is still there.
+            let edited = reading != nil && field.ledger.loss(id) == .edited
+            keptReason = reading == nil ? "the field couldn't be read"
+                : edited ? "the draft was edited before the swap" : "the draft was deleted before the swap"
+            keptDraftInField = edited
+            Log.insertion.info("draft: \(self.keptReason ?? "", privacy: .public) — kept as it was")
             return false
         }
         // An empty text takes the draft out (`DraftStage.withdraw`): the

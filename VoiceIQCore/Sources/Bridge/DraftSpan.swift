@@ -148,6 +148,24 @@ public struct FieldEdit: Equatable, Sendable {
 public struct DraftLedger: Equatable, Sendable {
     public private(set) var value: String
     public private(set) var drafts: [UUID: DraftSpan] = [:]
+    /// Why each dropped draft was dropped, read from the change that touched
+    /// it: `deleted` when the change could have taken all of it (`meets`),
+    /// `edited` otherwise.
+    public private(set) var losses: [UUID: Loss] = [:]
+
+    public enum Loss: Equatable, Sendable {
+        case edited, deleted
+    }
+
+    /// Where an edited draft's text is now: the draft and the edit that
+    /// touched it, followed until a change takes all of it (`deleted`).
+    private var remnants: [UUID: Remnant] = [:]
+
+    private struct Remnant: Equatable, Sendable {
+        var location: Int
+        var length: Int
+        var end: Int { location + length }
+    }
 
     public init(value: String) {
         self.value = value
@@ -203,25 +221,54 @@ public struct DraftLedger: Equatable, Sendable {
 
     private mutating func apply(_ edit: FieldEdit, giving new: String) {
         value = new
-        let editEnd = edit.location + edit.removed
-        for (id, span) in drafts {
-            var moved = span
-            // The change could be anywhere from `earliest` to its end: a
-            // draft in that stretch may be the copy that changed.
-            if edit.earliest < edit.location, span.location < editEnd, span.end > edit.earliest {
-                drafts[id] = nil
-                continue
+        let delta = edit.insertedLength - edit.removed
+        for (id, remnant) in remnants {
+            switch Self.meets(edit, remnant.location, remnant.end) {
+            case .before: remnants[id]?.location += delta
+            case .after: continue
+            case .takesAll:
+                remnants[id] = nil
+                losses[id] = .deleted
+            case .edits(let start, let end): remnants[id] = Remnant(location: start, length: end - start)
             }
-            if editEnd <= span.location {
-                // Wholly before it; an insert at its first character counts as before.
-                moved.location += edit.insertedLength - edit.removed
-            } else if edit.location < span.end {
-                // It touched the draft: the text is the user's now.
-                drafts[id] = nil
-                continue
-            }
-            drafts[id] = moved.isIntact(in: new) ? moved : nil
         }
+        for (id, span) in drafts {
+            switch Self.meets(edit, span.location, span.end) {
+            case .before, .after:
+                var moved = span
+                if edit.location + edit.removed <= span.location { moved.location += delta }
+                if moved.isIntact(in: new) { drafts[id] = moved } else { drop(id, .deleted) }
+            case .takesAll: drop(id, .deleted)
+            case .edits(let start, let end):
+                // It touched the draft: the text is the user's now.
+                drop(id, .edited)
+                remnants[id] = Remnant(location: start, length: end - start)
+            }
+        }
+    }
+
+    private enum Meeting: Equatable {
+        case before, after, takesAll
+        /// Part of the stretch is left; `start..<end` holds it and the change, after it.
+        case edits(start: Int, end: Int)
+    }
+
+    /// How `edit` meets the stretch `location..<end`. With repeated text the
+    /// change could sit anywhere from `edit.earliest` (`FieldEdit`): when one
+    /// of those places takes all of the stretch, it counts as taken.
+    private static func meets(_ edit: FieldEdit, _ location: Int, _ end: Int) -> Meeting {
+        let editEnd = edit.location + edit.removed
+        // An insert at the stretch's first character counts as before it.
+        if editEnd <= location { return .before }
+        if edit.earliest >= end { return .after }
+        if edit.earliest <= location, editEnd >= end, edit.removed >= end - location { return .takesAll }
+        let start = min(location, edit.earliest)
+        return .edits(start: start, end: max(end, editEnd) + edit.insertedLength - edit.removed)
+    }
+
+    private mutating func drop(_ id: UUID, _ loss: Loss) {
+        drafts[id] = nil
+        losses[id] = loss
     }
 
     private static func slice(_ value: String, _ location: Int, _ length: Int) -> String {
@@ -232,8 +279,13 @@ public struct DraftLedger: Equatable, Sendable {
     /// This dictation's draft, if it is still exactly there.
     public func draft(_ id: UUID) -> DraftSpan? { drafts[id] }
 
+    /// Why this dictation's draft was dropped, if a change dropped it.
+    public func loss(_ id: UUID) -> Loss? { losses[id] }
+
     /// Forgets a draft: swapped, kept, or ended.
     public mutating func remove(_ id: UUID) {
         drafts[id] = nil
+        losses[id] = nil
+        remnants[id] = nil
     }
 }

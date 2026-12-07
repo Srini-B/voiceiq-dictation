@@ -425,6 +425,22 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    of field that failed in two input sessions before it ever worked gets
    no drafts for a day (for a browser, on every page).
 
+   Known limit, switching keyboards while a draft is up: on iPhones with
+   VoiceiQ's own globe key (`needsInputModeSwitchKey`, Home-button
+   iPhones), the globe's touch makes the draft plain before the switch
+   (`KeyboardModel.willSwitchKeyboard`; not yet seen on a device). On Face
+   ID iPhones the switch comes from the system's globe, which never calls
+   the extension, so the draft is kept only from `viewWillDisappear`. From a
+   keyboard that first showed during the dictation (after a trip to the app
+   and back, or one iOS rebuilt), the field may drop that write, whether
+   `unmarkText` or an insert of the draft's own text: Messages and
+   Reminders were left with only the text before the draft in 6 of 6 such
+   runs, and in 5 of 6 with the insert (iOS 27 Simulator, 2026-12-07,
+   #229). One keyboard from start to switch kept the transcript every time.
+   Such a keyboard reports the draft to History as possibly not in the
+   field ("Couldn't see the text land"), and the written text is in Paste
+   last. A keyboard that can't read its field reports the same.
+
    Known limit, dismissing the keyboard while a draft is up: the field
    keeps the transcript marked until the next input session in that app
    unmarks it (`settleLeftDraft`, as on main). In a page field whose script
@@ -506,6 +522,7 @@ ends in one of three ways, each one kind of call (`KeyboardDraft`):
 | --- | --- | --- |
 | The written text comes | `insertText(written)` | replaced |
 | A key, Delete, a cursor move, Paste last or Undo on this keyboard (`EditController.willEdit`) | `insertText(draft)`, then the edit in the same turn | plain text, as heard, with the edit after it |
+| A switch to another keyboard starts (the globe's touch, or the strip's next keyboard; `KeyboardViewController.handleInputModeList`), before the switch itself | `unmarkText()` | plain text, as heard |
 | The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), another dictation starts, or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
 
 A new draft is marked only in a poll that began with none, or that began
