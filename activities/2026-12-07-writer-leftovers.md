@@ -22,3 +22,14 @@ Not changed: STT-3.7 also writes a cut-off word with a hyphen ("Deepak- no, wait
 - Linux build of `FormattingPipeline` with `ValidationGateTests` and `DictionaryTermGuardTests`: 25 tests pass. The new assertions fail on main (the "new line" test needs the new function).
 - 1 paid call (GPT-6 Luna through OpenRouter, synthetic text, about $0.001): the writer wrote the "new line" dictation with a blank line, and the app's post-processing (promptdump) turned it into one line break.
 - No paid eval run (no budget).
+
+## Reviews
+
+- Codex on #309: a spoken "new line" and a spoken "new paragraph" with the same words around them made both one line break. A blank line whose words also stand around a spoken "new paragraph" now stays.
+- Neon round 1 (5240330d): 82, two Medium and four Low, all fixed in round 2. Each has an assertion that fails without its fix; the email one was checked through promptdump.
+  - Medium: an "I mean" taken as a filler still hid the clause before it (a name the writer dropped there went unnoticed). Now such an "I mean" is skipped altogether.
+  - Medium: the like-for-like check read the clause's first word before chained cue words and fillers ("Send it to Priya, no, I mean, send it to Arun on Monday"). It now uses the clause after them, with fillers dropped.
+  - Low: the email layout ran after the line-break step and put the blank lines back; the line-break step now runs last, so a spoken "new line" wins.
+  - Low: a hesitation next to a spoken "new line" ("New line. Um, I will…") hid it; hesitations are skipped on both sides.
+  - Low: the replacement ate the next line's indentation and edited a copy with the original's indices; it now builds the text forward and keeps indentation.
+  - Low: skipping a kept "So" broke a restart whose fragment says "so" ("I said so we"); both are tried.

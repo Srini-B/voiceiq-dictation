@@ -26,6 +26,8 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "um can you send me the invoice"), "the invoice?")
         XCTAssertEqual(ValidationGate.droppingEcho("So, can you send me the invoice?", before: "Thanks. Can you send me",
                                                    transcript: "So, can you send me the invoice?"), "the invoice?")
+        XCTAssertEqual(ValidationGate.droppingEcho("so we can ship it.", before: "I said so we",
+                                                   transcript: "I said so we can ship it."), "can ship it.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
                                                    transcript: "Tomas knows the API best."), "knows the API best.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
@@ -216,8 +218,13 @@ final class ValidationGateTests: XCTestCase {
         let mean = "It's a small change, I mean, we can ship it today."
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("It's a small change, we can ship it today.",
                                                               before: "Thanks, that fixed the build.", transcript: mean))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her it's a small change, we can ship it today.",
+                                                             before: "Hi Devika, thanks for the draft.",
+                                                             transcript: "Tell Devika it's a small change, I mean, we can ship it today."))
         for (written, said) in [("Send it to Priya, send it to Arun.", "Send it to Priya, I mean, send it to Arun."),
-                                ("Tag Priya, Arun, on the PR.", "Tag Priya, I mean, Arun, on the PR.")] {
+                                ("Tag Priya, Arun, on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("Send it to Priya, send it to Arun on Monday.", "Send it to Priya, no, I mean, send it to Arun on Monday."),
+                                ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
         }
         // A cue kept with the word after it is content only within its sentence.
@@ -402,6 +409,11 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(kept, transcript: "Hi team. New line. The build is green. Next, the offsite is booked."), kept)
         let paragraph = "Thanks for the update.\n\nI will review the draft tonight."
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(paragraph, transcript: "Thanks for the update. New paragraph. I will review the draft tonight."), paragraph)
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Thanks for the update.\n\nI will review the draft tonight.",
+                                                              transcript: "Thanks for the update. New line. Um, I will review the draft tonight."),
+                       "Thanks for the update.\nI will review the draft tonight.")
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks("Steps:\n\n  First item.", transcript: "Steps: new line. First item."),
+                       "Steps:\n  First item.")
         let both = "We can ship it today.\nI will notify support. The docs are also ready today.\n\nI will update the website."
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(both, transcript: "We can ship it today. New line. I will notify support. The docs are also ready today. New paragraph. I will update the website."), both)
         let shoes = "We launched a new line of shoes.\n\nSocks come next."

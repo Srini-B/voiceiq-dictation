@@ -162,7 +162,7 @@ public enum ValidationGate {
             guard chars[i] == "\n" else { i += 1; continue }
             var end = i
             while end < chars.count, chars[end] == "\n" { end += 1 }
-            if let last = words(String(chars[..<i])).last, let first = words(String(chars[end...])).first {
+            if let last = spokenWords(String(chars[..<i])).last, let first = spokenWords(String(chars[end...])).first {
                 if end - i == 1 { breaks.insert([last, first]) } else { paragraphs.insert([last, first]) }
             }
             i = end
@@ -170,15 +170,19 @@ public enum ValidationGate {
         // The same two words around a spoken paragraph too: which blank line is which can't be told.
         breaks.subtract(paragraphs)
         guard !breaks.isEmpty else { return text }
-        var out = text
-        for match in text.matches(of: #/[ \t]*\n[ \t]*\n\s*/#).reversed() {
-            guard let last = words(String(text[..<match.range.lowerBound])).last,
-                  let first = words(String(text[match.range.upperBound...])).first,
+        var out = "", cursor = text.startIndex
+        for match in text.matches(of: #/[ \t]*\n(?:[ \t]*\n)+/#) {
+            guard let last = spokenWords(String(text[..<match.range.lowerBound])).last,
+                  let first = spokenWords(String(text[match.range.upperBound...])).first,
                   breaks.contains([last, first]) else { continue }
-            out.replaceSubrange(match.range, with: "\n")
+            out += text[cursor..<match.range.lowerBound] + "\n"
+            cursor = match.range.upperBound
         }
-        return out
+        return out + text[cursor...]
     }
+
+    /// `words` without hesitations, which the writer leaves out.
+    private static func spokenWords(_ text: String) -> [String] { words(text).filter { !hesitations.contains($0) } }
 
     /// The number of a list's next item that the writer left out: after
     /// "2. Reserve the hotel", RAW "Three, rent a car." written "Rent a car."
@@ -285,17 +289,7 @@ public enum ValidationGate {
                     let alone = opens && closes && (midSentence || continues)
                     (marks, retracts) = (alone, alone)
                 case .aside:
-                    var aside = midSentence && closes && continues
-                    // "I mean" also only fills a pause ("It's a small change, I
-                    // mean, we can ship it today"), which the writer drops. It
-                    // corrects like for like: a replacement of a few words, or
-                    // one that says the clause again ("send it to Priya, I mean,
-                    // send it to Arun").
-                    if aside, phrase == ["i", "mean"] {
-                        let start = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
-                        let stop = spoken[(index + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
-                        aside = stop - index <= 3 || said[index] == said[start]
-                    }
+                    let aside = midSentence && closes && continues
                     (marks, retracts) = (midSentence && continues && dropped, aside)
                 case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
                 }
@@ -318,6 +312,15 @@ public enum ValidationGate {
                 }
                 let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
+                // "I mean" also only fills a pause ("It's a small change, I
+                // mean, we can ship it today"), which the writer drops; then it
+                // neither takes back nor replaces anything. It corrects like for
+                // like: a replacement of a few words, or one that says the
+                // clause again ("send it to Priya, I mean, send it to Arun").
+                if phrase == ["i", "mean"] {
+                    let stop = spoken[(index + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
+                    guard stop - index <= 3 || (!after.isEmpty && after.first == span.first) else { continue }
+                }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
             }
@@ -461,19 +464,22 @@ public enum ValidationGate {
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
         // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
+        // "So" may also be said in the fragment ("I said so we").
         let written = words(text), lead = written.prefix { fillers.contains($0) }.count
-        for count in stride(from: fragment.count, through: 1, by: -1)
-            where (count == fragment.count || count > 1) && written.dropFirst(lead).starts(with: fragment.suffix(count)) {
-            var seen = 0, index = text.startIndex
-            while index < text.endIndex, seen < lead + count {
-                guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
-                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
-                seen += 1
+        for skip in Set([0, lead]).sorted() {
+            for count in stride(from: fragment.count, through: 1, by: -1)
+                where (count == fragment.count || count > 1) && written.dropFirst(skip).starts(with: fragment.suffix(count)) {
+                var seen = 0, index = text.startIndex
+                while index < text.endIndex, seen < skip + count {
+                    guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+                    while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+                    seen += 1
+                }
+                // Never inside a word: "that" before "that's", "user" before "user-facing".
+                if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
+                let rest = text[index...].drop { $0.isWhitespace }
+                return rest.isEmpty ? nil : String(rest)
             }
-            // Never inside a word: "that" before "that's", "user" before "user-facing".
-            if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
-            let rest = text[index...].drop { $0.isWhitespace }
-            return rest.isEmpty ? nil : String(rest)
         }
         return nil
     }
