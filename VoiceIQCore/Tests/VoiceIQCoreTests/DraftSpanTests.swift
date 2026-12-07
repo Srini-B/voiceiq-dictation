@@ -227,4 +227,20 @@ final class DraftSpanTests: XCTestCase {
         XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\nCan yousend it by Wednesday?", loosely: written),
                      "two words run together are a change")
     }
+
+    /// Gmail in Chrome, the draft at the end of "Hi Priya," with an empty
+    /// line below (#247): once the written text adds a paragraph, the value
+    /// no longer reads that empty line. Text after the draft must still read
+    /// as it was.
+    func testAnEmptyLineBelowTheDraftMayDropOutOfTheReadBack() {
+        let old = "Hi Priya,\u{00A0}please share the updated budget numbers before Friday.\n"
+        let span = DraftSpan(location: 9, text: "\u{00A0}please share the updated budget numbers before Friday.")
+        let written = "\n\nPlease share the updated budget numbers before Friday."
+        XCTAssertEqual(span.replacement(from: old, to: "Hi Priya,\n\nPlease share the updated budget numbers before Friday.",
+                                        loosely: written), written)
+        XCTAssertNil(span.replacement(from: old, to: "Hi Priya,\n\nPlease share the updated budget numbers before Monday.",
+                                      loosely: written))
+        XCTAssertNil(span.replacement(from: old + "Sam", to: "Hi Priya,\n\nPlease share the updated budget numbers before Friday.\n",
+                                        loosely: written), "text after the draft dropped")
+    }
 }

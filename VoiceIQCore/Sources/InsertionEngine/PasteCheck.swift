@@ -92,6 +92,35 @@ public enum PasteCheck {
         return string(length + 1).map { $0 != value } ?? false
     }
 
+    /// Where `offset`, in the field's offsets' space, falls in its value
+    /// (UTF-16), given `string`, the offsets' text from 0 up to at least
+    /// `offset` (AXStringForRange). Chromium's value writes a block break as
+    /// a "\n" its offsets don't count (`offsetsDiffer`), so the two are
+    /// walked together, passing over each such "\n" in the value. An offset
+    /// at such a "\n" is both a paragraph's end and the next paragraph's
+    /// start: the range runs from the end, before the "\n", to the start,
+    /// after it, and is empty elsewhere. A caret takes the end
+    /// (`AXInserter.caretStartsEmptyLine` tells its line apart), a
+    /// selection's first character the start (#247). Nil when the texts
+    /// don't line up so.
+    static func valueRange(of offset: Int, string: String, value: String) -> ClosedRange<Int>? {
+        let offsets = Array(string.utf16), units = Array(value.utf16)
+        guard offset >= 0, offset <= offsets.count else { return nil }
+        func isBlockBreak(_ index: Int, before unit: UTF16.CodeUnit?) -> Bool {
+            index < units.count && units[index] == 0x0A && units[index] != unit
+        }
+        var index = 0
+        for unit in offsets.prefix(offset) {
+            while isBlockBreak(index, before: unit) { index += 1 }
+            guard index < units.count, units[index] == unit else { return nil }
+            index += 1
+        }
+        var start = index
+        let next = offset < offsets.count ? offsets[offset] : nil
+        while isBlockBreak(start, before: next) { start += 1 }
+        return index...start
+    }
+
     /// A collapsed caret right before a line break, in a field that holds
     /// more than an empty body's lone "\n" (which a draft replaces whole).
     /// In Chromium that offset may also be the start of the paragraph after
@@ -168,14 +197,17 @@ extension PasteCheck {
     /// added blank lines, or joined the draft to the next line).
     static func offsetsAreAmbiguous(_ element: AXUIElement, _ reading: Reading) -> Bool {
         if isBeforeALineBreak(reading), AXInserter.caretStartsEmptyLine(element) { return true }
-        return offsetsDiffer(value: reading.value) { length in
-            var whole = CFRange(location: 0, length: length)
-            var out: CFTypeRef?
-            guard let parameter = AXValueCreate(.cfRange, &whole),
-                  AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
-                                                             parameter, &out) == .success else { return nil }
-            return out as? String
-        }
+        return offsetsDiffer(value: reading.value) { string(of: element, upTo: $0) }
+    }
+
+    /// AXStringForRange(0, `length`): the field's text in its offsets' space.
+    static func string(of element: AXUIElement, upTo length: Int) -> String? {
+        var whole = CFRange(location: 0, length: length)
+        var out: CFTypeRef?
+        guard let parameter = AXValueCreate(.cfRange, &whole),
+              AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
+                                                         parameter, &out) == .success else { return nil }
+        return out as? String
     }
 
     /// Reads the field back after the paste, returning as soon as the text is
