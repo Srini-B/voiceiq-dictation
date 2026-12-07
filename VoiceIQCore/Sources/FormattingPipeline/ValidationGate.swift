@@ -119,7 +119,7 @@ public enum ValidationGate {
     }
 
     nonisolated(unsafe) private static let spokenBreak = try! NSRegularExpression(
-        pattern: #"^\W*(?:(?:um|uh|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
+        pattern: #"^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
 
     /// A new subject the speaker marks as one: "Separately, ...".
     private static let newSubject = #"^(?:separately|on (?:another|a different|a separate|an unrelated) note|moving on|unrelated|next steps)\b"#
@@ -236,9 +236,11 @@ public enum ValidationGate {
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
                 let continues = index < spoken.count && !spoken[index].startsSentence
                 // The writer left the cue out, so it acted on it; a cue it kept
-                // was content (", no rush though"). One kept with the word after
-                // it is content here, whatever happened to the same word elsewhere.
-                let keptWithNext = index < spoken.count && contains(output, Array(said[at...index]))
+                // was content (", no rush though"). One kept with the two words
+                // after it is content here, whatever happened to the same word
+                // elsewhere: one word would match a later "sorry, I …" kept as content.
+                let end = index + 1 < spoken.count && !spoken[index + 1].startsSentence ? index + 1 : index
+                let keptWithNext = index < spoken.count && contains(output, Array(said[at...end]))
                 let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
@@ -256,10 +258,16 @@ public enum ValidationGate {
                 var clauseEnd = at
                 var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 // ", actually, no, scratch that," takes back the clause before
-                // the chained cue words. Only "scratch that" and its kind reach
-                // into the sentence before ("Ask Raghav. No, scratch that, …").
+                // the chained cue words. Past a cue word that opens a sentence,
+                // only "scratch that", "strike that" and the `alone` cues with
+                // words after them reach into the sentence before ("Ask Raghav.
+                // No, scratch that, …", "Send it to Priya. Sorry, never mind,
+                // send it to Arun."), as they do when they open it themselves;
+                // "So, on second thought", "So, wait" and "Did you check? Okay,
+                // never mind." stay in their own sentence.
+                let reachesBack = (cue == .alone && continues) || scratches.contains(phrase)
                 while clauseStart > 0, clauseEnd - clauseStart == 1,
-                      cue == .firm || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
+                      reachesBack || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
                     clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
@@ -285,10 +293,11 @@ public enum ValidationGate {
         // A finished sentence, or a line of its own, ends the field.
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An opening "So" or "Okay" the writer kept is not the first word.
+        let first = output.drop(while: { fillers.contains($0) }).first
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
            let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
-           output.first != said[opening],
-           !respelled(said[opening], as: output.first) { return true }
+           first != said[opening], !respelled(said[opening], as: first) { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
             && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
@@ -318,6 +327,9 @@ public enum ValidationGate {
         /// marks the clause before as replaced.
         case lead
     }
+
+    /// The `firm` cues that reach past a sentence-opening cue word into the sentence before.
+    private static let scratches: Set<[String]> = [["scratch", "that"], ["strike", "that"]]
 
     private static let corrections: [([String], Cue)] = [
         (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
@@ -359,7 +371,7 @@ public enum ValidationGate {
             flush()
             let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
             if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
-            let dash = c == "–" && spaced && (i == 0 || chars[i - 1].isWhitespace)
+            let dash = "–-".contains(c) && spaced && (i == 0 || chars[i - 1].isWhitespace)
                 || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
@@ -438,7 +450,9 @@ public enum ValidationGate {
     private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
 
     private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
-    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm"]
+    /// The hesitations `PromptV1.rules` deletes, read the same way in the
+    /// transcript and the answer. Not "mm", which is also millimetres ("5 mm").
+    private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm", "er", "ah", "eh", "hmm"]
     /// Cue words that can open the clause of a following correction
     /// (", no, scratch that,"), so that correction reaches past them.
     private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]
@@ -454,7 +468,7 @@ public enum ValidationGate {
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
-        let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
+        let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
         guard let said = openingNumber(all) ?? afterFiller else { return false }
         return repeated.contains { Int($0) == said }

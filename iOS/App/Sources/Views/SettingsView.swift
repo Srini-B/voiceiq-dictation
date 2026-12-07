@@ -204,7 +204,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("With your AssemblyAI key, AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it fixes grammar, applies spoken corrections and lays the text out. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
+                Text("With your AssemblyAI key, AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
             }
             if UIDevice.isPad {
                 Section {

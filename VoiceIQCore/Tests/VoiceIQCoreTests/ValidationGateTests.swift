@@ -146,8 +146,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: mind))
     }
 
-    /// A cue at a sentence's end, at the start of the next sentence, or
-    /// chained after another cue reaches only its own sentence's clause.
+    /// A cue at a sentence's end, or at the start of the next sentence
+    /// without a clause of its own, takes nothing back. Chained after a cue
+    /// word that opens a sentence, only "scratch that", "strike that" and
+    /// the `alone` cues reach into the sentence before.
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
         for said in ["I'm running late, sorry. I'll join in five.", "Thanks for catching that, sorry. I'll push a fix.",
@@ -164,6 +166,7 @@ final class ValidationGateTests: XCTestCase {
                                 ("Run it on the whole repo, only on the changed files.",
                                  "Run it on the whole repo, scratch that only on the changed files."),
                                 ("Ask Raghav – ask Imran to look.", "Ask Raghav – wait – ask Imran to look."),
+                                ("Ask Raghav - ask Imran to look.", "Ask Raghav - wait - ask Imran to look."),
                                 ("Send it to Priya. Send it to Arun.", "Send it to Priya. No wait, send it to Arun."),
                                 (#"Label it "beta." Label it "alpha.""#, #"Label it "beta." Scratch that, label it "alpha.""#)] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: field, transcript: said), said)
@@ -183,6 +186,28 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Send it to Karthik, no Imran, no rush."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no, we're good.", before: devika,
                                                              transcript: "No, tell Devika, no, we're good."))
+        // "On second thought" after a sentence-opening "So," takes nothing from the sentence before.
+        let hold = "The tests are green. So, on second thought, let's hold the deploy."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("The tests are green. Let's hold the deploy.", before: field, transcript: hold))
+        // A cue kept as content later ("sorry, I missed") doesn't make the first "sorry" content.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Tell Imran, sorry, I missed your ping.", before: "Karthik and Imran have the draft.",
+                                                              transcript: "Tell Karthik, sorry, I meant Imran, sorry, I missed your ping."))
+        // "Never mind" after a sentence-opening "Sorry," takes back the sentence before.
+        let sorry = "Send it to Priya. Sorry, never mind, send it to Arun."
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: sorry))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya. Send it to Arun.", before: "Priya has the file.", transcript: sorry))
+        // A "hmm" between the clause and the cue doesn't stop the cue taking it back.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav, wait, ask Imran to look at the pager alert.",
+                                                             before: "Raghav is on call this week.",
+                                                             transcript: "Ask Raghav, hmm, wait, ask Imran to look at the pager alert."))
+        // With nothing after it in its sentence, it answers and takes nothing back.
+        for said in ["Did you check the logs? Okay, never mind.", "Did you check the logs? Sorry, never mind.",
+                     "Did you check the logs? So, actually no."] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
+        // A cue kept with the word after it is content only within its sentence.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no rush. Ask Arun.", before: "Hi Devika, thanks for the draft.",
+                                                             transcript: "No, tell Devika, no rush. Send it to Priya, scratch that, ask Arun."))
         // "Scratch that" after a cue word reaches into the sentence before.
         let chain = "Ask Raghav. No, scratch that, ask Imran."
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav. Ask Imran.", before: field, transcript: chain))
@@ -235,6 +260,9 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "quick update on the invoice"),
                        "Quick update on the invoice.")
         XCTAssertEqual(ValidationGate.droppingEcho("4. Quick update.", before: "2. Eggs\n[90] ", transcript: "quick update"), "Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("100. That is how many signed up.", before: "[3] Renew the domain.\n[4] ",
+                                                   transcript: "Hmm, one hundred. That is how many signed up."),
+                       "100. That is how many signed up.")
         XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
                                                    before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
                        "Please call me.")
@@ -351,6 +379,14 @@ final class ValidationGateTests: XCTestCase {
     /// a sign-off, the next labelled line, or a spoken "new paragraph",
     /// which also decides it when the writer missed it.
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
+        // A leading "hmm" doesn't hide a lost first word.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("A new API key is needed.", before: "Deploy to staging.",
+                                                             transcript: "Hmm, staging needs a new API key."))
+        // An opening "So" or "Okay" the writer keeps is not a lost first word.
+        for (field, said) in [("Deploy to staging.", "So staging needs a new API key before that."),
+                              ("I pinged Raghav.", "Okay, Raghav says the build is green.")] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
         let body = "Hi Priya,\n\nThe venue confirmed the booking."
         func start(_ asked: LineStart, _ text: String, before: String = body, said: String? = nil,
                    rules: String = "") -> LineStart {

@@ -69,8 +69,9 @@ iPhone keyboard adds a selected or copied word in one tap.
 **It writes the way you meant it.** AssemblyAI's STT-3.7 transcribes the
 dictation while you speak, then GPT-6 Luna on AssemblyAI's LLM Gateway writes
 the text by the built-in writing rules: "scratch that", "change the
-first point to…" and other mid-dictation instructions become edits, grammar is
-fixed, run-on speech gets sentence breaks, and your own rules from Settings →
+first point to…" and other mid-dictation instructions become edits, fillers and
+false starts are taken out while your own words and grammar stay, run-on speech
+gets sentence breaks, and your own rules from Settings →
 Dictation are applied. Spelling follows your Mac's region (en-GB, en-IN or
 en-US, for example). Dictate for as long as you like; there is no time limit.
 English is the default language; Settings → Dictation → Language picks

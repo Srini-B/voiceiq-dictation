@@ -65,4 +65,25 @@ final class AssemblyAIClientTests: XCTestCase {
             return error as? TranscriptionError
         }
     }
+
+    /// English streams with max_accuracy and a 1 s minimum pause; Detect
+    /// and other languages send neither (activities/2026-12-03-realtime-or-uh.md).
+    func testRealtimeTurnSettingsGoWithEnglishOnly() {
+        func query(_ language: String?) -> [String: String] {
+            let items = URLComponents(url: RealtimeTranscription.url(languageCode: language), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+        }
+        let english = query("en")
+        XCTAssertEqual(english["mode"], "max_accuracy")
+        XCTAssertEqual(english["min_turn_silence"], "1000")
+        XCTAssertEqual(english["language_codes"], "[\"en\"]")
+        for language in [nil, "es"] {
+            let other = query(language)
+            XCTAssertNil(other["mode"], "\(language ?? "Detect")")
+            XCTAssertNil(other["min_turn_silence"], "\(language ?? "Detect")")
+            XCTAssertEqual(other["speech_model"], AssemblyAIConfig.realtimeModel)
+        }
+        XCTAssertNil(query(nil)["language_codes"])
+        XCTAssertEqual(query("es")["language_codes"], "[\"es\"]")
+    }
 }
