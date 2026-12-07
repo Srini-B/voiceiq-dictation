@@ -22,7 +22,7 @@ final class SettingsSyncTests: XCTestCase {
         func value(_ key: String) -> SyncedValue? { settings[key] ?? nil }
     }
 
-    private static let keys = ["dictationLanguage", "voiceIsolation", "tidyStyle", "warmWindowSeconds"]
+    private static let keys = ["dictationLanguage", "soundsEnabled", "tidyStyle", "warmWindowSeconds"]
 
     /// What iCloud holds, shared by every device.
     private var cloud: [String: SyncedSetting] = [:]
@@ -45,13 +45,13 @@ final class SettingsSyncTests: XCTestCase {
 
         // Edited at the same time, each before seeing the other's change.
         mac.settings["dictationLanguage"] = .string("hi")
-        phone.settings["voiceIsolation"] = .bool(true)
+        phone.settings["soundsEnabled"] = .bool(true)
         sync(&mac, at: 10)
         sync(&phone, at: 11)
         sync(&mac, at: 12)
         for device in [mac, phone] {
             XCTAssertEqual(device.value("dictationLanguage"), .string("hi"))
-            XCTAssertEqual(device.value("voiceIsolation"), .bool(true))
+            XCTAssertEqual(device.value("soundsEnabled"), .bool(true))
         }
 
         // The same setting on both: the later edit wins, whichever syncs first.
@@ -243,10 +243,33 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(plan.ledger.isEmpty)
     }
 
+    /// Voice isolation was removed. A device still on an older build that had
+    /// it on turns it off once an updated one leaves iCloud holding the
+    /// default (`SettingsSync.retire`), and does not sync it back on; an
+    /// updated device never takes the old value.
+    func testARetiredSettingTurnsOffOnAnOlderBuildAndNeverComesBack() {
+        let key = SharedSetting.retired[0]
+        var olderPhone = Device([key: .bool(true)], existingInstall: true)
+        sync(&olderPhone, at: 1)
+        XCTAssertEqual(cloud[key]?.value, .bool(true))
+
+        let updated = Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, SyncedValue?.none) })
+        let plan = SettingsSyncPlan.make(current: updated, ledger: nil, remote: cloud, now: Date(timeIntervalSince1970: 5),
+                                         existingInstall: true, cloudSeen: true, launchedAt: .distantPast)
+        XCTAssertFalse(plan.apply.keys.contains(key))
+        XCTAssertFalse(plan.ledger.keys.contains(key))
+
+        cloud[key] = SyncedSetting(value: nil, updatedAt: Date(timeIntervalSince1970: 10))
+        sync(&olderPhone, at: 20)
+        XCTAssertNil(olderPhone.value(key))
+        sync(&olderPhone, at: 30)
+        XCTAssertNil(cloud[key]?.value)
+    }
+
     /// What one device uploads reads back the same on the other, and a value
     /// of the wrong type is refused.
     func testEveryKindOfSettingReadsBackAsStored() {
-        let samples: [(String, SyncedValue)] = [("voiceIsolation", .bool(true)), ("warmWindowSeconds", .int(30)),
+        let samples: [(String, SyncedValue)] = [("soundsEnabled", .bool(true)), ("warmWindowSeconds", .int(30)),
                                                 ("soundVolume", .double(0.4)), ("dictationLanguage", .string("hi")),
                                                 ("pressReturnApps", .strings(["com.apple.MobileSMS"]))]
         defer { for (key, _) in samples { UserDefaults.standard.removeObject(forKey: key) } }
@@ -258,6 +281,6 @@ final class SettingsSyncTests: XCTestCase {
             setting.apply(nil)
             XCTAssertNil(setting.value, key)
         }
-        XCTAssertFalse(SharedSetting.both.first { $0.key == "voiceIsolation" }!.accepts(.string("yes")))
+        XCTAssertFalse(SharedSetting.mac.first { $0.key == "soundsEnabled" }!.accepts(.string("yes")))
     }
 }

@@ -309,7 +309,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertFalse(c.audioFlowing, "the next dictation starts without audio")
     }
 
-    /// A slow mic start (Voice isolation) leaves the main actor free, and a
+    /// A slow mic start (a cold Bluetooth input) leaves the main actor free, and a
     /// cancel during it stops the engine only once the start has returned.
     func testCancelDuringASlowStartWaitsForIt() async {
         let c = makeCoordinator()

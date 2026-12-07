@@ -37,8 +37,11 @@ struct SharedSetting: Sendable {
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
         .init(key: "dictationLanguage", kind: .string),
-        .init(key: "voiceIsolation", kind: .bool),
     ]
+
+    /// Shared settings of removed features: Voice isolation (0.12.0). Older
+    /// builds still read and sync them (`SettingsSync.retire`).
+    static let retired = ["voiceIsolation"]
 
     /// Mac preferences, shared with the user's other Macs.
     static let mac: [SharedSetting] = [
@@ -245,6 +248,7 @@ public final class SettingsSync {
     /// never starts it, so a test copy neither uploads its settings nor takes
     /// the owner's.
     public func start() {
+        for key in SharedSetting.retired { SettingsStore.defaults.removeObject(forKey: key) }
         guard !started, !CloudSync.isDisabledForTests, FileLayout.testDataFolder == nil else { return }
         started = true
         launchedAt = Date()
@@ -279,6 +283,7 @@ public final class SettingsSync {
         // count too.
         let voiceIQKeys = [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey]
         cloudSeen = store.dictionaryRepresentation.keys.contains { voiceIQKeys.contains($0) || $0.hasPrefix(Self.keyPrefix) }
+        retire(in: store)
         // Every defaults write, the App Group's included. Writes made in one
         // pass are looked at once, and only a changed shared setting starts a
         // reconcile, so its own writes end there.
@@ -326,6 +331,22 @@ public final class SettingsSync {
                 try? await Task.sleep(for: Self.settleDelay)
                 guard !Task.isCancelled else { return }
                 reconcile(because: "local change")
+            }
+        }
+    }
+
+    /// Leaves iCloud holding each retired setting at its default, stamped
+    /// now, unless it already does. A device still on an older build takes
+    /// that as the latest change and turns the setting off, instead of
+    /// syncing its own value back. After the download proof in `start`,
+    /// which this write would otherwise satisfy.
+    private func retire(in store: NSUbiquitousKeyValueStore) {
+        for key in SharedSetting.retired {
+            let held = store.data(forKey: Self.keyPrefix + key).flatMap { try? JSONDecoder().decode(SyncedSetting.self, from: $0) }
+            if let held, held.value == nil { continue }
+            if let data = try? JSONEncoder().encode(SyncedSetting(value: nil, updatedAt: Date())) {
+                store.set(data, forKey: Self.keyPrefix + key)
+                Log.session.info("settings sync: retired \(key, privacy: .public) in iCloud")
             }
         }
     }

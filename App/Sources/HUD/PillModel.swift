@@ -42,8 +42,8 @@ final class PillModel: ObservableObject {
     /// rewriting it (`DictationCoordinator.writingDraft`).
     @Published var writing = false
     /// The microphone has delivered its first audio (`DictationCoordinator.audioFlowing`).
-    /// Until then the listening pill's waveform is dimmed: with Voice isolation
-    /// on, the mic takes about a second to start after the key press.
+    /// Until then the listening pill's waveform is dimmed: a cold mic, such as
+    /// a Bluetooth headset, takes a moment to start after the key press.
     @Published var micReady = false
     /// `SettingsStore.pillAnchor`, mirrored so the pill hugs the panel edge
     /// the anchor points at instead of floating in the panel's middle.
