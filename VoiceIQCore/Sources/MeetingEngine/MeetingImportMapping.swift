@@ -231,9 +231,10 @@ extension GranolaImport {
     /// ("Note: …" once) comes back as its words.
     static func labelled(_ lines: [String], participants: [String]) -> [TranscriptLine] {
         let vtt = lines.contains { $0.contains("-->") }
-        // A WebVTT cue's number sits on the line above its time; a number below the time is words.
+        // A WebVTT cue's identifier ("7", "cue-1") is the line just above its
+        // time; the lines below the time are words, numbers too.
         let parsed = lines.indices.map { index in
-            vtt && lines[index].allSatisfy(\.isNumber) && !lines[index].isEmpty
+            vtt && !lines[index].trimmingCharacters(in: .whitespaces).isEmpty
                 && lines.indices.contains(index + 1) && lines[index + 1].contains("-->")
                 ? .skip : transcriptLine(lines[index], vtt: vtt)
         }

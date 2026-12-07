@@ -249,6 +249,8 @@ enum MarkdownMeetingImport {
                 fields["participants", default: []].append(GranolaImport.plain(String(trimmed.dropFirst())))
                 continue
             }
+            // A blank line may sit between "Attendees:" and its list.
+            if listing, trimmed.isEmpty { kept.append(line); continue }
             listing = false
             // Otter's text export: "SPEAKERS" over the names, "SUMMARY KEYWORDS" over the keywords.
             if trimmed == "SPEAKERS", let next = head[index...].firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
@@ -335,6 +337,10 @@ enum MarkdownMeetingImport {
         let level = headingLevel(line) ?? 0
         var text = GranolaImport.plain(String(line.drop { $0 == "#" }))
         text = String(text.drop { !$0.isLetter }).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        // VoiceiQ's Export of a part: "## Transcript (0:00 to 1:00)".
+        if let open = text.lastIndex(of: "("), text.hasSuffix(")"), text[..<open].lowercased().hasSuffix("transcript ") {
+            text = text[..<open].trimmingCharacters(in: .whitespaces)
+        }
         let lower = text.lowercased()
         if ["transcript", "full transcript", "meeting transcript", "call transcript", "raw transcript", "transcription"].contains(lower) {
             return level

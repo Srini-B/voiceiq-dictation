@@ -334,6 +334,11 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n7\n00:00:01.000 --> 00:00:02.000\n<v Ada>How many?\n\n8\n00:00:02.000 --> 00:00:03.000\n<v Bob>42\n", file: "q.vtt").transcript),
                        [TranscriptSegment(speaker: "Ada", text: "How many?", chunkIndex: 0), TranscriptSegment(speaker: "Bob", text: "42", chunkIndex: 0)])
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n42\n", file: "n.vtt").transcript).map(\.text), ["42"])
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\ncue-1\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hi.\n\ncue-2\n00:00:02.000 --> 00:00:03.000\n<v Bob>Hello.\n", file: "c.vtt").transcript).map(\.text), ["Hi.", "Hello."])
+        // VoiceiQ's Export of part of a transcript, and attendees listed after a blank line.
+        let excerpt = try read("# Sync\n\nParticipants:\n\n- Ada Lovelace\n- Bob Smith\n\n## Transcript (0:00 to 1:00)\n\n**Ada Lovelace:** Hi.\n\n**Bob Smith:** Hello.\n")
+        XCTAssertEqual(excerpt.participants, ["Ada Lovelace", "Bob Smith"])
+        XCTAssertEqual(GranolaImport.transcript(excerpt.transcript, participants: excerpt.participants).map(\.speaker), ["Ada Lovelace", "Bob Smith"])
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT - Design review\n\n00:00:01.000 --> 00:00:02.000\nHello.\n", file: "n.vtt").transcript),
                        [TranscriptSegment(speaker: GranolaImport.unlabeledSpeaker, text: "Hello.", chunkIndex: 0)])
 

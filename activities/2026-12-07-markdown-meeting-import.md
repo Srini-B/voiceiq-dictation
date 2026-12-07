@@ -105,3 +105,8 @@ transcript-only file are saved with the meeting (in its notes record, which
 doesn't count as notes for re-imports), and "Send the deck (Friday)", as
 VoiceiQ's Export writes a deadline without an owner, comes back with its
 deadline.
+Its review of 02ec5255 raised three more P2s, all fixed: VoiceiQ's Export of
+part of a transcript ("## Transcript (0:00 to 1:00)") is read as a
+transcript; a blank line between "Participants:" and its list no longer
+ends the list; any WebVTT cue identifier ("cue-1") is skipped by its place
+above the cue's time.
