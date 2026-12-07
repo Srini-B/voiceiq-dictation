@@ -1,4 +1,5 @@
 import XCTest
+import VoiceIQBridge
 @testable import VoiceIQCore
 
 final class PasteCheckTests: XCTestCase {
