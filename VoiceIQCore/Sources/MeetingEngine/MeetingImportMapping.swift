@@ -114,13 +114,16 @@ extension GranolaImport {
 
     /// "Friday", "by Dec 3", "end of week", "tomorrow", "12/03": when, not who or how.
     private static func isDeadline(_ text: String) -> Bool {
-        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let words = text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
         let when: Set<String> = ["today", "tonight", "tomorrow", "eod", "eow", "eom", "asap", "week", "month", "monday", "tuesday",
                                  "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "wed", "thu", "fri",
-                                 "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+                                 "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
                                  "january", "february", "march", "april", "june", "july", "august", "september", "october",
                                  "november", "december"]
-        return !words.isEmpty && words.count <= 5 && (words.contains(where: when.contains) || text.contains(where: \.isNumber) && text.contains("/"))
+        // "May" the month, not "may need review".
+        return !words.isEmpty && words.count <= 5
+            && (words.contains { when.contains($0.lowercased()) } || words.contains("May")
+                || text.firstMatch(of: #/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/#) != nil)
     }
 
     /// A nested bullet goes under the item above it, as its own "◦" line.
@@ -231,10 +234,11 @@ extension GranolaImport {
     /// ("Note: …" once) comes back as its words.
     static func labelled(_ lines: [String], participants: [String]) -> [TranscriptLine] {
         let vtt = lines.contains { $0.contains("-->") }
-        // A WebVTT cue's identifier ("7", "cue-1") is the line just above its
-        // time; the lines below the time are words, numbers too.
+        // A WebVTT cue's identifier ("7", "cue-1") opens its block, just above
+        // its time; the lines below the time are words, numbers too.
         let parsed = lines.indices.map { index in
             vtt && !lines[index].trimmingCharacters(in: .whitespaces).isEmpty
+                && (index == 0 || lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty)
                 && lines.indices.contains(index + 1) && lines[index + 1].contains("-->")
                 ? .skip : transcriptLine(lines[index], vtt: vtt)
         }

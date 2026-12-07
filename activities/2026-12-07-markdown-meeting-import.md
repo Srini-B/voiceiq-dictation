@@ -118,3 +118,13 @@ leaves participants out (unchanged for every earlier import, which had
 none), a replacement that lists no one keeps the attendees already here,
 and a notes file's own attendees update them, while a transcript file only fills
 an empty list.
+
+## Neon review, round 3 (84/100: 2 Medium, 3 Low new; round 2 all closed)
+
+All five fixed: an attendee list ends at its blank line and takes only
+names, so bullets after it stay notes; written zones use fixed offsets (BST
+had read as Dhaka, CEST and AEST as the device's zone, EST as New York with
+daylight saving); a transcript file's attendees reach a meeting with no notes
+yet, and a notes file's list no longer replaces one under notes changed here;
+"(may need review)" and "(100/sec)" are no deadlines; only a line that opens
+a WebVTT block before its time is a cue identifier.

@@ -558,11 +558,16 @@ public enum GranolaImport {
             refresh.notes = .some(replacement)
             refresh.meta.title = meeting.title
         } else if !meeting.participants.isEmpty, var kept = stored, kept.participants != meeting.participants,
-                  // A file without notes (a transcript file) only fills an empty list, as importing both together does.
-                  meeting.hasNotesColumns || kept.participants?.isEmpty ?? true {
+                  // A notes file's list replaces one not changed here; a file without
+                  // notes (a transcript file) only fills an empty list, as importing both together does.
+                  (meeting.hasNotesColumns && here.notes == last?.notes) || kept.participants?.isEmpty ?? true {
             // The file's attendees join the notes here, which stay otherwise as they are.
             kept.participants = meeting.participants
             refresh.notes = .some(kept)
+        } else if !meeting.participants.isEmpty, stored == nil, here.notes == last?.notes, let notes {
+            // No notes yet: the attendees alone, as a first import of this file writes them.
+            refresh.notes = .some(notes)
+            refresh.meta.importBaseline?.notes = theirs.notes
         }
         if meeting.hasTranscriptColumn, here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript

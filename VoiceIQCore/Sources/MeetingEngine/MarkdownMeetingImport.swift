@@ -233,7 +233,7 @@ enum MarkdownMeetingImport {
     /// "Meeting Title:", "Date:", "Attendees:" and the like, outside lists:
     /// taken out of the notes into `fields`. A "Date:" whose value is no date stays.
     private static func metadata(_ head: inout [String], into fields: inout [String: [String]], now: Date) {
-        var kept: [String] = [], listing = false, index = 0
+        var kept: [String] = [], listing = false, listed = false, index = 0
         // How often each label starts a line: one said more than once ("Host: …" turns) is a speaker, not a field.
         var labels: [String: Int] = [:]
         for line in head {
@@ -244,14 +244,19 @@ enum MarkdownMeetingImport {
             let line = head[index]
             index += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            // Names listed under "Attendees:".
-            if listing, let first = trimmed.first, "-*•".contains(first) {
-                fields["participants", default: []].append(GranolaImport.plain(String(trimmed.dropFirst())))
-                continue
+            // Names listed under "Attendees:", until the list ends.
+            if listing, let first = trimmed.first, "-*•".contains(first), trimmed.dropFirst().first == " " {
+                let item = GranolaImport.plain(String(trimmed.dropFirst(2)))
+                if listed || isPeople(item) {
+                    fields["participants", default: []].append(item)
+                    listed = true
+                    continue
+                }
             }
-            // A blank line may sit between "Attendees:" and its list.
-            if listing, trimmed.isEmpty { kept.append(line); continue }
+            // A blank line may sit between "Attendees:" and its list, not inside it.
+            if listing, !listed, trimmed.isEmpty { kept.append(line); continue }
             listing = false
+            listed = false
             // Otter's text export: "SPEAKERS" over the names, "SUMMARY KEYWORDS" over the keywords.
             if trimmed == "SPEAKERS", let next = head[index...].firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
                 fields["participants", default: []].append(head[next])
@@ -488,10 +493,13 @@ enum MarkdownMeetingImport {
         // A zone written with the time is the time's zone ("10:00 AM GMT-05:00",
         // "11:50 AM IST"). Read first, so "GMT-05:00" is not taken for a time.
         var zone = TimeZone.current
-        if let match = text.firstMatch(of: #/\b(?:GMT|UTC)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|\b(IST|PST|PDT|EST|EDT|CST|CDT|BST|CET|CEST|AEST|AEDT)\b/#) {
+        if let match = text.firstMatch(of: #/\b(?:GMT|UTC)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|\b(IST|PST|PDT|MST|MDT|EST|EDT|CST|CDT|BST|CET|CEST|AEST|AEDT)\b/#) {
             if let name = match.4 {
-                // TimeZone's own table reads IST as Israel; the apps that write IST mean India.
-                zone = (name == "IST" ? TimeZone(identifier: "Asia/Kolkata") : TimeZone(abbreviation: String(name))) ?? zone
+                // Fixed offsets: TimeZone's abbreviation table reads BST as Dhaka and IST
+                // as Israel, and its regions move with daylight saving where "EST" doesn't.
+                let minutes = ["IST": 330, "PST": -480, "PDT": -420, "MST": -420, "MDT": -360, "EST": -300, "EDT": -240,
+                               "CST": -360, "CDT": -300, "BST": 60, "CET": 60, "CEST": 120, "AEST": 600, "AEDT": 660]
+                zone = minutes[String(name)].flatMap { TimeZone(secondsFromGMT: $0 * 60) } ?? zone
             } else {
                 let seconds = ((Int(match.2 ?? "0") ?? 0) * 60 + (Int(match.3 ?? "0") ?? 0)) * 60
                 zone = TimeZone(secondsFromGMT: match.1 == "-" ? -seconds : seconds) ?? zone

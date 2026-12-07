@@ -269,6 +269,11 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(zoned?.key, "2026-11-26 10:00")
         XCTAssertEqual(zoned?.date, ISO8601DateFormatter().date(from: "2026-11-26T15:00:00Z"))
         XCTAssertEqual(MarkdownMeetingImport.date("2026-11-26 GMT-05:00", now: now)?.key, "2026-11-26")
+        let utc = ISO8601DateFormatter()
+        for (text, moment) in [("June 15, 2026 at 10:00 AM BST", "2026-06-15T09:00:00Z"), ("June 15, 2026 at 10:00 AM CEST", "2026-06-15T08:00:00Z"),
+                               ("July 1, 2026 at 10:00 AM EST", "2026-07-01T15:00:00Z"), ("Nov 26, 2026 11:50 AM IST", "2026-11-26T06:20:00Z")] {
+            XCTAssertEqual(MarkdownMeetingImport.date(text, now: now)?.date, utc.date(from: moment), text)
+        }
         for text in ["Pricing waits", "12 people joined", "26 Nov 26 kickoff", "••••••", "||||||"] { XCTAssertNil(MarkdownMeetingImport.date(text, now: now), text) }
     }
 
@@ -332,6 +337,13 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(GranolaImport.action("Check status ( )", owner: nil), ActionItem(text: "Check status ( )"))
         XCTAssertEqual(GranolaImport.action("Send the deck (Friday)", owner: nil), ActionItem(text: "Send the deck", deadline: "Friday"))
         XCTAssertEqual(GranolaImport.action("Draft the plan (optional)", owner: nil), ActionItem(text: "Draft the plan (optional)"))
+        XCTAssertEqual(GranolaImport.action("Update billing (may need legal review)", owner: nil).deadline, nil)
+        XCTAssertEqual(GranolaImport.action("Check rate limits (100/sec)", owner: nil).deadline, nil)
+        XCTAssertEqual(GranolaImport.action("Pay the invoice (12/03)", owner: nil).deadline, "12/03")
+        // The attendee list ends at its blank line; the bullets after it are notes.
+        let listed = try read("# Sync\n\nNov 20, 2026\n\nParticipants:\n- Ada Lovelace\n- Bob Smith\n\n- Ship the beta on Friday\n- Brief support\n")
+        XCTAssertEqual(listed.participants, ["Ada Lovelace", "Bob Smith"])
+        XCTAssertEqual(GranolaImport.notes(listed)?.summary, "• Ship the beta on Friday\n• Brief support")
     }
 
     /// A picked file without a Markdown extension is read as text, not as a ZIP.
@@ -371,6 +383,8 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n7\n00:00:01.000 --> 00:00:02.000\n<v Ada>How many?\n\n8\n00:00:02.000 --> 00:00:03.000\n<v Bob>42\n", file: "q.vtt").transcript),
                        [TranscriptSegment(speaker: "Ada", text: "How many?", chunkIndex: 0), TranscriptSegment(speaker: "Bob", text: "42", chunkIndex: 0)])
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n42\n", file: "n.vtt").transcript).map(\.text), ["42"])
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n00:00:02.000 --> 00:00:03.000\nWorld.\n", file: "t.vtt").transcript).map(\.text),
+                       ["Hello.\nWorld."])
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\ncue-1\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hi.\n\ncue-2\n00:00:02.000 --> 00:00:03.000\n<v Bob>Hello.\n", file: "c.vtt").transcript).map(\.text), ["Hi.", "Hello."])
         // VoiceiQ's Export of part of a transcript, and attendees listed after a blank line.
         let excerpt = try read("# Sync\n\nParticipants:\n\n- Ada Lovelace\n- Bob Smith\n\n## Transcript (0:00 to 1:00)\n\n**Ada Lovelace:** Hi.\n\n**Bob Smith:** Hello.\n")
