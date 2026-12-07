@@ -330,6 +330,21 @@ final class SpellingCaseTests: XCTestCase {
         }
     }
 
+    /// Delete with a word selected removes the selection, not the character before the cursor
+    /// (`0021-voiceiq-selection-delete-shadow.patch`): Space right after must read the text
+    /// as the host has it ("I said teh "), not as if a letter went ("I said teh", giving
+    /// "I said tthe ").
+    func testDeletingASelectionLeavesTheWordBeforeIt() throws {
+        let field = Field(text: "I said teh dog", cursor: 11)
+        field.selected = 3
+        let keys = try engine(field)
+        keys.textDidChange()
+        tap(.delete, keys)
+        XCTAssertEqual(field.text, "I said teh ", "delete takes the selection")
+        tap(.space, keys)
+        XCTAssertTrue(field.text.hasPrefix("I said teh "), "space leaves the word before as it is: \(field.text)")
+    }
+
     /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
     /// type off, a switch left off in the App Group, and without Full Access, where Hex since
     /// `35d68e7f` turns it off.
@@ -462,7 +477,9 @@ private final class Field: KeyboardTextTarget {
     var smartDashesType: UITextSmartDashesType?
     var isSecureTextEntry: Bool?
     var textContentType: UITextContentType?
-    var selectedText: String?
+    /// Characters selected after the cursor; Delete removes them, as a host does.
+    var selected = 0
+    var selectedText: String? { selected > 0 ? String(text.dropFirst(cursor).prefix(selected)) : nil }
     var documentIdentifier: UUID?
     /// As a real iPhone: nil, not "", before the cursor in an empty field.
     private let nilBeforeWhenEmpty: Bool
@@ -475,16 +492,27 @@ private final class Field: KeyboardTextTarget {
     var documentContextBeforeInput: String? {
         nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor))
     }
-    var documentContextAfterInput: String? { String(text.dropFirst(cursor)) }
+    var documentContextAfterInput: String? { String(text.dropFirst(cursor + selected)) }
     var hasText: Bool { !text.isEmpty }
     func insertText(_ string: String) {
+        deleteSelection()
         text.insert(contentsOf: string, at: text.index(text.startIndex, offsetBy: cursor))
         cursor += string.count
     }
     func deleteBackward() {
+        if selected > 0 { return deleteSelection() }
         guard cursor > 0 else { return }
         text.remove(at: text.index(text.startIndex, offsetBy: cursor - 1))
         cursor -= 1
     }
-    func adjustTextPosition(byCharacterOffset offset: Int) { cursor = max(0, min(text.count, cursor + offset)) }
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        selected = 0
+        cursor = max(0, min(text.count, cursor + offset))
+    }
+    private func deleteSelection() {
+        guard selected > 0 else { return }
+        let start = text.index(text.startIndex, offsetBy: cursor)
+        text.removeSubrange(start..<text.index(start, offsetBy: selected))
+        selected = 0
+    }
 }

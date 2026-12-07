@@ -1038,7 +1038,13 @@ final class FullKeyboardEngine {
         } else {
             tokenTaps.removeAll()
         }
-        rememberShadowDelete(before: before, count: 1)
+        // VoiceiQ: with a selection the host deletes it, not the character before the cursor,
+        // so Hex can't say what the text before will read: it reads the host's.
+        if (target.selectedText ?? "").isEmpty {
+            rememberShadowDelete(before: before, count: 1)
+        } else {
+            forgetTypingContext()
+        }
         withOwnEdit { target.deleteBackward() }
         autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: typingContext)
         lastSpaceAt = nil

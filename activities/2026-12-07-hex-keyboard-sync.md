@@ -314,6 +314,27 @@ Hex upstream.
    (`DeleteWordSwipe`, `FullKeyboardView` 1360, `+FullAccess`, `+Hangul`,
    `+Selection` 340), left as upstream code.
 
+## Review follow-up: deleting a selection (Codex, PR #299 at c940c48a)
+
+Real, and Hex's own code (`ce5b63491`, `FullKeyboardEngine.deleteBackward`;
+the same line is at 7b1d42818). Delete always records a host shadow with one
+character gone (`rememberShadowDelete(before:count: 1)`), but with a
+selection the host deletes the selection instead. Traced with `I said teh dog`,
+`dog` selected: the shadow expects `I said teh`, reported `I said teh `; once
+the selection is gone `hostIsBehind` sees the host still reporting the
+shadow's `reported` text, so for 0.5 s `typingContext` reads `I said teh`.
+Space then finishes `teh`, finds `the`, deletes three characters from the
+real `I said teh ` and types `the `: `I said tthe `. Hex's tests delete a
+selection only in `HangulComposerTests.testSelectionCommitsBeforeDelete`,
+with nothing typed after, so none catches it.
+
+`0021-voiceiq-selection-delete-shadow.patch`: with a non-empty
+`selectedText`, Delete clears the shadow (`forgetTypingContext`) instead of
+recording one, so the keys read the host's text. Test
+`SpellingCaseTests.testDeletingASelectionLeavesTheWordBeforeIt` (the test
+field now models a selection after the cursor: Delete and typing remove
+it). To report to Hex upstream.
+
 ## Risks for KeyboardTests on the Mac mini
 
 - Concurrency: `SuggestionWorker` and `KeyboardNeuralLM` use
