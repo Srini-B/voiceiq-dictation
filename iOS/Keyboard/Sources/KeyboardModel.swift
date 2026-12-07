@@ -33,7 +33,7 @@ final class KeyboardModel: ObservableObject {
     /// never come, or reach Paste last only to be replaced by the next
     /// dictation's.
     static let keptForHistory = "Kept as heard. It's in History"
-    /// A draft kept where the field may have dropped it (`keepDraft`'s `sure`).
+    /// A draft kept where the field may not hold it (`keepDraft`'s `inField`).
     static let unseenForHistory = "Couldn't see the text land. It's in History"
     /// A repair began taking a stray draft out and could not finish.
     static let partLeftNotice = "Part of what you said may still be in the field"
@@ -354,7 +354,7 @@ final class KeyboardModel: ObservableObject {
             }
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason) (field \(read ? "read" : "not read"), in field: \(inField))")
-        reportKept(held, because: reason, inField: inField, note: sure ? Self.keptForHistory : Self.unseenForHistory)
+        reportKept(held, because: reason, inField: inField, note: inField ? Self.keptForHistory : Self.unseenForHistory)
     }
 
     /// Tells the app which dictations' drafts stayed as heard, for History,

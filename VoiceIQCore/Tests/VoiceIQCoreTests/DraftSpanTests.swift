@@ -56,6 +56,31 @@ final class DraftLedgerTests: XCTestCase {
         XCTAssertNil(sent.loss(a))
     }
 
+    /// With repeated letters or words a change can't be placed exactly
+    /// (`FieldEdit.earliest`): one inside a draft is still an edit, and only
+    /// one that could take all of it is a deletion.
+    func testAnEditBesideRepeatedTextInsideADraftIsAnEdit() {
+        for (draft, after) in [("I will call you tomorrow", "I wil call you tomorrow"), ("helo", "hello"),
+                               ("the the cat", "the cat")] {
+            var ledger = DraftLedger(value: "")
+            _ = ledger.add(a, text: draft, at: 0, over: 0, landedIn: draft)
+            ledger.observe(after)
+            XCTAssertEqual(ledger.loss(a), .edited, "\(draft) → \(after)")
+        }
+        var twice = DraftLedger(value: "Hello ")
+        _ = twice.add(a, text: "Hello ", at: 6, over: 0, landedIn: "Hello Hello ")
+        twice.observe("Hello ")
+        XCTAssertEqual(twice.loss(a), .deleted)
+
+        // An edited draft deleted beside the same text is deleted too.
+        var edited = DraftLedger(value: " Hello ")
+        _ = edited.add(a, text: "Helo", at: 0, over: 0, landedIn: "Helo Hello ")
+        edited.observe("Hello Hello ")
+        XCTAssertEqual(edited.loss(a), .edited)
+        edited.observe(" Hello ")
+        XCTAssertEqual(edited.loss(a), .deleted)
+    }
+
     func testBackToBackDictationsEachSwapOnlyTheirOwnText() {
         var ledger = twoDrafts()
         swap(a, with: " The build is green.", in: &ledger)
