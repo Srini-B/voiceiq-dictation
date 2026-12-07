@@ -32,6 +32,33 @@ THIRD_PARTY_NOTICES.md.
   Tests build pages from window titles through it.
 - Web apps are read with the same `frontOnly` and `seeking` as the browser.
 
+## Review fixes (Neon on #301, score 78, two Mediums)
+
+1. **A background web app could start a call while the browser only
+   plays.** `frontOnly` was applied per process, so with YouTube playing in
+   Chrome's front window, a Meet app's own "front" window, minimized or
+   behind Chrome and showing a room (pre-join, "You left"), gave a confirmed
+   call. That broke the #138 rule that a browser which only plays has only
+   its front window read, and every web app's AX tree was walked every 5 s
+   while Chrome played media.
+2. **Web apps were read in launch order.** With an idle Teams app launched
+   first and a Meet app in front, a capturing Chrome gave
+   teams.microsoft.com. After a mute the held call was Teams, whose page has
+   no room, so the real Meet call dropped after three misses.
+
+Fix: the pure `CallDetector.webAppReadOrder(_:browser:windows:frontOnly:)`
+takes the on-screen window list as (owner pid, layer) pairs, front to back,
+and keeps layer 0 only. With `frontOnly` it returns the one web app whose
+window is in front of every window of the browser and its web apps, else
+none. Otherwise it returns every web app, front to back by its windows,
+with those without an on-screen window last in launch order.
+`detectedSource` feeds it `CGWindowListCopyWindowInfo(.optionOnScreenOnly,
+.excludeDesktopElements)` (owner pid and layer need no Screen Recording,
+the same read `ScreenNameSampler.callPID` does inline). `browserMeeting`
+now takes the web-app list as a closure, so neither the running-apps scan
+nor the window list is read when the browser's own page gives the call.
+`webAppPIDs(of:in:)` is unchanged.
+
 ## Choices
 
 - **Which browsers.** The rule is the browser's own bundle ID plus `.app.`,
@@ -46,8 +73,9 @@ THIRD_PARTY_NOTICES.md.
   Safari's Add to Dock web apps are named otherwise and are not read.
 - **When web apps are read.** When the browser's own page gives no call, not
   only when it names no meeting: a muted owner with Meet's home page in
-  Chrome's front tab and a joined room in the installed app still gets the
-  call. A browser page that already gives a call never reads a web app.
+  Chrome's front tab and a joined room in the installed app, its window in
+  front of Chrome's, still gets the call. A browser page that already gives
+  a call never reads a web app.
 - **Not changed.** `ScreenNameSampler.frontCallApp` (ScreenNameSampler.swift
   lines 178 and 183) skips a window whose owner is not in `CallApps.browsers`
   and reads only the browser's pid with `BrowserPages.read(pid:)`, so a call
@@ -71,7 +99,9 @@ THIRD_PARTY_NOTICES.md.
   `testWebAppsBelongToTheirBrowser`,
   `testACallInAnInstalledWebAppIsTheBrowsersCall`,
   `testABrowserPageThatNamesTheCallReadsNoWebApp`,
-  `testAnotherBrowsersWebAppIsIgnored`.
+  `testAnotherBrowsersWebAppIsIgnored`, and after the review
+  `testOnlyAWebAppInFrontIsReadWhileTheBrowserOnlyPlays` and
+  `testWebAppsAreReadFrontToBack`.
 - On the Mac mini: `swift test --package-path VoiceIQCore --filter CallAppsTests`.
 - Manual check needed on a Mac with a signed, notarized build: install Google
   Meet as a Chrome app (Chrome menu › Cast, save and share › Install page as
@@ -79,4 +109,6 @@ THIRD_PARTY_NOTICES.md.
   non-call site in Chrome's front tab, join a call in the installed app, and
   confirm VoiceiQ offers the call as Google Meet ("Google Meet" or
   "meet.google.com"), confirmed, not as a look-alike named after the front
-  tab or "Google Chrome". Repeat joined muted.
+  tab or "Google Chrome". Repeat joined muted. Then, with Chrome playing a
+  video in front and the Meet app minimized on a pre-join page, confirm no
+  call is offered.

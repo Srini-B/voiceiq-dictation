@@ -157,7 +157,15 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    of each running app whose bundle ID is the browser's plus `.app.`
    (`webAppPIDs`), the same way, and the first one that gives a call is the
    browser's call, confirmed
-   (`browserMeeting`; from Hex `43d797cbb`). Every Chromium browser names its
+   (`browserMeeting`; from Hex `43d797cbb`). The web apps' windows count as
+   the browser's windows (`webAppReadOrder`, by the on-screen window list,
+   which needs no permission): web apps are read front to back by their
+   on-screen windows, those with none last, so an idle Teams app launched
+   earlier does not name the call a Meet app in front shows; and a browser
+   that only plays has a web app read only when that app's window is in
+   front of every window of the browser and its other web apps, so a room
+   in a web app's back, minimized or hidden window does not start a call
+   (Neon on #301). Every Chromium browser names its
    web apps so (Edge `com.microsoft.edgemac.app.…`, Brave
    `com.brave.Browser.app.…`); one browser's web apps are never another's.
    Safari's web apps (Add to Dock) are named otherwise and are not read;

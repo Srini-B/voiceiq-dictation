@@ -271,9 +271,16 @@ import CoreAudio
             if case let .browser(bundleID, host) = continuing, bundleID == id, !capturing { held = host }
             let frontOnly = !capturing && held == nil
             let page = BrowserPages.read(pid: app.processIdentifier, frontOnly: frontOnly, seeking: held)
-            let webApps = webAppPIDs(of: id, in: running.compactMap { other in
-                other.bundleIdentifier.map { (bundleID: $0, pid: other.processIdentifier) }
-            })
+            // The browser's web apps are its windows too, in the same order:
+            // a browser that only plays has only its front window read, the
+            // web app's when that is in front of the browser's own.
+            let webApps = { () -> [pid_t] in
+                let pids = webAppPIDs(of: id, in: running.compactMap { other in
+                    other.bundleIdentifier.map { (bundleID: $0, pid: other.processIdentifier) }
+                })
+                return pids.isEmpty ? [] : webAppReadOrder(pids, browser: app.processIdentifier, windows: onScreenWindows(),
+                                                           frontOnly: frontOnly)
+            }
             if let source = browserMeeting(id: id, page: page, capturing: capturing, held: held, webApps: webApps,
                                            read: { BrowserPages.read(pid: $0, frontOnly: frontOnly, seeking: held) }) {
                 return (source, true)
@@ -287,19 +294,50 @@ import CoreAudio
     /// joined room, or the call already held): its own page's, else the first
     /// page of its installed web apps that does. A call in an installed web
     /// app (Google Meet's) shows its window from the web app's own process,
-    /// not the browser's (Hex `43d797cbb`). `read` reads a web app's pages,
-    /// one pid at a time, and only when the browser's own page counts as no call.
+    /// not the browser's (Hex `43d797cbb`). `webApps` lists the web apps to
+    /// read, in order (`webAppReadOrder`), and `read` reads one's pages; both
+    /// run only when the browser's own page counts as no call.
     nonisolated static func browserMeeting(id: String, page: BrowserPages.Page, capturing: Bool, held: String?,
-                                           webApps: [pid_t], read: (pid_t) -> BrowserPages.Page) -> CallSource? {
+                                           webApps: () -> [pid_t], read: (pid_t) -> BrowserPages.Page) -> CallSource? {
         func call(_ page: BrowserPages.Page) -> CallSource? {
             guard let match = page.meeting, capturing || page.room || match == held else { return nil }
             return .browser(bundleID: id, host: match)
         }
         if let source = call(page) { return source }
-        for pid in webApps {
+        for pid in webApps() {
             if let source = call(read(pid)) { return source }
         }
         return nil
+    }
+
+    /// Which of a browser's web apps to read, front to back by their normal
+    /// (layer 0) windows in `windows`, the on-screen list front to back.
+    /// `frontOnly` (the browser only plays, #138): only the web app whose
+    /// window is in front of every other window of the browser and its web
+    /// apps, else none, so a room in a web app's back, minimized or hidden
+    /// window does not start a call. Otherwise every web app, those with no
+    /// window on screen last, in the order given: a Meet app in front comes
+    /// before a Teams app launched earlier.
+    nonisolated static func webAppReadOrder(_ webApps: [pid_t], browser: pid_t, windows: [(pid: pid_t, layer: Int)],
+                                            frontOnly: Bool) -> [pid_t] {
+        let owners = windows.filter { $0.layer == 0 }.map { $0.pid }
+        if frontOnly {
+            guard let front = owners.first(where: { $0 == browser || webApps.contains($0) }), front != browser else { return [] }
+            return [front]
+        }
+        var order: [pid_t] = []
+        for pid in owners where webApps.contains(pid) && !order.contains(pid) { order.append(pid) }
+        return order + webApps.filter { !order.contains($0) }
+    }
+
+    /// The on-screen windows, front to back: owner and layer. Needs no
+    /// permission; window titles would need Screen Recording.
+    private nonisolated static func onScreenWindows() -> [(pid: pid_t, layer: Int)] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { window -> (pid: pid_t, layer: Int)? in
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, let layer = window[kCGWindowLayer as String] as? Int else { return nil }
+            return (pid: pid, layer: layer)
+        }
     }
 
     /// The pids of `browserID`'s installed web apps. Chromium browsers give
