@@ -151,15 +151,31 @@ struct DictionaryOfferChip: View {
             } else if current == .copied {
                 // iOS fixes the paste button at about 34pt tall, whatever
                 // the control size, so the capsule is sized to hold it.
-                // The whole label where it fits, else a shorter one. On a
-                // keyboard too narrow for even that (320 pt, Larger Text) the
-                // short label gives way at its end rather than push the row
-                // wider: never a label cut in the middle.
-                ViewThatFits(in: .horizontal) {
-                    copiedChip("Add copied text to Dictionary", whole: true)
-                    copiedChip("Add to Dictionary", whole: true)
-                    copiedChip("Add to Dictionary", whole: false)
+                HStack(spacing: 8) {
+                    // The whole label where it fits beside the button, else
+                    // a shorter one, else the shorter one giving way at its
+                    // end: never cut in the middle, and never the button
+                    // (it was squeezed to nothing at 320 pt).
+                    ViewThatFits(in: .horizontal) {
+                        Text("Add copied text to Dictionary").fixedSize()
+                        Text("Add to Dictionary").fixedSize()
+                        Text("Add to Dictionary").truncationMode(.tail)
+                    }
+                    .layoutPriority(-1)
+                    // The system paste button: the only way a keyboard may
+                    // read what another app copied, and it asks nothing.
+                    PasteButton(payloadType: String.self) { strings in
+                        Task { @MainActor in offer.addCopied(strings) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .fixedSize()
                 }
+                .padding(.leading, 14)
+                .padding(.trailing, 1)
+                .frame(height: DictionaryOfferChip.height)
+                .background(Capsule().fill(Color(.secondarySystemFill)))
             } else if case .selection(let term, let saved)? = current {
                 Button { offer.add(term) } label: {
                     Label(saved ? "“\(term)” is in your Dictionary" : "Add “\(term)” to Dictionary", systemImage: saved ? "checkmark" : "plus")
@@ -178,28 +194,4 @@ struct DictionaryOfferChip: View {
         .truncationMode(.middle)
         .frame(maxWidth: 320)
     }
-
-    private func copiedChip(_ title: LocalizedStringKey, whole: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .fixedSize(horizontal: whole, vertical: false)
-                .truncationMode(.tail)
-            // The system paste button: the only way a keyboard may
-            // read what another app copied, and it asks nothing.
-            PasteButton(payloadType: String.self) { strings in
-                Task { @MainActor in offer.addCopied(strings) }
-            }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            // The button is the offer: where room runs out the label
-            // gives way, never the button (320 pt, Larger Text).
-            .fixedSize()
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 1)
-        .frame(height: DictionaryOfferChip.height)
-        .background(Capsule().fill(Color(.secondarySystemFill)))
-    }
 }
-
