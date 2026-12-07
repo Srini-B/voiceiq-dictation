@@ -148,12 +148,13 @@ enum CallWindowText {
             let inside = control || skippedRoles.contains(role)
             stack += children.reversed().map { ($0, index, depth + 1, inside) }
         }
-        // Tiles only inside the page, with the user's own tile as a boundary (Neon on 0.11.0).
+        // Tiles only inside the page, with the user's own tile as a boundary (Neon on 0.11.0),
+        // including a self-view labelled only "You" (Neon, 0.11.0 and 0.12.0 reviews).
         guard let page else { return MeetPage(lines: lines, tiles: [:]) }
         let tiles = SpeakingTiles.tiles(nodes, root: page, isName: { text in
             guard !ScreenSpeakerNames.isUIText(text), ScreenSpeakerNames.owner(in: [text]).isEmpty else { return false }
             return !ScreenSpeakerNames.candidates(in: [text]).isEmpty || !ScreenSpeakerNames.singleNames(in: [text]).isEmpty
-        }, isOwner: { !ScreenSpeakerNames.owner(in: [$0]).isEmpty })
+        }, isOwner: { !ScreenSpeakerNames.owner(in: [$0]).isEmpty || ["you", "me"].contains($0.lowercased()) })
         return MeetPage(lines: lines, tiles: tiles.mapValues { tile in
             let held = tile.members.map { elements[$0] }
             for element in held { AXUIElementSetMessagingTimeout(element, tileTimeout) }
