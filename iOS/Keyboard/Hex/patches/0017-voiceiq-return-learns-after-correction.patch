@@ -1,18 +1,18 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 277ea80b..4722ed3b 100644
+index c638cd7b..15f3af25 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -804,8 +804,7 @@ final class FullKeyboardEngine {
+@@ -916,8 +916,7 @@ final class FullKeyboardEngine {
              }
              let afterSwipe = swipedWord != nil
              swipedWord = nil
--            learning?.didFinish(word: AutocorrectEngine.currentToken(in: textBefore), language: autocorrect.language.rawValue)
+-            learning?.didFinish(word: AutocorrectEngine.currentToken(in: typingContext), language: autocorrect.language.rawValue)
 -            syncLearning()
-+            let typed = AutocorrectEngine.currentToken(in: textBefore)
++            let typed = AutocorrectEngine.currentToken(in: typingContext)
              typingLog?.edit("return", [
                  TypingLogField("inserted", .string("\n")),
                  TypingLogField("returnKeyType", .string(TypingLogTraits.name(target.returnKeyType ?? .default))),
-@@ -828,6 +827,10 @@ final class FullKeyboardEngine {
+@@ -940,6 +939,10 @@ final class FullKeyboardEngine {
                  autocorrect.decoderTaps = taps
                  _ = finishWord(ending: "")
              }

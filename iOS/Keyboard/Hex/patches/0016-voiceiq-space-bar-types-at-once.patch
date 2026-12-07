@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
-index 8e8308fa..1e2a1b1e 100644
+index dc112d4c..5d041944 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SmartSpace.swift
 @@ -15,6 +15,10 @@ import Foundation
@@ -20,7 +20,7 @@ index 8e8308fa..1e2a1b1e 100644
 -    /// Whether the space bar holds its space rather than typing it: right after a word or a
 -    /// mark, before a space, or right after a word, before a closing mark.
 -    var holdsTypedSpace: Bool {
--        guard let last = textBefore?.last, !last.isWhitespace, textAfterSeparates else { return false }
+-        guard let last = typingContext?.last, !last.isWhitespace, textAfterSeparates else { return false }
 -        return target.documentContextAfterInput?.first?.isWhitespace == true || last.isLetter || last.isNumber
 -    }
 -
@@ -28,7 +28,7 @@ index 8e8308fa..1e2a1b1e 100644
      var spacePending: Bool {
          guard let held = suggestionSpaceBefore, held.last?.isWhitespace == false else { return false }
 @@ -51,14 +48,9 @@ extension FullKeyboardEngine {
-         spacePending ? textBefore.map { $0 + " " } : textBefore
+         spacePending ? typingContext.map { $0 + " " } : typingContext
      }
  
 -    /// Holds the space after the word just finished, until the next key. The space bar's
@@ -38,17 +38,17 @@ index 8e8308fa..1e2a1b1e 100644
 +    func holdSpaceAfterWord() {
          suggestionSpaceBefore = typingContext
 -        if spaceBar {
--            layerState.didInsert(" ")
+-            layerState.didInsert(" ", field: field)
 -            rebuildLayoutIfNeeded()
 -        }
          refreshSuggestions()
      }
  
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 277ea80b..74015100 100644
+index b0f57b37..c638cd7b 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -1157,10 +1157,30 @@ final class FullKeyboardEngine {
+@@ -1310,10 +1310,30 @@ final class FullKeyboardEngine {
          swipedWord = nil
          let now = clock()
          if let before = suggestionSpaceBefore {
@@ -68,7 +68,7 @@ index 277ea80b..74015100 100644
 +                target.insertText(" ")
 +                tokenTaps.removeAll()
 +                lastSpaceAt = now
-+                layerState.didInsert(" ")
++                layerState.didInsert(" ", field: field)
 +                rebuildLayoutIfNeeded()
 +                didEdit()
 +                typingLog?.context("space")
@@ -82,7 +82,7 @@ index 277ea80b..74015100 100644
                  typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                  lastSpaceAt = now
                  tokenTaps.removeAll()
-@@ -1188,8 +1208,9 @@ final class FullKeyboardEngine {
+@@ -1344,8 +1364,9 @@ final class FullKeyboardEngine {
              typingLog?.context("space")
              return
          }
@@ -91,6 +91,6 @@ index 277ea80b..74015100 100644
 +        // VoiceiQ: the space bar always types its space, mid-text too (cyron, 0.9.0: a held space
 +        // before the next word looked like a press that typed nothing).
 +        let ending = " "
-         let token = AutocorrectEngine.currentToken(in: textBefore)
+         let token = AutocorrectEngine.currentToken(in: beforeSpace)
          let taps = currentTokenTaps
          learning?.didFinish(word: token, language: autocorrect.language.rawValue)

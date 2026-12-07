@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index cb1aaba..46e586c 100644
+index 8ce5d61e..21e6e964 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-@@ -779,7 +779,8 @@ final class AutocorrectEngine {
+@@ -747,7 +747,8 @@ final class AutocorrectEngine {
  
          // Spatial autocorrect's other readings of your taps.
          if corrects, let decision = decoderDecision(for: token) {
@@ -12,7 +12,7 @@ index cb1aaba..46e586c 100644
                  let text = cased(stripSpelling(of: reading.text), typed: token)
                  if !has(text) {
                      pool.append(text)
-@@ -792,7 +793,8 @@ final class AutocorrectEngine {
+@@ -760,7 +761,8 @@ final class AutocorrectEngine {
              if !knowsAsTyped(token) {
                  for guess in rankedGuesses(for: token) {
                      let fixed = cased(guess, typed: token)
@@ -29,10 +29,10 @@ index cb1aaba..46e586c 100644
 -            if let replacement = decision.replacement, mayOffer(replacement, replacing: token) {
 +            if let replacement = decision.replacement, mayOffer(replacement, replacing: token),
 +               !unfinished(token, replacedBy: replacement) {
-                 var cased = self.cased(replacement, typed: token)
-                 // A missed space after English "i" ("iwant") gives "I want", as "i" alone does.
-                 if language.usesEnglishFixes, cased.contains(" ") {
-@@ -1198,6 +1201,37 @@ final class AutocorrectEngine {
+                 // A precise initial letter may be an identifier's prefix, not an accidental
+                 // insertion. Preserve it rather than deleting it to make a familiar word.
+                 if language == .english, replacement == String(token.dropFirst()), !knowsAsTyped(token),
+@@ -1215,6 +1218,37 @@ final class AutocorrectEngine {
          return best?.word
      }
  
