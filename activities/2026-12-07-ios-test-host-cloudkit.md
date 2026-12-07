@@ -12,4 +12,11 @@ On the Simulator, `hasContainerEntitlement` now reads the app's entitlements the
 
 ## Checks
 
-See the PR for the Mac mini run: KeyboardTests without the `DebugDisableCloudSync` workaround, and the section check on the unsigned test host.
+On the Mac mini, on fresh simulators with `DebugDisableCloudSync` set nowhere:
+
+- **origin/main `5670da38`:** KeyboardTests exited 65. The test runner crashed before connecting, with EXC_BREAKPOINT in `CKContainer.init(identifier:)` from `MeetingSync.enable()` (`MeetingSync.swift:106`), called from `AppModel.init`.
+- **This branch at `842b8812`:** KeyboardTests passed 86/86 and exited 0. The log shows "no iCloud container entitlement" for both meeting sync and history sync.
+- **The section, unsigned:** the test host's executable has no `__TEXT,__entitlements` section (checked with `otool` and `size -m`).
+- **The section, ad-hoc signed** (Xcode's "Sign to Run Locally", no team): the section is there, 859 bytes, and lists `iCloud.io.blue.voiceiq` with CloudKit, so signed Simulator builds keep syncing. `codesign -d --entitlements` shows an empty dict for that build. On the Simulator the entitlements live only in this section, which is why the check reads it rather than the signature.
+
+The Mac mini no longer needs the `DebugDisableCloudSync` workaround for KeyboardTests.
