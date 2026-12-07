@@ -130,7 +130,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 } catch {
                     try Task.checkCancellation()
                     if (error as? TranscriptionError) == .emptyTranscript { throw error }
-                    guard let text = await streaming.value, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw error }
+                    // Esc while it waits ends the wait and the stream, and shows no draft.
+                    let text = await withTaskCancellationHandler { await streaming.value } onCancel: { streaming.cancel() }
+                    try Task.checkCancellation()
+                    guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw error }
                     Log.transcription.notice("recording not transcribed (\(String(describing: error), privacy: .public)), writing from the stream")
                     onStream(text)
                     return (text, AssemblyAIConfig.realtimeModel, true)
@@ -267,8 +270,16 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
+            // A word the speaker spelled out this time keeps that spelling,
+            // whatever a Dictionary rule says ("Smith, with a Y" stays "Smyth"),
+            // also when it was heard spelled already or the writer works the
+            // spelling out ("Smyth, with a Y"), and in its possessive.
+            let spelled = Set(PromptV1.spelledWords(raw).flatMap { note -> [String] in
+                guard let word = (note.spelled ?? note.word)?.lowercased() else { return [] }
+                return word.hasSuffix("'s") || word.hasSuffix("’s") ? [word, String(word.dropLast(2))] : [word]
+            })
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(rules, to: text),
+                                             cleanedTranscript: ReplacementEngine.apply(rules.filter { !spelled.contains($0.wrong.lowercased()) }, to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)

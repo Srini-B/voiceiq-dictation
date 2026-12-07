@@ -138,7 +138,8 @@ public enum PromptV1 {
         // for the word the second note spells, and the stretches overlapped).
         var covered = raw.startIndex
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
-            guard Set(notes.map(\.line)).count < 8, let range = Range(match.range, in: raw) else { break }
+            // Every note counts here; only the prompt's section stops at eight.
+            guard let range = Range(match.range, in: raw) else { continue }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }

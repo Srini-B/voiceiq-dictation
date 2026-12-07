@@ -415,6 +415,9 @@ public actor AssemblyAIClient {
                 throw TranscriptionError.offline
             case .timedOut:
                 throw TranscriptionError.timeout
+            case .cancelled:
+                // The caller was cancelled (Esc): no failure to retry or report.
+                throw CancellationError()
             default:
                 throw TranscriptionError.network(error.code.rawValue.description)
             }
