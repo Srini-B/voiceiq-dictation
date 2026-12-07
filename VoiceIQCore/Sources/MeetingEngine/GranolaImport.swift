@@ -552,19 +552,19 @@ public enum GranolaImport {
         // its first write (meta.json goes last), finished now.
         let cutShort = digest(TitledNotes(title: old.title, notes: notes))
         if meeting.hasNotesColumns, here.notes != theirs.notes, here.notes == last?.notes || here.notes == cutShort {
-            refresh.notes = .some(notes)
+            var replacement = notes
+            // Attendees another file of the meeting brought stay when this one lists none.
+            if replacement?.participants == nil { replacement?.participants = stored?.participants }
+            refresh.notes = .some(replacement)
             refresh.meta.title = meeting.title
+        } else if !meeting.participants.isEmpty, var kept = stored, kept.participants != meeting.participants {
+            // The file's attendees, such as a transcript file's imported after
+            // the notes, join the notes here, which stay otherwise as they are.
+            kept.participants = meeting.participants
+            refresh.notes = .some(kept)
         }
         if meeting.hasTranscriptColumn, here.transcript != theirs.transcript, here.transcript == last?.transcript {
             refresh.transcript = transcript
-        }
-        // A file without notes may still list who attended (a meeting's
-        // transcript file, imported after its notes file): they join notes
-        // that name no one, which stay otherwise as they are.
-        if !meeting.hasNotesColumns, !meeting.participants.isEmpty, var joined = stored, joined.participants?.isEmpty ?? true {
-            joined.participants = meeting.participants
-            refresh.notes = .some(joined)
-            if here.notes == last?.notes { refresh.meta.importBaseline?.notes = digest(TitledNotes(title: old.title, notes: joined)) }
         }
         return refresh
     }
@@ -584,9 +584,18 @@ public enum GranolaImport {
         var names: [String: String]
     }
 
+    /// The notes as their digest sees them. Participants are left out: they
+    /// can come from another file of the meeting, and imports before
+    /// Markdown notes had none, so those digests stay the same.
     private struct TitledNotes: Encodable {
         var title: String?
         var notes: MeetingNotes?
+
+        init(title: String?, notes: MeetingNotes?) {
+            self.title = title
+            self.notes = notes
+            self.notes?.participants = nil
+        }
     }
 
     /// The parts as this import writes them.

@@ -195,6 +195,10 @@ final class MarkdownImportTests: XCTestCase {
         let newer = try await importFiles([notes])
         XCTAssertEqual(newer.updated, 1)
         XCTAssertEqual(try store.loadNotes(id: id).summary, "• Ship it on Friday")
+        XCTAssertEqual(try store.loadNotes(id: id).participants, ["Ada Lovelace", "Bob Smith"])
+        // And it settles: the same files again change nothing.
+        let settled = try await importFiles([notes, words])
+        XCTAssertEqual([settled.imported, settled.updated, settled.unchanged], [0, 0, 1])
     }
 
     /// A meeting exported from VoiceiQ as Markdown comes back as it was.

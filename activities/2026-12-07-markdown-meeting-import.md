@@ -112,5 +112,8 @@ ends the list; any WebVTT cue identifier ("cue-1") is skipped by its place
 above the cue's time.
 Its review of 1b6500f6 raised one more P2, fixed: a transcript file with
 attendees, imported after the meeting's notes file, adds its participants to
-notes that name no one, so separate imports end where a joint one does. A
-newer notes file later replaces those notes as before, attendees included.
+notes, so separate imports end where a joint one does. Its next review
+pointed out that a newer notes file then dropped them: the notes digest now
+leaves participants out (unchanged for every earlier import, which had
+none), a replacement that lists no one keeps the attendees already here,
+and a file's own attendees update them.
