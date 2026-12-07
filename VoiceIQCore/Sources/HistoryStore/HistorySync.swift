@@ -111,12 +111,16 @@ public actor HistorySync {
         #elseif targetEnvironment(simulator)
         // The Simulator takes an app's entitlements from this section of its
         // executable, which signing adds and an unsigned build lacks.
+        // The main executable is image 0 today; dyld doesn't promise it.
+        let executable = (0..<_dyld_image_count()).lazy.compactMap { _dyld_get_image_header($0) }
+            .first { $0.pointee.magic == UInt32(MH_MAGIC_64) && $0.pointee.filetype == UInt32(MH_EXECUTE) }
         var size: UInt = 0
-        guard let header = _dyld_get_image_header(0),
-              let bytes = getsectiondata(UnsafeRawPointer(header).assumingMemoryBound(to: mach_header_64.self),
+        guard let executable,
+              let bytes = getsectiondata(UnsafeRawPointer(executable).assumingMemoryBound(to: mach_header_64.self),
                                          "__TEXT", "__entitlements", &size),
+              let count = Int(exactly: size), count > 0,
               let plist = try? PropertyListSerialization.propertyList(
-                  from: Data(bytes: bytes, count: Int(size)), format: nil) as? [String: Any]
+                  from: Data(bytes: bytes, count: count), format: nil) as? [String: Any]
         else { return false }
         return (plist["com.apple.developer.icloud-container-identifiers"] as? [String])?.contains(containerID) ?? false
         #else
