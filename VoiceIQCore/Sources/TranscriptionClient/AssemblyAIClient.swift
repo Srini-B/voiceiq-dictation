@@ -177,17 +177,69 @@ public actor AssemblyAIClient {
     /// Uploads the audio, starts a transcript and polls it to completion.
     public func transcribe(audio: Data, request: TranscriptRequest, deadline: TimeInterval,
                            stage: UsageStage) async throws -> Transcript {
-        try await transcribe(audio: audio, uploaded: nil, request: request, deadline: deadline, stage: stage)
+        try await transcribe(audio: audio, streamed: nil, request: request, deadline: deadline, stage: stage)
     }
 
-    /// Starts a transcript of audio already uploaded (`upload_url`) and polls
-    /// it to completion.
-    public func transcribe(uploaded: String, request: TranscriptRequest, deadline: TimeInterval,
-                           stage: UsageStage) async throws -> Transcript {
-        try await transcribe(audio: nil, uploaded: uploaded, request: request, deadline: deadline, stage: stage)
+    /// A transcript of a dictation uploaded while it was recorded, polled to
+    /// completion. When that upload hasn't answered `flacAfter` seconds after
+    /// key-up (normally it does within 0.45 s), or fails, `flac` (the
+    /// recording, trimmed) is uploaded too, and the job starts on whichever
+    /// upload answers first.
+    func transcribe(streamed: RecordingUpload, flac: @escaping @Sendable () throws -> Data, request: TranscriptRequest,
+                    deadline: TimeInterval, stage: UsageStage) async throws -> Transcript {
+        try await transcribe(audio: nil, streamed: (streamed, flac), request: request, deadline: deadline, stage: stage)
     }
 
-    private func transcribe(audio: Data?, uploaded: String?, request: TranscriptRequest, deadline: TimeInterval,
+    /// How long after key-up a streamed upload may take before the FLAC goes
+    /// up too. On the Mac mini (2026-12-08) it answered within 0.35–0.44 s
+    /// in 24 of 26 dictations; in the other two it stalled for 6.5 s and
+    /// 10 s, while the warm connection's next call took 0.4 s.
+    static let flacAfter: TimeInterval = 1
+
+    /// The first `upload_url` of two uploads: `streamed`, then `flac` once
+    /// `streamed` fails or `after` seconds pass without its answer. Throws
+    /// only when both failed.
+    static func firstUploadURL(streamed: @escaping @Sendable () async throws -> String,
+                               flac: @escaping @Sendable () async throws -> String,
+                               after: TimeInterval) async throws -> String {
+        enum Leg: Sendable { case streamed(Result<String, Error>), waited, flac(Result<String, Error>) }
+        return try await withThrowingTaskGroup(of: Leg.self) { group in
+            group.addTask {
+                do { return .streamed(.success(try await streamed())) } catch { return .streamed(.failure(error)) }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                return .waited
+            }
+            var flacStarted = false
+            var failed: Error?
+            while let leg = try await group.next() {
+                switch leg {
+                case .streamed(.success(let url)), .flac(.success(let url)):
+                    group.cancelAll()
+                    return url
+                case .waited:
+                    guard !Task.isCancelled else { continue }
+                case .streamed(.failure(let error)), .flac(.failure(let error)):
+                    try Task.checkCancellation()
+                    // The other one failed already: there's no upload.
+                    if let failed { throw error is CancellationError ? failed : error }
+                    failed = error
+                }
+                if !flacStarted {
+                    flacStarted = true
+                    group.addTask {
+                        do { return .flac(.success(try await flac())) } catch { return .flac(.failure(error)) }
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            throw failed ?? TranscriptionError.network("upload")
+        }
+    }
+
+    private func transcribe(audio: Data?, streamed: (upload: RecordingUpload, flac: @Sendable () throws -> Data)?,
+                            request: TranscriptRequest, deadline: TimeInterval,
                             stage: UsageStage) async throws -> Transcript {
         let started = Date()
         func remaining() throws -> TimeInterval {
@@ -203,14 +255,28 @@ public actor AssemblyAIClient {
         let dictation = stage == .transcribe
         let session = dictation ? takeWarm(.transcriber) ?? Self.makeSession() : nil
         defer { session?.finishTasksAndInvalidate() }
-        var uploadURL = uploaded ?? ""
-        if let audio {
-            let upload = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
-                                        contentType: "application/octet-stream", deadline: try remaining(),
+        let left = try remaining()
+        let upload: @Sendable (Data) async throws -> String = { [self] audio in
+            let answer = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
+                                        contentType: "application/octet-stream", deadline: left,
                                         modelLabel: model, stage: stage, session: session)
-            guard let url = (try? JSONSerialization.jsonObject(with: upload) as? [String: Any])?["upload_url"] as? String
+            guard let url = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["upload_url"] as? String
             else { throw TranscriptionError.network("upload_unparseable") }
-            uploadURL = url
+            return url
+        }
+        let uploadURL: String
+        if let streamed {
+            uploadURL = try await Self.firstUploadURL(
+                streamed: { try await streamed.upload.finish() },
+                flac: {
+                    Log.transcription.notice("streamed upload not in after \(Self.flacAfter, privacy: .public)s or failed: uploading the recording too")
+                    return try await upload(try streamed.flac())
+                },
+                after: Self.flacAfter)
+        } else if let audio {
+            uploadURL = try await upload(audio)
+        } else {
+            throw TranscriptionError.network("no_audio")
         }
         var body = request.body
         body["audio_url"] = uploadURL
