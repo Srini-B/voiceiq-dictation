@@ -20,3 +20,15 @@
   where it doesn't (`ViewThatFits`), never a cut label.
 - `SharedStore.reportKeptDrafts` keeps one report per draft, the first:
   only the keyboard that held the draft read its field.
+
+## Verification
+
+Mac mini, c25d3bd6: KeyboardTests 105/0; VoiceIQCore 608/0, 1 skipped
+(needs the US layout). The chip reads "Add to Dictionary" in full on the
+iPhone SE (3rd generation, 375 pt, the narrowest the iOS 27 runtime
+offers) and on the iPhone 18 Pro (402 pt): the long label fits neither,
+so iPhones get the short one; it stays for wider keyboards. The release
+check's Reminders run (writer 6 s, globe at 3.9 s, back 12.7 s later)
+leaves one kept report, "the keyboard was dismissed", in the field, and
+the transcript in the field. In the release check's own evidence the app
+had recorded the first report, so History was right before this change.
