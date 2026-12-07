@@ -474,6 +474,19 @@ enum MarkdownMeetingImport {
 
     private static func day(_ text: String, now: Date) -> (key: String, date: Date, yearless: Bool)? {
         var text = text.replacing(#/(\d)T(\d)/#) { "\($0.1) \($0.2)" }
+        // A zone written with the time is the time's zone ("10:00 AM GMT-05:00",
+        // "11:50 AM IST"). Read first, so "GMT-05:00" is not taken for a time.
+        var zone = TimeZone.current
+        if let match = text.firstMatch(of: #/\b(?:GMT|UTC)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|\b(IST|PST|PDT|EST|EDT|CST|CDT|BST|CET|CEST|AEST|AEDT)\b/#) {
+            if let name = match.4 {
+                // TimeZone's own table reads IST as Israel; the apps that write IST mean India.
+                zone = (name == "IST" ? TimeZone(identifier: "Asia/Kolkata") : TimeZone(abbreviation: String(name))) ?? zone
+            } else {
+                let seconds = ((Int(match.2 ?? "0") ?? 0) * 60 + (Int(match.3 ?? "0") ?? 0)) * 60
+                zone = TimeZone(secondsFromGMT: match.1 == "-" ? -seconds : seconds) ?? zone
+            }
+            text.removeSubrange(match.range)
+        }
         var hour: Int?, minute = 0
         if let match = text.firstMatch(of: #/(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(?:([AaPp])\.?\s?[Mm]\.?)?/#),
            var parsedHour = Int(match.1), let parsedMinute = Int(match.2), parsedHour < 24, parsedMinute < 60 {
@@ -485,7 +498,6 @@ enum MarkdownMeetingImport {
             minute = parsedMinute
             text.removeSubrange(match.range)
         }
-        text = text.replacing(#/\b(?:GMT|UTC)(?:[+-]\d{1,2}(?::?\d{2})?)?|\b(?:IST|PST|PDT|EST|EDT|CST|CDT|BST|CET|CEST|AEST|AEDT)\b/#, with: "")
         text = text.replacing(#/(\d)(?:st|nd|rd|th)\b/#) { String($0.1) }
         text = text.replacing(#/\b(?:at|on)\b|,/#, with: " ")
         var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -504,7 +516,7 @@ enum MarkdownMeetingImport {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = hour == nil ? .current : zone
         var found: DateComponents?
         for format in ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "d MMM yyyy", "d MMMM yyyy", "MMM d yyyy", "MMMM d yyyy",
                        "MM/dd/yyyy", "dd/MM/yyyy", "dd.MM.yyyy", "d MMM yy", "d MMMM yy", "MMM d yy", "MMMM d yy", "MM/dd/yy"] {

@@ -227,6 +227,11 @@ final class MarkdownImportTests: XCTestCase {
             ("Thursday 26th November 2026, 4:05 pm", "2026-11-26 16:05"), ("Nov 20, 2026 | 10:00 AM", "2026-11-20 10:00"),
         ]
         for (text, key) in cases { XCTAssertEqual(MarkdownMeetingImport.date(text, now: now)?.key, key, text) }
+        // A written zone sets the moment; the key stays the time as written.
+        let zoned = MarkdownMeetingImport.date("November 26, 2026 at 10:00 AM GMT-05:00", now: now)
+        XCTAssertEqual(zoned?.key, "2026-11-26 10:00")
+        XCTAssertEqual(zoned?.date, ISO8601DateFormatter().date(from: "2026-11-26T15:00:00Z"))
+        XCTAssertEqual(MarkdownMeetingImport.date("2026-11-26 GMT-05:00", now: now)?.key, "2026-11-26")
         for text in ["Pricing waits", "12 people joined", "26 Nov 26 kickoff", "••••••", "||||||"] { XCTAssertNil(MarkdownMeetingImport.date(text, now: now), text) }
     }
 

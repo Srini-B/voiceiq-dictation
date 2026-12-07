@@ -107,15 +107,16 @@ public enum GranolaImport {
     /// files of one meeting each, or a ZIP of those, all as one export.
     /// Throws only when nothing at all can be read; bad rows and files are skipped.
     public static func read(_ urls: [URL]) throws -> GranolaExport {
+        // One budget for everything kept, ZIPs counted as they unpack.
         var files: [MarkdownMeetingImport.File] = [], total = 0
         for url in urls {
             let (data, modified) = try coordinatedRead(url)
-            total += data.count
-            guard total <= maximumBytes else { throw GranolaImportError.unreadable("The files are larger than 512 MB.") }
             let kind = url.pathExtension.lowercased()
             if kind == "zip" {
-                files += try unzip(data)
+                files += try unzip(data, total: &total)
             } else {
+                total += data.count
+                guard total <= maximumBytes else { throw GranolaImportError.unreadable("The files are larger than 512 MB.") }
                 // Any other file is read as text; a binary one is skipped with its reason.
                 files.append(MarkdownMeetingImport.File(name: url.lastPathComponent, data: data, modified: modified))
             }
@@ -123,7 +124,10 @@ public enum GranolaImport {
         return try export(files)
     }
 
-    static func read(zip data: Data) throws -> GranolaExport { try export(unzip(data)) }
+    static func read(zip data: Data) throws -> GranolaExport {
+        var total = 0
+        return try export(unzip(data, total: &total))
+    }
 
     /// A picked file's bytes and modification date. The read is coordinated,
     /// so a file in iCloud Drive not yet downloaded, or on another file
@@ -152,7 +156,7 @@ public enum GranolaImport {
 
     /// The CSV, Markdown and WebVTT files in a ZIP. Text files there are
     /// left out: a ZIP's readme is no meeting. A text file chosen on its own is read.
-    private static func unzip(_ data: Data) throws -> [MarkdownMeetingImport.File] {
+    private static func unzip(_ data: Data, total: inout Int) throws -> [MarkdownMeetingImport.File] {
         let archive: ZipArchive
         do { archive = try ZipArchive(data: data) } catch {
             throw GranolaImportError.unreadable(describe(error))
@@ -166,7 +170,6 @@ public enum GranolaImport {
         guard !candidates.isEmpty else {
             throw GranolaImportError.unreadable("This ZIP has no CSV or Markdown file in it. Choose the ZIP from Granola's export email.")
         }
-        var total = 0
         var files: [MarkdownMeetingImport.File] = []
         for entry in candidates {
             total += entry.size

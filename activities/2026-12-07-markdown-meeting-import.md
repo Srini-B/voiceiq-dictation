@@ -91,3 +91,8 @@ date and length lines before the transcript starts, and its heading is
 recognised with an emoji or a trailing colon; "and Bob" in a list is Bob;
 "WEBVTT - title" headers stay out of the transcript; a title's date is
 found after its last separator that has one.
+
+Codex's automated review of 6fc28f50 raised two P2s, both fixed: a zone
+written with a time now sets the meeting's moment (it was dropped, so the
+time was taken as the device's), and the 512 MB limit covers everything a
+selection unpacks, not each ZIP on its own.
