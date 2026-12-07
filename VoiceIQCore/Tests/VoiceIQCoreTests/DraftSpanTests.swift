@@ -73,11 +73,11 @@ final class DraftLedgerTests: XCTestCase {
         XCTAssertEqual(twice.loss(a), .deleted)
 
         // An edited draft deleted beside the same text is deleted too.
-        var edited = DraftLedger(value: " Hello ")
-        _ = edited.add(a, text: "Helo", at: 0, over: 0, landedIn: "Helo Hello ")
+        var edited = DraftLedger(value: "Hello ")
+        _ = edited.add(a, text: "Helo ", at: 0, over: 0, landedIn: "Helo Hello ")
         edited.observe("Hello Hello ")
         XCTAssertEqual(edited.loss(a), .edited)
-        edited.observe(" Hello ")
+        edited.observe("Hello ")
         XCTAssertEqual(edited.loss(a), .deleted)
     }
 

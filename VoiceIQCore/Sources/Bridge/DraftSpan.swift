@@ -149,8 +149,8 @@ public struct DraftLedger: Equatable, Sendable {
     public private(set) var value: String
     public private(set) var drafts: [UUID: DraftSpan] = [:]
     /// Why each dropped draft was dropped, read from the change that touched
-    /// it: `edited` when part of it is still there, `deleted` when the change
-    /// took all of it or can't be placed.
+    /// it: `deleted` when the change could have taken all of it (`meets`),
+    /// `edited` otherwise.
     public private(set) var losses: [UUID: Loss] = [:]
 
     public enum Loss: Equatable, Sendable {
