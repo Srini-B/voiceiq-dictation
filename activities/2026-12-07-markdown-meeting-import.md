@@ -46,3 +46,15 @@ work on the iPhone as well as the Mac.
 ## Verification
 
 See the pull request for the Mac mini test run and the Neon review.
+
+## Notes from the first round
+
+- CI caught `static let` in the generic `GranolaImportSection`; now computed.
+- A 10,000-turn transcript took over 45 s on Linux, almost all in building
+  Swift regex literals on every line. Per-line checks are now character
+  scans (`hasClock`, `isTime`), and patterns look only at a line's start;
+  the same file now reads in about 3 s on the Linux orb.
+- Picked files are read through `NSFileCoordinator` (upstream watch, Hex
+  37959a415), so iCloud Drive files not yet downloaded and other file
+  providers work, for Granola's export and Markdown alike. The iPhone
+  Dictionary CSV import has the same gap and is left to the watch.

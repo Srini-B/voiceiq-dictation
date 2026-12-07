@@ -109,15 +109,9 @@ public enum GranolaImport {
     public static func read(_ urls: [URL]) throws -> GranolaExport {
         var files: [MarkdownMeetingImport.File] = [], total = 0
         for url in urls {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let data: Data
-            do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch {
-                throw GranolaImportError.unreadable("Couldn't open \(url.lastPathComponent): \(error.localizedDescription)")
-            }
+            let (data, modified) = try coordinatedRead(url)
             total += data.count
             guard total <= maximumBytes else { throw GranolaImportError.unreadable("The files are larger than 512 MB.") }
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let kind = url.pathExtension.lowercased()
             if kind == "csv" || MarkdownMeetingImport.fileExtensions.contains(kind) {
                 files.append(MarkdownMeetingImport.File(name: url.lastPathComponent, data: data, modified: modified))
@@ -129,6 +123,31 @@ public enum GranolaImport {
     }
 
     static func read(zip data: Data) throws -> GranolaExport { try export(unzip(data)) }
+
+    /// A picked file's bytes and modification date. The read is coordinated,
+    /// so a file in iCloud Drive not yet downloaded, or on another file
+    /// provider, is fetched first instead of failing (Hex 37959a415, MIT).
+    /// Call it off the main actor: the provider may take a while.
+    private static func coordinatedRead(_ url: URL) throws -> (Data, Date?) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        var result: Result<(Data, Date?), Error>?
+        var coordination: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordination) { readable in
+            // Not mapped: the bytes must stay valid after the coordinated read ends.
+            result = Result {
+                (try Data(contentsOf: readable),
+                 (try? readable.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
+            }
+        }
+        do {
+            if let coordination { throw coordination }
+            guard let result else { throw CocoaError(.fileReadUnknown) }
+            return try result.get()
+        } catch {
+            throw GranolaImportError.unreadable("Couldn't open \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
 
     /// The CSV, Markdown and text files in a ZIP.
     private static func unzip(_ data: Data) throws -> [MarkdownMeetingImport.File] {

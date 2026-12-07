@@ -20,10 +20,11 @@ public struct GranolaImportSection<Header: View>: View {
     @State private var picking = false
     @State private var types = Self.granolaTypes
 
-    private static let granolaTypes: [UTType] = [.zip, .commaSeparatedText]
+    private static var granolaTypes: [UTType] { [.zip, .commaSeparatedText] }
     /// Markdown has no type of its own on iOS; its extension finds it there.
-    private static let markdownTypes: [UTType] = [.plainText, .text, .zip]
-        + ["md", "markdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
+    private static var markdownTypes: [UTType] {
+        [.plainText, .text, .zip] + ["md", "markdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
+    }
 
     public init(store: MeetingStore = MeetingStore(), @ViewBuilder header: () -> Header) {
         self.store = store

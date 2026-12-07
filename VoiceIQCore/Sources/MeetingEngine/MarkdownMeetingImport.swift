@@ -216,7 +216,7 @@ enum MarkdownMeetingImport {
                 fields["participants", default: []].append(String(bare.dropFirst(8)))
                 continue
             }
-            if bare.wholeMatch(of: #/https?:\/\/\S*(?:granola\.ai|otter\.ai|fireflies\.ai|zoom\.us|meet\.google\.com)\S*/#) != nil {
+            if bare.hasPrefix("http"), bare.wholeMatch(of: #/https?:\/\/\S*(?:granola\.ai|otter\.ai|fireflies\.ai|zoom\.us|meet\.google\.com)\S*/#) != nil {
                 fields["link", default: []].append(bare)
                 continue
             }
@@ -225,7 +225,7 @@ enum MarkdownMeetingImport {
             let value = bare[bare.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             switch key {
             case "date" where date(value, now: now) == nil, "time" where value.wholeMatch(of: timePattern) == nil,
-                 "title" where value.isEmpty:
+                 "title" where value.isEmpty, "link" where !value.hasPrefix("http"):
                 kept.append(line)
                 continue
             case "participants" where value.isEmpty:
@@ -251,7 +251,8 @@ enum MarkdownMeetingImport {
         case "participants", "meeting participants", "attendees", "invitees", "invited", "speakers", "people",
              "guests", "organizer", "host": return "participants"
         case "chat with meeting transcript", "link", "url", "meeting link", "recording", "recording link",
-             "transcript link", "source", "duration", "length", "meeting id": return "link"
+             "transcript link": return "link"
+        case "duration", "length", "meeting id": return "skip"
         case "id", "uuid", "document id", "note id", "granola id", "otter id", "fireflies id": return frontMatter ? "id" : nil
         default: return nil
         }
@@ -261,6 +262,8 @@ enum MarkdownMeetingImport {
     /// "📖 Transcript", "# Weekly sync - Transcript"), with its heading
     /// level, 0 when it is no heading.
     private static func transcriptHeading(_ line: String) -> Int? {
+        // A list item is no heading: "- Transcript" is a note.
+        guard !line.contains(where: \.isLetter) || line.trimmingCharacters(in: .whitespaces).prefixMatch(of: #/(?:[-*+]|\d+[.)])\s/#) == nil else { return nil }
         let level = headingLevel(line) ?? 0
         var text = GranolaImport.plain(String(line.drop { $0 == "#" }))
         text = String(text.drop { !$0.isLetter }).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
@@ -284,22 +287,23 @@ enum MarkdownMeetingImport {
     /// it") sit under headings or in lists.
     private static func transcriptStart(_ lines: [String], participants: [String]) -> Int? {
         let parsed = GranolaImport.labelled(lines, participants: participants)
-        let turns = parsed.indices.filter { if case .said = parsed[$0] { return true }; return false }
-        guard turns.count >= 3 else { return nil }
-        for start in turns {
-            guard !lines[start...].contains(where: { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return headingLevel(trimmed) != nil || GranolaImport.heading(trimmed) != nil || trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ")
-            }) else { continue }
-            let rest = parsed[start...].filter { $0 != .skip }
-            let said = rest.filter { if case .said = $0 { return true }; return false }.count
-            guard said * 4 >= rest.count else { continue }
-            // Times and cue lines just above the first speaker belong to the transcript.
-            var first = start
-            while first > 0, parsed[first - 1] == .skip { first -= 1 }
-            return first
+        guard parsed.filter({ if case .said = $0 { return true }; return false }).count >= 3 else { return nil }
+        // From the end: speakers' lines and lines kept, until a heading or list item.
+        var said = 0, kept = 0, start: Int?
+        for index in parsed.indices.reversed() {
+            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+            if headingLevel(trimmed) != nil || GranolaImport.heading(trimmed) != nil || trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") { break }
+            guard parsed[index] != .skip else { continue }
+            kept += 1
+            if case .said = parsed[index] {
+                said += 1
+                if said * 4 >= kept { start = index }
+            }
         }
-        return nil
+        guard var first = start, said >= 3 else { return nil }
+        // Times and cue lines just above the first speaker belong to the transcript.
+        while first > 0, parsed[first - 1] == .skip { first -= 1 }
+        return first
     }
 
     private static func people(_ values: [String]) -> [String] {
@@ -354,7 +358,9 @@ enum MarkdownMeetingImport {
               words.dropFirst().allSatisfy({ word in
                   word.first.map { !$0.isLowercase } ?? false || ["van", "der", "de", "da", "di", "von", "la", "le", "bin", "al", "del"].contains(word)
               }),
-              !notNames.contains(text.lowercased()) else { return nil }
+              !notNames.contains(text.lowercased()),
+              // "AWS", "SSO": an acronym, not a person.
+              text.filter(\.isLetter).count < 3 || text.contains(where: \.isLowercase) || !text.contains(where: \.isUppercase) else { return nil }
         return text
     }
 
@@ -366,6 +372,7 @@ enum MarkdownMeetingImport {
         "eow", "today", "tomorrow", "important", "warning", "tip", "example", "total", "step", "goal", "goals", "outcome",
         "result", "status", "owner", "deadline", "due", "context", "background", "problem", "solution", "risk", "risks",
         "issue", "issues", "idea", "ideas", "pros", "cons", "fix", "http", "https", "source", "details", "outline",
+        "draft", "later", "maybe", "required", "recommended", "new", "bonus", "stretch", "questions", "open questions",
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
     ]

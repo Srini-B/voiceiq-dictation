@@ -28,8 +28,9 @@ extension GranolaImport {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, !trimmed.allSatisfy({ "-*_=".contains($0) }) else { continue }
             if let heading = heading(trimmed) {
-                // A name in bold among action items heads that person's items.
-                if !trimmed.hasPrefix("#"), let last = blocks.last, part(last.title) == .actions,
+                // A name in bold among action items heads that person's items
+                // (Fireflies), while every item so far has an owner.
+                if !trimmed.hasPrefix("#"), let last = blocks.last, part(last.title) == .actions, !last.owners.contains(nil),
                    part(heading) == nil, let name = MarkdownMeetingImport.name(heading) {
                     owner = name
                     continue
@@ -231,36 +232,55 @@ extension GranolaImport {
     }
 
     private static func isGeneric(_ lower: String) -> Bool {
-        ["me", "you", "them", "speaker"].contains(lower) || lower.wholeMatch(of: #/speaker \d{1,2}/#) != nil
+        if ["me", "you", "them", "speaker"].contains(lower) { return true }
+        let number = lower.dropFirst(8)
+        return lower.hasPrefix("speaker ") && (1...2).contains(number.count) && number.allSatisfy(\.isASCII) && number.allSatisfy(\.isNumber)
     }
 
     private static func transcriptLine(_ raw: String, vtt: Bool) -> TranscriptLine {
         var line = raw.trimmingCharacters(in: .whitespaces)
         if line.isEmpty || (vtt && (line == "WEBVTT" || line.contains("-->") || line.allSatisfy(\.isNumber))) { return .skip }
+        // Regexes cost far more than a scan: most lines have no time near their start.
+        let clock = hasClock(line.prefix(90))
         // A time on a line of its own (Google Meet's "00:00:00"), or before the words.
-        let time = #/[\[\(]?(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?[\]\)]?/#
-        if line.wholeMatch(of: time) != nil { return .skip }
+        if clock, line.count <= 16, isTime(line.trimmingCharacters(in: CharacterSet(charactersIn: "[]()"))) { return .skip }
         // A WebVTT cue's words follow its time.
         var timed = vtt
         // Only a bracketed time or one with seconds: "10:30 works for me" is words.
-        if let match = line.wholeMatch(of: #/(?:[\[\(]\d{1,2}(?::\d{2}){1,2}(?:[.,]\d+)?[\]\)]|\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+(.+)/#) {
-            line = String(match.1)
-            timed = true
+        if clock, let space = line.firstIndex(of: " ") {
+            let first = line[..<space], words = line[space...].trimmingCharacters(in: .whitespaces)
+            let bracketed = (first.first == "[" && first.last == "]") || (first.first == "(" && first.last == ")")
+            let time = bracketed ? String(first.dropFirst().dropLast()) : String(first)
+            if !words.isEmpty, isTime(time), bracketed || time.filter({ $0 == ":" }).count == 2, !time.lowercased().hasSuffix("m") {
+                line = words
+                timed = true
+            }
         }
         let bare = plain(line)
-        if let match = bare.wholeMatch(of: #/<v(?:\.[^ >]+)?\s+([^>]+)>(.*)/#) {
-            let words = match.2.replacingOccurrences(of: "</v>", with: "").trimmingCharacters(in: .whitespaces)
+        // Patterns look only at the start of a line, so a long turn costs no more than a short one.
+        if bare.hasPrefix("<v"), let match = bare.prefixMatch(of: #/<v(?:\.[^ >]+)?\s+([^>]{1,60})>/#) {
+            let words = bare[match.range.upperBound...].replacingOccurrences(of: "</v>", with: "").trimmingCharacters(in: .whitespaces)
             return .said(label: match.1.trimmingCharacters(in: .whitespaces), words: words, form: .timed, line: line)
         }
         // A name and a time on a line of their own: "Ada  0:03", "[Ada] 10:01:02", "Ada (00:01:02)", "Ada - 00:01".
-        if let match = bare.wholeMatch(of: #/\[?(.+?)\]?\s*(?:[-–|·]\s*)?[\(\[]?(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?\s*(?:[AaPp][Mm])?[\)\]]?:?/#),
-           let label = speakerLabel(String(match.1)) {
-            return .said(label: label, words: "", form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+        let named = hasClock(bare.prefix(90))
+        if named, bare.count <= 80 {
+            var tokens = bare.split(separator: " ")
+            if let last = tokens.last, ["am", "pm"].contains(last.lowercased()) { tokens.removeLast() }
+            if tokens.count >= 2, isTime(tokens.removeLast().trimmingCharacters(in: CharacterSet(charactersIn: "()[]:"))),
+               let label = speakerLabel(tokens.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: "[] -–|·"))) {
+                return .said(label: label, words: "", form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+            }
         }
         // "Ada (00:01:02): words", "Ada [0:03]: words".
-        if let match = bare.wholeMatch(of: #/(.+?)\s*[\(\[](?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?[\)\]]\s*:\s*(.*)/#),
-           let label = speakerLabel(String(match.1)) {
-            return .said(label: label, words: String(match.2), form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+        if named, let open = bare.prefix(61).firstIndex(where: { $0 == "(" || $0 == "[" }),
+           let close = bare[open...].prefix(16).firstIndex(where: { $0 == ")" || $0 == "]" }),
+           isTime(String(bare[bare.index(after: open)..<close])) {
+            let rest = bare[bare.index(after: close)...].drop { $0 == " " }
+            if rest.first == ":", let label = speakerLabel(String(bare[..<open])) {
+                let words = rest.dropFirst().trimmingCharacters(in: .whitespaces)
+                return .said(label: label, words: words, form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+            }
         }
         // "Ada: words", or "Ada:" with the words below.
         if let colon = bare.firstIndex(of: ":"), let label = speakerLabel(String(bare[..<colon])) {
@@ -270,6 +290,31 @@ extension GranolaImport {
             return .said(label: label, words: words, form: form, line: line)
         }
         return .text(line)
+    }
+
+    /// "0:03", "00:01:02", "00:00:05.120", "10:00AM".
+    private static func isTime(_ text: String) -> Bool {
+        var text = Substring(text)
+        if text.count > 2, ["am", "pm"].contains(text.suffix(2).lowercased()) { text = text.dropLast(2) }
+        guard text.count <= 12 else { return false }
+        let fraction = text.firstIndex { $0 == "." || $0 == "," }
+        if let fraction {
+            guard text[text.index(after: fraction)...].allSatisfy({ $0.isASCII && $0.isNumber }), fraction < text.endIndex else { return false }
+        }
+        let parts = text[..<(fraction ?? text.endIndex)].split(separator: ":", omittingEmptySubsequences: false)
+        func digits(_ part: Substring, _ counts: ClosedRange<Int>) -> Bool {
+            counts.contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+        return (2...3).contains(parts.count) && digits(parts[0], 1...2) && parts.dropFirst().allSatisfy { digits($0, 2...2) }
+    }
+
+    /// A clock time ("0:03", "10:01") somewhere in the text.
+    private static func hasClock(_ text: Substring) -> Bool {
+        let characters = Array(text)
+        guard characters.count >= 4 else { return false }
+        for index in 0..<(characters.count - 3) where characters[index].isNumber && characters[index + 1] == ":"
+            && characters[index + 2].isNumber && characters[index + 3].isNumber { return true }
+        return false
     }
 
     /// "Me", "Them", "Speaker 2", or a person's name.
