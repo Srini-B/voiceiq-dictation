@@ -35,10 +35,13 @@ The change ships in 0.12.0.
   needs both. Only their comments changed.
 - **Saved settings.** `voiceIsolation` is no longer read anywhere. On every
   launch, both apps delete the local value (`SettingsSync.start`, before the
-  test-mode check). Outside test mode, they also write the synced copy
+  test-mode check). Outside test mode, once iCloud's first download is
+  proved, and again on every later iCloud change, they write the synced copy
   `settings.v1.voiceIsolation` as the default, stamped now, unless iCloud
-  already holds the default (`SettingsSync.retire`). This write comes after
-  the first-download check, so it cannot count as proof of a download. A
+  already holds the default (`SettingsSyncPlan.retirements`). Nothing is
+  written before that proof: Neon's first review (74/100, one High) found
+  that an earlier write would pass for the download on the next launch and
+  let stale settings overwrite newer ones in iCloud. A
   device still on 0.11.0 or earlier sees the newer default and turns the
   setting off, so it does not sync `true` back. Tested in
   `SettingsSyncTests.testARetiredSettingTurnsOffOnAnOlderBuildAndNeverComesBack`.

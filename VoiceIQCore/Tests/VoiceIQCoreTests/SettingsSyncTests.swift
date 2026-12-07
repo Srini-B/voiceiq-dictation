@@ -245,8 +245,8 @@ final class SettingsSyncTests: XCTestCase {
 
     /// Voice isolation was removed. A device still on an older build that had
     /// it on turns it off once an updated one leaves iCloud holding the
-    /// default (`SettingsSync.retire`), and does not sync it back on; an
-    /// updated device never takes the old value.
+    /// default (`SettingsSyncPlan.retirements`), and does not sync it back on;
+    /// an updated device never takes the old value.
     func testARetiredSettingTurnsOffOnAnOlderBuildAndNeverComesBack() {
         let key = SharedSetting.retired[0]
         var olderPhone = Device([key: .bool(true)], existingInstall: true)
@@ -259,7 +259,18 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertFalse(plan.apply.keys.contains(key))
         XCTAssertFalse(plan.ledger.keys.contains(key))
 
-        cloud[key] = SyncedSetting(value: nil, updatedAt: Date(timeIntervalSince1970: 10))
+        // Before iCloud's first download nothing is written: the write would
+        // pass for that download on the next launch.
+        let now = Date(timeIntervalSince1970: 10)
+        XCTAssertEqual(SettingsSyncPlan.retirements(held: cloud, keys: [key], now: now, cloudSeen: false), [:])
+        cloud.merge(SettingsSyncPlan.retirements(held: cloud, keys: [key], now: now, cloudSeen: true)) { $1 }
+        XCTAssertEqual(cloud[key], SyncedSetting(value: nil, updatedAt: now))
+        // Once iCloud holds the default, it is not written again; a key
+        // iCloud never held is written.
+        XCTAssertEqual(SettingsSyncPlan.retirements(held: cloud, keys: [key], now: Date(timeIntervalSince1970: 15), cloudSeen: true), [:])
+        XCTAssertEqual(SettingsSyncPlan.retirements(held: [:], keys: [key], now: now, cloudSeen: true),
+                       [key: SyncedSetting(value: nil, updatedAt: now)])
+
         sync(&olderPhone, at: 20)
         XCTAssertNil(olderPhone.value(key))
         sync(&olderPhone, at: 30)
