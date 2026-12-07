@@ -23,6 +23,9 @@ import Foundation
 ///   LLM Gateway took a median 491 ms from India (3 Dec 2026), a fifth of
 ///   key-up to text. That session is ephemeral and per dictation too, and is
 ///   used only while its connection has idled less than `warmWriterMaxIdle`.
+/// - And a dictation's pre-recorded transcription, whose upload, job and
+///   polls share one session, warmed at key-down (`warmUpTranscriber`): its
+///   requests come under a second apart, so none reuses an idle connection.
 extension AssemblyAIClient {
     static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -61,7 +64,8 @@ extension AssemblyAIClient {
             let session = (attempt == 1 ? warm : nil) ?? makeSession()
             let attemptStart = Date()
             do {
-                defer { session.finishTasksAndInvalidate() }
+                // A session the caller passed in is the caller's to close.
+                defer { if session !== warm { session.finishTasksAndInvalidate() } }
                 // URLRequest.timeoutInterval is an IDLE timer; enforce the true
                 // overall deadline ourselves (audit L5).
                 let result = try await withDeadline(seconds: remaining) { [session, request] in

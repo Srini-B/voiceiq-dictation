@@ -204,7 +204,16 @@ public enum ValidationGate {
                 spelledFreely.formUnion(words(word))
             }
         }
-        let transcript = PromptV1.withSpellingNotesApplied(transcript)
+        // The comma before a correction cue stays, so the cue still opens its clause.
+        let transcript = PromptV1.withSpellingNotesApplied(transcript) { rest in
+            // Hesitations and chained words ("uh wait", "ok, scratch that") lead into a cue too.
+            let next = words(String(rest.prefix(40))).filter { !hesitations.contains($0) }
+            return corrections.contains { next.starts(with: $0.0) || next.drop(while: chained.contains).starts(with: $0.0) }
+        }
+        // The answer writes a spelled word as spelled, or any way when the spelling is the writer's to work out.
+        func respelled(_ heard: String, as answer: String?) -> Bool {
+            spelledFreely.contains(heard) || answer.map { spelledAs[heard]?.contains($0) == true } == true
+        }
         let output = words(written).filter { !hesitations.contains($0) }
         let found = Set(output).union(spelledFreely)
             .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
@@ -277,10 +286,13 @@ public enum ValidationGate {
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
-           words(trimmed).last == said[opening], output.first != said[opening] { return true }
+           let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
+           output.first != said[opening],
+           !respelled(said[opening], as: output.first) { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
-            && field.contains(token.word) && !restart.contains(token.word) && !found.contains(token.word) {
+            && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
+            && !restart.contains(token.word) && !found.contains(token.word) {
             return true
         }
         return false

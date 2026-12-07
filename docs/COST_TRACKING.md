@@ -24,8 +24,9 @@ OpenAI's transcription models and ElevenLabs Scribe). It was added in
 migration `v2-audioSeconds`; per-minute calls booked before it have no length.
 
 Activities: `dictation`, `meeting`, `other`. Stages: `liveTranscribe` (the
-STT-3.7 Realtime stream of a dictation), `transcribe` (pre-recorded
-transcription, when the stream failed or for a Universal-2 language),
+STT-3.7 Realtime stream of a dictation, the draft shown while it is
+written), `transcribe` (pre-recorded STT-3.7 or Universal-2 of every cloud
+dictation's recording, the transcript the writer gets, since 2026-12-07),
 `cleanup` (the writing model), `meetingTranscribe`, `meetingSummary`,
 `meetingChat`. The activities `askAnything`, `translate` and `agent` and the
 stages `answer`, `translate`, `webQuery` and `agentStep` are no longer
@@ -54,8 +55,9 @@ the stream), and model IDs are booked as `assemblyai/<model>`.
 
 `AssemblyAIPrices` in `AssemblyAIClient.swift` holds the speech list prices
 from assemblyai.com/pricing. At those prices a 20-second dictation costs
-about ₹0.24 with GPT-6 Luna writing it, and a meeting about ₹28 per hour of
-speech. AssemblyAI's free credit is not subtracted.
+about ₹0.35 (2026-12-07: ₹0.11 pre-recorded STT-3.7, ₹0.16 for the Realtime
+stream that shows the draft, ₹0.08 for GPT-6 Luna writing an 8,000-token
+prompt), and a meeting about ₹28 per hour of speech. AssemblyAI's free credit is not subtracted.
 
 ## Retired providers
 

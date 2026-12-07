@@ -184,22 +184,32 @@ public actor AssemblyAIClient {
             return left
         }
         let model = request.speechModels.first ?? AssemblyAIConfig.transcribeModel
+        // A dictation's upload, job and polls share one connection, opened at
+        // key-down when it can be (`warmUpTranscriber`): a handshake from India
+        // takes about half a second, and the polls come under a second apart.
+        // Other jobs give each call its own (AssemblyAIClient+Transport).
+        let dictation = stage == .transcribe
+        let session = dictation ? takeWarm(.transcriber) ?? Self.makeSession() : nil
+        defer { session?.finishTasksAndInvalidate() }
         let upload = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
                                     contentType: "application/octet-stream", deadline: try remaining(),
-                                    modelLabel: model, stage: stage)
+                                    modelLabel: model, stage: stage, session: session)
         guard let uploadURL = (try? JSONSerialization.jsonObject(with: upload) as? [String: Any])?["upload_url"] as? String
         else { throw TranscriptionError.network("upload_unparseable") }
         var body = request.body
         body["audio_url"] = uploadURL
         let created = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/transcript"),
                                      body: try JSONSerialization.data(withJSONObject: body), deadline: try remaining(),
-                                     modelLabel: model, stage: stage)
+                                     modelLabel: model, stage: stage, session: session)
         guard let id = (try? JSONSerialization.jsonObject(with: created) as? [String: Any])?["id"] as? String
         else { throw TranscriptionError.network("transcript_unparseable") }
         // The ID AssemblyAI's support looks a transcript up by.
         Log.transcription.notice("pre-recorded: transcript \(id, privacy: .public) (\(model, privacy: .public))")
-        // A 5-minute file completes in about 9 s at p50 (AssemblyAI's planning figure).
-        var wait: UInt64 = 700_000_000
+        // A 5-minute file completes in about 9 s at p50 (AssemblyAI's planning
+        // figure). A dictation's short clip completes 1–2 s after the job
+        // starts (measured 2026-12-07), and someone waits on it, so its polls
+        // come every quarter second at first.
+        var wait: UInt64 = dictation ? 250_000_000 : 700_000_000
         var offline = false
         // Polls that ran out of time offline are offline, so the recording queues for the reconnect.
         func timeLeft() throws -> TimeInterval {
@@ -211,12 +221,12 @@ public actor AssemblyAIClient {
             let left = try timeLeft()
             if Double(wait) / 1_000_000_000 + 0.25 >= left { throw offline ? TranscriptionError.offline : TranscriptionError.timeout }
             try await Task.sleep(nanoseconds: wait)
-            wait = min(wait * 3 / 2, 3_000_000_000)
+            wait = dictation ? min(wait * 5 / 4, 1_000_000_000) : min(wait * 3 / 2, 3_000_000_000)
             let data: Data
             let pollDeadline = min(30, try timeLeft())
             do {
                 data = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/transcript/\(id)"), body: nil,
-                                      deadline: pollDeadline, modelLabel: model, stage: stage)
+                                      deadline: pollDeadline, modelLabel: model, stage: stage, session: session)
                 offline = false
             } catch TranscriptionError.rateLimitedTransient(let retryAfter) {
                 // The job is uploaded and billed; a throttled poll waits as
@@ -271,13 +281,17 @@ public actor AssemblyAIClient {
                           audioSeconds: json["audio_duration"] as? Double ?? (words.last?.end ?? 0))
     }
 
-    // MARK: - Warm writer connection
+    // MARK: - Warm connections
 
-    /// The session `warmUpWriter` connected for this dictation's writer, and
-    /// when it last sent on that connection.
-    private var warmWriter: (session: URLSession, warmedAt: Date)?
+    /// Where a dictation sends after key-up: its recording to the speech API,
+    /// then its transcript to the writer on the LLM Gateway.
+    enum WarmSlot { case transcriber, writer }
 
-    /// The longest a warm connection may idle before the writer uses it. The
+    /// The sessions `warmUp` connected for this dictation, and when each last
+    /// sent on its connection.
+    private var warm: [WarmSlot: (session: URLSession, warmedAt: Date)] = [:]
+
+    /// The longest a warm connection may idle before it is used. The
     /// gateway (an AWS load balancer) still answered on a connection idle
     /// 130 s (measured 3 Dec 2026), but the 2026-10-02 resets came after 72 s
     /// and 134 s idle, and a NAT or network change can drop a quiet
@@ -293,29 +307,40 @@ public actor AssemblyAIClient {
     /// Returns once the gateway answered; the writer can take the session
     /// meanwhile, since the actor runs other calls while this one waits.
     public func warmUpWriter(url: URL? = nil) async {
+        await warmUp(.writer, url: url ?? AssemblyAIConfig.gateway.appendingPathComponent("v1/chat/completions"))
+    }
+
+    /// Connects to the speech API at key-down, so the recording's upload at
+    /// key-up doesn't wait for a handshake (about half a second from India).
+    /// A GET of the upload path without the key, which the API refuses.
+    public func warmUpTranscriber(url: URL? = nil) async {
+        await warmUp(.transcriber, url: url ?? AssemblyAIConfig.api.appendingPathComponent("v2/upload"))
+    }
+
+    private func warmUp(_ slot: WarmSlot, url: URL) async {
         guard apiKey() != nil else { return }
-        if let warm = warmWriter, Date().timeIntervalSince(warm.warmedAt) > Self.warmWriterMaxIdle {
-            warm.session.invalidateAndCancel()
-            warmWriter = nil
+        if let held = warm[slot], Date().timeIntervalSince(held.warmedAt) > Self.warmWriterMaxIdle {
+            held.session.invalidateAndCancel()
+            warm[slot] = nil
         }
-        let session = warmWriter?.session ?? Self.makeSession()
-        warmWriter = (session, Date())
-        var request = URLRequest(url: url ?? AssemblyAIConfig.gateway.appendingPathComponent("v1/chat/completions"),
-                                 timeoutInterval: 10)
+        let session = warm[slot]?.session ?? Self.makeSession()
+        warm[slot] = (session, Date())
+        var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        request.cachePolicy = .reloadIgnoringLocalCacheData // a cached 405 would open no connection
+        request.cachePolicy = .reloadIgnoringLocalCacheData // a cached refusal would open no connection
         _ = try? await session.data(for: request)
     }
 
-    /// The warm session, once: a hedged second attempt gets a connection of its own.
-    private func takeWarmWriter() -> URLSession? {
-        defer { warmWriter = nil }
-        guard let warm = warmWriter else { return nil }
-        guard Date().timeIntervalSince(warm.warmedAt) <= Self.warmWriterMaxIdle else {
-            warm.session.invalidateAndCancel()
+    /// The warm session, once: a hedged second attempt gets a connection of
+    /// its own. The taker invalidates it when done.
+    private func takeWarm(_ slot: WarmSlot) -> URLSession? {
+        defer { warm[slot] = nil }
+        guard let held = warm[slot] else { return nil }
+        guard Date().timeIntervalSince(held.warmedAt) <= Self.warmWriterMaxIdle else {
+            held.session.invalidateAndCancel()
             return nil
         }
-        return warm.session
+        return held.session
     }
 
     // MARK: - Key check
@@ -359,9 +384,11 @@ public actor AssemblyAIClient {
 
     /// Shared transport for every AssemblyAI call: auth, the true wall-clock
     /// deadline, and the HTTP status → TranscriptionError mapping. A GET
-    /// when `body` is nil.
+    /// when `body` is nil. `session`, kept open by the caller, carries the
+    /// request; otherwise it gets a connection of its own.
     func send(url: URL, body: Data?, contentType: String = "application/json", deadline: TimeInterval,
-              modelLabel: String, stage: UsageStage, isRetryAfter429: Bool = false) async throws -> Data {
+              modelLabel: String, stage: UsageStage, session: URLSession? = nil,
+              isRetryAfter429: Bool = false) async throws -> Data {
         // No key, no upload: the server would only refuse it.
         guard apiKey() != nil else { throw TranscriptionError.auth }
         var request = URLRequest(url: url)
@@ -375,9 +402,11 @@ public actor AssemblyAIClient {
 
         let data: Data
         let response: URLResponse
+        let warmWriter = stage == .cleanup ? takeWarm(.writer) : nil
+        defer { warmWriter?.finishTasksAndInvalidate() }
         do {
             (data, response) = try await Self.perform(request, deadline: deadline, stage: stage, modelLabel: modelLabel,
-                                                      warm: stage == .cleanup ? takeWarmWriter() : nil)
+                                                      warm: warmWriter ?? session)
         } catch is DeadlineExceeded {
             throw TranscriptionError.timeout
         } catch let error as URLError {
@@ -406,7 +435,7 @@ public actor AssemblyAIClient {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 try Task.checkCancellation()
                 return try await send(url: url, body: body, contentType: contentType, deadline: deadline - delay,
-                                      modelLabel: modelLabel, stage: stage, isRetryAfter429: true)
+                                      modelLabel: modelLabel, stage: stage, session: session, isRetryAfter429: true)
             }
             throw TranscriptionError.rateLimitedTransient(retryAfter: retryAfter)
         case 400, 403, 404:
