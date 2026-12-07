@@ -104,12 +104,14 @@ struct DictationDetail: View {
             .fixedSize()
             .help("Copy")
             .task(id: copyToken) {
-                guard copied else { return }
+                guard let token = copyToken else { return }
                 try? await Task.sleep(for: .seconds(1.5))
-                if !Task.isCancelled { copyToken = nil }
+                // A newer Copy owns the pill, even before this task is cancelled.
+                if !Task.isCancelled, copyToken == token { copyToken = nil }
             }
             // "Copied" belongs to the version that was copied.
             .onChange(of: showsHeard) { _, _ in copyToken = nil }
+            .onDisappear { copyToken = nil }
         }
         .padding(.horizontal, VQ.Spacing.page + 4)
         .padding(.top, VoiceIQUI.Spacing.l)

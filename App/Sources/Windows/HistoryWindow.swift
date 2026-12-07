@@ -60,9 +60,10 @@ struct HistoryPane: View {
         .onAppear(perform: reload)
         // Cancelled when the pane goes away, unlike a stored Task.
         .task(id: copyToken) {
-            guard copyToken != nil else { return }
+            guard let token = copyToken else { return }
             try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { copiedID = nil; copyToken = nil }
+            // A newer Copy owns the checkmark, even before this task is cancelled.
+            if !Task.isCancelled, copyToken == token { copiedID = nil; copyToken = nil }
         }
         // No stale checkmark when the pane comes back.
         .onDisappear { copiedID = nil; copyToken = nil }
