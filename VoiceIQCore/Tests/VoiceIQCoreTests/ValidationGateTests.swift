@@ -402,6 +402,8 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(kept, transcript: "Hi team. New line. The build is green. Next, the offsite is booked."), kept)
         let paragraph = "Thanks for the update.\n\nI will review the draft tonight."
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(paragraph, transcript: "Thanks for the update. New paragraph. I will review the draft tonight."), paragraph)
+        let both = "We can ship it today.\nI will notify support. The docs are also ready today.\n\nI will update the website."
+        XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(both, transcript: "We can ship it today. New line. I will notify support. The docs are also ready today. New paragraph. I will update the website."), both)
         let shoes = "We launched a new line of shoes.\n\nSocks come next."
         XCTAssertEqual(ValidationGate.keepingSpokenLineBreaks(shoes, transcript: "We launched a new line of shoes. Socks come next."), shoes)
     }

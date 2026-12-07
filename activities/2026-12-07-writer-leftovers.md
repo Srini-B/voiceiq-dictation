@@ -4,7 +4,7 @@ Three follow-ups to #298 (activities/2026-12-07-writer-clean-verbatim.md). Two w
 
 ## A spoken "new line" is one line break
 
-The writer wrote "Thanks for the update. New line. I will review the draft tonight." as two paragraphs (seen on non-live STT-3.7, and again here in 1 of 1 calls to GPT-6 Luna). `ValidationGate.keepingSpokenLineBreaks` now runs before `EmailLayout`, in the app and in promptdump. It finds each line break the speaker said, using `SpokenMarks.layout` on the transcript (so "a new line of shoes" and other nouns don't count), and remembers the word before and after it. A blank line the writer left between those same two words becomes one line break. "New paragraph" and the writer's other paragraphs stay.
+The writer wrote "Thanks for the update. New line. I will review the draft tonight." as two paragraphs (seen on non-live STT-3.7, and again here in 1 of 1 calls to GPT-6 Luna). `ValidationGate.keepingSpokenLineBreaks` now runs before `EmailLayout`, in the app and in promptdump. It finds each line break the speaker said, using `SpokenMarks.layout` on the transcript (so "a new line of shoes" and other nouns don't count), and remembers the word before and after it. A blank line the writer left between those same two words becomes one line break. "New paragraph" and the writer's other paragraphs stay, and so does a blank line whose two words also stand around a spoken "new paragraph" (Codex on #309).
 
 ## "No, wait" with a comma
 

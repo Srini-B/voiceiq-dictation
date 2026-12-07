@@ -154,13 +154,21 @@ public enum ValidationGate {
     /// the draft tonight." came back as two paragraphs.
     public static func keepingSpokenLineBreaks(_ text: String, transcript: String) -> String {
         let laid = SpokenMarks.layout(in: transcript)
-        var breaks = Set<[String]>()
+        // The words around each line break and each paragraph break the speaker said.
+        var breaks = Set<[String]>(), paragraphs = Set<[String]>()
         let chars = Array(laid)
-        for i in chars.indices where chars[i] == "\n" && (i == 0 || chars[i - 1] != "\n") && (i + 1 == chars.count || chars[i + 1] != "\n") {
-            if let last = words(String(chars[..<i])).last, let first = words(String(chars[(i + 1)...])).first {
-                breaks.insert([last, first])
+        var i = 0
+        while i < chars.count {
+            guard chars[i] == "\n" else { i += 1; continue }
+            var end = i
+            while end < chars.count, chars[end] == "\n" { end += 1 }
+            if let last = words(String(chars[..<i])).last, let first = words(String(chars[end...])).first {
+                if end - i == 1 { breaks.insert([last, first]) } else { paragraphs.insert([last, first]) }
             }
+            i = end
         }
+        // The same two words around a spoken paragraph too: which blank line is which can't be told.
+        breaks.subtract(paragraphs)
         guard !breaks.isEmpty else { return text }
         var out = text
         for match in text.matches(of: #/[ \t]*\n[ \t]*\n\s*/#).reversed() {
