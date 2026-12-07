@@ -242,10 +242,10 @@ public final class PasteInserter {
         }
     }
 
-    /// Forgets the pending paste: it is over, or no longer ours.
     /// A lazily offered paste the wait hasn't seen read yet (tests).
     var isAwaitingRead: Bool { pending?.provider != nil }
 
+    /// Forgets the pending paste: it is over, or no longer ours.
     private func dropPending() {
         if let observer = pending?.quitObserver { NotificationCenter.default.removeObserver(observer) }
         pending = nil
