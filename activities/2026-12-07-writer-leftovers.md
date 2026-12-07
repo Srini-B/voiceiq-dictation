@@ -42,3 +42,31 @@ The release review of cd87e64f..1a4ecc4f raised the same two problems as #306 (b
 - Neon round 3 (fa488be): 92, no High or Medium, two Lows. Fixed both: the kept-aside guard now stops at the end of the cue's sentence (a trailing "okay." no longer reaches into the next sentence), and it applies whenever the aside was kept (`!dropped`), so a kept "sorry" followed by normalized words ("five" → "5", "we are" → "we're") is still checked like for like. Five test cases added; all five fail on fa488be. Linux run: 25 tests, 0 failures.
 - Codex on 4fde030 (P2): round 3's like-for-like guard let "Send it to Priya, I mean, forward it to Arun." → "Send it to Priya, forward it to Arun." through. A replacement that shares at least two words, and at least half, of the clause it replaces now counts as like-for-like ("it to"); the pause-filler cases share at most one word. The test fails on 4fde030. Held locally for the next review round, so the branch is pushed once per round.
 - Neon round 4 (cb04833): 82, two Mediums, both in the new code. (1) `shared` counted contraction tails ("I'm" → i, m) and repeated words, so "It's pretty small, I mean, it's only two files." counted as a correction. Shared words now count once, and contraction tails and "t" don't count. (2) The taken check looked only at the clause's last word: "Ask Priya to send it, I mean, Arun should review it." → "Arun should review it." was missed ("it" is still written), and "Tell Devika, I mean, we can ship it today." → "Tell her, …" hid the missed name. Now a clause counts as taken back only when every word said only in it is gone from the answer. Eight new cases, all failing on cb04833. Linux run: 25 tests, 0 failures. r3 Lows and the Codex P2 case: closed per round 4.
+
+## Follow-up #324 closed; known limit of the field check (2026-12-07)
+
+#309 merged at Neon 94 (73b23326). Its round-5 Lows went to #324 (branch gate-rephrase-lows). That PR was reviewed ten times: Neon scored 96, 82, 78, 78, 76, 72, 82, 84, 91, 96 and 93. Codex and CodeRabbit added more findings along the way. The release owner closed it without merging, because the final pass (r10 on 6f19d64) still found a case where it hid a dropped field name. The rule was to close #324 on any unsafe finding, with no further round. The branch keeps every attempt and test, and the PR's close comment lists them.
+
+**Known limit (stays on main).** #309's check for a longer "I mean" correction said in other words (`ValidationGate.writesAgainWithoutField`) decides from absence: when the words said only in the clause before "I mean" are gone from the answer, it counts the clause as taken back and stops watching its names. When the writer keeps that clause but rewrites its own words, a dropped field name in it isn't caught. Ways the writer can rewrite them:
+- a pronoun for a name ("Tell Devika, I mean, we should tell everyone." → "Tell her, …");
+- a contraction or number written another way;
+- a spelled-note name written as spelled;
+- the clause's words appearing elsewhere in a later correction.
+The writer prompt's rules on names are the main guard. This check is the backstop, and a miss costs a wrong name in the text, not invented content.
+
+**Cases measured on main (73b23326).** Each slips through:
+- "Tell Devika, I mean, we should tell everyone." → "Tell her, we should tell everyone.", with Devika in the field.
+- "Don't tell Devika, I mean, …" → "Do not tell her, …".
+- "Tell Devika privately, I mean, we should tell everyone, no, ask everyone." → "Tell her in private, ask everyone."
+- "Please tell Devika, I mean, …" after a field ending "please tell" → "her, …".
+- Neon's r10 L1: "Tell Devika privately, I mean, we need to go. Ask Rohan to tell Arun, I mean, Arun should review it." → "Tell her in private, we need to go. Arun should review it."
+
+**What worked on the branch, if this is picked up again.**
+- Don't infer a rewrite. Every attempt to match contractions both ways hid a name in some new case.
+- Never take a clause back when it holds a word the writer may reshape: an auxiliary, "not", an n't stem, a number, or a spelled-note name.
+- Require at least two gone words, at least one of them not a name, and not counting "and" or "or".
+- Keep the clause when one of its words is written more often than it was said elsewhere, counting spelled forms.
+- Judge rephrased clauses after every cue, last first.
+- Left out restarted field words.
+- The remaining gap: a later rephrased clause that stays still counts as "said elsewhere" for an earlier one. Neon's suggested fix is to leave every rephrased clause span out of `rest`.
+- Paid writer-model calls for #324: none.
