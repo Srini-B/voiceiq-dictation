@@ -467,7 +467,7 @@ enum BrowserPages {
         return page
     }
 
-    private static func webAreaURL(_ window: AXUIElement) -> URL? {
+    static func webAreaURL(_ window: AXUIElement) -> URL? {
         var queue = [(window, 0)], visited = 0
         while !queue.isEmpty, visited < 300 {
             let (element, depth) = queue.removeFirst(); visited += 1

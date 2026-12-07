@@ -95,7 +95,7 @@ enum CallWindowText {
         var joined: [CallWindow] = [], calls: [CallWindow] = [], chats: [CallWindow] = []
         for window in value(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] where isMeeting(window) {
             guard let frame = frame(window) else { continue }
-            let found = CallWindow(frame: frame, title: value(window, kAXTitleAttribute) as? String ?? "")
+            let found = CallWindow(frame: frame, title: title(window) ?? "")
             if isChat(window) { chats.append(found) } else { calls.append(found) }
             if isJoinedRoom(window) { joined.append(found) }
         }
@@ -200,7 +200,14 @@ enum CallWindowText {
     }
 
     private static func isMeetRoom(_ window: AXUIElement) -> Bool {
-        (value(window, kAXDocumentAttribute) as? String).map(isMeetRoom(address:)) ?? false
+        address(window).map(isMeetRoom(address:)) ?? false
+    }
+
+    /// A window's page address. An installed web app's window has no
+    /// AXDocument; its page's web area has the URL once the page's tree is
+    /// open (MEASURED 2026-12-07 on Chrome 158).
+    static func address(_ window: AXUIElement) -> String? {
+        value(window, kAXDocumentAttribute) as? String ?? BrowserPages.webAreaURL(window)?.absoluteString
     }
 
     /// A window's title. An installed web app's window (Chromium's app shim)
@@ -248,18 +255,18 @@ enum CallWindowText {
     /// The window's front tab is a joined call room, by its address, or by its
     /// title only when it has none (`CallApps.isCallRoom`).
     private static func isJoinedRoom(_ window: AXUIElement) -> Bool {
-        if let address = value(window, kAXDocumentAttribute) as? String { return CallApps.isCallRoom(addresses: [address]) }
-        return (value(window, kAXTitleAttribute) as? String).map { CallApps.isCallRoom(titles: [$0]) } ?? false
+        if let address = address(window) { return CallApps.isCallRoom(addresses: [address]) }
+        return title(window).map { CallApps.isCallRoom(titles: [$0]) } ?? false
     }
 
     /// The window's front tab is a call page, by its title or address.
     private static func isMeeting(_ window: AXUIElement) -> Bool {
-        let strings = [kAXTitleAttribute as String, kAXDocumentAttribute as String].compactMap { value(window, $0) as? String }
+        let strings = [title(window), address(window)].compactMap { $0 }
         return CallApps.meetingPages.contains { page in strings.contains { CallApps.shows($0, page: page) } }
     }
 
     private static func isChat(_ window: AXUIElement) -> Bool {
-        let strings = [kAXTitleAttribute as String, kAXDocumentAttribute as String].compactMap { value(window, $0) as? String }
+        let strings = [title(window), address(window)].compactMap { $0 }
         return CallApps.chatPages.contains { page in strings.contains { $0.localizedCaseInsensitiveContains(page) } }
     }
 

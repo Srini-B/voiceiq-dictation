@@ -471,6 +471,15 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    call site's page, the frontmost such (`ScreenNameSampler.callPID`); the
    first instance found was read before, and on 2026-11-28 a probe with four
    Chromes read no names in 102 samples.
+   A browser's installed web apps (`CallDetector.webAppPIDs`: Google Meet
+   installed as a Chrome app runs as `com.google.Chrome.app.<id>`) are
+   instances too, and `frontCallApp` takes a web app's window as its
+   browser's. Such a window has no AXTitle or AXDocument (Chrome 158,
+   2026-12-07): its title is read from the title bar's text
+   (`CallWindowText.title`) and its address from its page's web area once
+   the page's tree is open (`CallWindowText.address`). The snapshot then
+   captures the web app's own window, and the speaking marks below are read
+   from its process.
 2. With Screen Recording granted, every 3 s the sampler captures one window of the call app or browser
    with ScreenCaptureKit (`SCContentFilter(desktopIndependentWindow:)`, so it
    works when the window is covered). It picks a window whose title names a
