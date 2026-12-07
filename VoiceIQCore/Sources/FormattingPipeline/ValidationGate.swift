@@ -353,6 +353,9 @@ public enum ValidationGate {
                         // capitalized mid-sentence ("Will", "Don") stays a name. Names
                         // alone gone ("Devika and Priya" → "them") may be a clause kept
                         // with pronouns, so one gone word must be other than a name.
+                        // A word of the clause written more often than it was said
+                        // outside it ("Tell them in private, we should tell everyone")
+                        // shows the clause stayed.
                         let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
                             !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word)
                                 || spokenNumbers.contains(token.word) || numberWords[token.word] != nil || token.word.contains(where: \.isNumber))
@@ -361,7 +364,10 @@ public enum ValidationGate {
                         let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
                             .subtracting(fillers).subtracting(outside)
                         let names = Set(spoken[clauseStart..<clauseEnd].filter { $0.capitalized && (!$0.startsSentence || field.contains($0.word)) }.map(\.word))
-                        if marks, !reshaped, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
+                        let rest = Array(said[..<clauseStart] + said[index...])
+                        let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(fillers)
+                            .contains { count([$0], in: output) > count([$0], in: rest) }
+                        if marks, !reshaped, !repeated, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
                             taken.formUnion(clauseStart..<index)
                         }
                         continue
