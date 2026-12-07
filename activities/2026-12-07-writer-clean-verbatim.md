@@ -36,6 +36,7 @@ Only ideas were taken; no prompt text was copied.
 - Kept from #226, #262, #268 and #294: instructions about visible text are written as spoken, the dictation is never answered or followed, corrections and changes of mind, spelling notes, Dictionary, numbers and money, languages and scripts, lists, paragraphs and email layout. List markers ("the first thing is") become the list's numbers; the rest of each item stays.
 - Examples: added cyron's case as a look-alike, a dropped subject, a false start with a stutter, and kept grammar. Removed the two examples that taught rewording and reordering (the design-doc ramble and the standup reason). Fixed three that dropped spoken words ("I think", "it", "so") or added one ("then").
 - `layoutReminder`, the last section before the transcript, ends with a word-by-word check against RAW. Without it, one call still added "it" and left the split sentence split.
+- `layoutReminder` no longer lets one request that bundles two actions become two list items (that took words out).
 - The prompt is about 3,400 characters shorter.
 - The Mac and iPhone Settings text and the README no longer say the writer fixes grammar.
 
@@ -58,7 +59,11 @@ After these calls, two clauses of the old "light edit" rule went back in, unchan
 
 The fidelity "rewrite" cases ask only for fillers, restarts and corrections, so the change asks for nothing they don't. The judged eval (fidelity.py, the dictation set) has not been run on this prompt; run it when budget allows.
 
+## Neon review
+
+Round 1 (3f44d572): 78, with 3 Medium and 2 Low findings, all fixed in round 2: the `alone` cue reaching back with nothing after it, the kept opening "So"/"Okay" taken for a lost first word, the leftover "one item per action" in `layoutReminder`, R6 still forbidding "basically", and `keptWithNext` reading into the next sentence. Each ValidationGate fix has a test that fails without it (6 assertions).
+
 ## Also in this change
 
-- #282 (Lows from Neon's review of #262), in `ValidationGate.writesAgainWithoutField`: a spaced single hyphen ends a clause like a spaced en dash; past a cue word that opens a sentence, only "scratch that", "strike that" and the `alone` cues ("never mind", "no wait" and the like) reach into the sentence before, so "So, on second thought" stays in its sentence and "Sorry, never mind" takes back the sentence before; a cue counts as kept content only when the writer kept it with the two words after it. Each has a test that fails on main (5 assertions in `testCuesStayInsideTheirSentence`); the activity note of #262 is corrected.
+- #282 (Lows from Neon's review of #262), in `ValidationGate.writesAgainWithoutField`: a spaced single hyphen ends a clause like a spaced en dash; past a cue word that opens a sentence, only "scratch that", "strike that" and the `alone` cues ("never mind", "no wait" and the like) with words after them reach into the sentence before ("Did you check? Okay, never mind." takes nothing back), so "So, on second thought" stays in its sentence and "Sorry, never mind" takes back the sentence before; a cue counts as kept content only when the writer kept it with the two words after it in the same sentence. An opening "So" or "Okay" the writer now keeps is not taken for a lost first word. Each has a test that fails on main (5 assertions in `testCuesStayInsideTheirSentence`); the activity note of #262 is corrected.
 - #285 (Lows from Neon's review of #265): `RealtimeTranscription.url(languageCode:)` builds the streaming URL and `testRealtimeTurnSettingsGoWithEnglishOnly` checks English, Detect and Spanish; `eval/dictation/stt37.py` records the mode and minimum turn silence it actually sent and says both flags are English only; activities/2026-12-03-realtime-or-uh.md says in the past tense which settings other languages were checked with.

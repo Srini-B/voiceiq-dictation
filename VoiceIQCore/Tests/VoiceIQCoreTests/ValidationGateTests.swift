@@ -196,6 +196,14 @@ final class ValidationGateTests: XCTestCase {
         let sorry = "Send it to Priya. Sorry, never mind, send it to Arun."
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: sorry))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Priya. Send it to Arun.", before: "Priya has the file.", transcript: sorry))
+        // With nothing after it in its sentence, it answers and takes nothing back.
+        for said in ["Did you check the logs? Okay, never mind.", "Did you check the logs? Sorry, never mind.",
+                     "Did you check the logs? So, actually no."] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
+        // A cue kept with the word after it is content only within its sentence.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her, no rush. Ask Arun.", before: "Hi Devika, thanks for the draft.",
+                                                             transcript: "No, tell Devika, no rush. Send it to Priya, scratch that, ask Arun."))
         // "Scratch that" after a cue word reaches into the sentence before.
         let chain = "Ask Raghav. No, scratch that, ask Imran."
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Raghav. Ask Imran.", before: field, transcript: chain))
@@ -364,6 +372,11 @@ final class ValidationGateTests: XCTestCase {
     /// a sign-off, the next labelled line, or a spoken "new paragraph",
     /// which also decides it when the writer missed it.
     func testAStartAfterAFinishedSentenceIsHeldToWhatWasSaid() {
+        // An opening "So" or "Okay" the writer keeps is not a lost first word.
+        for (field, said) in [("Deploy to staging.", "So staging needs a new API key before that."),
+                              ("I pinged Raghav.", "Okay, Raghav says the build is green.")] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(said, before: field, transcript: said), said)
+        }
         let body = "Hi Priya,\n\nThe venue confirmed the booking."
         func start(_ asked: LineStart, _ text: String, before: String = body, said: String? = nil,
                    rules: String = "") -> LineStart {

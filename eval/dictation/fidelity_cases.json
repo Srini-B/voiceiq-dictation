@@ -388,8 +388,7 @@
     "blocks"
    ],
    "must_not": [
-    "um",
-    "basically"
+    "um"
    ],
    "lines": 3
   },

@@ -230,8 +230,8 @@ public enum ValidationGate {
                 // was content (", no rush though"). One kept with the two words
                 // after it is content here, whatever happened to the same word
                 // elsewhere: one word would match a later "sorry, I …" kept as content.
-                let keptWithNext = index < spoken.count
-                    && contains(output, Array(said[at...min(index + 1, spoken.count - 1)]))
+                let end = index + 1 < spoken.count && !spoken[index + 1].startsSentence ? index + 1 : index
+                let keptWithNext = index < spoken.count && contains(output, Array(said[at...end]))
                 let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
@@ -250,12 +250,13 @@ public enum ValidationGate {
                 var clauseStart = spoken[..<at].lastIndex(where: \.startsClause) ?? 0
                 // ", actually, no, scratch that," takes back the clause before
                 // the chained cue words. Past a cue word that opens a sentence,
-                // only "scratch that", "strike that" and the `alone` cues reach
-                // into the sentence before ("Ask Raghav. No, scratch that, …",
-                // "Send it to Priya. Sorry, never mind, …"), as they do when
-                // they open it themselves; "So, on second thought" and "So,
-                // wait" stay in their own sentence.
-                let reachesBack = cue == .alone || scratches.contains(phrase)
+                // only "scratch that", "strike that" and the `alone` cues with
+                // words after them reach into the sentence before ("Ask Raghav.
+                // No, scratch that, …", "Send it to Priya. Sorry, never mind,
+                // send it to Arun."), as they do when they open it themselves;
+                // "So, on second thought", "So, wait" and "Did you check? Okay,
+                // never mind." stay in their own sentence.
+                let reachesBack = (cue == .alone && continues) || scratches.contains(phrase)
                 while clauseStart > 0, clauseEnd - clauseStart == 1,
                       reachesBack || !spoken[clauseStart].startsSentence, chained.contains(said[clauseStart]) {
                     clauseEnd = clauseStart
@@ -284,7 +285,7 @@ public enum ValidationGate {
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
-           words(trimmed).last == said[opening], output.first != said[opening] { return true }
+           words(trimmed).last == said[opening], output.drop(while: { fillers.contains($0) }).first != said[opening] { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
             && field.contains(token.word) && !restart.contains(token.word) && !found.contains(token.word) {
