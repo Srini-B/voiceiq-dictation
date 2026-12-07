@@ -175,7 +175,11 @@ final class PasteInserterTests: XCTestCase {
         let promised = pasteboard.changeCount
         try await Task.sleep(for: .milliseconds(300))
         servable.isSet = false
-        try await Task.sleep(for: .milliseconds(300))
+        // The wait sees it within 50 ms; allow up to 2 s on a busy runner.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while pasteboard.changeCount == promised, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
 
         XCTAssertNotEqual(pasteboard.changeCount, promised, "the text was not written out")
         XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")

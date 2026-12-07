@@ -229,11 +229,27 @@ public final class PasteInserter {
         if let observer = paste.quitObserver { NotificationCenter.default.removeObserver(observer) }
         paste.quitObserver = nil
         if isCurrent(paste) {
-            pasteboard.clearContents()
+            // NSPasteboard has no compare-and-swap: another app's copy can
+            // land between the check above and `clearContents`, which then
+            // drops it. The count shows it (one past ours only when nothing
+            // came between), and the paste ends here with the text left as
+            // plain data, so no older snapshot is restored over that copy
+            // and the next paste saves the text rather than an empty clipboard.
+            let cleared = pasteboard.clearContents()
+            guard cleared == paste.changeCount + 1 else {
+                pending = nil
+                copyOnly(paste.text)
+                return
+            }
             let item = Self.markedItem()
             item.setString(paste.text, forType: .string)
-            pasteboard.writeObjects([item])
-            paste.changeCount = pasteboard.changeCount
+            // A copy after `clearContents` owns the clipboard: ours fails or
+            // the count moves, and the paste is no longer ours to restore.
+            guard pasteboard.writeObjects([item]), pasteboard.changeCount == cleared else {
+                pending = nil
+                return
+            }
+            paste.changeCount = cleared
         }
         pending = paste
     }
