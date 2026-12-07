@@ -229,7 +229,12 @@ final class ValidationGateTests: XCTestCase {
                                 ("It's a small change, so we can ship it today.", "It's a small change, I mean, so, we can ship it today."),
                                 ("It's a small change, okay.", "It's a small change, I mean, okay."),
                                 ("I'm running late, sorry, traffic is bad.", "I'm running late, sorry, traffic is bad."),
-                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we're ready.")] {
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we're ready."),
+                                ("It's a small change, okay. Thanks.", "It's a small change, I mean, okay. Thanks."),
+                                ("Send it to Priya, okay. Send it to Arun too.", "Send it to Priya, I mean, okay. Send it to Arun too."),
+                                ("It's a small change, sorry, okay. Thanks.", "It's a small change, sorry, okay. Thanks."),
+                                ("I'm running late, sorry, 5 minutes behind.", "I'm running late, sorry, five minutes behind."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we are ready.")] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Sounds good.", transcript: said), said)
         }
         let mean = "It's a small change, I mean, we can ship it today."

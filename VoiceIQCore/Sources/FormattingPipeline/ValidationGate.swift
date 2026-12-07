@@ -322,13 +322,17 @@ public enum ValidationGate {
                 // opening with a pronoun says it again only with the word after
                 // it too ("I asked Priya, I mean, I asked Arun"; not "It's a
                 // small change, I mean, it only touches two files").
-                if cue == .aside, phrase == ["i", "mean"] || keptWithNext {
-                    let start = said[index...].firstIndex { !fillers.contains($0) } ?? said.count
-                    let stop = start < said.count ? spoken[(start + 1)...].firstIndex(where: \.startsClause) ?? spoken.count : start
+                // Kept means not dropped: the words after a kept aside may be
+                // written another way ("sorry, five minutes" → "sorry, 5 minutes").
+                // The replacement stays in the cue's sentence.
+                if cue == .aside, phrase == ["i", "mean"] || !dropped {
+                    let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
+                    let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
+                    let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
-                    let again = span.count >= need && after.starts(with: span.prefix(need))
-                    guard (start < said.count && stop - start <= 2) || again else {
+                    let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
+                    guard (start < sentenceEnd && stop - start <= 2) || again else {
                         // A longer correction said another way, which the writer
                         // applied ("Send it to Priya, I mean, forward it to Arun."
                         // → "Forward it to Arun."): the clause before is gone, down
