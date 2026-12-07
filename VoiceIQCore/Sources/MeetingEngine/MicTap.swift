@@ -202,13 +202,15 @@ public final class MicTap: @unchecked Sendable {
         // list of two did not fit the format, and the mic track lost those
         // buffers (#208; Mac mini probe, 7 Dec 2026).
         guard let inputFormat else { return }
-        guard inputFormat.isInterleaved || inputFormat.channelCount == 1, list.pointee.mNumberBuffers > 1 else {
-            return record(list, format: inputFormat)
+        let expected = inputFormat.isInterleaved ? 1 : Int(inputFormat.channelCount)
+        guard list.pointee.mNumberBuffers > expected else { return record(list, format: inputFormat) }
+        // The buffer reads the list it was made from, so the copy outlives it.
+        let own = AudioBufferList.allocate(maximumBuffers: expected)
+        defer { free(own.unsafeMutablePointer) }
+        for (index, buffer) in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list)).prefix(expected).enumerated() {
+            own[index] = buffer
         }
-        // The buffer reads the list it was made from, so all of it happens
-        // while `first` is in scope.
-        var first = AudioBufferList(mNumberBuffers: 1, mBuffers: list.pointee.mBuffers)
-        withUnsafePointer(to: &first) { record($0, format: inputFormat) }
+        record(own.unsafePointer, format: inputFormat)
     }
 
     private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat) {

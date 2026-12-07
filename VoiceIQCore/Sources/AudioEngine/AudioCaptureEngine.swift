@@ -86,6 +86,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Host time (ns) the previous buffer's audio ran up to, nil at a new
     /// graph. Guarded by `stateLock`.
     private var capturedThrough: UInt64?
+    /// Bumped by every graph built. A buffer the previous graph delivered,
+    /// still queued after a rebuild, is dropped: it would reset the timeline
+    /// and reach a converter made for another format. Guarded by `stateLock`.
+    private var graphGeneration = 0
     /// Set for each voice-processing graph until it delivers sound (#213).
     /// Guarded by `stateLock`.
     private var silenceWatch: DigitalSilenceWatch?
@@ -443,7 +447,11 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         Self.voiceProcessingRelease.sync {}
         // A new graph starts a new timeline: the step from the old one is a
         // device change (gap marker), not a dropout to fill.
-        withStateLock { capturedThrough = nil }
+        let graph = withStateLock { () -> Int in
+            capturedThrough = nil
+            graphGeneration += 1
+            return graphGeneration
+        }
 
         let engine = AVAudioEngine()
         self.engine = engine
@@ -475,7 +483,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // whatever bufferSize asks for, which held the first audio back ~100 ms
         // and made stop() wait up to ~100 ms for the last of it.
         let sink = AVAudioSinkNode { [weak self] timestamp, frameCount, audio in
-            self?.receive(audio, frames: frameCount, at: timestamp.pointee, format: hwFormat)
+            self?.receive(audio, frames: frameCount, at: timestamp.pointee, format: hwFormat, graph: graph)
             return noErr
         }
         // Voice processing records into the same sink. Hex also routes the
@@ -718,7 +726,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Runs on the real-time I/O thread: copy the buffer and leave. Everything
     /// else happens on the write queue.
     private func receive(_ audio: UnsafePointer<AudioBufferList>, frames: AVAudioFrameCount,
-                         at timestamp: AudioTimeStamp, format: AVAudioFormat) {
+                         at timestamp: AudioTimeStamp, format: AVAudioFormat, graph: Int) {
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         buffer.frameLength = frames
         let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: audio))
@@ -732,14 +740,15 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // here; only the write queue reads it from now on.
         nonisolated(unsafe) let copy = buffer
         queue.async { [weak self] in
-            self?.ingest(copy, capturedAt: hostTime)
+            self?.ingest(copy, capturedAt: hostTime, graph: graph)
         }
     }
 
     /// Write queue.
-    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?) {
+    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?, graph: Int) {
         let hwRate = buffer.format.sampleRate
         let (isStopped, previousEnd) = withStateLock { () -> (Bool, UInt64?) in
+            guard graph == graphGeneration else { return (true, nil) }
             let previous = capturedThrough
             if let hostTime {
                 capturedThrough = hostTime + UInt64(Double(buffer.frameLength) / hwRate * 1e9)
