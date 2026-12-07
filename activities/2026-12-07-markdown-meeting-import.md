@@ -100,3 +100,8 @@ Its review of 107d57b8 raised two more P2s, both fixed: a picked file over
 512 MB is refused before its bytes are read (a ZIP's own size was no longer
 checked), and a WebVTT cue whose words are a number keeps them; only a
 number on the line above a cue's time is its identifier.
+Its review of e2ae2426 raised two more P2s, both fixed: participants of a
+transcript-only file are saved with the meeting (in its notes record, which
+doesn't count as notes for re-imports), and "Send the deck (Friday)", as
+VoiceiQ's Export writes a deadline without an owner, comes back with its
+deadline.

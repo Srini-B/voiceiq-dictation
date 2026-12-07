@@ -64,7 +64,9 @@ extension GranolaImport {
         for line in meeting.notes.components(separatedBy: .newlines) where !line.trimmingCharacters(in: .whitespaces).isEmpty {
             nest(listItem(line), into: &typed)
         }
-        guard !summary.isEmpty || !kept.isEmpty || !decisions.isEmpty || !actions.isEmpty || !typed.isEmpty else { return nil }
+        // Participants alone are worth keeping: they name the speakers.
+        guard !summary.isEmpty || !kept.isEmpty || !decisions.isEmpty || !actions.isEmpty || !typed.isEmpty
+                || !meeting.participants.isEmpty else { return nil }
         return MeetingNotes(title: meeting.title,
                             summary: summary.isEmpty ? "Imported from \(meeting.source)." : summary.joined(separator: "\n"),
                             sections: kept.isEmpty ? nil : kept, decisions: decisions, actions: actions, notes: typed,
@@ -101,9 +103,24 @@ extension GranolaImport {
                 owner = first
                 deadline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
                 text = String(match.1)
+            } else if isDeadline(String(match.2)) {
+                // VoiceiQ's Export writes a deadline with no owner as "Send the deck (Friday)".
+                deadline = match.2.trimmingCharacters(in: .whitespaces)
+                text = String(match.1)
             }
         }
         return ActionItem(text: text, owner: owner, deadline: deadline)
+    }
+
+    /// "Friday", "by Dec 3", "end of week", "tomorrow", "12/03": when, not who or how.
+    private static func isDeadline(_ text: String) -> Bool {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let when: Set<String> = ["today", "tonight", "tomorrow", "eod", "eow", "eom", "asap", "week", "month", "monday", "tuesday",
+                                 "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "wed", "thu", "fri",
+                                 "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+                                 "january", "february", "march", "april", "june", "july", "august", "september", "october",
+                                 "november", "december"]
+        return !words.isEmpty && words.count <= 5 && (words.contains(where: when.contains) || text.contains(where: \.isNumber) && text.contains("/"))
     }
 
     /// A nested bullet goes under the item above it, as its own "◦" line.

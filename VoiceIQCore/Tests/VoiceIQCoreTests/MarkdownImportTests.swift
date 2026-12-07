@@ -267,6 +267,10 @@ final class MarkdownImportTests: XCTestCase {
         let bold = try read("**Ada Lovelace:**\nHello.\n\n**Grace Hopper:**\nHi.\n\n**Ada Lovelace:**\nLet's start.\n")
         XCTAssertEqual(GranolaImport.transcript(bold.transcript).map(\.speaker), ["Ada Lovelace", "Grace Hopper", "Ada Lovelace"])
 
+        // Participants of a transcript-only file are kept, without making it a notes file.
+        let attended = try read("Participants: Ada Lovelace, Bob Smith\n\n## Transcript\nAda Lovelace: Hi.\nBob Smith: Hello.\n")
+        XCTAssertFalse(attended.hasNotesColumns)
+        XCTAssertEqual(GranolaImport.notes(attended)?.participants, ["Ada Lovelace", "Bob Smith"])
         let unheaded = try read("Participants: Ada Lovelace, Grace Hopper, Bob Smith\n\nAda Lovelace: Hello all.\nGrace Hopper: Hi.\nBob Smith: Morning.\n")
         XCTAssertEqual(GranolaImport.transcript(unheaded.transcript, participants: unheaded.participants).map(\.speaker),
                        ["Ada Lovelace", "Grace Hopper", "Bob Smith"])
@@ -289,6 +293,8 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertNil(notes.participants)
         XCTAssertEqual(GranolaImport.action("Send the doc (and)", owner: "Ada"), ActionItem(text: "Send the doc (and)", owner: "Ada"))
         XCTAssertEqual(GranolaImport.action("Check status ( )", owner: nil), ActionItem(text: "Check status ( )"))
+        XCTAssertEqual(GranolaImport.action("Send the deck (Friday)", owner: nil), ActionItem(text: "Send the deck", deadline: "Friday"))
+        XCTAssertEqual(GranolaImport.action("Draft the plan (optional)", owner: nil), ActionItem(text: "Draft the plan (optional)"))
     }
 
     /// A picked file without a Markdown extension is read as text, not as a ZIP.

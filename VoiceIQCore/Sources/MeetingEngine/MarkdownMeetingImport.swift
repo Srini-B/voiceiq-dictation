@@ -181,7 +181,12 @@ enum MarkdownMeetingImport {
             documentID: documentID(text, fields: fields, title: finalTitle, day: when?.key, file: file),
             title: finalTitle, createdAt: when?.date ?? modified ?? now, summary: body, notes: "", transcript: words,
             workspace: "", source: source(text), participants: participants)
-        meeting.hasNotesColumns = GranolaImport.notes(meeting) != nil
+        // Notes only when the body has some: a transcript file's participants
+        // are saved with it but don't make it a notes file, which would replace
+        // the notes another file of the meeting brought.
+        var bodyOnly = meeting
+        bodyOnly.participants = []
+        meeting.hasNotesColumns = GranolaImport.notes(bodyOnly) != nil
         meeting.hasTranscriptColumn = !GranolaImport.transcript(words, participants: participants).isEmpty
         guard meeting.hasNotesColumns || meeting.hasTranscriptColumn else { return .failure(Problem(text: "No notes or transcript")) }
         if !meeting.hasNotesColumns { meeting.summary = "" }
