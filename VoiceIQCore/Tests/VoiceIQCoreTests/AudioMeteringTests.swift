@@ -130,4 +130,23 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 251 * ms, sampleRate: 16_000), 0)
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base + 10 * ms, actual: base, sampleRate: 16_000), 0)
     }
+
+    /// Voice processing that delivers only zeros for a second falls back to
+    /// raw (#213); a quiet room's noise floor, or zeros that give way to sound
+    /// within the second, never do.
+    func testOnlyASecondOfDigitalSilenceCountsAsSilent() {
+        let buffer = 0.0107 // 512 frames at 48 kHz
+        var zeros = DigitalSilenceWatch()
+        var verdicts: [DigitalSilenceWatch.Verdict] = (0..<93).map { _ in zeros.add(rms: 0, seconds: buffer) }
+        XCTAssertEqual(Set(verdicts), [.watching], "0.995 s of zeros is still watching")
+        XCTAssertEqual(zeros.add(rms: 0, seconds: buffer), .silent)
+
+        var quietRoom = DigitalSilenceWatch()
+        XCTAssertEqual(quietRoom.add(rms: 3e-5, seconds: buffer), .sound, "−90 dBFS is a real mic's floor")
+
+        var lateStart = DigitalSilenceWatch()
+        verdicts = (0..<90).map { _ in lateStart.add(rms: 0, seconds: buffer) }
+        XCTAssertEqual(Set(verdicts), [.watching])
+        XCTAssertEqual(lateStart.add(rms: 0.01, seconds: buffer), .sound)
+    }
 }

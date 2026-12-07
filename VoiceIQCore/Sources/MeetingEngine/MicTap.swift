@@ -196,9 +196,17 @@ public final class MicTap: @unchecked Sendable {
     }
 
     private func consume(_ list: UnsafePointer<AudioBufferList>) {
-        guard let inputFormat, let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat,
-                                                             bufferListNoCopy: list, deallocator: nil),
-              let converter, let writer else { return }
+        // While another process or engine runs voice processing on this input,
+        // each callback carries a second stream (8 ch becomes 8+8), and no
+        // format change is announced. The first stream is the input's own; a
+        // list of two did not fit the format, and the mic track lost those
+        // buffers (#208; Mac mini probe, 7 Dec 2026).
+        guard let inputFormat else { return }
+        var first = AudioBufferList(mNumberBuffers: 1, mBuffers: list.pointee.mBuffers)
+        let own = inputFormat.isInterleaved && list.pointee.mNumberBuffers > 1
+            ? withUnsafePointer(to: &first) { AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: $0, deallocator: nil) }
+            : AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil)
+        guard let buffer = own, let converter, let writer else { return }
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / inputFormat.sampleRate))
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
         var supplied = false, error: NSError?
