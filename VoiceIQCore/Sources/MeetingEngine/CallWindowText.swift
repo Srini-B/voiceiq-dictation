@@ -218,11 +218,18 @@ enum CallWindowText {
     }
 
     /// A window's title. An installed web app's window (Chromium's app shim)
-    /// has no AXTitle; its title shows only as the title bar's text
+    /// has no AXTitle. Its top group's title is the page's; failing that, the
+    /// title bar's text
     /// ("Meet - abc-defg-hij 🔊", MEASURED 2026-12-07 on Chrome 158, five
     /// groups down), the first text outside the page.
     static func title(_ window: AXUIElement) -> String? {
         if let title = value(window, kAXTitleAttribute) as? String, !title.isEmpty { return title }
+        // Chrome's top group has the page's title ("Meet - abc-defg-hij – Audio
+        // playing") where the title bar shows the app's name ("Google Meet").
+        for child in value(window, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        where value(child, kAXRoleAttribute) as? String == "AXGroup" {
+            if let title = value(child, kAXTitleAttribute) as? String, !title.isEmpty { return title }
+        }
         var queue = [(window, 0)], visited = 0
         while !queue.isEmpty, visited < 300 {
             let (element, depth) = queue.removeFirst(); visited += 1

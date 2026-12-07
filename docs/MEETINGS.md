@@ -475,9 +475,13 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    installed as a Chrome app runs as `com.google.Chrome.app.<id>`) are
    instances too, and `frontCallApp` takes a web app's window as its
    browser's. Such a window has no AXTitle or AXDocument (Chrome 158,
-   2026-12-07): its title is read from the title bar's text
-   (`CallWindowText.title`) and its address from its page's web area once
-   the page's tree is open (`CallWindowText.address`). The snapshot then
+   2026-12-07), and its title bar shows the app's name ("Google Meet"). The
+   window's top AXGroup still carries the page's title and URL with the
+   page's tree closed: `CallWindowText.title` reads that title (then the
+   title bar's text), and `CallWindowText.address` that URL
+   (`BrowserPages.webAreaURL`, which detection uses too). When a browser
+   with sound and installed web apps gives no call, `CallDetector` logs what
+   each page showed, once per change. The snapshot then
    captures the web app's own window, and the speaking marks below are read
    from its process.
 2. With Screen Recording granted, every 3 s the sampler captures one window of the call app or browser

@@ -34,6 +34,29 @@ The Meet mock installed as a Chrome app in a throwaway profile:
   decided a call page, a joined room or a Meet room. The title-bar fallback,
   `CallWindowText.title`, first written here, landed in #301.
 
+## A Meet app titled "Google Meet" (0.12.0 release check)
+
+The release check installed a synthetic Meet room as a Chrome app whose
+manifest names it "Google Meet", as the real Meet's does. The title bar then
+reads "Google Meet 🔊", which is no Meet page or room title, the page's tree is
+closed, and VoiceiQ offered nothing. A Mac mini probe (Chrome 158) found the
+room anyway, without opening the tree: the window's top AXGroup has AXTitle
+"Meet - abc-defg-hij – Audio playing" and AXURL
+https://meet.google.com/abc-defg-hij, in the app window and in a normal
+Chrome window alike. So:
+- `BrowserPages.webAreaURL` also takes the AXURL of the window's top group.
+  Detection (#301) and `CallWindowText.address` both read it.
+- `CallWindowText.title` takes the top group's title before the title bar's
+  text.
+- `CallDetector` logs, once per change, why a browser with sound and
+  installed web apps gave no call: what its own page and each web app's page
+  showed (meeting page, joined room). Nothing was logged before.
+
+The probe saw Chrome's sound only in its audio-service helper
+(`com.google.Chrome.helper`), never in the shim or Chrome itself; the mock
+never takes the mic. A browser with no running audio is never read for a call,
+so a room page that plays nothing is not offered, by design.
+
 ## Checks (Mac mini, 2026-12-07)
 
 - VoiceIQCore on 163da4c6: CallAppsTests 13/0, full suite 565 tests, 0

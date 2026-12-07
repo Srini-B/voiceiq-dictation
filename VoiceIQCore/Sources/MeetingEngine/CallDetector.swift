@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import CoreAudio
+import os
 
 /// Polls for an active call. A call is "active" when:
 /// - a known calling app is itself capturing the microphone;
@@ -274,20 +275,41 @@ import CoreAudio
             // The browser's web apps are its windows too, in the same order:
             // a browser that only plays has only its front window read, the
             // web app's when that is in front of the browser's own.
+            let installed = webAppPIDs(of: id, in: running.compactMap { other in
+                other.bundleIdentifier.map { (bundleID: $0, pid: other.processIdentifier) }
+            })
             let webApps = { () -> [pid_t] in
-                let pids = webAppPIDs(of: id, in: running.compactMap { other in
-                    other.bundleIdentifier.map { (bundleID: $0, pid: other.processIdentifier) }
-                })
-                return pids.isEmpty ? [] : webAppReadOrder(pids, browser: app.processIdentifier, windows: onScreenWindows(),
-                                                           frontOnly: frontOnly)
+                installed.isEmpty ? [] : webAppReadOrder(installed, browser: app.processIdentifier, windows: onScreenWindows(),
+                                                         frontOnly: frontOnly)
             }
-            if let source = browserMeeting(id: id, page: page, capturing: capturing, held: held, webApps: webApps,
-                                           read: { BrowserPages.read(pid: $0, frontOnly: frontOnly, seeking: held) }) {
+            var webAppPages: [(pid: pid_t, page: BrowserPages.Page)] = []
+            if let source = browserMeeting(id: id, page: page, capturing: capturing, held: held, webApps: webApps, read: { pid in
+                let read = BrowserPages.read(pid: pid, frontOnly: frontOnly, seeking: held)
+                webAppPages.append((pid, read))
+                return read
+            }) {
                 return (source, true)
+            }
+            // Why a browser with sound and installed web apps gave no call, once
+            // per change (release check, 7 Dec: an installed Meet app offered
+            // nothing and logged nothing).
+            if !installed.isEmpty {
+                let apps = webAppPages.map { read in
+                    "\(running.first { $0.processIdentifier == read.pid }?.bundleIdentifier ?? "?") meeting=\(read.page.meeting != nil) room=\(read.page.room)"
+                }
+                logOnce("browser \(id) capturing=\(capturing) playing=\(playing) frontOnly=\(frontOnly): own page meeting=\(page.meeting != nil) room=\(page.room); web apps read: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))")
             }
             if capturing, playing, !page.excluded, lookalike == nil { lookalike = .browser(bundleID: id, host: page.host ?? name) }
         }
         return lookalike.map { ($0, false) }
+    }
+
+    private nonisolated static let lastSkip = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+    /// Logs `message` unless it is the last one logged: detection polls every 5 s.
+    private nonisolated static func logOnce(_ message: String) {
+        guard lastSkip.withLock({ last in defer { last = message }; return last != message }) else { return }
+        Log.meeting.info("call detector: no call from \(message, privacy: .public)")
     }
 
     /// The meeting a browser shows, when it counts as a call (captured, a
@@ -467,11 +489,18 @@ enum BrowserPages {
         return page
     }
 
+    /// The URL of the window's page: its web area's, or the window's top
+    /// group's. Chrome's top group carries the page's URL and title even while
+    /// the page's own tree is closed, as in an installed web app's window
+    /// (MEASURED 2026-12-07, Chrome 158: AXGroup "Meet - abc-defg-hij – Audio
+    /// playing", AXURL https://meet.google.com/abc-defg-hij, under a title
+    /// bar that reads only "Google Meet").
     static func webAreaURL(_ window: AXUIElement) -> URL? {
         var queue = [(window, 0)], visited = 0
         while !queue.isEmpty, visited < 300 {
             let (element, depth) = queue.removeFirst(); visited += 1
-            if value(element, kAXRoleAttribute) as? String == "AXWebArea" {
+            let role = value(element, kAXRoleAttribute) as? String
+            if role == "AXWebArea" || (depth == 1 && role == "AXGroup") {
                 if let url = value(element, "AXURL") as? URL { return url }
                 if let string = value(element, "AXURL") as? String { return URL(string: string) }
             }
