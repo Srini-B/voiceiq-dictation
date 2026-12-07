@@ -263,10 +263,11 @@ final class DictationController {
             self?.showBackgroundNotice(message, for: max(4.0, Double(message.count) / 8), sound: nil)
         }
         meetings.onMicrophoneOff = { [weak self] notice in
+            guard let self, !Self.screenIsLocked else { return }
+            self.reportMicrophoneOff(notice)
             // A start from the Meetings window or the menu works without
             // Accessibility, which leaves the pill hidden.
-            self?.hud.show()
-            self?.reportMicrophoneOff(notice)
+            self.hud.show()
         }
         meetings.onNotesReady = { [weak self] in
             guard let self else { return }

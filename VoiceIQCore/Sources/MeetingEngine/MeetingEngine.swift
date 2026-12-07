@@ -317,7 +317,7 @@ import VoiceIQSpeech
         if let notice = MicrophoneAccess.pressBlocker(micStatus: microphoneStatus()) {
             Log.meeting.info("meeting not started — microphone access is off")
             // The offer is answered: the same call is not offered again.
-            if case .callDetected = phase { phase = .idle }
+            if case .callDetected = phase { phase = .idle; onCallEnded?() }
             onMicrophoneOff?(notice)
             return
         }
@@ -630,7 +630,7 @@ import VoiceIQSpeech
     /// the detector losing sight of the call (muting in Meet drops the mic
     /// capture it watches), and nothing starts until someone accepts. A
     /// different call seen while one is offered replaces the offer.
-    private func detected(_ source: CallSource?) {
+    func detected(_ source: CallSource?) {
         detectedSource = source
         if let source {
             if let until = quietUntil[Self.offerKey(source)], until > Date() {

@@ -62,3 +62,9 @@ Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LO
 5. With a calendar event that has a call link, press Join and Record. Expect the refusal, and the call link still opens.
 6. Turn VoiceiQ back on and press Option-M. Expect a normal recording with a moving mic meter.
 7. Optional: `tccutil reset Microphone io.blue.voiceiq` and press Option-M. Expect the system prompt and a recording, not the refusal.
+
+## Neon's review at fc17554d (84: one Medium, two Lows)
+
+- **Medium: a refused offer stayed on the pill.** Closing the offer set the phase to idle but didn't call `onCallEnded`, so `MeetingHUDController` kept the offer. It could re-show the offer once a dictation finished, or leave it on screen while locked. Its Record then did nothing, and the pill stayed in use. The refusal now calls `onCallEnded`, as `detected(_:)` does when an offer ends.
+- **Low: the pill showed on a locked screen.** `onMicrophoneOff` showed the pill before `reportMicrophoneOff`'s lock check. Now it returns early while the screen is locked, reports first, then shows the pill.
+- **Low: the test only covered the idle path.** The test now checks that the meetings folder doesn't exist after a refusal, not just that the store lists nothing. A new test, `testADeniedMicClosesTheCallOffer`, raises an offer through `detected(_:)` (now internal so the test can call it), accepts it with the mic denied, and checks four things: the phase is idle, `onCallEnded` and `onMicrophoneOff` each fired once, and no folder was created.
