@@ -96,8 +96,8 @@ extension GranolaImport {
             text = String(match.2)
         } else if let match = text.wholeMatch(of: #/(.+?)\s*\(([^()\n]+)\)/#) {
             let parts = match.2.split(separator: "·").map { $0.trimmingCharacters(in: .whitespaces) }
-            if let first = parts.first,
-               first.split(separator: #/\s*(?:,|&|\band\b)\s*/#).allSatisfy({ MarkdownMeetingImport.name(String($0)) != nil }) {
+            let names = parts.first.map { $0.split(separator: #/\s*(?:,|&|\band\b)\s*/#) } ?? []
+            if let first = parts.first, !names.isEmpty, names.allSatisfy({ MarkdownMeetingImport.name(String($0)) != nil }) {
                 owner = first
                 deadline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
                 text = String(match.1)
@@ -159,10 +159,11 @@ extension GranolaImport {
     }
 
     enum LabelForm: Equatable {
-        /// "Me", "You", "Them", "Speaker 2": always a speaker.
+        /// "Me", "You", "Them", "Speaker 2", WebVTT's "<v Ada>", "**Ada:**" on
+        /// its own line: always a speaker.
         case generic
-        /// A name with a time ("Ada  0:03", "Ada (00:01:02):", "[00:01:02] Ada:",
-        /// WebVTT's "<v Ada>"): a speaker when the transcript does it twice.
+        /// A name with a time ("Ada  0:03", "Ada (00:01:02):", "[00:01:02] Ada:"):
+        /// a speaker when the transcript does it twice.
         case timed
         /// "Ada: …": a speaker when the name comes twice or is a participant.
         case named
@@ -233,8 +234,10 @@ extension GranolaImport {
 
     private static func isGeneric(_ lower: String) -> Bool {
         if ["me", "you", "them", "speaker"].contains(lower) { return true }
-        let number = lower.dropFirst(8)
-        return lower.hasPrefix("speaker ") && (1...2).contains(number.count) && number.allSatisfy(\.isASCII) && number.allSatisfy(\.isNumber)
+        // "Speaker 2", or AssemblyAI's "Speaker A".
+        let mark = lower.dropFirst(8)
+        return lower.hasPrefix("speaker ") && mark.allSatisfy(\.isASCII)
+            && (((1...2).contains(mark.count) && mark.allSatisfy(\.isNumber)) || (mark.count == 1 && mark.allSatisfy(\.isLetter)))
     }
 
     private static func transcriptLine(_ raw: String, vtt: Bool) -> TranscriptLine {
@@ -260,7 +263,8 @@ extension GranolaImport {
         // Patterns look only at the start of a line, so a long turn costs no more than a short one.
         if bare.hasPrefix("<v"), let match = bare.prefixMatch(of: #/<v(?:\.[^ >]+)?\s+([^>]{1,60})>/#) {
             let words = bare[match.range.upperBound...].replacingOccurrences(of: "</v>", with: "").trimmingCharacters(in: .whitespaces)
-            return .said(label: match.1.trimmingCharacters(in: .whitespaces), words: words, form: .timed, line: line)
+            // WebVTT's voice tag names a speaker outright.
+            return .said(label: match.1.trimmingCharacters(in: .whitespaces), words: words, form: .generic, line: line)
         }
         // A name and a time on a line of their own: "Ada  0:03", "[Ada] 10:01:02", "Ada (00:01:02)", "Ada - 00:01".
         let named = hasClock(bare.prefix(90))
@@ -286,7 +290,9 @@ extension GranolaImport {
         if let colon = bare.firstIndex(of: ":"), let label = speakerLabel(String(bare[..<colon])) {
             let words = bare[bare.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             guard !words.hasPrefix("//") else { return .text(line) }
-            let form: LabelForm = isGeneric(label.lowercased()) ? .generic : timed ? .timed : .named
+            // "**Ada:**" alone on a line, the words below, is a speaker's heading.
+            let header = words.isEmpty && line.hasPrefix("**")
+            let form: LabelForm = isGeneric(label.lowercased()) || header ? .generic : timed ? .timed : .named
             return .said(label: label, words: words, form: form, line: line)
         }
         return .text(line)

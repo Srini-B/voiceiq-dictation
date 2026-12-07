@@ -31,17 +31,18 @@ enum MarkdownMeetingImport {
                 skipped.append(GranolaSkip(place: name, reason: problem.text))
             case .success(let meeting):
                 guard let index = meetings.firstIndex(where: { $0.id == meeting.id }) else { meetings.append(meeting); continue }
-                if meetings[index].source == "Markdown" { meetings[index].source = meeting.source }
                 if meetings[index].transcript.isEmpty, meeting.summary.isEmpty {
                     meetings[index].transcript = meeting.transcript
                     meetings[index].hasTranscriptColumn = true
                 } else if meetings[index].summary.isEmpty, meeting.transcript.isEmpty {
                     meetings[index].summary = meeting.summary
                     meetings[index].hasNotesColumns = true
-                    meetings[index].participants = meetings[index].participants.isEmpty ? meeting.participants : meetings[index].participants
                 } else {
                     skipped.append(GranolaSkip(place: name, title: meeting.title, reason: "Appears earlier in the export"))
+                    continue
                 }
+                if meetings[index].source == "Markdown" { meetings[index].source = meeting.source }
+                if meetings[index].participants.isEmpty { meetings[index].participants = meeting.participants }
             }
         }
         return GranolaExport(meetings: meetings, skipped: skipped)
@@ -62,17 +63,32 @@ enum MarkdownMeetingImport {
         if lines[0].hasPrefix("\u{FEFF}") { lines[0].removeFirst() }
         var fields = frontMatter(&lines)
 
-        // The transcript: under a "Transcript" heading, else where speakers' lines begin.
+        // The transcript: the whole of a WebVTT file; under a "Transcript"
+        // heading; else where speakers' lines begin.
         var head = lines, transcript: [String] = []
-        if let start = lines.firstIndex(where: { transcriptHeading($0) != nil }) {
-            let level = transcriptHeading(lines[start])!
-            let end = level == 0 ? lines.endIndex
-                : lines[(start + 1)...].firstIndex(where: { headingLevel($0).map { $0 <= level } ?? false }) ?? lines.endIndex
-            transcript = Array(lines[(start + 1)..<end])
-            head = Array(lines[..<start] + lines[end...])
+        var titled = false
+        if (file as NSString).pathExtension.lowercased() == "vtt" || lines.first?.trimmingCharacters(in: .whitespaces).hasPrefix("WEBVTT") == true {
+            transcript = lines
+            head = []
+        } else if let start = lines.firstIndex(where: { transcriptHeading($0) != nil }) {
+            if transcriptHeading(lines[start]) == 1, isTitled(lines[start]) {
+                // "# Weekly sync - Transcript": the file's title over a transcript,
+                // with header lines between; split after reading them.
+                titled = true
+            } else {
+                let level = transcriptHeading(lines[start])!
+                let end = level == 0 ? lines.endIndex
+                    : lines[(start + 1)...].firstIndex(where: { headingLevel($0).map { $0 <= level } ?? false }) ?? lines.endIndex
+                transcript = Array(lines[(start + 1)..<end])
+                head = Array(lines[..<start] + lines[end...])
+            }
         }
         metadata(&head, into: &fields, now: now)
-        if transcript.isEmpty, let start = transcriptStart(head, participants: fields["participants"] ?? []) {
+        let participants = people(fields["participants"] ?? [])
+        if titled, let start = head.firstIndex(where: { transcriptHeading($0) == 1 }) {
+            transcript = Array(head[(start + 1)...])
+            head = Array(head[...start])
+        } else if transcript.isEmpty, head.contains(where: { !$0.isEmpty }), let start = transcriptStart(head, participants: participants) {
             transcript = Array(head[start...])
             head = Array(head[..<start])
         }
@@ -118,9 +134,10 @@ enum MarkdownMeetingImport {
                 name = String(name.dropFirst(prefix.count))
             }
             for suffix in [" - Notes by Gemini", " - Transcript"] where name.hasSuffix(suffix) { name = String(name.dropLast(suffix.count)) }
-            if let match = name.wholeMatch(of: #/(.+?)\s*(?:\(([^()]+)\)|[-–|]\s+([^-–|]+))/#),
-               let when = match.2 ?? match.3, date(String(when), now: now) != nil {
-                name = String(match.1)
+            // The last spaced separator: dates have hyphens ("2026-11-26", "GMT-05:00").
+            if let match = name.wholeMatch(of: #/(.+?)\s*\(([^()]+)\)|(.+)\s+[-–|]\s+(.+)/#),
+               let part = match.1 ?? match.3, let when = match.2 ?? match.4, date(String(when), now: now) != nil {
+                name = String(part)
                 titleDate = String(when)
             }
             title = name
@@ -136,9 +153,11 @@ enum MarkdownMeetingImport {
         let dateField = fields["date"]?.first
         let candidates = [dateField.map { [$0, fields["time"]?.first].compactMap { $0 }.joined(separator: " ") }, dateField,
                           dateLine, titleDate, fileDate]
-        let when = candidates.lazy.compactMap { $0.flatMap { date($0, now: now) } }.first
+        // A date that gives its year wins over one that leaves it to be guessed
+        // (Granola writes "Tue, 17 Nov 26" under the title and "Date: Nov 17" below).
+        let dates = candidates.compactMap { $0.flatMap { date($0, now: now) } }
+        let when = dates.first { !$0.yearless } ?? dates.first
 
-        let participants = people(fields["participants"] ?? [])
         let body = head.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let words = transcript.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         var meeting = GranolaMeeting(
@@ -193,6 +212,12 @@ enum MarkdownMeetingImport {
     /// taken out of the notes into `fields`. A "Date:" whose value is no date stays.
     private static func metadata(_ head: inout [String], into fields: inout [String: [String]], now: Date) {
         var kept: [String] = [], listing = false, index = 0
+        // How often each label starts a line: one said more than once ("Host: …" turns) is a speaker, not a field.
+        var labels: [String: Int] = [:]
+        for line in head {
+            let bare = GranolaImport.plain(line.trimmingCharacters(in: .whitespaces))
+            if let colon = bare.prefix(40).firstIndex(of: ":") { labels[bare[..<colon].lowercased(), default: 0] += 1 }
+        }
         while index < head.count {
             let line = head[index]
             index += 1
@@ -212,7 +237,7 @@ enum MarkdownMeetingImport {
             if trimmed == "SUMMARY KEYWORDS" || trimmed == "KEYWORDS" { kept.append("## Keywords"); continue }
             let bare = GranolaImport.plain(trimmed)
             // Google Meet's "Invited Ada, Grace"; a lone link to the meeting's recording or notes.
-            if bare.hasPrefix("Invited ") {
+            if bare.hasPrefix("Invited "), isPeople(String(bare.dropFirst(8))) {
                 fields["participants", default: []].append(String(bare.dropFirst(8)))
                 continue
             }
@@ -223,9 +248,13 @@ enum MarkdownMeetingImport {
             guard let first = bare.first, !"-*+#>".contains(first), let colon = bare.firstIndex(of: ":"),
                   let key = field(String(bare[..<colon]), frontMatter: false) else { kept.append(line); continue }
             let value = bare[bare.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            let repeated = labels[bare[..<colon].lowercased(), default: 0] > 1
             switch key {
-            case "date" where date(value, now: now) == nil, "time" where value.wholeMatch(of: timePattern) == nil,
-                 "title" where value.isEmpty, "link" where !value.hasPrefix("http"):
+            case _ where repeated && key != "participants" || repeated && !value.isEmpty,
+                 "date" where date(value, now: now) == nil, "time" where value.wholeMatch(of: timePattern) == nil,
+                 "title" where value.isEmpty, "link" where !value.hasPrefix("http"),
+                 "skip" where !value.contains(where: \.isNumber),
+                 "participants" where !value.isEmpty && !isPeople(value):
                 kept.append(line)
                 continue
             case "participants" where value.isEmpty:
@@ -235,6 +264,17 @@ enum MarkdownMeetingImport {
             }
         }
         head = kept
+    }
+
+    /// "Ada Lovelace, Grace <grace@example.test>, bob@example.test": names or addresses only.
+    private static func isPeople(_ value: String) -> Bool {
+        let parts = value.split(whereSeparator: { ",;|".contains($0) }).map {
+            var part = GranolaImport.plain(String($0))
+            if let open = part.firstIndex(of: "<"), open != part.startIndex { part = String(part[..<open]) }
+            part = part.trimmingCharacters(in: .whitespaces)
+            return part.hasPrefix("and ") ? String(part.dropFirst(4)) : part
+        }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.allSatisfy { $0.contains("@") && !$0.contains(" ") || name($0) != nil }
     }
 
     private static var timePattern: Regex<Substring> { #/\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp]\.?\s?[Mm]\.?)?(?:\s+[A-Z]{2,4})?/# }
@@ -274,6 +314,12 @@ enum MarkdownMeetingImport {
         return level > 0 && lower.count <= 100 && (lower.hasSuffix(" transcript") || lower.hasSuffix("- transcript")) ? level : nil
     }
 
+    /// A transcript heading that also names the meeting ("# Weekly sync - Transcript").
+    private static func isTitled(_ line: String) -> Bool {
+        let text = GranolaImport.plain(String(line.drop { $0 == "#" })).lowercased()
+        return text.hasSuffix(" transcript") && !["full transcript", "meeting transcript", "call transcript", "raw transcript"].contains(text)
+    }
+
     /// 1 for "# …", 2 for "## …", nil for anything else.
     private static func headingLevel(_ line: String) -> Int? {
         let hashes = line.prefix { $0 == "#" }.count
@@ -289,18 +335,21 @@ enum MarkdownMeetingImport {
         let parsed = GranolaImport.labelled(lines, participants: participants)
         guard parsed.filter({ if case .said = $0 { return true }; return false }).count >= 3 else { return nil }
         // From the end: speakers' lines and lines kept, until a heading or list item.
-        var said = 0, kept = 0, start: Int?
+        var turns = 0, kept = 0, start: Int?
         for index in parsed.indices.reversed() {
             let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-            if headingLevel(trimmed) != nil || GranolaImport.heading(trimmed) != nil || trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") { break }
+            let said: Bool = { if case .said = parsed[index] { return true }; return false }()
+            // "**Ada:**" alone on a line is a speaker, not a heading.
+            if headingLevel(trimmed) != nil || (!said && GranolaImport.heading(trimmed) != nil)
+                || trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") { break }
             guard parsed[index] != .skip else { continue }
             kept += 1
-            if case .said = parsed[index] {
-                said += 1
-                if said * 4 >= kept { start = index }
+            if said {
+                turns += 1
+                if turns * 4 >= kept { start = index }
             }
         }
-        guard var first = start, said >= 3 else { return nil }
+        guard var first = start, turns >= 3 else { return nil }
         // Times and cue lines just above the first speaker belong to the transcript.
         while first > 0, parsed[first - 1] == .skip { first -= 1 }
         return first
@@ -383,7 +432,7 @@ enum MarkdownMeetingImport {
     /// the day (and minute) as written, the same in every time zone; `date`
     /// is that time here, or in the zone written. A day with no year is the
     /// latest one not after tomorrow.
-    static func date(_ text: String, now: Date) -> (key: String, date: Date)? {
+    static func date(_ text: String, now: Date) -> (key: String, date: Date, yearless: Bool)? {
         let text = text.trimmingCharacters(in: .whitespaces)
         guard (6...80).contains(text.count) else { return nil }
         // An exact moment with its zone.
@@ -395,15 +444,18 @@ enum MarkdownMeetingImport {
                 utc.locale = Locale(identifier: "en_US_POSIX")
                 utc.timeZone = TimeZone(identifier: "UTC")
                 utc.dateFormat = "yyyy-MM-dd HH:mm"
-                return (utc.string(from: date) + " UTC", date)
+                return (utc.string(from: date) + " UTC", date, false)
             }
         }
         // Otter's "date time • length", Zoom's "date | time".
         let parts = text.split(whereSeparator: { "•·|".contains($0) }).map(String.init)
-        return day(parts[0], now: now) ?? (parts.count > 1 ? day(parts[0] + " " + parts[1], now: now) : nil)
+        guard let first = parts.first else { return nil }
+        // Zoom's time after the bar belongs to the day; Otter's length after the dot doesn't parse as one.
+        if parts.count > 1, let both = day(first + " " + parts[1], now: now) { return both }
+        return day(first, now: now)
     }
 
-    private static func day(_ text: String, now: Date) -> (key: String, date: Date)? {
+    private static func day(_ text: String, now: Date) -> (key: String, date: Date, yearless: Bool)? {
         var text = text.replacing(#/(\d)T(\d)/#) { "\($0.1) \($0.2)" }
         var hour: Int?, minute = 0
         if let match = text.firstMatch(of: #/(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(?:([AaPp])\.?\s?[Mm]\.?)?/#),
@@ -445,7 +497,8 @@ enum MarkdownMeetingImport {
             // "26 Nov 26" read as the year 26 is not this day.
             if let year = parts.year, (1970...2200).contains(year) { found = parts; break }
         }
-        if found == nil {
+        let yearless = found == nil
+        if yearless {
             for format in ["MMM d", "MMMM d", "d MMM", "d MMMM"] {
                 formatter.dateFormat = format
                 guard let date = formatter.date(from: text) else { continue }
@@ -464,6 +517,6 @@ enum MarkdownMeetingImport {
             key += String(format: " %02d:%02d", hour, minute)
         }
         guard let date = calendar.date(from: parts) else { return nil }
-        return (key, date)
+        return (key, date, yearless)
     }
 }

@@ -23,7 +23,7 @@ public struct GranolaImportSection<Header: View>: View {
     private static var granolaTypes: [UTType] { [.zip, .commaSeparatedText] }
     /// Markdown has no type of its own on iOS; its extension finds it there.
     private static var markdownTypes: [UTType] {
-        [.plainText, .text, .zip] + ["md", "markdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
+        [.plainText, .zip] + ["md", "markdown", "mdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
     }
 
     public init(store: MeetingStore = MeetingStore(), @ViewBuilder header: () -> Header) {

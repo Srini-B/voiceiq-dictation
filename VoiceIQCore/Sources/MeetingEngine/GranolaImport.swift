@@ -113,10 +113,11 @@ public enum GranolaImport {
             total += data.count
             guard total <= maximumBytes else { throw GranolaImportError.unreadable("The files are larger than 512 MB.") }
             let kind = url.pathExtension.lowercased()
-            if kind == "csv" || MarkdownMeetingImport.fileExtensions.contains(kind) {
-                files.append(MarkdownMeetingImport.File(name: url.lastPathComponent, data: data, modified: modified))
-            } else {
+            if kind == "zip" {
                 files += try unzip(data)
+            } else {
+                // Any other file is read as text; a binary one is skipped with its reason.
+                files.append(MarkdownMeetingImport.File(name: url.lastPathComponent, data: data, modified: modified))
             }
         }
         return try export(files)

@@ -91,7 +91,7 @@ timestamps, so imported meetings have none. Granola has no other bulk export.
   "(00:04:12)", is dropped.
 - **Typed notes.** Each line becomes an item under Notes.
 - **Transcript.** Lines labelled `Me:` or `You:` are the note owner. Lines
-  labelled `Them:` or `Speaker X:` are Speaker 1, 2 and so on, which can be
+  labelled `Them:`, `Speaker 2:` or `Speaker B:` are Speaker 1, 2 and so on, which can be
   named in Assign speakers. A person's name is that person: "Ada Lovelace:",
   "**Ada Lovelace** (00:00:05):", "[00:01:02] Ada:", WebVTT's `<v Ada>`,
   or Otter's "Ada Lovelace  0:03" on a line of its own with the words
@@ -175,10 +175,10 @@ is one meeting. The preview, the import and later imports work as above.
 | Part | Where it is read from |
 | --- | --- |
 | Title | `title` in YAML front matter, else the first `#` heading, else a `Meeting Title:` line, else a first line followed by a date line (Otter), else the file name. "Meeting summary for …" (Zoom) and "… - Notes by Gemini" (Google Meet) are trimmed, and a date in the title ("Design review (11/20/2026)") is used as the date. |
-| Date | `date` in front matter, a `Date:` line (with a `Time:` line), the line under the title ("Thu, 26 Nov 26", "November 26, 2026 at 11:50 AM", "Mon, Nov 30, 2026 10:00AM • 32:15", "11/26/2026"), the title, a `yyyy-MM-dd` in the file name, then the file's modification date. A date with no time is midnight on the device that imports it; one with no year is the latest one not after tomorrow. |
+| Date | A date that gives its year wins over one that doesn't, then in this order: `date` in front matter, a `Date:` line (with a `Time:` line), the line under the title ("Thu, 26 Nov 26", "November 26, 2026 at 11:50 AM", "Mon, Nov 30, 2026 10:00AM • 32:15", "11/26/2026"), the title, a `yyyy-MM-dd` in the file name, then the file's modification date. Zoom's "Nov 20, 2026 | 10:00 AM" keeps its time. A date with no time is midnight on the device that imports it; one with no year is the latest one not after tomorrow. |
 | Participants | `attendees` or `participants` in front matter, `Meeting participants:`, `Participants:` or `Attendees:` lines (or a list under them), Otter's `SPEAKERS`, Google Meet's `Invited …`. They are listed in the notes and suggested when naming speakers. |
 | Notes | Everything else above the transcript, read as Granola's summary is (sections, decisions, action items with owners, typed notes). Header and footer lines (date, participants, links to the meeting, length) are taken out. |
-| Transcript | Lines under a heading or line that reads Transcript (`## Transcript`, `Transcript:`, `# 📖 Transcript`, "… - Transcript"), to the next heading of the same level. A file with no such heading that ends in speakers' lines (Otter's text, a WebVTT file) has its transcript found where those begin, when at least three turns are found, a quarter of the lines from there are speakers' lines, and no heading or list follows. |
+| Transcript | All of a `.vtt` file. Else lines under a heading or line that reads Transcript (`## Transcript`, `Transcript:`, `# 📖 Transcript`, "… - Transcript"), to the next heading of the same level. A file with no such heading that ends in speakers' lines (Otter's text, a WebVTT file) has its transcript found where those begin, when at least three turns are found, a quarter of the lines from there are speakers' lines, and no heading or list follows. |
 | Source | "Imported from Granola", "Otter", "Fireflies", "Zoom" or "Google Meet", from the links and markers each app writes; otherwise "Markdown". |
 
 **The same meeting again.** A file's meeting keeps one id on every import

@@ -58,3 +58,15 @@ See the pull request for the Mac mini test run and the Neon review.
   37959a415), so iCloud Drive files not yet downloaded and other file
   providers work, for Granola's export and Markdown alike. The iPhone
   Dictionary CSV import has the same gap and is left to the watch.
+
+## Neon review, round 1 (62/100: 1 High, 9 Medium, 3 Low)
+
+All thirteen fixed: a separator-only date line no longer crashes; picked
+files other than ZIPs are read as text; a date with its year wins over a
+yearless one; Zoom's "date | time" keeps the time; "# Title - Transcript"
+files keep their title, date and header; a `.vtt` file is all transcript;
+"Speaker A" is numbered again as before; participants are split before the
+transcript search; header fields are only taken when their value fits (and
+not when the label repeats, as "Host:" turns do); merging two files of one
+meeting keeps participants and only changes the source when it merges;
+"**Ada:**" lines are speakers; an empty parenthesis is no owner.

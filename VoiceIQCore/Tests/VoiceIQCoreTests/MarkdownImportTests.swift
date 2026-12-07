@@ -222,9 +222,73 @@ final class MarkdownImportTests: XCTestCase {
             ("2026-11-26", "2026-11-26"), ("Thu, 26 Nov 26", "2026-11-26"), ("November 26, 2026 at 11:50 AM", "2026-11-26 11:50"),
             ("Mon, Nov 30, 2026 10:00AM • 32:15", "2026-11-30 10:00"), ("11/26/2026", "2026-11-26"), ("26/11/2026", "2026-11-26"),
             ("Nov 26", "2026-11-26"), ("Dec 20", "2025-12-20"), ("2026-11-26T10:00:00Z", "2026-11-26 10:00 UTC"),
-            ("Thursday 26th November 2026, 4:05 pm", "2026-11-26 16:05"),
+            ("Thursday 26th November 2026, 4:05 pm", "2026-11-26 16:05"), ("Nov 20, 2026 | 10:00 AM", "2026-11-20 10:00"),
         ]
         for (text, key) in cases { XCTAssertEqual(MarkdownMeetingImport.date(text, now: now)?.key, key, text) }
-        for text in ["Pricing waits", "12 people joined", "26 Nov 26 kickoff"] { XCTAssertNil(MarkdownMeetingImport.date(text, now: now), text) }
+        for text in ["Pricing waits", "12 people joined", "26 Nov 26 kickoff", "••••••", "||||||"] { XCTAssertNil(MarkdownMeetingImport.date(text, now: now), text) }
+    }
+
+    private func read(_ text: String, file: String = "notes.md") throws -> GranolaMeeting {
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7))!
+        return try MarkdownMeetingImport.meeting(text, file: file, modified: nil, now: now).get()
+    }
+
+    /// "Tue, 17 Nov 25" under the title gives the year; "Date: Nov 17" in
+    /// the footer would guess this year's.
+    func testADateWithItsYearWinsOverOneWithout() throws {
+        let meeting = try read("# Launch review\n\nTue, 17 Nov 25\n\n## Scope\n- Ship it\n\nDate: Nov 17\n")
+        XCTAssertEqual(day(meeting.createdAt), [2025, 11, 17, 0, 0])
+    }
+
+    /// Transcripts that come without a "Transcript" heading over them.
+    func testTranscriptsInTheirOwnFiles() throws {
+        let titled = try read("# Weekly sync - 2026/11/26 - Transcript\n\nDate: 2026-11-26\n\nAda: Hello.\nBob: Hi there.\nAda: Let's start.\nBob: Sure.\n",
+                              file: "export.md")
+        XCTAssertEqual(titled.title, "Weekly sync")
+        XCTAssertEqual(day(titled.createdAt), [2026, 11, 26, 0, 0])
+        XCTAssertEqual(GranolaImport.transcript(titled.transcript).map(\.speaker), ["Ada", "Bob", "Ada", "Bob"])
+        XCTAssertFalse(titled.transcript.contains("Date:"))
+
+        let captions = try read("WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.500\nHello there.\n\n2\n00:00:05.000 --> 00:00:06.000\nWelcome back.\n",
+                                file: "captions.vtt")
+        XCTAssertFalse(captions.hasNotesColumns)
+        XCTAssertEqual(GranolaImport.transcript(captions.transcript),
+                       [TranscriptSegment(speaker: GranolaImport.unlabeledSpeaker, text: "Hello there.\nWelcome back.", chunkIndex: 0)])
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ada>Hello.\n", file: "one.vtt").transcript),
+                       [TranscriptSegment(speaker: "Ada", text: "Hello.", chunkIndex: 0)])
+
+        let bold = try read("**Ada Lovelace:**\nHello.\n\n**Grace Hopper:**\nHi.\n\n**Ada Lovelace:**\nLet's start.\n")
+        XCTAssertEqual(GranolaImport.transcript(bold.transcript).map(\.speaker), ["Ada Lovelace", "Grace Hopper", "Ada Lovelace"])
+
+        let unheaded = try read("Participants: Ada Lovelace, Grace Hopper, Bob Smith\n\nAda Lovelace: Hello all.\nGrace Hopper: Hi.\nBob Smith: Morning.\n")
+        XCTAssertEqual(GranolaImport.transcript(unheaded.transcript, participants: unheaded.participants).map(\.speaker),
+                       ["Ada Lovelace", "Grace Hopper", "Bob Smith"])
+
+        let hosted = try read("Host: Welcome everyone.\nAda: Thanks.\nHost: Let's begin.\nAda: Sure.\n")
+        XCTAssertEqual(GranolaImport.transcript(hosted.transcript).map(\.speaker), ["Host", "Ada", "Host", "Ada"])
+        XCTAssertEqual(hosted.participants, [])
+    }
+
+    /// "Speaker A" is a numbered speaker, as before Markdown notes.
+    func testLetteredSpeakersAreNumbered() {
+        XCTAssertEqual(GranolaImport.transcript("Speaker A: Hello.\nSpeaker B: Hi.").map(\.speaker), ["s1", "s2"])
+    }
+
+    /// Body lines that only start like a header field stay in the notes.
+    func testBodyLinesThatLookLikeFieldsStay() throws {
+        let notes = try XCTUnwrap(GranolaImport.notes(try read(
+            "# Plan\n\nPeople: everyone on the team\nInvited the design team to review.\nDuration: expect two sprints\n")))
+        XCTAssertEqual(notes.summary, "People: everyone on the team\nInvited the design team to review.\nDuration: expect two sprints")
+        XCTAssertNil(notes.participants)
+        XCTAssertEqual(GranolaImport.action("Send the doc (and)", owner: "Ada"), ActionItem(text: "Send the doc (and)", owner: "Ada"))
+        XCTAssertEqual(GranolaImport.action("Check status ( )", owner: nil), ActionItem(text: "Check status ( )"))
+    }
+
+    /// A picked file without a Markdown extension is read as text, not as a ZIP.
+    func testAFileWithoutAnExtensionIsReadAsText() throws {
+        let url = root.deletingLastPathComponent().appendingPathComponent("Weekly sync \(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "# Weekly sync\n\nNov 20, 2026\n\n- Ship it\n".write(to: url, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try GranolaImport.read([url]).meetings.map(\.title), ["Weekly sync"])
     }
 }
