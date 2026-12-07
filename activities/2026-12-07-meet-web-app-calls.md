@@ -82,13 +82,37 @@ nor the window list is read when the browser's own page gives the call.
   in an installed Meet app gets no on-screen speaker names. Speaker names
   belong to another thread.
 
+## Probe on the Mac mini (speaker-names thread, Chrome 158)
+
+With Google Meet installed as a Chrome app, the shim's AX window has no
+AXTitle, AXDocument or AXURL. Its title exists only as an AXStaticText in
+the title bar, "Meet - abc-defg-hij 🔊" (plain hyphen, a speaker while
+sound plays), and the page tree, so the web area's URL, stays closed unless
+AXEnhancedUserInterface is set on the shim's pid, which `CallDetector` never
+does. So `BrowserPages.read` on the shim returned an empty page and the
+change above detected nothing for a real installed app.
+
+Fix: `BrowserPages.read` takes each window's title from
+`CallWindowText.title(_:)`, AXTitle or else the first AXStaticText outside
+the web area (3 levels deep, 24 children each). The function is copied by
+hand, with the owner's approval, from the speaker-names branch
+(`meet-web-app-names`, 553944d9), which rebases onto this one and drops its
+copy. Every title reader in `BrowserPages` goes through it: the
+no-address fallback reads the front window's title from the same list.
+The page URL stays unavailable without AXEnhancedUserInterface, so the shim
+is matched by its title only: "Meet - " names it Google Meet
+(`CallApps.meetTitles`, by prefix, any of the three dashes) and the Meet code
+makes it a joined room (`CallApps.roomTitles`,
+`^Meet [-–—] [a-z]{3}-[a-z]{4}-[a-z]{3}(?![a-z0-9-])`); the trailing " 🔊"
+breaks neither, since the prefix match ignores the rest and the lookahead
+sees a space.
+
 ## Risks to check on a Mac
 
-- Chromium titles a single-window web app with the app's name only
-  (`WebAppBrowserController::GetTitle`: "Google Meet", not "Meet –
-  abc-defg-hij"), so the match may rest on the window's web-area URL
-  (`meet.google.com/abc-defg-hij`). If Chrome keeps the shim's web tree
-  closed, neither matches and the call stays a look-alike.
+- Detection rests on the title alone (see the probe below). If a Chrome
+  version titles the shim with the app's name only ("Google Meet", as
+  `WebAppBrowserController::GetTitle` can for a single-window app), nothing
+  matches and the call stays a look-alike.
 - The call's audio is assumed to come from Chrome's own processes (its audio
   service helper), as for a tab. Not measured.
 

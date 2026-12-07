@@ -420,7 +420,8 @@ enum BrowserPages {
             var addresses = [kAXDocumentAttribute as String, "AXURL"].compactMap { Self.value(window, $0) as? String }
             let url = Self.webAreaURL(window)
             if let url { addresses.append(url.absoluteString) }
-            return Window(titles: [Self.value(window, kAXTitleAttribute as String) as? String].compactMap { $0 },
+            // An installed web app's window has no AXTitle, only title-bar text.
+            return Window(titles: [CallWindowText.title(window)].compactMap { $0 },
                           addresses: addresses, url: url)
         }
         return page(of: read, frontOnly: frontOnly, seeking: seeking)

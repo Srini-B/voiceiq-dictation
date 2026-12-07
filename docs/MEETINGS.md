@@ -168,7 +168,11 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    (Neon on #301). Every Chromium browser names its
    web apps so (Edge `com.microsoft.edgemac.app.…`, Brave
    `com.brave.Browser.app.…`); one browser's web apps are never another's.
-   Safari's web apps (Add to Dock) are named otherwise and are not read;
+   Safari's web apps (Add to Dock) are named otherwise and are not read.
+   A web app's window has no AXTitle and, unless AXEnhancedUserInterface is
+   on, no page address (measured on Chrome 158), so each window's title is
+   read with `CallWindowText.title`, which falls back to the title bar's
+   text ("Meet - abc-defg-hij 🔊"), and the web app is matched by that title;
 4. a browser on any other page both captures the mic and plays sound, except
    the pages in `CallApps.notCallPages` (ChatGPT, Claude, Gemini, Chrome
    Remote Desktop). `CallDetector` keeps the first such browser as

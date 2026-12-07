@@ -136,6 +136,20 @@ final class CallAppsTests: XCTestCase {
         // joined room (a Meet code in its title).
         XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: false, held: nil, webApps: { webApps }, read: read),
                        .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
+        // As measured on Chrome 158: the shim's window has only its title-bar
+        // text, with a plain hyphen and a speaker while sound plays, and no
+        // address. It is still Google Meet and a joined room, so a muted owner
+        // still gets the call.
+        let shim = BrowserPages.page(of: [BrowserPages.Window(titles: ["Meet - abc-defg-hij 🔊"], addresses: [], url: nil)])
+        XCTAssertEqual(shim.meeting, "Google Meet")
+        XCTAssertTrue(shim.room)
+        XCTAssertNil(shim.host)
+        // Once offered, the held call stays while that window shows its room.
+        XCTAssertEqual(BrowserPages.page(of: [BrowserPages.Window(titles: ["Meet - abc-defg-hij 🔊"], addresses: [], url: nil)],
+                                         seeking: "Google Meet").meeting, "Google Meet")
+        XCTAssertEqual(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: false, held: nil, webApps: { [104] },
+                                                   read: { _ in shim }),
+                       .browser(bundleID: "com.google.Chrome", host: "Google Meet"))
         // No web app shows a call: nothing is confirmed.
         XCTAssertNil(CallDetector.browserMeeting(id: "com.google.Chrome", page: news, capturing: true, held: nil, webApps: { [105] },
                                                  read: { _ in BrowserPages.Page() }))
