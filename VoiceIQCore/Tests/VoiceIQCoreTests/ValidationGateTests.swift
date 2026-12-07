@@ -250,8 +250,9 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Send it to Priya, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
-                                                              transcript: "Ask Priya and Hannah, without the H, to send it, I mean, Arun should review it."))
+        // A clause with a word to spell from a note may have stayed, so the gate asks again.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+                                                             transcript: "Ask Priya and Hannah, without the H, to send it, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun's handling it.", before: "Priya has the file.",
                                                               transcript: "Check Priya's draft, I mean, Arun is handling it."))
         // A clause with a word the writer may reshape ("is", "had") is not
@@ -277,6 +278,7 @@ final class ValidationGateTests: XCTestCase {
             ("her in private okay, we should inform everyone.", "Hi Devika. Please tell", "Please tell Devika privately okay, I mean, we should inform everyone."),
             ("Them & Anna, we should inform everyone.", "hi priya, hi devika", "Priya and Hannah, without the H, and Devika, I mean, we should inform everyone."),
             ("Them, we should inform everyone.", "hi priya, hi devika", "Priya and Devika, I mean, we should inform everyone."),
+            ("her & Jorge in private, we should notify everyone.", "Hi Devika. Please tell", "Please tell Devika and Horhay, with a J, privately, I mean, we should notify everyone."),
         ] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
         }

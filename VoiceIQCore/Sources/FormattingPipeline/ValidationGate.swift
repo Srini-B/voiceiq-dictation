@@ -380,9 +380,11 @@ public enum ValidationGate {
         }
         // Last first, so a later clause taken back leaves the words said elsewhere.
         for (clauseStart, clauseEnd, index, span) in rephrased.sorted(by: { $0.clauseStart > $1.clauseStart }) {
+            // A word to spell from a note may be written any way ("Horhay, with a J" → "Jorge"),
+            // so its clause may have stayed.
             let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
-                !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word) || spokenNumbers.contains(token.word)
-                    || numberWords[token.word] != nil || ordinals.contains(token.word) || token.word.contains(where: \.isNumber))
+                spelledFreely.contains(token.word) || !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word)
+                    || spokenNumbers.contains(token.word) || numberWords[token.word] != nil || ordinals.contains(token.word) || token.word.contains(where: \.isNumber))
             }
             let outside = Set(said[..<clauseStart] + said[index...])
             let own = (clauseStart..<clauseEnd).filter { !restarted.contains($0) }.map { said[$0] }
