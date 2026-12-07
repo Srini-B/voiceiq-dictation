@@ -265,6 +265,16 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun's review is ready and he's on call.", before: "Priya has the file.",
                                                               transcript: "Check Priya's draft, I mean, Arun's review is ready and he is on call."))
         // A kept clause is not taken back, so a name the field holds is still missed.
+        for (written, before, said) in [
+            ("her, we should inform everyone.", "Hi Devika, please tell", "Please tell Devika, I mean, we should inform everyone."),
+            ("her, we should inform everyone.", "Hi Devika. Can you please tell", "Please tell Devika, I mean, we should inform everyone."),
+            ("her, we should inform everyone.", "Hi Devika. Please tell", "So tell Devika, I mean, we should inform everyone."),
+            ("her, we should inform everyone.", "Hi Devika. Please tell", "Please uh tell Devika, I mean, we should inform everyone."),
+            ("her, we should inform everyone.", "Hi Devika. So please tell", "So please tell Devika, I mean, we should inform everyone."),
+            ("Smyth & her, we should email Smyth.", "Hi Devika. Ask", "Ask Smith, with a Y, and Devika, I mean, we should email Smith."),
+        ] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
+        }
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("her, we should inform everyone.", before: "Hi Devika. Please tell",
                                                              transcript: "Please tell Devika, I mean, we should inform everyone."))
         for (written, said) in [("Tell her, we should tell everyone.", "Tell Devika, I mean, we should tell everyone."),
@@ -288,6 +298,11 @@ final class ValidationGateTests: XCTestCase {
                                 ("Tell them and Anna, we should tell everyone, and soon.", "Tell Devika and Priya and Hannah, without the H, I mean, we should tell everyone, and soon."),
                                 ("Tell them in private, we should tell everyone, and soon.", "Tell Devika and Priya privately, I mean, we should tell everyone, and soon."),
                                 ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, scratch that, ask everyone."),
+                                ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, no, ask everyone."),
+                                ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, make that ask everyone."),
+                                ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, actually, ask everyone."),
+                                ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, we should tell everyone, or rather, ask everyone."),
+                                ("Tell her in private, ask everyone.", "Tell Devika privately, I mean, better tell everyone, I mean, ask everyone."),
                                 ("Give me hers, we should collect everyone's.", "Gimme Devika's, I mean, we should collect everyone's."),
                                 ("So her 12th, we should check everyone's.", "So Devika's twelfth, I mean, we should check everyone's."),
                                 ("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),

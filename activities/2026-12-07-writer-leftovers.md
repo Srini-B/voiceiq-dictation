@@ -70,3 +70,8 @@ The release review of cd87e64f..1a4ecc4f raised the same two problems as #306 (b
   - L: rarer n't stems, spoken reductions (gonna, gimme, …), ordinals past "tenth", and billion/trillion now count as reshape words or numbers.
   - Accepted limit: an unknown name opening the dictation ("Devika and Priya, I mean, …", with only Priya in the field) can still be read as a non-name. The dropped-name loop doesn't check the first word either, and that is older behaviour.
   - Four new cases fail on 563026a. Linux run: 25 tests, 0 failures.
+- Neon r7 on #324 (3c0b232): 84. Both r6 Mediums were only partly closed. Measured: every r7 input also slips through on main 73b23326, and #324 is stricter than main in every case found. The release thread chose one final round, with this rule: if it isn't 90+, close #324 and record the remaining cases as a known limit.
+  - M1: a rephrased clause now leaves out any tail of the field's unfinished sentence said again (longest suffix of the last fragment, without hesitations or a leading filler). `restart` for the later word checks is unchanged.
+  - M2: rephrased clauses are judged after the cue loop, last first, so every other cue's taken-back words are out of `rest`.
+  - L: the repeated-word count includes a word's spelled forms.
+  - All 11 r7 inputs are tests and fail on 3c0b232. Linux run: 25 tests, 0 failures.

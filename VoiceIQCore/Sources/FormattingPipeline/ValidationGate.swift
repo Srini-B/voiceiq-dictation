@@ -262,8 +262,16 @@ public enum ValidationGate {
         // The words that restart the field's unfinished sentence, which the writer drops.
         let restart = restartFragment(before: before, transcript: transcript)
         let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
-        let restarted = opening..<min(said.count, opening + restart.count)
+        // For a rephrased clause, any tail of the field's unfinished sentence
+        // said again counts ("Hi Devika, please tell" then "So tell Devika").
+        let fragment = Array(words(lastFragment(of: before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))))
+            .filter { !hesitations.contains($0) }.drop { fillers.contains($0) })
+        let ends = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,")).last.map { $0.isLetter || $0.isNumber } == true
+        let reach = ends ? (0...min(fragment.count, said.count - opening)).last { said[opening...].starts(with: fragment.suffix($0)) } ?? 0 : 0
+        let restarted = opening..<(opening + reach)
         var taken = Set<Int>()
+        // Rephrased clauses (below) are judged after every cue has taken its clause back.
+        var rephrased: [(clauseStart: Int, clauseEnd: Int, index: Int, span: [String])] = []
         for (phrase, cue) in corrections {
             var index = 0
             while let at = said[index...].firstRange(of: phrase)?.lowerBound {
@@ -362,28 +370,35 @@ public enum ValidationGate {
                         // shows the clause stayed; words another cue took back don't
                         // count as said elsewhere. Words restarting the field's
                         // sentence are dropped by the writer, so they aren't gone words.
-                        let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
-                            !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word) || spokenNumbers.contains(token.word)
-                                || numberWords[token.word] != nil || ordinals.contains(token.word) || token.word.contains(where: \.isNumber))
-                        }
-                        let outside = Set(said[..<clauseStart] + said[index...])
-                        let own = (clauseStart..<clauseEnd).filter { !restarted.contains($0) }.map { said[$0] }
-                        let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
-                            .subtracting(fillers).subtracting(outside)
-                        let names = Set(spoken[clauseStart..<clauseEnd].filter {
-                            $0.capitalized && (!$0.startsSentence || field.contains($0.word) || !(spelledAs[$0.word] ?? []).isDisjoint(with: field))
-                        }.map(\.word))
-                        let rest = said.indices.filter { ($0 < clauseStart || $0 >= index) && !taken.contains($0) }.map { said[$0] }
-                        let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(fillers)
-                            .contains { count([$0], in: output) > count([$0], in: rest) }
-                        if marks, !reshaped, !repeated, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
-                            taken.formUnion(clauseStart..<index)
-                        }
+                        if marks { rephrased.append((clauseStart, clauseEnd, index, span)) }
                         continue
                     }
                 }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
+            }
+        }
+        // Last first, so a later clause taken back leaves the words said elsewhere.
+        for (clauseStart, clauseEnd, index, span) in rephrased.sorted(by: { $0.clauseStart > $1.clauseStart }) {
+            let reshaped = spoken[clauseStart..<clauseEnd].contains { token in
+                !(token.capitalized && !token.startsSentence) && (reshapes.contains(token.word) || spokenNumbers.contains(token.word)
+                    || numberWords[token.word] != nil || ordinals.contains(token.word) || token.word.contains(where: \.isNumber))
+            }
+            let outside = Set(said[..<clauseStart] + said[index...])
+            let own = (clauseStart..<clauseEnd).filter { !restarted.contains($0) }.map { said[$0] }
+            let only = Set(own).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely)
+                .subtracting(fillers).subtracting(outside)
+            let names = Set(spoken[clauseStart..<clauseEnd].filter {
+                $0.capitalized && (!$0.startsSentence || field.contains($0.word) || !(spelledAs[$0.word] ?? []).isDisjoint(with: field))
+            }.map(\.word))
+            let rest = said.indices.filter { ($0 < clauseStart || $0 >= index) && !taken.contains($0) }.map { said[$0] }
+            // A word counts with its spelled forms ("Smith, with a Y" written "Smyth").
+            let repeated = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(fillers).contains { word in
+                let forms = (spelledAs[word] ?? []).union([word])
+                return output.filter(forms.contains).count > rest.filter(forms.contains).count
+            }
+            if !reshaped, !repeated, only.count >= 2, !only.isSubset(of: names), only.isDisjoint(with: present) {
+                taken.formUnion(clauseStart..<index)
             }
         }
         // Most of what was said is gone (the field made a reply look like a
