@@ -409,12 +409,17 @@ final class LazyText: NSObject, NSPasteboardItemDataProvider, @unchecked Sendabl
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
                     provideDataForType type: NSPasteboard.PasteboardType) {
-        item.setString(text, forType: type)
+        // The read first: supplying the last promised type can call
+        // `pasteboardFinishedWithDataProvider` inside `setString`, which
+        // ends the stream, and a read yielded after that is lost (CI,
+        // PR #302: the paste then counted as unread and kept the dictation).
         events.yield(.read)
+        item.setString(text, forType: type)
     }
 
-    /// The pasteboard let go of the item: replaced by another copy, or
-    /// written out by `settle` or `writeOut`.
+    /// The pasteboard let go of the item: every promise supplied (after a
+    /// read), replaced by another copy, or written out by `settle` or
+    /// `writeOut`.
     func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
         events.yield(.finished)
         events.finish()

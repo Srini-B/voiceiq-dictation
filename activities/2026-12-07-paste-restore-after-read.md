@@ -21,6 +21,7 @@ Hex fixed the same bug in `b494462ca` ("macOS: restore the clipboard only after 
 
 - AppKit calls the provider on the main thread: another app's read reaches VoiceiQ through the main run loop. `PasteInserter` is `@MainActor`, but its restore task waits suspended in `await`, never blocked, so the main thread stays free to answer the read. The provider uses only an immutable string and an `AsyncStream` continuation, which is thread-safe, so it doesn't depend on which thread calls it.
 - The wait races the first provider event, a sleep to the deadline and the 50 ms run-loop-mode poll in a task group. The children run off the main actor, and the group cancels the rest. `CFRunLoopCopyCurrentMode` on the main run loop is safe from any thread. The main actor still runs while a menu is tracking (the main queue is drained in common modes), so the write-out happens at once.
+- The provider reports the read before it supplies the text. Supplying the last promised type can call `pasteboardFinishedWithDataProvider` from inside `setString`, which finishes the stream, so a read yielded afterwards was dropped. CI caught this on PR #302: the late-read test's read took 0.6 ms with `changeCount` unchanged, yet the paste settled 2 ms later as unread and kept the dictation on the clipboard instead of restoring it.
 - The quit observer runs synchronously on the main thread (`queue: nil`, `MainActor.assumeIsolated`), so the text is written out before the process exits.
 
 ## Tests (to run on the Mac mini)
