@@ -157,13 +157,21 @@ final class DictationController {
                         break // arrives with the refused begin
                     case .abortAccidental, .cancel:
                         self.dropMicrophoneRefusal()
-                    default:
-                        // Pressed again: a deliberate press.
-                        self.commitMicrophoneRefusal()
+                    case .finalize:
+                        // Pressed again: a deliberate press. The grammar is idle
+                        // already; a reset here would wipe a press queued behind it.
+                        self.dropMicrophoneRefusal()
+                        self.reportMicrophoneOff(MicrophoneAccess.offNotice)
+                    case .begin:
+                        break
                     }
                     continue
                 }
-                if intent == .begin, let notice = Self.microphoneBlocker {
+                // While a dictation records (hands-free from the pill), the press
+                // is its stop: the refused-begin path below finalizes it.
+                var recording = false
+                if case .recording = self.coordinator.state { recording = true }
+                if intent == .begin, !recording, let notice = Self.microphoneBlocker {
                     if SettingsStore().dictationTrigger.isModifier {
                         // .begin comes at modifier-down, before the grammar can
                         // tell a dictation press from ⌥-letter: no recording now,
@@ -675,7 +683,12 @@ final class DictationController {
             return
         }
         if let notice = Self.microphoneBlocker {
-            reportMicrophoneOff(notice)
+            // A key press refused just before is the same refusal: say it once.
+            if pendingMicrophoneRefusal != nil {
+                commitMicrophoneRefusal(notice)
+            } else {
+                reportMicrophoneOff(notice)
+            }
             return
         }
         coordinator.handle(.begin)
@@ -1211,14 +1224,16 @@ final class DictationController {
 
     /// A denied or restricted microphone records only silence, so a start is
     /// refused before any recording. Not yet asked still starts, so macOS
-    /// shows its prompt.
+    /// shows its prompt. Debug audio files (`FileAudioCapture`) never use the mic.
     private static var microphoneBlocker: String? {
-        MicrophoneAccess.pressBlocker(micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
+        if UserDefaults.standard.stringArray(forKey: FileAudioCapture.defaultsKey)?.isEmpty == false { return nil }
+        return MicrophoneAccess.pressBlocker(micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
     }
 
     /// The pill says why, the menu bar icon asks for attention and the
-    /// Microphone pane opens.
+    /// Microphone pane opens. Nothing behind the lock screen, like a press there.
     private func reportMicrophoneOff(_ notice: String) {
+        guard !Self.screenIsLocked else { return }
         Log.session.info("dictation refused — microphone access is off")
         showNotice(notice, for: 5.0, sound: .error)
         onStatusItemState?(.attention)
@@ -1237,7 +1252,7 @@ final class DictationController {
     }
 
     /// The press was meant: close its grammar session and say why nothing records.
-    private func commitMicrophoneRefusal(_ notice: String = MicrophoneAccess.offNotice) {
+    private func commitMicrophoneRefusal(_ notice: String) {
         dropMicrophoneRefusal()
         engine.resetGrammar()
         reportMicrophoneOff(notice)

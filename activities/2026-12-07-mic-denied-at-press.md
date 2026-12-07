@@ -20,6 +20,8 @@ The idea comes from Blurt (github.com/AssemblyAI/blurt, MIT), commit `43f6b51`, 
 
 - **Error sound.** The press otherwise gives no start tone and nothing is recorded, so the refusal is audible, like the refused paste (`KeystrokeAccess.refusedNotice`). The post-dictation notice stays silent, as before.
 - **Settings opens for a meant press.** Opening the pane is the fix, so a press that is really a dictation press goes straight there, as Blurt routes to setup.
+- **Meetings unchanged.** A meeting starts through `MeetingHUDController.toggle()` / the meeting offer → `MeetingEngine.startRecording` → `MicTap.start()`, not through `DictationCoordinator` or the intent loop, so it is not the same code path. It does not check the grant at start. That was left alone and is a possible follow-up.
+- **Where the pure function lives.** The macOS app target has `testTargets: []` in project.yml, so no test reaches App/Sources. The function sits in VoiceIQCore next to the other audio-device checks (`MacLid`), with `MicrophoneAccessTests` in VoiceIQCoreTests.
 
 ## Bare-modifier triggers (PR #300 review)
 
@@ -28,15 +30,22 @@ Codex pointed out that the first version gave feedback too early for a bare-modi
 For a modifier trigger, the press is now still refused at `.begin` (nothing reaches the coordinator), but the grammar session stays open and the report waits in `pendingMicrophoneRefusal`:
 
 - `.abortAccidental` (it was a shortcut) or `.cancel` (⌘Esc): dropped silently. The grammar is already idle.
-- `.finalize` (the key pressed again): the press was deliberate, so it is reported at once.
+- `.finalize` (the key pressed again): the press was deliberate, so it is reported at once, without a grammar reset (see Neon's Lows below).
 - Otherwise, when the 1 s window ends, the grammar is reset and the refusal reported.
 - The `.lockIn` that arrives with `.begin` is ignored.
 
 The cost: a tap of a bare modifier with the mic off gets its notice up to 1 s after the press. Before this change it got the notice only after a whole dictation. A release signal would have allowed an earlier report, but it would have needed a new `HotkeyIntent` case and changes in the grammar, the coordinator and the state machine. The decision about mic status is still `MicrophoneAccess.pressBlocker`, so `MicrophoneAccessTests` is unchanged. The deferral is controller state over the event tap and has no pure piece worth testing on its own. The manual steps below cover it.
 
 Correction to the first report: `.lockIn` reaches the intent loop in the same batch as `.begin`, so resetting the grammar does not stop it. The coordinator drops a `.lockIn` it gets while idle, and the loop now skips it while a refusal is pending.
-- **Meetings unchanged.** A meeting starts through `MeetingHUDController.toggle()` / the meeting offer → `MeetingEngine.startRecording` → `MicTap.start()`, not through `DictationCoordinator` or the intent loop, so it is not the same code path. It does not check the grant at start. That was left alone and is a possible follow-up.
-- **Where the pure function lives.** The macOS app target has `testTargets: []` in project.yml, so no test reaches App/Sources. The function sits in VoiceIQCore next to the other audio-device checks (`MacLid`), with `MicrophoneAccessTests` in VoiceIQCoreTests.
+## Neon's Lows on #300 (score 92)
+
+Rebased onto main at `cd87e64f` (#303, #296, #304) first. None of those touched `DictationController.swift`, so the rebase had no conflicts and the guard stays where it was.
+
+- **Key press, then the pill dot within 1 s:** the refusal sounded and opened Settings twice. `startHandsFree()` now settles a pending refusal with `commitMicrophoneRefusal` (one report) instead of reporting again.
+- **Deferred refusal at the lock screen:** a refusal that matured after the screen locked played and opened Settings behind it. `reportMicrophoneOff` now returns while the screen is locked (the existing `screenIsLocked` check), which covers the timeout, the second press and hands-free alike. A press at the lock screen was already dropped by the screen-locked guard.
+- **Second press wiped a third:** two presses then ⌥-letter within 1 s. The second press (`.finalize`) committed with `resetGrammar()`, which could wipe the `.locked` phase of a third press already in the grammar, so its chord was missed and that shortcut opened Settings a second later. `.finalize` now drops the pending task and reports, with no reset: the grammar is idle after `.finalize` anyway. Only the timeout path resets, since there the grammar's phantom session is still open.
+- **Debug audio files:** with `DebugDictationAudioFiles` set, `FileAudioCapture` replaces the mic, so a denied mic must not refuse. `microphoneBlocker` returns nil when that array is non-empty.
+- **Stopping a hands-free dictation after the mic is revoked:** the guard skipped the existing refused-begin path, which turns a press into `.finalize` while `.recording`, so the key no longer stopped the dictation. The guard now does not run while the coordinator is `.recording`, and the press stops it as before.
 
 ## Checks
 
@@ -54,5 +63,7 @@ Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LO
 5. Press the key again. Expect the same refusal, not a stop. Double-press quickly: expect one refusal at the second press.
 6. With the trigger set to Right ⌥ (or whichever modifier is in use), hold it and type a letter, as for a shortcut. Expect the character, no sound, no notice and no Settings window.
 7. Set a combo trigger and press it. Expect the refusal at once.
-8. Turn VoiceiQ back on and press the key. Expect a normal dictation.
-9. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.
+8. Press the modifier, then click the pill dot within 1 s. Expect one refusal, one Settings window.
+9. With the mic on, start hands-free from the pill dot, turn the mic off in System Settings, press the key. Expect the dictation to stop.
+10. Turn VoiceiQ back on and press the key. Expect a normal dictation.
+11. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.
