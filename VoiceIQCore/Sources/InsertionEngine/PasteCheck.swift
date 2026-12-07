@@ -112,6 +112,11 @@ public enum PasteCheck {
         var index = 0
         for unit in offsets.prefix(offset) {
             while isBlockBreak(index, before: unit) { index += 1 }
+            // Two or more blank paragraphs read as one "\n" in the value and
+            // one <br> "\n" each in the offsets: the extra ones are passed over.
+            if unit == 0x0A, index > 0, units[index - 1] == 0x0A, index == units.count || units[index] != 0x0A {
+                continue
+            }
             guard index < units.count, units[index] == unit else { return nil }
             index += 1
         }

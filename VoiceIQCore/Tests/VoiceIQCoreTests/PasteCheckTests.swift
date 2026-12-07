@@ -121,6 +121,13 @@ final class PasteCheckTests: XCTestCase {
         let blank = "Hi Priya,\nThanks,\nSam"
         XCTAssertEqual(PasteCheck.valueRange(of: 10, string: "Hi Priya,\n", value: blank), 10...10)
         XCTAssertEqual(PasteCheck.valueRange(of: 17, string: "Hi Priya,\nThanks,", value: blank), 17...18)
+        // Two blank paragraphs: one "\n" in the value, a <br> "\n" each in the offsets.
+        let twoBlank = "Hi Priya,\nBest,\nSam\n", twoBlankOffsets = "Hi Priya,\n\nBest,Sam\n"
+        XCTAssertEqual(PasteCheck.valueRange(of: 11, string: String(twoBlankOffsets.utf16.prefix(11))!, value: twoBlank),
+                       10...10, "the start of \"Best,\"")
+        XCTAssertEqual(PasteCheck.valueRange(of: 15, string: String(twoBlankOffsets.utf16.prefix(15))!, value: twoBlank),
+                       14...14, "inside \"Best,\"")
+        XCTAssertEqual(PasteCheck.valueRange(of: 4, string: "A\n\n\n", value: "A\nB"), 2...2, "three blank lines")
         // Offsets that index the value map to themselves; text that doesn't line up maps nowhere.
         XCTAssertEqual(PasteCheck.valueRange(of: 2, string: "A\n", value: "A\nB"), 2...2)
         XCTAssertEqual(PasteCheck.valueRange(of: 3, string: "😀\n", value: "😀\n\nB"), 3...4)

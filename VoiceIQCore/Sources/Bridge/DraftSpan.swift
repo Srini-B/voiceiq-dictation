@@ -50,7 +50,9 @@ public struct DraftSpan: Equatable, Sendable {
         guard isIntact(in: old) else { return nil }
         let before = Array(old.utf16), after = Array(new.utf16)
         var tail = before.count - end
-        if !after.suffix(tail).elementsEqual(before[end...]), before[end...].allSatisfy({ $0 == 0x0A }) { tail = 0 }
+        if !after.suffix(tail).elementsEqual(before[end...]), before[end...].allSatisfy({ $0 == 0x0A }) {
+            tail = min(tail, after.reversed().prefix { $0 == 0x0A }.count)
+        }
         guard after.count >= location + tail,
               after[..<location].elementsEqual(before[..<location]),
               after.suffix(tail).elementsEqual(before.suffix(tail)) else { return nil }

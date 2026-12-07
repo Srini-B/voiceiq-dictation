@@ -242,5 +242,9 @@ final class DraftSpanTests: XCTestCase {
                                       loosely: written))
         XCTAssertNil(span.replacement(from: old + "Sam", to: "Hi Priya,\n\nPlease share the updated budget numbers before Friday.\n",
                                         loosely: written), "text after the draft dropped")
+        // Two empty lines below, one dropped: the one left is not the written text's.
+        let two = DraftSpan(location: 9, text: "\u{00A0}please share it.")
+        XCTAssertEqual(two.replacement(from: "Hi Priya,\u{00A0}please share it.\n\n", to: "Hi Priya,\n\nPlease share it.\n",
+                                       loosely: "\n\nPlease share it."), "\n\nPlease share it.")
     }
 }
