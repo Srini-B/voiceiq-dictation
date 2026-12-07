@@ -32,3 +32,19 @@ check's Reminders run (writer 6 s, globe at 3.9 s, back 12.7 s later)
 leaves one kept report, "the keyboard was dismissed", in the field, and
 the transcript in the field. In the release check's own evidence the app
 had recorded the first report, so History was right before this change.
+
+## Narrow widths
+
+Neon r1 (93) noted the short label could push the bar wider at 320 pt.
+The first two fixes kept the label whole and gave the paste button no
+width there (Display Zoom Larger Text on the iPhone SE), so the offer had
+no button. In d5fd3f8f the button sits beside the label's own
+ViewThatFits at its own size: at 320 pt the label reads "Add to Diction…"
+beside the button; at 375 and 402 pt it reads "Add to Dictionary" whole.
+0.12.0 showed the button at 320 pt with the label cut in the middle.
+
+Known limit, not from this PR: in the Simulator, a tap on the paste
+button did nothing under Display Zoom at any width (iPhone SE 320 pt,
+iPhone 18 Pro Max 375 pt), on 0.12.0 too, while it added the word at
+Default zoom. It may be the Simulator's synthesized touches on the
+system's paste control; a real iPhone with Larger Text should be checked.
