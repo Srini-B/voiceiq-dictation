@@ -30,6 +30,8 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// Set once `finish` stops waiting, so a waiter that registers late resumes at once.
     private var waitOver = false
     private var closed = false
+    /// Dropped by `cancel` rather than ended at key-up.
+    private var cancelled = false
     /// Whether any audio has gone out; none does before `minimumSamples`.
     private var sending = false
     /// The server opened the session (`Begin`); only then is it billed.
@@ -112,7 +114,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// Ends the stream at key-up and returns the transcript: every final turn
     /// in order. Throws when the stream failed or did not end in `timeout`.
     public func finish(timeout: TimeInterval = 4) async throws -> String {
-        let (tail, failed) = lock.withLock {
+        let (tail, failed, dropped) = lock.withLock {
             var tail = pending
             pending = []
             // Padded to a full chunk: the service refuses chunks under 20 ms
@@ -120,9 +122,10 @@ public final class RealtimeTranscription: @unchecked Sendable {
             if !tail.isEmpty, tail.count < Self.chunkSamples {
                 tail += Array(repeating: 0, count: Self.chunkSamples - tail.count)
             }
-            return (tail, failure)
+            return (tail, failure, cancelled)
         }
         if let failed { close(); throw failed }
+        if dropped || Task.isCancelled { close(); throw CancellationError() }
         if !tail.isEmpty { send(tail) }
         task.send(.string(#"{"type":"ForceEndpoint"}"#)) { _ in }
         task.send(.string(#"{"type":"Terminate"}"#)) { _ in }
@@ -151,9 +154,12 @@ public final class RealtimeTranscription: @unchecked Sendable {
             return first
         }
         close()
-        let (failure, terminated, finals) = lock.withLock { (self.failure, self.terminated, self.finals) }
+        let (failure, terminated, finals, cancelled) = lock.withLock { (self.failure, self.terminated, self.finals, self.cancelled) }
         if let failure { throw failure }
         guard ended, terminated else {
+            // A dropped stream (Esc, or the recording's transcript came
+            // first) didn't time out: it was stopped waiting.
+            if cancelled || Task.isCancelled { throw CancellationError() }
             Log.transcription.error("realtime: no Termination within \(timeout)s")
             throw TranscriptionError.timeout
         }
@@ -163,7 +169,10 @@ public final class RealtimeTranscription: @unchecked Sendable {
     }
 
     /// Drops the stream: a cancelled dictation, or one that went another way.
-    public func cancel() { close() }
+    public func cancel() {
+        lock.withLock { cancelled = true }
+        close()
+    }
 
     private func send(_ samples: [Int16]) {
         let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }
