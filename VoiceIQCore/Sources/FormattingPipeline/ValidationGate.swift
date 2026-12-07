@@ -348,9 +348,9 @@ public enum ValidationGate {
                         // so its words were taken back. A word spelled out with a
                         // note counts only where the answer writes it.
                         let outside = Array(said[..<clauseStart]) + Array(said[index...])
-                        let only = span.filter { !outside.contains($0) }
+                        let only = clause.filter { !outside.contains($0) }
                         let kept = only.contains(where: present.contains)
-                            || Set(span).contains { count([$0], in: output) > count([$0], in: outside) }
+                            || clause.contains { count([$0], in: output) > count([$0], in: outside) }
                         if marks, !only.isEmpty, !kept { taken.formUnion(clauseStart..<index) }
                         continue
                     }
