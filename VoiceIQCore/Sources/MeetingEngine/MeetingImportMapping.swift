@@ -214,7 +214,12 @@ extension GranolaImport {
     /// ("Note: …" once) comes back as its words.
     static func labelled(_ lines: [String], participants: [String]) -> [TranscriptLine] {
         let vtt = lines.contains { $0.contains("-->") }
-        let parsed = lines.map { transcriptLine($0, vtt: vtt) }
+        // A WebVTT cue's number sits on the line above its time; a number below the time is words.
+        let parsed = lines.indices.map { index in
+            vtt && lines[index].allSatisfy(\.isNumber) && !lines[index].isEmpty
+                && lines.indices.contains(index + 1) && lines[index + 1].contains("-->")
+                ? .skip : transcriptLine(lines[index], vtt: vtt)
+        }
         var counts: [String: Int] = [:], timed = 0
         for case .said(let label, _, let form, _) in parsed {
             counts[label.lowercased(), default: 0] += 1
@@ -250,7 +255,7 @@ extension GranolaImport {
 
     private static func transcriptLine(_ raw: String, vtt: Bool) -> TranscriptLine {
         var line = raw.trimmingCharacters(in: .whitespaces)
-        if line.isEmpty || (vtt && (line == "WEBVTT" || line.hasPrefix("WEBVTT ") || line.hasPrefix("WEBVTT\t") || line.contains("-->") || line.allSatisfy(\.isNumber))) { return .skip }
+        if line.isEmpty || (vtt && (line == "WEBVTT" || line.hasPrefix("WEBVTT ") || line.hasPrefix("WEBVTT\t") || line.contains("-->"))) { return .skip }
         // Regexes cost far more than a scan: most lines have no time near their start.
         let clock = hasClock(line.prefix(90))
         // A time on a line of its own (Google Meet's "00:00:00"), or before the words.

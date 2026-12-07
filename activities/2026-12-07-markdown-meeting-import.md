@@ -96,3 +96,7 @@ Codex's automated review of 6fc28f50 raised two P2s, both fixed: a zone
 written with a time now sets the meeting's moment (it was dropped, so the
 time was taken as the device's), and the 512 MB limit covers everything a
 selection unpacks, not each ZIP on its own.
+Its review of 107d57b8 raised two more P2s, both fixed: a picked file over
+512 MB is refused before its bytes are read (a ZIP's own size was no longer
+checked), and a WebVTT cue whose words are a number keeps them; only a
+number on the line above a cue's time is its identifier.

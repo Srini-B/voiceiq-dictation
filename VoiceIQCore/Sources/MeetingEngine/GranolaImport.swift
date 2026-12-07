@@ -141,14 +141,21 @@ public enum GranolaImport {
         NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordination) { readable in
             // Not mapped: the bytes must stay valid after the coordinated read ends.
             result = Result {
-                (try Data(contentsOf: readable),
-                 (try? readable.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
+                // Measured before reading, so a huge file is never loaded; checked again after.
+                let values = try? readable.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                let tooLarge = GranolaImportError.unreadable("\(url.lastPathComponent) is larger than 512 MB.")
+                if let size = values?.fileSize, size > maximumBytes { throw tooLarge }
+                let data = try Data(contentsOf: readable)
+                guard data.count <= maximumBytes else { throw tooLarge }
+                return (data, values?.contentModificationDate)
             }
         }
         do {
             if let coordination { throw coordination }
             guard let result else { throw CocoaError(.fileReadUnknown) }
             return try result.get()
+        } catch let error as GranolaImportError {
+            throw error
         } catch {
             throw GranolaImportError.unreadable("Couldn't open \(url.lastPathComponent): \(error.localizedDescription)")
         }

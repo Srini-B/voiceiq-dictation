@@ -324,6 +324,10 @@ final class MarkdownImportTests: XCTestCase {
         let invited = try read("Invited Ada Lovelace, Grace Hopper, and Bob Smith\n\nAda Lovelace: Hi.\nGrace Hopper: Hello.\nBob Smith: Morning.\n")
         XCTAssertEqual(invited.participants, ["Ada Lovelace", "Grace Hopper", "Bob Smith"])
 
+        // A cue whose words are a number keeps them; the cue's own number above its time doesn't.
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n7\n00:00:01.000 --> 00:00:02.000\n<v Ada>How many?\n\n8\n00:00:02.000 --> 00:00:03.000\n<v Bob>42\n", file: "q.vtt").transcript),
+                       [TranscriptSegment(speaker: "Ada", text: "How many?", chunkIndex: 0), TranscriptSegment(speaker: "Bob", text: "42", chunkIndex: 0)])
+        XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n42\n", file: "n.vtt").transcript).map(\.text), ["42"])
         XCTAssertEqual(GranolaImport.transcript(try read("WEBVTT - Design review\n\n00:00:01.000 --> 00:00:02.000\nHello.\n", file: "n.vtt").transcript),
                        [TranscriptSegment(speaker: GranolaImport.unlabeledSpeaker, text: "Hello.", chunkIndex: 0)])
 
