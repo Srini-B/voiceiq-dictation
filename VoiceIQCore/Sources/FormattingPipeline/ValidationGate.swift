@@ -253,6 +253,17 @@ public enum ValidationGate {
         let output = words(written).filter { !hesitations.contains($0) }
         let present = Set(output).union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let found = present.union(spelledFreely)
+        // The answer's words with each contraction also read the other way
+        // ("don't" also "do not", "we are" also "we're"). More words can only
+        // make a clause look kept, so this never hides a missed name.
+        var written = present
+        for (i, word) in output.enumerated() {
+            let next = i + 1 < output.count ? output[i + 1] : nil
+            if next == "t", let full = negations[word] { written.formUnion([full, "not"]) }
+            if word == "cannot" { written.formUnion(["can", "t"]) }
+            if next == "not", let stem = negations.first(where: { $0.value == word })?.key { written.insert(stem) }
+            if i > 0, let full = tailWords[word] { written.formUnion(full) }
+        }
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         func count(_ phrase: [String], in list: [String]) -> Int {
@@ -345,16 +356,13 @@ public enum ValidationGate {
                         // only in the clause before are gone, so its words were taken
                         // back. With one ("Tell Devika, I mean, …" → "Tell her, …")
                         // the clause may have stayed with a name changed, so it
-                        // still counts. Words compare as said: a word the writer may
-                        // write another way (a filler, a number, a contraction's
-                        // tail) doesn't count, and a contraction written out
-                        // ("don't" → "do not") reads as kept, so the gate asks again
-                        // rather than miss a name. A word spelled out with a note
-                        // counts only where the answer writes it.
+                        // still counts. Words compare as said, and a word the writer
+                        // may write another way (a filler, a number, a contraction's
+                        // tail, a word to spell from a note) doesn't count.
                         let outside = Set(said[..<clauseStart] + said[index...])
-                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(outside)
-                            .filter { !fillers.contains($0) && !spokenNumbers.contains($0) && numberWords[$0] == nil && Int($0) == nil }
-                        if marks, only.count >= 2, only.isDisjoint(with: present) { taken.formUnion(clauseStart..<index) }
+                        let only = Set(span).subtracting(contractionTails).subtracting(["t"]).subtracting(spelledFreely).subtracting(outside)
+                            .filter { !fillers.contains($0) && !spokenNumbers.contains($0) && numberWords[$0] == nil && !$0.contains(where: \.isNumber) }
+                        if marks, only.count >= 2, only.isDisjoint(with: written) { taken.formUnion(clauseStart..<index) }
                         continue
                     }
                 }
@@ -417,6 +425,14 @@ public enum ValidationGate {
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
     private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
+    private static let tailWords: [String: [String]] = ["s": ["is", "has"], "m": ["am"], "re": ["are"], "ve": ["have"],
+                                                        "ll": ["will"], "d": ["would", "had"]]
+    /// The stem of an n't contraction as `words` splits it ("don't" is "don", "t") and its full word.
+    private static let negations: [String: String] = [
+        "don": "do", "doesn": "does", "didn": "did", "can": "can", "won": "will", "isn": "is", "aren": "are",
+        "wasn": "was", "weren": "were", "haven": "have", "hasn": "has", "hadn": "had", "wouldn": "would",
+        "couldn": "could", "shouldn": "should", "mustn": "must", "needn": "need",
+    ]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]

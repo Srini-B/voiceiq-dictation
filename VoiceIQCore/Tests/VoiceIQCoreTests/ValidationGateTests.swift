@@ -275,6 +275,12 @@ final class ValidationGateTests: XCTestCase {
                                 ("Tell her, we should tell everyone tomorrow.", "Tell Devika okay, I mean, we should tell everyone tomorrow."),
                                 ("Tell her 5, we should tell everyone tomorrow.", "Tell Devika five, I mean, we should tell everyone tomorrow."),
                                 ("Tell her about Will, we should tell everyone, not just about the draft.", "Tell Devika about Will, I mean, we should tell everyone, not just about the draft."),
+                                ("Tell her and Anna, we should tell everyone, and soon.", "Tell Devika and Hannah, without the H, I mean, we should tell everyone, and soon."),
+                                ("Do not tell her, we should tell everyone.", "Don't tell Devika, I mean, we should tell everyone."),
+                                ("Cannot tell her, we should tell everyone.", "Can't tell Devika, I mean, we should tell everyone."),
+                                ("Don't tell her, we should tell everyone.", "Do not tell Devika, I mean, we should tell everyone."),
+                                ("Tell her we're fine, we should tell everyone, it's fine.", "Tell Devika we are fine, I mean, we should tell everyone, it's fine."),
+                                ("Tell her 5 PM, we should tell everyone.", "Tell Devika 5pm, I mean, we should tell everyone."),
                                 ("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)
