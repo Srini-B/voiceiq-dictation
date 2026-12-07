@@ -512,7 +512,12 @@ final class ValidationGateTests: XCTestCase {
                                 ("Thanks John, that's Jon without the H, I'll send it.", #""Jon" with "without the H": write "Jon" spelled the way the note says"#),
                                 ("Her handle is Kiran, with a lowercase k.", #""Kiran" with "with a lowercase k": write "Kiran" spelled the way the note says"#),
                                 ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#),
-                                ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#)] {
+                                ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#),
+                                // Two notes on one word are one stretch (Neon on 0.11.0).
+                                ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
+                                // As pre-recorded STT-3.7 writes them: a hesitation, and a pause as a cut-off.
+                                ("Ask Smith, uh, spelled with a Y, to call me.", #""Smith" with "with a Y" is written "Smyth""#),
+                                ("Ask Smith- with a Y, scratch that, ask Jones.", #""Smith" with "with a Y" is written "Smyth""#)] {
             XCTAssertEqual(line(raw), expected, raw)
         }
         XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Ask Smith with a Y, yes, Smith with a Y.")
@@ -527,7 +532,7 @@ final class ValidationGateTests: XCTestCase {
                                       ("kiran", "with a capital K", "Kiran"), ("O'Connor", "with a K", "O'Konnor"),
                                       ("Hanna", "without the H", "Anna"), ("Clare", "with a K", "Klare"), ("Kate", "with a C", "Cate"),
                                       ("Isabel", "with a Z", "Izabel"), ("Lynn", "with an I", "Linn"),
-                                      ("Rosa", "with a Z", "Roza")] {
+                                      ("Rosa", "with a Z", "Roza"), ("Eliza", "with an S", "Elisa")] {
             XCTAssertEqual(PromptV1.spelling(of: word, by: note), written, word)
         }
         for (word, note) in [("Hannah", "without the H"), ("Phillip", "without an L"), ("Chris", "with a K"), ("Katie", "with a Y"),
@@ -566,7 +571,8 @@ final class ValidationGateTests: XCTestCase {
                     "Pass Python with a capital O to optimize.", "Call Chrome with a lowercase c option.",
                     "Mark Monday with a capital M on the chart.",
                     "The check, written with a capital C, cleared.", "A variable, written with a lowercase x, is local.",
-                    "Variables written with a lowercase x are local."] {
+                    "Variables written with a lowercase x are local.", "It's Sam without a lowercase s.",
+                    "Yeah, Y A M L works.", "What, H T T P is down?", "Help, H T T P is down.", "Yeah, with an A."] {
             XCTAssertNil(line(raw), raw)
         }
     }
@@ -593,6 +599,32 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Smith, with a Y, to review, scratch that, ask Jones instead."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones to review.", before: "Smith is available.",
                                                               transcript: "Ask Smith spelled S M Y T H to review, scratch that, ask Jones to review."))
+        // Two notes on one word overlap no more (Neon on 0.11.0: this crashed in a field with text).
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah, with two Ns, without the H, please."), "Ask Hannah please.")
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Hana.", before: "Hi team,",
+                                                              transcript: "Ask Hannah, with two Ns, without the H"))
+        // A new sentence that opens on the field's last word may write it as spelled.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Smyth.", before: "I emailed Smith.", transcript: "Smith with a Y."))
+        // The note's closing comma stays before a correction cue, so the cue still takes the clause back.
+        for cue in ["scratch that", "no wait", "never mind", "sorry"] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
+                                                                  transcript: "Ask Smith, with a Y, \(cue), ask Jones."), cue)
+        }
+        // ...also after a hesitation or a chained word (Neon on #303).
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jones.", before: "Smith is available.",
+                                                              transcript: "Ask Smith, with a Y, uh wait, ask Jones."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith, ask Jones.", before: "Smith is available.",
+                                                             transcript: "Ask Smith, with a Y, ok, scratch that, ask Jones."))
+        // A note on the next line spells nothing on this one.
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Smith, with a Y,\nwith an A, he passed."), "Ask Smith\nwith an A, he passed.")
+        // STT-3.7's cut-off mark sets the word apart like a comma.
+        XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah- without the H."), "Ask Hannah.")
+        // A dropped opening name asks again when the field ends with it as spelled.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Will reply.", before: "I emailed Smyth.",
+                                                             transcript: "Smith, with a Y, will reply."))
+        // A spelled name dropped from the answer asks again when the field holds it as spelled.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smyth yesterday.",
+                                                             transcript: "Please ask Smith, with a Y, to send the contract."))
         // Without a note, a name from the field that the answer drops still asks again.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
                                                              transcript: "Please ask Smith to send the contract."))

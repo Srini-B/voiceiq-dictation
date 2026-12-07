@@ -53,9 +53,9 @@ public enum PromptV1 {
     // "with two/2 <capital letter>s" ("with two Bs"; "with 2 A" is amps),
     // "with a capital/lowercase <letter>"; or ", two/double <capital
     // letter>". A letter that runs on into a compound ("an A/B test", "a
-    // T-shirt", "a U.S. passport", "a C++ app") is not one, and without
-    // "capital" or the like the note must end its clause, so "with the A
-    // team" and "double A batteries" are not either. Speech models write
+    // T-shirt", "a U.S. passport", "a C++ app") is not one, and every note
+    // must end its clause, so "with the A team", "with a capital letter" and
+    // "double A batteries" are not either. Speech models write
     // spelled letters as capitals, so a lowercase letter counts only after
     // "capital" or the like: "with a y" is too often an ordinary word.
     // Letters said on their own spell a word only next to it ("Sarfaraz, S
@@ -80,9 +80,11 @@ public enum PromptV1 {
     }()
     /// The word just before a note, a comma after it, and a cue between them
     /// ("Smith, which is spelled with a Y"). A note never reaches back past
-    /// a sentence's end.
+    /// a sentence's end. Pre-recorded STT-3.7 marks a pause before the note
+    /// as a cut-off word ("Smith- with a Y"), which is the word itself, and
+    /// a hesitation between them ("Smith, uh, spelled with a Y") isn't one.
     nonisolated(unsafe) private static let notedWord = try! NSRegularExpression(pattern:
-        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*\p{L})(,?)[ \t]*((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
+        #"(?:^|[^\p{L}'’])(\p{L}[\p{L}'’]*\p{L})(-?,|-|)[ \t]*(?:(?i:um|uh|er|erm|ah|hmm)\b[ \t]*,?[ \t]*)?((?:(?i:which is|that is|that's|that’s|it is|it's|it’s|is|spelled|spelt|written)[ \t,]*)*)$"#)
     /// "Spell Smith with a Y" asks someone to spell; it is not a note.
     nonisolated(unsafe) private static let spellRequest = try! NSRegularExpression(pattern: #"(?i)\bspell(?:s|ing)?\b[^.!?,]*$"#)
     /// Letters said on their own spell a word only after "spelled" or "name is".
@@ -113,12 +115,15 @@ public enum PromptV1 {
     /// RAW with each note dropped and only the word it spells left: the word
     /// as heard, or the letters' spelling when no word comes before them. A
     /// note set off by commas takes its closing comma along ("Ask Smith, with
-    /// a Y, to review" reads "Ask Smith to review"), so no clause is left behind.
-    static func withSpellingNotesApplied(_ raw: String) -> String {
+    /// a Y, to review" reads "Ask Smith to review"), so no clause is left
+    /// behind, unless `keepsComma` says what follows needs it: "Ask Smith,
+    /// with a Y, scratch that, ask Jones" keeps the clause the cue takes back.
+    static func withSpellingNotesApplied(_ raw: String, keepsComma: (Substring) -> Bool = { _ in false }) -> String {
         var out = raw
         for note in spellingNotes(raw).reversed() {
             var span = note.span
-            if let word = note.word, raw[span].dropFirst(word.count).first == ",", raw[span.upperBound...].first == "," {
+            if let word = note.word, raw[span].dropFirst(word.count).first == ",", raw[span.upperBound...].first == ",",
+               !keepsComma(raw[raw.index(after: span.upperBound)...]) {
                 span = span.lowerBound..<raw.index(after: span.upperBound)
             }
             out.replaceSubrange(span, with: note.word ?? note.spelled ?? " ")
@@ -128,13 +133,30 @@ public enum PromptV1 {
 
     private static func spellingNotes(_ raw: String) -> [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] {
         var notes: [(line: String, span: Range<String.Index>, word: String?, spelled: String?)] = []
+        // Where the last note's stretch ends: a note never reaches back into
+        // it (Neon on 0.11.0: "Hannah, with two Ns, without the H" took "Ns"
+        // for the word the second note spells, and the stretches overlapped).
+        var covered = raw.startIndex
         for match in spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
             guard Set(notes.map(\.line)).count < 8, let range = Range(match.range, in: raw) else { break }
             let note = raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
             let letters = parts.count >= 4 && parts.allSatisfy { $0.count == 1 }
-            let window = String(raw[(raw.index(range.lowerBound, offsetBy: -80, limitedBy: raw.startIndex) ?? raw.startIndex)..<range.lowerBound])
+            // A note right after another spells the same word: one stretch, both notes.
+            if let last = notes.last, let word = last.word, !letters, covered <= range.lowerBound,
+               raw[covered..<range.lowerBound].allSatisfy({ $0 == "," || $0 == " " || $0 == "\t" }) {
+                let spelled = last.spelled.flatMap { spelling(of: $0, by: note) }
+                let notesSaid = String(raw[last.span]).dropFirst(word.count).trimmingCharacters(in: CharacterSet(charactersIn: ",- \t"))
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ") + ", " + note
+                notes[notes.count - 1] = (spelled.map { "\"\(word)\" with \"\(notesSaid)\" is written \"\($0)\"" }
+                                              ?? "\"\(word)\" with \"\(notesSaid)\": write \"\(word)\" spelled the way the notes say",
+                                          last.span.lowerBound..<range.upperBound, word, spelled)
+                covered = range.upperBound
+                continue
+            }
+            let windowStart = raw.index(range.lowerBound, offsetBy: -80, limitedBy: raw.startIndex) ?? raw.startIndex
+            let window = String(raw[max(windowStart, covered)..<range.lowerBound])
             // Only this sentence counts.
             let head = window.split(omittingEmptySubsequences: false, whereSeparator: { ".!?\n\r".contains($0) }).last.map(String.init) ?? ""
             func matches(_ regex: NSRegularExpression) -> Bool { regex.firstMatch(in: head, range: NSRange(head.startIndex..., in: head)) != nil }
@@ -169,7 +191,9 @@ public enum PromptV1 {
                         }
                     }
                     let shared = row[b.count]
-                    if a.count < 3 || openers.contains(w.lowercased()) || shared < (w.first?.isUppercase == true ? 2 : 3)
+                    // A sentence's first word is capitalized anyway: a long one needs three.
+                    let loose = w.first?.isUppercase == true && !(opensSentence && a.count >= 4)
+                    if a.count < 3 || openers.contains(w.lowercased()) || shared < (loose ? 2 : 3)
                         || shared * 2 < a.count { word = nil }
                 }
                 // Letters on their own ("Check the H T T P logs", "options A B C D") are a word only after a cue.
@@ -186,7 +210,7 @@ public enum PromptV1 {
                 if !cued {
                     let kind = Set(note.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
                     let changes = spelling(of: w, by: note).map { $0 != w } ?? false
-                    let letter = note.replacingOccurrences(of: #"['’]?s$"#, with: "", options: .regularExpression).last.map { String($0).lowercased() } ?? ""
+                    let letter = note.replacingOccurrences(of: #"(\p{L})['’]?s$"#, with: "$1", options: .regularExpression).last.map { String($0).lowercased() } ?? ""
                     let negated = !kind.isDisjoint(with: ["without", "no"])
                     let counted = !kind.isDisjoint(with: ["two", "double", "2", "one", "single"])
                     let modified = !kind.isDisjoint(with: ["capital", "uppercase", "lowercase", "small"])
@@ -235,6 +259,7 @@ public enum PromptV1 {
                 line = "the letters \"\(note)\": write the one word or name they spell in their place, with its usual capitals"
             }
             notes.append((line, spanStart..<range.upperBound, word, written))
+            covered = range.upperBound
         }
         return notes
     }
@@ -242,12 +267,13 @@ public enum PromptV1 {
     /// Words a note never spells: "His name is S A R F R A Z" spells the name.
     private static let notWords: Set<String> = ["it's", "it’s", "that's", "that’s", "it", "is", "that", "which", "this",
         "the", "a", "an", "to", "for", "under", "at", "of", "with", "in", "on", "by", "and", "or", "name", "surname",
-        "word", "email", "call", "please", "spelled", "spelt", "written", "named", "called"]
+        "word", "email", "call", "please", "spelled", "spelt", "written", "named", "called", "um", "uh", "er", "erm", "ah", "hmm"]
     /// Sentence openers and discourse markers a note never spells
     /// ("However, with an A, he passed", "Honestly, without the H.").
     private static let openers: Set<String> = ["however", "first", "second", "third", "finally", "lastly", "next", "then", "now",
         "also", "so", "well", "anyway", "actually", "honestly", "separately", "basically", "again", "otherwise", "still",
-        "instead", "meanwhile", "overall", "yes", "no", "ok", "okay", "please", "thanks", "sorry", "sure", "right", "and", "but"]
+        "instead", "meanwhile", "overall", "yes", "no", "ok", "okay", "please", "thanks", "sorry", "sure", "right", "and", "but",
+        "yeah", "yep", "nope", "wait", "hey", "what"]
 
     /// The word a note spells, only where the note leaves no doubt; nil
     /// otherwise, and the writer works it out. Clear cases: a letter the

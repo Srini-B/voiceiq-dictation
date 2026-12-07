@@ -46,17 +46,22 @@ Each process writes its own file per day, such as
 2026-11-22 14:03:22.481 app notice [transcription] call cleanup (gpt-6-luna) id=… attempt=1 h2 ok in 812ms, first byte 640ms, sent 5231 bytes
 ```
 
-A dictation also gets two `[transcription] timing:` lines: one when its
-transcript is ready (from key-up, with the speech model: STT-3.7 Realtime
-when the stream held, pre-recorded STT-3.7 or Universal-2 when it did not)
-and one when the writing model has written the text. A dictation that fails
-before any text has none. Every dictation that reaches insertion
+A dictation also gets `[transcription] timing:` lines: `streamed draft` when
+the STT-3.7 Realtime stream's transcript is in (the draft the field shows; a
+dictation that streamed only), `transcript` when the transcript the writer
+gets is ready (from key-up, with the speech model: pre-recorded STT-3.7 or
+Universal-2, or STT-3.7 Realtime when the recording could not be transcribed
+in time), and `key-up to text` when the writing model has written the text.
+A dictation that fails before any text has none. Since 2026-12-07 the
+writer works from the recording, so `transcript` is a few seconds, not a
+fraction of one. Every dictation that reaches insertion
 gets one `[session] timing` line from key-up to the result; a dictation that
 fails before then has none:
 
 ```text
-… app notice [transcription] timing: transcript 180ms (assemblyai-stt-3-7-realtime), 18.2s audio
-… app notice [transcription] timing: key-up to text 2620ms
+… app notice [transcription] timing: streamed draft 590ms
+… app notice [transcription] timing: transcript 3310ms (assemblyai-stt-3-7), 18.2s audio
+… app notice [transcription] timing: key-up to text 4620ms
 … app notice [session] timing 26A1A1D4-…: finalize 233ms, upload 2638ms, insert 133ms, key-up to done 3004ms
 ```
 

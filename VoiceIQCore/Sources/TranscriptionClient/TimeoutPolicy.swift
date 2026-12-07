@@ -35,4 +35,11 @@ public enum TimeoutPolicy {
     public static func transcriptDeadline(audioDuration: TimeInterval) -> TimeInterval {
         90 + audioDuration / 2
     }
+    /// How long a dictation waits for its recording's transcript when the
+    /// stream's is already in hand; after that the writer gets the stream's.
+    /// A short one takes about 3–5 s from India (measured 2026-12-07); a
+    /// longer one uploads and transcribes for longer.
+    public static func recordingOverStream(audioDuration: TimeInterval) -> TimeInterval {
+        15 + audioDuration / 4
+    }
 }
