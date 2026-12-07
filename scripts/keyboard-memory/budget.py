@@ -9,7 +9,7 @@ at the end of the run. The budget (MB, docs/IOS.md "Memory"), set from
 main at 0.11.0 (e2e7efd4, 2026-12-07, four sessions in the field zoo:
 steady 38.7 to 42.6 with the emoji panel, peak 48.4 to 50.8, growth -0.2
 to 0.6) with about 4 MB of room, under iOS's limit near 60 MB:
-  STEADY  steady of every phase with the keyboard up
+  STEADY  steady of every phase but the memory warning's
   PEAK    the kernel's peak over the whole run
   GROWTH  steady after the 12th reopen minus after the 2nd: memory kept per
           dismissal, which iOS's limit turns into a fallback to its own keyboard"""
@@ -19,7 +19,9 @@ import sys
 
 BUDGET = {name: float(os.environ.get(f"KBM_{name}", default))
           for name, default in (("STEADY", 46), ("PEAK", 56), ("GROWTH", 3))}
-SHOWN = ("appear", "typing", "slides", "reopen12", "emoji", "after_warn")
+# Every phase but `memwarn`, the warning's own few seconds. The reopens'
+# steady values are each reopen's dismissed tail: memory the process keeps.
+SHOWN = ("appear", "typing", "slides", *(f"reopen{i}" for i in range(1, 13)), "emoji", "after_warn")
 
 
 def main():
