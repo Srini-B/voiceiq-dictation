@@ -164,15 +164,29 @@ struct DictionaryView: View {
 
     private func importCSV(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
+        Task {
+            guard let csv = await Task.detached(operation: { Self.coordinatedText(url) }).value else {
+                show("Couldn't read that file")
+                return
+            }
+            let count = store.importCSV(csv)
+            reload()
+            show(count == 0 ? "Nothing new to import" : "Imported \(count) \(count == 1 ? "word" : "words")")
+        }
+    }
+
+    /// The picked file read in place, coordinated, so a file in iCloud Drive not yet
+    /// downloaded, or on another file provider, is fetched first instead of failing
+    /// (Hex 37959a415, MIT). Off the main actor: the provider may take a while.
+    nonisolated private static func coordinatedText(_ url: URL) -> String? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let csv = try? String(contentsOf: url, encoding: .utf8) else {
-            show("Couldn't read that file")
-            return
+        var text: String?
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { readable in
+            text = try? String(contentsOf: readable, encoding: .utf8)
         }
-        let count = store.importCSV(csv)
-        reload()
-        show(count == 0 ? "Nothing new to import" : "Imported \(count) \(count == 1 ? "word" : "words")")
+        return text
     }
 
     private func reload() {
