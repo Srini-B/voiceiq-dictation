@@ -135,3 +135,20 @@ Round 3's five items closed. The one Low, fixed before merging: attendees
 written for a meeting with no notes yet keep their baseline under the
 title already there, so a later notes file whose title is cased
 differently still updates the notes (test added for that path).
+
+## 0.12.0 release check (two Lows, fixed after the merge)
+
+The release check passed the import on a signed build and found two Lows,
+fixed in a follow-up PR:
+
+- A meeting dated by day only showed "12:00 AM · Granola" in the meetings
+  list on both apps, while its header showed no time. `MeetingMeta.timeText`
+  is now nil for such an import, and the Mac and iPhone lists, the Markdown
+  export and the import preview's skipped rows all use it.
+- A footer link written as a Markdown link ("Chat with meeting transcript:
+  [link](https://…)", or a lone `[Open in Granola](…)`) right after the
+  action items, with no `---` above it, became another action item in raw
+  Markdown. Link lines in `<…>` or `[text](…)` form are now read as the
+  meeting's link and left out of the notes, as bare addresses already were.
+
+Neon reviewed the follow-up PR #317 at 7401c5dd and scored it 95/100, with no High or Medium. The run took 334 s; Gemini's 5-hour quota went from 98% to 95% and the weekly quota from 73% to 72%. Its one Low was fixed before merging. A labelled value now counts as a link only when the whole value is one address, so "URL: http2 migration…" and "Link: https://… needs VPN" stay in the notes. Two links side by side are no longer saved as a single garbled address. The iPhone simulator check at 7401c5dd passed: the list row shows no time, the action items are exactly three, and a re-import adds nothing.

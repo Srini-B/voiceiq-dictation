@@ -270,8 +270,8 @@ enum MarkdownMeetingImport {
                 fields["participants", default: []].append(String(bare.dropFirst(8)))
                 continue
             }
-            if bare.hasPrefix("http"), bare.wholeMatch(of: #/https?:\/\/\S*(?:granola\.ai|otter\.ai|fireflies\.ai|zoom\.us|meet\.google\.com)\S*/#) != nil {
-                fields["link", default: []].append(bare)
+            if let url = link(bare), url.wholeMatch(of: #/https?:\/\/\S*(?:granola\.ai|otter\.ai|fireflies\.ai|zoom\.us|meet\.google\.com)\S*/#) != nil {
+                fields["link", default: []].append(url)
                 continue
             }
             guard let first = bare.first, !"-*+#>".contains(first), let colon = bare.firstIndex(of: ":"),
@@ -282,18 +282,26 @@ enum MarkdownMeetingImport {
             // A name said more than once ("Host:" turns, inline or over the words) is a speaker.
             case "participants" where repeated && name(String(bare[..<colon])) != nil,
                  "date" where date(value, now: now) == nil, "time" where value.wholeMatch(of: timePattern) == nil,
-                 "title" where value.isEmpty, "link" where !value.hasPrefix("http"),
+                 "title" where value.isEmpty, "link" where link(value) == nil,
                  "skip" where !value.contains(where: \.isNumber),
                  "participants" where !value.isEmpty && !isPeople(value):
                 kept.append(line)
                 continue
             case "participants" where value.isEmpty:
                 listing = true
+            case "link":
+                fields["link", default: []].append(link(value)!)
             default:
                 if !value.isEmpty { fields[key, default: []].append(value) }
             }
         }
         head = kept
+    }
+
+    /// The address a link gives as "https://…", "<https://…>" or "[text](https://…)"; nil for other text.
+    private static func link(_ text: String) -> String? {
+        guard let match = text.wholeMatch(of: #/(https?:\/\/\S+)|<(https?:\/\/[^\s>]+)>|\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/#) else { return nil }
+        return String(match.1 ?? match.2 ?? match.3!)
     }
 
     /// "Ada Lovelace, Grace <grace@example.test>, bob@example.test": names or addresses only.

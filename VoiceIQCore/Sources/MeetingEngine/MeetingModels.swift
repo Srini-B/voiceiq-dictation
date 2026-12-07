@@ -419,10 +419,14 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
     /// no length, and one whose file gave only the day has no time.
     public var whenText: String {
         let day = startedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        let time = startedAt.formatted(date: .omitted, time: .shortened)
-        if importedFrom != nil, GranolaImport.isDayOnly(startedAt) { return day }
+        guard let time = timeText else { return day }
         guard importedFrom == nil, durationSeconds >= 1 else { return "\(day) · \(time)" }
         return "\(day) · \(time) · \(lengthText)"
+    }
+
+    /// "11:50 PM"; nil for an import whose file gave only the day.
+    public var timeText: String? {
+        importedFrom != nil && GranolaImport.isDayOnly(startedAt) ? nil : startedAt.formatted(date: .omitted, time: .shortened)
     }
 
     /// Speakers were named, renamed or cleared since the notes were written,

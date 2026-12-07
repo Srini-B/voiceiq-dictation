@@ -45,8 +45,11 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(meta.title, "Harbour launch review with Lena")
         XCTAssertEqual(meta.importedFrom, "Granola")
         XCTAssertEqual(day(meta.startedAt), [2026, 11, 17, 0, 0])
-        // Only the day was given: no "12:00 AM" under the title.
+        // Only the day was given: no "12:00 AM" under the title, in the list or in an export.
         XCTAssertEqual(meta.whenText, meta.startedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+        XCTAssertNil(meta.timeText)
+        let exported = try store.markdown(id: id, parts: .notes).components(separatedBy: "\n")
+        XCTAssertEqual(exported[2], meta.startedAt.formatted(date: .long, time: .omitted))
 
         let notes = try store.loadNotes(id: id)
         XCTAssertEqual(notes.summary, "Imported from Granola.")
@@ -368,6 +371,20 @@ final class MarkdownImportTests: XCTestCase {
         let listed = try read("# Sync\n\nNov 20, 2026\n\nParticipants:\n- Ada Lovelace\n- Bob Smith\n\n- Ship the beta on Friday\n- Brief support\n")
         XCTAssertEqual(listed.participants, ["Ada Lovelace", "Bob Smith"])
         XCTAssertEqual(GranolaImport.notes(listed)?.summary, "• Ship the beta on Friday\n• Brief support")
+    }
+
+    /// A link line after the action items, with no "---" above it, is the
+    /// meeting's link, written as a Markdown link or bare; not another action.
+    func testLinkLinesAfterTheActionItemsAreNoActions() throws {
+        let granola = "https://notes.granola.ai/t/0b7e1c2d-3a4f-4b5c-8d6e-7f8091a2b3c4"
+        for link in ["Chat with meeting transcript: [\(granola)](\(granola))", "Chat with meeting transcript: <\(granola)>",
+                     "[Open in Granola](\(granola))", "Recording: [Watch](https://example.test/rec/1)"] {
+            let meeting = try read("# Sync\n\nNov 20, 2026\n\n## Next Steps\n\n- Send the deck\n- Book the room\n\(link)\n")
+            XCTAssertEqual(GranolaImport.notes(meeting)?.actions, [ActionItem(text: "Send the deck"), ActionItem(text: "Book the room")], link)
+        }
+        // A labelled line that only starts like an address is a note.
+        let note = try read("# Sync\n\nNov 20, 2026\n\nURL: http2 migration starts next week\nLink: https://example.test needs VPN\n")
+        XCTAssertEqual(GranolaImport.notes(note)?.summary, "URL: http2 migration starts next week\nLink: https://example.test needs VPN")
     }
 
     /// A picked file without a Markdown extension is read as text, not as a ZIP.
