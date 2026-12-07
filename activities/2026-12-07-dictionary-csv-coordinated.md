@@ -8,7 +8,7 @@ Hex `37959a415` (MIT) found that `.fileImporter` hands over a security-scoped UR
 
 ## Change
 
-`iOS/App/Sources/Views/DictionaryView.swift` now reads the picked file inside `NSFileCoordinator.coordinate(readingItemAt:options: .withoutChanges)`. The read runs in a detached task, so the main actor isn't blocked while the provider downloads the file. The security-scoped access is held across the coordinated read. The result, and the "Imported N words" or "Couldn't read that file" message, comes back on the main actor as before.
+`iOS/App/Sources/Views/DictionaryView.swift` now reads the picked file inside `NSFileCoordinator.coordinate(readingItemAt:options: .withoutChanges)`. The read runs on a global dispatch queue, bridged back with a checked continuation, so the main actor isn't blocked while the provider downloads the file. The security-scoped access is held across the coordinated read. The result, and the "Imported N words" or "Couldn't read that file" message, comes back on the main actor as before.
 
 The Mac's Dictionary import is unchanged. On macOS, a direct read of a file-provider item fetches the item first.
 

@@ -165,7 +165,14 @@ struct DictionaryView: View {
     private func importCSV(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
         Task {
-            guard let csv = await Task.detached(operation: { Self.coordinatedText(url) }).value else {
+            // A GCD thread, not the cooperative pool: the coordinated read
+            // blocks until the provider has the file.
+            let read = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: Self.coordinatedText(url))
+                }
+            }
+            guard let csv = read else {
                 show("Couldn't read that file")
                 return
             }
