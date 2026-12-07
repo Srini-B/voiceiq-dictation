@@ -297,6 +297,11 @@ SOFTWARE.
   plain data when nothing reads it within 2 s (`src/paste/macos/promise.rs`
   and `src/paste/macos.rs`), in
   `VoiceIQCore/Sources/InsertionEngine/PasteInserter.swift`
+- Also, from Hex at `37959a415`, rewritten in Swift: reading a picked file
+  through `NSFileCoordinator`, off the main actor, so a file on a remote file
+  provider is fetched first (`ios/HEXMobile/HexWords/HexInbox.swift`), in the
+  Granola import (`VoiceIQCore/Sources/MeetingEngine/GranolaImport.swift`) and
+  the iPhone Dictionary CSV import (`iOS/App/Sources/Views/DictionaryView.swift`)
 - License: MIT
 
 ```
