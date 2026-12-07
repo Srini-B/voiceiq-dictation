@@ -272,6 +272,21 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text.lowercased(), "teh ", "retyped after a slip")
     }
 
+    /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
+    /// type off, a switch left off in the App Group, and without Full Access, where Hex since
+    /// `35d68e7f` turns it off.
+    func testAdaptiveTouchIsOnWithoutFullAccessOrLearning() throws {
+        let suite = "adaptive-touch-\(UUID().uuidString)"
+        suites.append(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(false, forKey: "experiments.typingJournal")
+        defaults.set(false, forKey: "experiments.adaptiveTouch")
+        let settings = AdaptiveTouchSettings(defaults: defaults)
+        XCTAssertTrue(settings.isEnabled)
+        XCTAssertTrue(settings.isEnabled(fullAccess: true))
+        XCTAssertTrue(settings.isEnabled(fullAccess: false), "on without Full Access, in memory")
+    }
+
     /// A loop whose end is not back on its start point: the start point's departure stays
     /// before the next point's arrival (`0018-voiceiq-loop-times.patch`).
     func testALoopLeavesItsStartBeforeTheNextPointArrives() {
@@ -302,7 +317,7 @@ final class SpellingCaseTests: XCTestCase {
         let site = SwipeDecoder.RepeatSite(point: p, strength: 1)
         let bonus = vertices.withUnsafeBufferPointer {
             SwipeDecoder.repeatScore(
-                $0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6, unmatchedLoopCost: 0
+                $0.baseAddress!, count: vertices.count, mask: 1 << 2, repeats: [site], bonus: 6
             )
         }
         XCTAssertEqual(bonus, 6, accuracy: 1e-9)
@@ -328,13 +343,14 @@ final class SpellingCaseTests: XCTestCase {
     }
 
     /// The engine with the English model attached as `FullKeyboardView.syncSpatialAutocorrect`
-    /// attaches it with Spatial autocorrect on (the default).
+    /// attaches it with Spatial autocorrect on (the default). Its strip is worked out at once,
+    /// not on Hex's suggestion queue (since Hex `c81acad3`), so `suggestions` is current.
     private func engine(_ field: Field, learned: (LearnedWordsStore) -> Void = { _ in }) throws -> FullKeyboardEngine {
         let suite = "spelling-case-\(UUID().uuidString)"
         suites.append(suite)
         let store = LearnedWordsStore(defaults: UserDefaults(suiteName: suite)!)
         learned(store)
-        let keys = FullKeyboardEngine(target: field, autocorrect: AutocorrectEngine(learnedWords: store))
+        let keys = FullKeyboardEngine(suggestionExecution: .immediate, target: field, autocorrect: AutocorrectEngine(learnedWords: store))
         keys.width = 393
         keys.language = .english
         let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
