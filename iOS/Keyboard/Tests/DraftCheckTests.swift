@@ -193,7 +193,7 @@ final class DraftCheckTests: XCTestCase {
             return moves > 5 ? .infinity : 0.1
         }
         let heard = (1...120).map { "word\($0)" }.joined(separator: " ").prefix(599)
-        XCTAssertEqual(try dictate(String(heard), written: "Words.", into: field), .unconfirmed)
+        XCTAssertEqual(try dictate(String(heard), written: "Words.", into: field), .stopped("the field did not report after the Deletes"))
         field.insertText("!")
         field.endTurn()
         XCTAssertEqual(field.string.last, "!")

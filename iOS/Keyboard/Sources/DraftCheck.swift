@@ -327,7 +327,8 @@ struct DraftCheck: FieldCheck {
             case .cleared: return finish(.stopped("the field did not report after the clearing"))
             case .recovered: return finish(.stopped("the field did not report after the plain insert"))
             case .movedPastStray: return finish(.stopped("the field did not report after the move past the stray draft"))
-            case .swap, .movedPastKept, .deleted: return finish(.unconfirmed)
+            case .deleted: return finish(.stopped("the field did not report after the Deletes"))
+            case .swap, .movedPastKept: return finish(.unconfirmed)
             }
         default:
             return .listen
