@@ -57,3 +57,4 @@ The release review of cd87e64f..1a4ecc4f raised the same two problems as #306 (b
   - Six new cases fail on 5ae4fd2.
   - Neon's "May 2nd" example also fails on main: #309's like-for-like check takes "tell … May" as a correction. That is older behaviour outside this PR and is not added as a test.
   - Linux run: 25 tests, 0 failures.
+- Codex P2 on #324 (8c57190): reading only the answer both ways let a contraction said outside the clause ("Arun's" gives "is") count as a kept word of "Ask Priya who is on call". The words said outside the clause are now read both ways too (`bothWays`, used for both sets). The test fails on 8c57190. Linux run: 25 tests, 0 failures.
