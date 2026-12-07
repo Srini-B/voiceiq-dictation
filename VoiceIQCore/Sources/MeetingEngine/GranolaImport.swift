@@ -2,8 +2,9 @@ import CryptoKit
 import Foundation
 
 /// One meeting from Granola's account export (Settings › Profile › Generate
-/// CSV), as the export gives it. The export carries no audio, duration,
-/// attendees, folders or speaker names; see docs/GRANOLA_IMPORT.md.
+/// CSV), as the export gives it, or from a Markdown file of a meeting's
+/// notes (`MarkdownMeetingImport`). Granola's export carries no audio,
+/// duration, attendees, folders or speaker names; see docs/GRANOLA_IMPORT.md.
 public struct GranolaMeeting: Equatable, Sendable {
     public var documentID: String
     public var title: String
@@ -23,6 +24,10 @@ public struct GranolaMeeting: Equatable, Sendable {
     /// emptied in Granola when the meeting is already here.
     public var hasNotesColumns = true
     public var hasTranscriptColumn = true
+    /// The app it came from, shown as "Imported from Granola".
+    public var source = GranolaImport.sourceName
+    /// The people a Markdown file lists as attending.
+    public var participants: [String] = []
 
     /// The same for the same Granola note on every device and every import,
     /// so a repeat import or iCloud never makes a second copy.
@@ -96,45 +101,87 @@ public enum GranolaImport {
 
     // MARK: - Reading
 
-    /// Reads a ZIP of the export's CSV files, or one of those CSV files.
-    /// Throws only when nothing at all can be read; bad rows are skipped.
-    public static func read(_ url: URL) throws -> GranolaExport {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let data: Data
-        do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch {
-            throw GranolaImportError.unreadable("Couldn't open \(url.lastPathComponent): \(error.localizedDescription)")
+    public static func read(_ url: URL) throws -> GranolaExport { try read([url]) }
+
+    /// Reads Granola's export (its ZIP or CSV files) and Markdown or text
+    /// files of one meeting each, or a ZIP of those, all as one export.
+    /// Throws only when nothing at all can be read; bad rows and files are skipped.
+    public static func read(_ urls: [URL]) throws -> GranolaExport {
+        var files: [MarkdownMeetingImport.File] = [], total = 0
+        for url in urls {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let data: Data
+            do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch {
+                throw GranolaImportError.unreadable("Couldn't open \(url.lastPathComponent): \(error.localizedDescription)")
+            }
+            total += data.count
+            guard total <= maximumBytes else { throw GranolaImportError.unreadable("The files are larger than 512 MB.") }
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let kind = url.pathExtension.lowercased()
+            if kind == "csv" || MarkdownMeetingImport.fileExtensions.contains(kind) {
+                files.append(MarkdownMeetingImport.File(name: url.lastPathComponent, data: data, modified: modified))
+            } else {
+                files += try unzip(data)
+            }
         }
-        guard data.count <= maximumBytes else { throw GranolaImportError.unreadable("The file is larger than 512 MB.") }
-        if url.pathExtension.lowercased() == "csv" {
-            return try csvExport([(url.lastPathComponent, data)])
-        }
-        return try read(zip: data)
+        return try export(files)
     }
 
-    static func read(zip data: Data) throws -> GranolaExport {
+    static func read(zip data: Data) throws -> GranolaExport { try export(unzip(data)) }
+
+    /// The CSV, Markdown and text files in a ZIP.
+    private static func unzip(_ data: Data) throws -> [MarkdownMeetingImport.File] {
         let archive: ZipArchive
         do { archive = try ZipArchive(data: data) } catch {
             throw GranolaImportError.unreadable(describe(error))
         }
         let candidates = archive.entries.filter { entry in
             let parts = entry.path.split(separator: "/")
+            let kind = (entry.path as NSString).pathExtension.lowercased()
             return !entry.isDirectory && !parts.contains("__MACOSX") && !(parts.last?.hasPrefix(".") ?? true)
-                && entry.path.lowercased().hasSuffix(".csv")
+                && (kind == "csv" || MarkdownMeetingImport.fileExtensions.contains(kind))
         }
         guard !candidates.isEmpty else {
-            throw GranolaImportError.unreadable("This ZIP has no CSV file in it. Choose the ZIP from Granola's export email.")
+            throw GranolaImportError.unreadable("This ZIP has no CSV or Markdown file in it. Choose the ZIP from Granola's export email.")
         }
         var total = 0
-        var files: [(String, Data)] = []
+        var files: [MarkdownMeetingImport.File] = []
         for entry in candidates {
             total += entry.size
             guard total <= maximumBytes else { throw GranolaImportError.unreadable("The export unpacks to more than 512 MB.") }
-            do { files.append((entry.path, try archive.contents(of: entry))) } catch {
+            do { files.append(MarkdownMeetingImport.File(name: entry.path, data: try archive.contents(of: entry), modified: nil)) } catch {
                 throw GranolaImportError.unreadable(describe(error))
             }
         }
-        return try csvExport(files)
+        return files
+    }
+
+    /// Granola's CSV files and Markdown files together. A meeting that is in
+    /// both, or twice, is imported once.
+    private static func export(_ files: [MarkdownMeetingImport.File]) throws -> GranolaExport {
+        let csv = files.filter { ($0.name as NSString).pathExtension.lowercased() == "csv" }
+        let text = files.filter { ($0.name as NSString).pathExtension.lowercased() != "csv" }
+        var export = GranolaExport(meetings: [], skipped: [])
+        if !csv.isEmpty {
+            do { export = try csvExport(csv.map { ($0.name, $0.data) }) } catch {
+                guard !text.isEmpty else { throw error }
+                export.skipped.append(GranolaSkip(place: "CSV files", reason: error.localizedDescription))
+            }
+        }
+        let markdown = MarkdownMeetingImport.export(text)
+        if csv.isEmpty, markdown.meetings.isEmpty, text.count == 1, let skip = markdown.skipped.first {
+            throw GranolaImportError.unreadable("\(skip.place) can't be imported: \(skip.reason.lowercased()).")
+        }
+        var seen = Set(export.meetings.map(\.id))
+        for meeting in markdown.meetings {
+            if seen.insert(meeting.id).inserted { export.meetings.append(meeting) } else {
+                export.skipped.append(GranolaSkip(place: meeting.createdAt.formatted(date: .abbreviated, time: .omitted),
+                                                  title: meeting.title, reason: "Appears earlier in the export"))
+            }
+        }
+        export.skipped += markdown.skipped
+        return export
     }
 
     private static func describe(_ error: Error) -> String {
@@ -328,119 +375,9 @@ public enum GranolaImport {
 
     static func meta(_ meeting: GranolaMeeting) -> MeetingMeta {
         var meta = MeetingMeta(id: meeting.id, startedAt: meeting.createdAt, status: .done, title: meeting.title)
-        meta.importedFrom = sourceName
+        meta.importedFrom = meeting.source
         meta.importBaseline = baseline(meeting)
         return meta
-    }
-
-    /// Granola's Markdown notes in VoiceiQ's shape: text before the first
-    /// heading is the summary, each heading a section, except action items
-    /// (next steps, to-dos, follow-ups) and decisions, which get their own
-    /// places. What the user typed becomes Notes. Nil when there is neither.
-    static func notes(_ meeting: GranolaMeeting) -> MeetingNotes? {
-        var lead: [String] = [], sections: [NoteSection] = []
-        for line in meeting.summary.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, !trimmed.allSatisfy({ "-*_=".contains($0) }) else { continue }
-            if let heading = heading(trimmed) {
-                sections.append(NoteSection(title: heading, items: []))
-                continue
-            }
-            let item = listItem(line)
-            if sections.isEmpty { lead.append(item.bullet ? "• \(item.text)" : item.text) } else {
-                nest(item, into: &sections[sections.count - 1].items)
-            }
-        }
-        var decisions: [String] = [], actions: [ActionItem] = [], kept: [NoteSection] = []
-        for section in sections where !section.items.isEmpty {
-            let title = section.title.lowercased()
-            if ["action item", "next step", "to-do", "todo", "to do", "follow-up", "follow up", "followup"].contains(where: title.contains) {
-                actions += section.items.map { ActionItem(text: $0) }
-            } else if title.contains("decision") {
-                decisions += section.items
-            } else {
-                kept.append(section)
-            }
-        }
-        var typed: [String] = []
-        for line in meeting.notes.components(separatedBy: .newlines) where !line.trimmingCharacters(in: .whitespaces).isEmpty {
-            nest(listItem(line), into: &typed)
-        }
-        guard !lead.isEmpty || !kept.isEmpty || !decisions.isEmpty || !actions.isEmpty || !typed.isEmpty else { return nil }
-        return MeetingNotes(title: meeting.title,
-                            summary: lead.isEmpty ? "Imported from Granola." : lead.joined(separator: "\n"),
-                            sections: kept.isEmpty ? nil : kept, decisions: decisions, actions: actions, notes: typed)
-    }
-
-    /// A nested bullet goes under the item above it, as its own "◦" line.
-    private static func nest(_ item: (text: String, bullet: Bool, nested: Bool), into items: inout [String]) {
-        if item.nested, !items.isEmpty { items[items.count - 1] += "\n◦ \(item.text)" } else { items.append(item.text) }
-    }
-
-    /// "## Title", or a line that is all bold ("**Title**", "**Title:**").
-    private static func heading(_ line: String) -> String? {
-        if line.hasPrefix("#") {
-            let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
-            return title.isEmpty ? nil : plain(title)
-        }
-        if line.count > 4, line.hasPrefix("**"), line.hasSuffix("**") || line.hasSuffix("**:"),
-           !line.dropFirst(2).dropLast(line.hasSuffix(":") ? 3 : 2).contains("**") {
-            return plain(line).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
-        }
-        return nil
-    }
-
-    /// A list line without its marker ("- ", "* ", "1. ", "[ ] "), and
-    /// whether it was indented under another.
-    private static func listItem(_ line: String) -> (text: String, bullet: Bool, nested: Bool) {
-        let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-        var text = line.trimmingCharacters(in: .whitespaces)
-        var bullet = false
-        if let first = text.first, "-*+•".contains(first), text.dropFirst().first == " " {
-            text = String(text.dropFirst(2)); bullet = true
-        } else if let dot = text.firstIndex(where: { $0 == "." || $0 == ")" }), dot != text.startIndex,
-                  text[..<dot].allSatisfy(\.isNumber), text[text.index(after: dot)...].first == " " {
-            text = String(text[text.index(dot, offsetBy: 2)...]); bullet = true
-        }
-        for box in ["[ ] ", "[x] ", "[X] "] where text.hasPrefix(box) { text = String(text.dropFirst(box.count)) }
-        return (plain(text), bullet, bullet && indent >= 2)
-    }
-
-    /// Bold and italic markers off; the notes show plain text.
-    private static func plain(_ text: String) -> String {
-        text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
-            .trimmingCharacters(in: .whitespaces)
-    }
-
-    /// One turn per labelled line ("Me:", "Them:", "Speaker A:"); lines with
-    /// no label continue the turn before. Granola's export usually has no
-    /// labels, so its text arrives as paragraphs under `unlabeledSpeaker`.
-    static func transcript(_ text: String) -> [TranscriptSegment] {
-        var segments: [TranscriptSegment] = [], others: [String] = []
-        for line in text.components(separatedBy: .newlines) {
-            let line = line.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { continue }
-            if let colon = line.firstIndex(of: ":") {
-                let label = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-                let words = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-                var speaker: String?
-                if label == "me" || label == "you" { speaker = MeetingSpeaker.you }
-                else if label == "them" || label == "speaker" || (label.hasPrefix("speaker ") && label.count <= 11) {
-                    if !others.contains(label) { others.append(label) }
-                    speaker = "s\(others.firstIndex(of: label)! + 1)"
-                }
-                if let speaker, !words.isEmpty {
-                    segments.append(TranscriptSegment(speaker: speaker, text: words, chunkIndex: 0))
-                    continue
-                }
-            }
-            if let last = segments.last, last.speaker != unlabeledSpeaker || last.text.count < 1_200 {
-                segments[segments.count - 1].text += "\n" + line
-            } else {
-                segments.append(TranscriptSegment(speaker: unlabeledSpeaker, text: line, chunkIndex: 0))
-            }
-        }
-        return segments
     }
 
     // MARK: - Importing
@@ -525,7 +462,7 @@ public enum GranolaImport {
                 // Each save queues an upload, which reads the files when it
                 // goes, so the meeting goes up whole after the last one.
                 _ = try store.create(meta: meta(meeting))
-                let segments = transcript(meeting.transcript)
+                let segments = transcript(meeting.transcript, participants: meeting.participants)
                 if !segments.isEmpty { try store.save(transcript: segments, id: meeting.id) }
                 if let notes = notes(meeting) { try store.save(notes: notes, id: meeting.id) }
                 report.imported += 1
@@ -557,7 +494,7 @@ public enum GranolaImport {
     static func refresh(_ meeting: GranolaMeeting, folder: URL, store: MeetingStore) -> Refresh? {
         let file = { folder.appendingPathComponent($0) }
         guard let old = try? store.load(MeetingMeta.self, from: file("meta.json")) else { return nil }
-        let notes = notes(meeting), transcript = transcript(meeting.transcript)
+        let notes = notes(meeting), transcript = transcript(meeting.transcript, participants: meeting.participants)
         let theirs = baseline(meeting)
         let here = ImportBaseline(
             notes: digest(TitledNotes(title: old.title, notes: try? store.load(MeetingNotes.self, from: file("notes.json")))),
@@ -609,7 +546,7 @@ public enum GranolaImport {
     /// The parts as this import writes them.
     static func baseline(_ meeting: GranolaMeeting) -> ImportBaseline {
         ImportBaseline(notes: digest(TitledNotes(title: meeting.title, notes: notes(meeting))),
-                       transcript: digest(transcript(meeting.transcript)))
+                       transcript: digest(transcript(meeting.transcript, participants: meeting.participants)))
     }
 
     private static func digest<T: Encodable>(_ value: T) -> String {

@@ -1,0 +1,280 @@
+import Foundation
+
+/// How another app's notes and transcript become VoiceiQ's, for Granola's
+/// CSV export and for Markdown notes alike (docs/GRANOLA_IMPORT.md).
+extension GranolaImport {
+    // MARK: - Notes
+
+    private enum Part { case actions, decisions, summary, typedNotes }
+
+    /// A heading and what is under it.
+    private struct Block {
+        var title: String
+        var items: [String] = []
+        /// Who each item is for, when a bold name above it says (Fireflies).
+        var owners: [String?] = []
+        /// The lines as a summary shows them, "• " before a bullet.
+        var lines: [String] = []
+    }
+
+    /// Markdown notes in VoiceiQ's shape: text before the first heading is
+    /// the summary, each heading a section, except action items (next
+    /// steps, to-dos, follow-ups), decisions, a summary or overview, and
+    /// typed notes, which get their own places. What the user typed becomes
+    /// Notes. Nil when there is none of it.
+    static func notes(_ meeting: GranolaMeeting) -> MeetingNotes? {
+        var lead: [String] = [], blocks: [Block] = [], owner: String?
+        for line in meeting.summary.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.allSatisfy({ "-*_=".contains($0) }) else { continue }
+            if let heading = heading(trimmed) {
+                // A name in bold among action items heads that person's items.
+                if !trimmed.hasPrefix("#"), let last = blocks.last, part(last.title) == .actions,
+                   part(heading) == nil, let name = MarkdownMeetingImport.name(heading) {
+                    owner = name
+                    continue
+                }
+                blocks.append(Block(title: heading))
+                owner = nil
+                continue
+            }
+            let item = listItem(line)
+            let shown = item.bullet ? "• \(item.text)" : item.text
+            guard !blocks.isEmpty else { lead.append(shown); continue }
+            let last = blocks.count - 1
+            blocks[last].lines.append(shown)
+            if item.nested, !blocks[last].items.isEmpty {
+                blocks[last].items[blocks[last].items.count - 1] += "\n◦ \(item.text)"
+            } else {
+                blocks[last].items.append(item.text)
+                blocks[last].owners.append(owner)
+            }
+        }
+        var summary = lead, decisions: [String] = [], actions: [ActionItem] = [], kept: [NoteSection] = [], typed: [String] = []
+        for block in blocks where !block.items.isEmpty {
+            switch part(block.title) {
+            case .actions?: actions += zip(block.items, block.owners).map { action($0, owner: $1) }
+            case .decisions?: decisions += block.items
+            case .summary? where summary.isEmpty: summary = block.lines
+            case .typedNotes?: typed += block.items
+            default: kept.append(NoteSection(title: block.title, items: block.items))
+            }
+        }
+        for line in meeting.notes.components(separatedBy: .newlines) where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+            nest(listItem(line), into: &typed)
+        }
+        guard !summary.isEmpty || !kept.isEmpty || !decisions.isEmpty || !actions.isEmpty || !typed.isEmpty else { return nil }
+        return MeetingNotes(title: meeting.title,
+                            summary: summary.isEmpty ? "Imported from \(meeting.source)." : summary.joined(separator: "\n"),
+                            sections: kept.isEmpty ? nil : kept, decisions: decisions, actions: actions, notes: typed,
+                            participants: meeting.participants.isEmpty ? nil : meeting.participants)
+    }
+
+    private static func part(_ title: String) -> Part? {
+        let title = title.lowercased()
+        if ["action item", "next step", "to-do", "todo", "to do", "follow-up", "follow up", "followup"].contains(where: title.contains) {
+            return .actions
+        }
+        if title.contains("decision") { return .decisions }
+        // "📝 Summary:" is a summary too.
+        let bare = title.trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.symbols).union(.whitespaces))
+        if ["summary", "overview", "quick recap", "recap", "tl;dr", "tldr", "meeting summary", "executive summary",
+            "short summary", "gist"].contains(bare) { return .summary }
+        if ["notes", "my notes", "private notes", "personal notes", "typed notes"].contains(bare) { return .typedNotes }
+        return nil
+    }
+
+    /// An action item, with its owner when the line names one: "[Ada] Send
+    /// the deck" (Google Meet), "Send the deck (Ada)" (Granola), "Send the
+    /// deck (Ada · Friday)" (VoiceiQ's Export). A time after it is dropped.
+    static func action(_ text: String, owner: String?) -> ActionItem {
+        var text = text, owner = owner, deadline: String?
+        if let match = text.wholeMatch(of: #/(.+?)\s*[\(\[](?:\d{1,2}:)?\d{1,2}:\d{2}[\)\]]/#) { text = String(match.1) }
+        if let match = text.wholeMatch(of: #/(?s)\[([^\]\n]+)\]\s*(.+)/#), let name = MarkdownMeetingImport.name(String(match.1)) {
+            owner = name
+            text = String(match.2)
+        } else if let match = text.wholeMatch(of: #/(.+?)\s*\(([^()\n]+)\)/#) {
+            let parts = match.2.split(separator: "·").map { $0.trimmingCharacters(in: .whitespaces) }
+            if let first = parts.first,
+               first.split(separator: #/\s*(?:,|&|\band\b)\s*/#).allSatisfy({ MarkdownMeetingImport.name(String($0)) != nil }) {
+                owner = first
+                deadline = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
+                text = String(match.1)
+            }
+        }
+        return ActionItem(text: text, owner: owner, deadline: deadline)
+    }
+
+    /// A nested bullet goes under the item above it, as its own "◦" line.
+    private static func nest(_ item: (text: String, bullet: Bool, nested: Bool), into items: inout [String]) {
+        if item.nested, !items.isEmpty { items[items.count - 1] += "\n◦ \(item.text)" } else { items.append(item.text) }
+    }
+
+    /// "## Title", or a line that is all bold ("**Title**", "**Title:**").
+    static func heading(_ line: String) -> String? {
+        if line.hasPrefix("#") {
+            let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+            return title.isEmpty ? nil : plain(title)
+        }
+        if line.count > 4, line.hasPrefix("**"), line.hasSuffix("**") || line.hasSuffix("**:"),
+           !line.dropFirst(2).dropLast(line.hasSuffix(":") ? 3 : 2).contains("**") {
+            return plain(line).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        }
+        return nil
+    }
+
+    /// A list line without its marker ("- ", "* ", "1. ", "[ ] "), and
+    /// whether it was indented under another.
+    private static func listItem(_ line: String) -> (text: String, bullet: Bool, nested: Bool) {
+        let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        var text = line.trimmingCharacters(in: .whitespaces)
+        var bullet = false
+        // VoiceiQ's Export writes a nested item as a "◦" line.
+        if text.hasPrefix("◦ ") { return (plain(String(text.dropFirst(2))), true, true) }
+        if let first = text.first, "-*+•".contains(first), text.dropFirst().first == " " {
+            text = String(text.dropFirst(2)); bullet = true
+        } else if let dot = text.firstIndex(where: { $0 == "." || $0 == ")" }), dot != text.startIndex,
+                  text[..<dot].allSatisfy(\.isNumber), text[text.index(after: dot)...].first == " " {
+            text = String(text[text.index(dot, offsetBy: 2)...]); bullet = true
+        }
+        for box in ["[ ] ", "[x] ", "[X] "] where text.hasPrefix(box) { text = String(text.dropFirst(box.count)) }
+        return (plain(text), bullet, bullet && indent >= 2)
+    }
+
+    /// Bold and italic markers off; the notes show plain text.
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - Transcript
+
+    /// A transcript line: a speaker's label and words (empty when the words
+    /// follow on the next lines), plain words, or nothing to keep.
+    enum TranscriptLine: Equatable {
+        case skip
+        case said(label: String, words: String, form: LabelForm, line: String)
+        case text(String)
+    }
+
+    enum LabelForm: Equatable {
+        /// "Me", "You", "Them", "Speaker 2": always a speaker.
+        case generic
+        /// A name with a time ("Ada  0:03", "Ada (00:01:02):", "[00:01:02] Ada:",
+        /// WebVTT's "<v Ada>"): a speaker when the transcript does it twice.
+        case timed
+        /// "Ada: …": a speaker when the name comes twice or is a participant.
+        case named
+    }
+
+    /// One turn per labelled line. "Me:" and "You:" are the note's owner;
+    /// "Them:" and "Speaker 2:" are numbered speakers; a name is that person
+    /// ("Ada Lovelace:", Otter's "Ada Lovelace  0:03" on a line of its own,
+    /// "[00:01:02] Ada:", "**Ada** (00:01:02):", WebVTT's "<v Ada>"). Lines
+    /// with no label continue the turn before, or form paragraphs under
+    /// `unlabeledSpeaker`. Times and WebVTT cue lines are dropped.
+    static func transcript(_ text: String, participants: [String] = []) -> [TranscriptSegment] {
+        var segments: [TranscriptSegment] = [], others: [String] = [], pending: String?
+        func speaker(_ label: String) -> String {
+            let lower = label.lowercased()
+            if lower == "me" || lower == "you" { return MeetingSpeaker.you }
+            guard isGeneric(lower) else { return label }
+            if !others.contains(lower) { others.append(lower) }
+            return "s\(others.firstIndex(of: lower)! + 1)"
+        }
+        for line in labelled(text.components(separatedBy: .newlines), participants: participants) {
+            let words: String
+            switch line {
+            case .skip: continue
+            case .said(let label, let said, _, _):
+                if said.isEmpty { pending = speaker(label); continue }
+                segments.append(TranscriptSegment(speaker: speaker(label), text: said, chunkIndex: 0))
+                pending = nil
+                continue
+            case .text(let text): words = text
+            }
+            if let speaker = pending {
+                segments.append(TranscriptSegment(speaker: speaker, text: words, chunkIndex: 0))
+                pending = nil
+            } else if let last = segments.last, last.speaker != unlabeledSpeaker || last.text.count < 1_200 {
+                segments[segments.count - 1].text += "\n" + words
+            } else {
+                segments.append(TranscriptSegment(speaker: unlabeledSpeaker, text: words, chunkIndex: 0))
+            }
+        }
+        return segments
+    }
+
+    /// Each line read for a speaker; a label that doesn't count as one
+    /// ("Note: …" once) comes back as its words.
+    static func labelled(_ lines: [String], participants: [String]) -> [TranscriptLine] {
+        let vtt = lines.contains { $0.contains("-->") }
+        let parsed = lines.map { transcriptLine($0, vtt: vtt) }
+        var counts: [String: Int] = [:], timed = 0
+        for case .said(let label, _, let form, _) in parsed {
+            counts[label.lowercased(), default: 0] += 1
+            if form == .timed { timed += 1 }
+        }
+        let known = Set(participants.flatMap { name in
+            [name.lowercased(), name.split(separator: " ").first.map { $0.lowercased() } ?? ""]
+        })
+        return parsed.map { line in
+            guard case .said(let label, _, let form, let original) = line else { return line }
+            switch form {
+            case .generic: return line
+            case .timed where timed > 1: return line
+            default:
+                let lower = label.lowercased()
+                return counts[lower, default: 0] > 1 || known.contains(lower) ? line : .text(original)
+            }
+        }
+    }
+
+    private static func isGeneric(_ lower: String) -> Bool {
+        ["me", "you", "them", "speaker"].contains(lower) || lower.wholeMatch(of: #/speaker \d{1,2}/#) != nil
+    }
+
+    private static func transcriptLine(_ raw: String, vtt: Bool) -> TranscriptLine {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty || (vtt && (line == "WEBVTT" || line.contains("-->") || line.allSatisfy(\.isNumber))) { return .skip }
+        // A time on a line of its own (Google Meet's "00:00:00"), or before the words.
+        let time = #/[\[\(]?(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?[\]\)]?/#
+        if line.wholeMatch(of: time) != nil { return .skip }
+        // A WebVTT cue's words follow its time.
+        var timed = vtt
+        // Only a bracketed time or one with seconds: "10:30 works for me" is words.
+        if let match = line.wholeMatch(of: #/(?:[\[\(]\d{1,2}(?::\d{2}){1,2}(?:[.,]\d+)?[\]\)]|\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+(.+)/#) {
+            line = String(match.1)
+            timed = true
+        }
+        let bare = plain(line)
+        if let match = bare.wholeMatch(of: #/<v(?:\.[^ >]+)?\s+([^>]+)>(.*)/#) {
+            let words = match.2.replacingOccurrences(of: "</v>", with: "").trimmingCharacters(in: .whitespaces)
+            return .said(label: match.1.trimmingCharacters(in: .whitespaces), words: words, form: .timed, line: line)
+        }
+        // A name and a time on a line of their own: "Ada  0:03", "[Ada] 10:01:02", "Ada (00:01:02)", "Ada - 00:01".
+        if let match = bare.wholeMatch(of: #/\[?(.+?)\]?\s*(?:[-–|·]\s*)?[\(\[]?(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?\s*(?:[AaPp][Mm])?[\)\]]?:?/#),
+           let label = speakerLabel(String(match.1)) {
+            return .said(label: label, words: "", form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+        }
+        // "Ada (00:01:02): words", "Ada [0:03]: words".
+        if let match = bare.wholeMatch(of: #/(.+?)\s*[\(\[](?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d+)?[\)\]]\s*:\s*(.*)/#),
+           let label = speakerLabel(String(match.1)) {
+            return .said(label: label, words: String(match.2), form: isGeneric(label.lowercased()) ? .generic : .timed, line: line)
+        }
+        // "Ada: words", or "Ada:" with the words below.
+        if let colon = bare.firstIndex(of: ":"), let label = speakerLabel(String(bare[..<colon])) {
+            let words = bare[bare.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard !words.hasPrefix("//") else { return .text(line) }
+            let form: LabelForm = isGeneric(label.lowercased()) ? .generic : timed ? .timed : .named
+            return .said(label: label, words: words, form: form, line: line)
+        }
+        return .text(line)
+    }
+
+    /// "Me", "Them", "Speaker 2", or a person's name.
+    private static func speakerLabel(_ text: String) -> String? {
+        let label = text.trimmingCharacters(in: .whitespaces)
+        return isGeneric(label.lowercased()) ? label : MarkdownMeetingImport.name(label)
+    }
+}

@@ -1,0 +1,48 @@
+# Import meetings from Markdown notes
+
+2026-12-07. Not released.
+
+## Why
+
+cyron (29 Nov) has meetings that other people recorded, each as a Markdown
+file with the summary and transcript, and wants them in VoiceiQ with every
+part in its place: title, date, notes, transcript. On 4 Dec he noted it must
+work on the iPhone as well as the Mac.
+
+## What changed
+
+- **Import meetings** in Settings (Mac: Privacy & Storage; iPhone and iPad:
+  Privacy) gains **Import Markdown notes…** beside **Import from Granola…**.
+  It takes several `.md`, `.txt` or `.vtt` files, or a ZIP of them. The
+  section is shared, so both apps have it.
+- A file becomes the same record a Granola CSV row does, so the preview, the
+  part-by-part update on a later import, deleted-meeting memory and iCloud
+  sync are the Granola import's, unchanged.
+- Layouts read: Granola's Markdown (the sample's structure: title, date line,
+  sections, Next Steps with owners, footer with the note link, title, date
+  and participants, `Transcript:` with Me/Them), Otter's text export,
+  Fireflies, Zoom's AI summary and WebVTT transcript, Google Meet's Gemini
+  notes and transcript, YAML front matter, and VoiceiQ's own Export.
+- The shared mapping now also takes a Summary/Overview section as the
+  summary, owners on action items, a Notes section as typed notes, named
+  speakers and timed transcript lines, and participants.
+- Identity: Granola's note link UUID, else a front-matter id or Otter or
+  Fireflies link, else title and date as written. Re-importing the same
+  file, or a copy under another name, changes nothing.
+
+## Decisions
+
+- Deterministic parsing on the device, no model call: nothing leaves the
+  device, and the same file always gives the same meeting.
+- A name counts as a speaker only when it repeats, comes with times, or is a
+  listed participant, so a line like "Remember: …" in a transcript stays
+  words.
+- The meeting's key uses the date as written, not the moment, so the same
+  file imported in another time zone is not a second meeting.
+- Granola meetings imported earlier whose notes the new rules read
+  differently list once as updated on the next import (only when unchanged
+  in VoiceiQ). The baseline digests test still pins the CSV fixture.
+
+## Verification
+
+See the pull request for the Mac mini test run and the Neon review.

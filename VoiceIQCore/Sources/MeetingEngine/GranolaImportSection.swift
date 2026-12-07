@@ -1,8 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Import from Granola: pick the export's ZIP, see what it holds and what is
-/// already here, import, then read what happened. Shared by the macOS and iOS settings.
+/// Import from Granola, or from Markdown notes: pick the export's ZIP or the
+/// files, see what they hold and what is already here, import, then read
+/// what happened. Shared by the macOS and iOS settings.
 @MainActor
 public struct GranolaImportSection<Header: View>: View {
     private enum Step {
@@ -17,6 +18,12 @@ public struct GranolaImportSection<Header: View>: View {
     private let header: Header
     @State private var step = Step.idle
     @State private var picking = false
+    @State private var types = Self.granolaTypes
+
+    private static let granolaTypes: [UTType] = [.zip, .commaSeparatedText]
+    /// Markdown has no type of its own on iOS; its extension finds it there.
+    private static let markdownTypes: [UTType] = [.plainText, .text, .zip]
+        + ["md", "markdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
 
     public init(store: MeetingStore = MeetingStore(), @ViewBuilder header: () -> Header) {
         self.store = store
@@ -29,12 +36,13 @@ public struct GranolaImportSection<Header: View>: View {
         } header: {
             header
         } footer: {
-            Text("In Granola, open Settings › Profile and click Generate CSV. Granola emails you a link to a ZIP of every meeting; choose that ZIP here. Notes, summaries and transcripts come across; Granola keeps no audio, attendees or meeting length.")
+            Text("In Granola, open Settings › Profile and click Generate CSV. Granola emails you a link to a ZIP of every meeting; choose that ZIP here. Notes, summaries and transcripts come across; Granola keeps no audio, attendees or meeting length.\n\nMarkdown notes: choose Markdown or text files of meetings, one meeting a file, such as notes copied from Granola or exported from Otter, Fireflies, Zoom or Google Meet. The title, date, participants, summary, action items and transcript each go to their place.")
                 .foregroundStyle(VQ.Colors.muted)
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .commaSeparatedText]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: types, allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let url): read(url)
+            case .success(let urls) where !urls.isEmpty: read(urls)
+            case .success: break
             case .failure(let error): step = .failed(error.localizedDescription)
             }
         }
@@ -44,9 +52,9 @@ public struct GranolaImportSection<Header: View>: View {
     private var content: some View {
         switch step {
         case .idle:
-            Button("Import from Granola…") { picking = true }
+            pickers
         case .reading:
-            HStack { ProgressView().controlSize(.small); Text("Reading the export…").foregroundStyle(VQ.Colors.muted) }
+            HStack { ProgressView().controlSize(.small); Text("Reading…").foregroundStyle(VQ.Colors.muted) }
         case .preview(let plan):
             preview(plan)
         case .importing(let done, let total):
@@ -76,19 +84,25 @@ public struct GranolaImportSection<Header: View>: View {
             Button("Done") { step = .idle }
         case .failed(let reason):
             Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-            Button("Choose another file…") { picking = true }
+            pickers
         }
     }
 
     @ViewBuilder
+    private var pickers: some View {
+        Button("Import from Granola…") { types = Self.granolaTypes; picking = true }
+        Button("Import Markdown notes…") { types = Self.markdownTypes; picking = true }
+    }
+
+    @ViewBuilder
     private func preview(_ plan: GranolaImportPlan) -> some View {
-        LabeledContent("Meetings in the export", value: "\(plan.total)")
+        LabeledContent("Meetings found", value: "\(plan.total)")
         LabeledContent("New", value: "\(plan.new.count)")
         if let first = plan.new.first, let last = plan.new.last {
             LabeledContent("From", value: first.createdAt.formatted(date: .abbreviated, time: .omitted)
                            + " to " + last.createdAt.formatted(date: .abbreviated, time: .omitted))
         }
-        LabeledContent("Changed in Granola, to update", value: "\(plan.updated.count)")
+        LabeledContent("Changed since the last import, to update", value: "\(plan.updated.count)")
         LabeledContent("To skip", value: "\(plan.unchanged.count + plan.skipped.count)")
         list("New meetings", plan.new)
         list("Meetings to update", plan.updated)
@@ -107,7 +121,7 @@ public struct GranolaImportSection<Header: View>: View {
         }
     }
 
-    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything Granola removed is removed here too." }
+    private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything removed there since is removed here too." }
 
     private func meetings(_ count: Int) -> String { count == 1 ? "1 meeting" : "\(count) meetings" }
 
@@ -150,7 +164,7 @@ public struct GranolaImportSection<Header: View>: View {
                 if unchanged > 0 {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(meetings(unchanged)) already in VoiceiQ")
-                        Text("Unchanged in Granola, or changed only where you've edited them in VoiceiQ")
+                        Text("Unchanged since the last import, or changed only where you've edited them in VoiceiQ")
                             .font(.footnote).foregroundStyle(VQ.Colors.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -167,12 +181,12 @@ public struct GranolaImportSection<Header: View>: View {
         }
     }
 
-    private func read(_ url: URL) {
+    private func read(_ urls: [URL]) {
         step = .reading
         Task {
             let store = store
             let result = await Task.detached(priority: .userInitiated) {
-                Result { GranolaImport.plan(try GranolaImport.read(url), store: store) }
+                Result { GranolaImport.plan(try GranolaImport.read(urls), store: store) }
             }.value
             switch result {
             case .success(let plan): step = .preview(plan)
