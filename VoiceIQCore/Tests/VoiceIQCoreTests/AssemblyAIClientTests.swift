@@ -83,6 +83,29 @@ final class AssemblyAIClientTests: XCTestCase {
         } catch {}
     }
 
+    /// A dropped upload is a cancel, and one nobody finishes or cancels goes
+    /// away with its connection rather than holding it open.
+    func testADroppedRecordingUploadEnds() async throws {
+        let server = try ScriptedServer(reply: #"{"upload_url": "https://cdn.example/abc"}"#)
+        defer { server.stop() }
+        let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+        upload.append([1, 2, 3])
+        upload.cancel()
+        do {
+            _ = try await upload.finish()
+            XCTFail("expected a cancel")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        weak var abandoned: RecordingUpload?
+        do {
+            let upload = RecordingUpload(apiKey: "test", url: server.url.appendingPathComponent("v2/upload"))
+            upload.append([1, 2, 3])
+            abandoned = upload
+        }
+        XCTAssertNil(abandoned)
+    }
+
     /// A cancelled request (Esc) is a cancel, not a network failure to retry.
     func testACancelledRequestIsACancel() {
         XCTAssertTrue(AssemblyAIClient.error(for: URLError(.cancelled)) is CancellationError)

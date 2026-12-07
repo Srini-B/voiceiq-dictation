@@ -195,7 +195,11 @@ final class ScriptedServer: @unchecked Sendable {
             var at = end.upperBound
             while let line = buffer[at...].range(of: Data("\r\n".utf8)) {
                 guard let size = Int(String(decoding: buffer[at..<line.lowerBound], as: UTF8.self), radix: 16) else { return nil }
-                if size == 0 { return (headers, body) }
+                if size == 0 {
+                    // The last chunk's own line end, so a keep-alive's next request starts clean.
+                    guard buffer.count >= line.upperBound + 2 else { return nil }
+                    return (headers, body)
+                }
                 guard buffer.count >= line.upperBound + size + 2 else { return nil }
                 body.append(buffer[line.upperBound..<(line.upperBound + size)])
                 at = line.upperBound + size + 2

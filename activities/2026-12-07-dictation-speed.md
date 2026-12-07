@@ -53,3 +53,13 @@ eval/dictation/prerecorded.py, arm `pr` (the app up to 0.12.0) against `pr-live`
 
 - The Swift upload ran only in CI's unit tests, against a local server: one test checks the streamed body and the returned URL, one that a refused upload fails so the FLAC goes up.
 - The signed app was not timed. The next release check should time key-up to transcript and to text, the same way as for 0.12.0.
+
+## Neon review
+
+Neon reviewed PR #319 (3ae81096) and scored it 74/100: three Mediums and two Lows. Cost: 112k input and 44k output tokens; gemini-weekly 0.681 → 0.672. All five are fixed:
+
+- An upload nobody finished or cancelled stayed alive for up to an hour. The session held the upload as its delegate. Now a separate delegate holds the upload weakly, and `deinit` cancels the task, invalidates the session and closes the stream. A test checks that an abandoned upload goes away.
+- After a failure, samples kept piling up in memory, and the task and stream stayed open. Now a failed or cancelled upload cancels its task, invalidates its session, closes its stream and drops later samples.
+- The quick polls ignored a 429, an offline answer and errors, which cost about 30 requests in 3 s. Now any of those ends the quick polls. A 429 waits for its Retry-After, or 1 s without one; the others wait at least 0.25 s.
+- A second request for the body (a redirect or a retried connection) could send an empty body. Now it fails the upload, so the FLAC goes up.
+- The test server's chunked parser returned before the last chunk's line end arrived.

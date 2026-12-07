@@ -226,9 +226,11 @@ public actor AssemblyAIClient {
         // starts, whatever its length up to 30 s, and someone waits on it: its
         // polls start at 0.9 s and come 0.1 s apart (plus a round trip) for
         // 4 s, then further apart (measured 2026-12-07,
-        // activities/2026-12-07-dictation-speed.md).
+        // activities/2026-12-07-dictation-speed.md). A failed or throttled
+        // poll ends the quick polls.
         let jobStarted = Date()
         var wait: UInt64 = dictation ? 900_000_000 : 700_000_000
+        var quick = dictation
         var offline = false
         // Polls that ran out of time offline are offline, so the recording queues for the reconnect.
         func timeLeft() throws -> TimeInterval {
@@ -242,7 +244,7 @@ public actor AssemblyAIClient {
             try await Task.sleep(nanoseconds: wait)
             if !dictation {
                 wait = min(wait * 3 / 2, 3_000_000_000)
-            } else if Date().timeIntervalSince(jobStarted) < 4 {
+            } else if quick, Date().timeIntervalSince(jobStarted) < 4 {
                 wait = 100_000_000
             } else {
                 wait = min(max(wait, 250_000_000) * 5 / 4, 1_000_000_000)
@@ -256,20 +258,27 @@ public actor AssemblyAIClient {
             } catch TranscriptionError.rateLimitedTransient(let retryAfter) {
                 // The job is uploaded and billed; a throttled poll waits as
                 // long as the server asks (up to 30 s) and asks again.
-                if let retryAfter { wait = max(wait, UInt64(min(retryAfter, 30) * 1_000_000_000)) }
+                quick = false
+                wait = max(wait, UInt64(min(max(retryAfter ?? 1, 0), 30) * 1_000_000_000))
                 offline = false
                 continue
             } catch TranscriptionError.offline {
                 offline = true
+                quick = false
+                wait = max(wait, 250_000_000)
                 continue
             } catch TranscriptionError.network(let detail) {
                 // A failed poll asks again rather than sending the audio a second
                 // time. Only an HTTP answer shows the network is back; a URLError
                 // (DNS, connect, TLS) arrives as its number and shows nothing.
                 if Int(detail) == nil, detail != "non-http" { offline = false }
+                quick = false
+                wait = max(wait, 250_000_000)
                 continue
             } catch TranscriptionError.timeout {
                 // No answer is no news: a stall while offline stays offline.
+                quick = false
+                wait = max(wait, 250_000_000)
                 continue
             }
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }

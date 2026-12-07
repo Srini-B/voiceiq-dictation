@@ -11,18 +11,16 @@ import Foundation
 /// The upload is free; the job bills the audio, which isn't trimmed of
 /// silence as the FLAC is. Anything that goes wrong makes `finish` throw,
 /// and the recording on disk is uploaded instead.
-public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+public final class RecordingUpload: @unchecked Sendable {
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "io.blue.voiceiq.recording-upload")
-    private var session: URLSession!
-    private var task: URLSessionUploadTask!
-    private var body: InputStream?
+    private let session: URLSession
+    private let task: URLSessionUploadTask
     private let output: OutputStream
     /// Bytes not yet in the stream's buffer; touched on `queue` only.
     private var pending = Data()
     private var draining = false
     private var ending = false
-    private var received = Data()
     private var outcome: Result<String, Error>?
     private var waiters: [CheckedContinuation<String, Error>] = []
 
@@ -30,9 +28,7 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
         var input: InputStream?
         var output: OutputStream?
         Stream.getBoundStreams(withBufferSize: 64 * 1024, inputStream: &input, outputStream: &output)
-        body = input
         self.output = output!
-        super.init()
         self.output.open()
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -42,10 +38,23 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
         let config = URLSessionConfiguration.ephemeral
         config.waitsForConnectivity = false
         config.timeoutIntervalForResource = 3_600
-        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        // The session holds its delegate until it is invalidated; the
+        // delegate holds this upload weakly, so an upload nobody finishes or
+        // cancels still goes away (deinit) with its connection.
+        let delegate = Delegate(body: input)
+        session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         task = session.uploadTask(withStreamedRequest: request)
+        delegate.owner = self
         task.resume()
         write(Self.wavHeader)
+    }
+
+    deinit {
+        task.cancel()
+        session.invalidateAndCancel()
+        // Used only on `queue`, the stream's one writer.
+        nonisolated(unsafe) let output = output
+        queue.async { output.close() }
     }
 
     /// A WAV header for 16 kHz mono 16-bit PCM of unknown length.
@@ -77,7 +86,8 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
 
     /// Ends the body at key-up and returns the upload's `upload_url`.
     func finish(timeout: TimeInterval = 10) async throws -> String {
-        queue.async { [self] in
+        queue.async { [weak self] in
+            guard let self else { return }
             ending = true
             drain()
         }
@@ -101,17 +111,16 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
 
     /// Drops the upload: a cancelled dictation, or one that went another way.
     public func cancel() {
-        task?.cancel()
         resolve(.failure(CancellationError()))
-        queue.async { [self] in
-            pending = Data()
-            output.close()
-        }
     }
 
+    private var resolved: Bool { lock.withLock { outcome != nil } }
+
     private func write(_ data: Data) {
-        queue.async { [self] in
-            guard !ending else { return }
+        // Once the upload is over, failed or dropped, samples go nowhere.
+        guard !resolved else { return }
+        queue.async { [weak self] in
+            guard let self, !ending else { return }
             pending.append(data)
             drain()
         }
@@ -120,7 +129,7 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
     /// Moves `pending` into the stream as its buffer frees up, then closes
     /// it once the dictation ended. Runs on `queue`.
     private func drain() {
-        guard !draining, lock.withLock({ outcome == nil }) else { return }
+        guard !draining, !resolved else { return }
         while !pending.isEmpty, output.hasSpaceAvailable {
             let written = pending.withUnsafeBytes { output.write($0.bindMemory(to: UInt8.self).baseAddress!, maxLength: pending.count) }
             guard written > 0 else {
@@ -134,13 +143,14 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
             return
         }
         draining = true
-        queue.asyncAfter(deadline: .now() + .milliseconds(20)) { [self] in
+        queue.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
+            guard let self else { return }
             draining = false
             drain()
         }
     }
 
-    private func resolve(_ result: Result<String, Error>) {
+    fileprivate func resolve(_ result: Result<String, Error>) {
         lock.lock()
         guard outcome == nil else { lock.unlock(); return }
         outcome = result
@@ -148,37 +158,71 @@ public final class RecordingUpload: NSObject, URLSessionDataDelegate, @unchecked
         waiters = []
         lock.unlock()
         waiting.forEach { $0.resume(with: result) }
-        session?.finishTasksAndInvalidate()
-    }
-
-    public func urlSession(_ session: URLSession, task: URLSessionTask,
-                           needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void) {
-        // The body can be read once; a second ask (a redirect, a retried
-        // connection) fails the upload, and the recording goes up instead.
-        completionHandler(lock.withLock { () -> InputStream? in
-            defer { body = nil }
-            return body
-        })
-    }
-
-    public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        lock.withLock { received.append(data) }
-    }
-
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            resolve(.failure(error))
+        guard case .failure = result else {
+            session.finishTasksAndInvalidate()
             return
         }
-        let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        let data = lock.withLock { received }
-        guard status == 200,
-              let url = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["upload_url"] as? String
-        else {
-            resolve(.failure(TranscriptionError.network("upload_\(status)")))
-            return
+        // A failed or dropped upload lets go of its connection and buffer now.
+        task.cancel()
+        session.invalidateAndCancel()
+        // Used only on `queue`, the stream's one writer.
+        nonisolated(unsafe) let output = output
+        queue.async { [weak self] in
+            self?.ending = true
+            self?.pending = Data()
+            output.close()
         }
-        resolve(.success(url))
+    }
+
+    /// The session's delegate: hands over the body once and reports the answer.
+    private final class Delegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        weak var owner: RecordingUpload?
+        private var body: InputStream?
+        private var received = Data()
+
+        init(body: InputStream?) {
+            self.body = body
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void) {
+            let stream = lock.withLock { () -> InputStream? in
+                defer { body = nil }
+                return body
+            }
+            guard let stream, owner != nil else {
+                // The body can be read once; a second ask (a redirect, a
+                // retried connection) fails the upload, and the recording
+                // goes up instead.
+                owner?.resolve(.failure(TranscriptionError.network("upload_retry")))
+                task.cancel()
+                completionHandler(nil)
+                return
+            }
+            completionHandler(stream)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.withLock { received.append(data) }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            guard let owner else { return }
+            if let error {
+                owner.resolve(.failure(error))
+                return
+            }
+            let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+            let data = lock.withLock { received }
+            guard status == 200,
+                  let url = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["upload_url"] as? String
+            else {
+                owner.resolve(.failure(TranscriptionError.network("upload_\(status)")))
+                return
+            }
+            owner.resolve(.success(url))
+        }
     }
 }
 
