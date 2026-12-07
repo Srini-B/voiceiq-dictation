@@ -65,6 +65,8 @@ Round 1 (3f44d572): 78, with 3 Medium and 2 Low findings, all fixed in round 2: 
 
 Round 2 (cbfb6682): 96, all five closed, one new Low: `ValidationGate` read only um, uh, uhm and erm as hesitations, while the rules now delete er, ah, eh and hmm too. Fixed in round 3 (not "mm", which is also millimetres), with 2 assertions that fail without it.
 
+Round 3 (b3430774): 97, all six closed, one new Low: the spoken line-break check and the list-marker echo check still matched only um, uh, so, okay and ok before the transcript's first words. Both now take the same hesitations. The echo check has an assertion that fails without it; Neon's line-break input already came out right on main through another path, so it has no new test.
+
 ## Also in this change
 
 - #282 (Lows from Neon's review of #262), in `ValidationGate.writesAgainWithoutField`: a spaced single hyphen ends a clause like a spaced en dash; past a cue word that opens a sentence, only "scratch that", "strike that" and the `alone` cues ("never mind", "no wait" and the like) with words after them reach into the sentence before ("Did you check? Okay, never mind." takes nothing back), so "So, on second thought" stays in its sentence and "Sorry, never mind" takes back the sentence before; a cue counts as kept content only when the writer kept it with the two words after it in the same sentence. An opening "So" or "Okay" the writer now keeps is not taken for a lost first word. Each has a test that fails on main (5 assertions in `testCuesStayInsideTheirSentence`); the activity note of #262 is corrected.

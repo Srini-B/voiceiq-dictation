@@ -260,6 +260,9 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "quick update on the invoice"),
                        "Quick update on the invoice.")
         XCTAssertEqual(ValidationGate.droppingEcho("4. Quick update.", before: "2. Eggs\n[90] ", transcript: "quick update"), "Quick update.")
+        XCTAssertEqual(ValidationGate.droppingEcho("100. That is how many signed up.", before: "[3] Renew the domain.\n[4] ",
+                                                   transcript: "Hmm, one hundred. That is how many signed up."),
+                       "100. That is how many signed up.")
         XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
                                                    before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
                        "Please call me.")

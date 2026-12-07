@@ -119,7 +119,7 @@ public enum ValidationGate {
     }
 
     nonisolated(unsafe) private static let spokenBreak = try! NSRegularExpression(
-        pattern: #"^\W*(?:(?:um|uh|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
+        pattern: #"^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)*(?:new|next) (line|paragraph)\s*[.,:;!?]"#, options: .caseInsensitive)
 
     /// A new subject the speaker marks as one: "Separately, ...".
     private static let newSubject = #"^(?:separately|on (?:another|a different|a separate|an unrelated) note|moving on|unrelated|next steps)\b"#
@@ -455,7 +455,7 @@ public enum ValidationGate {
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
-        let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
+        let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
         guard let said = openingNumber(all) ?? afterFiller else { return false }
         return repeated.contains { Int($0) == said }
