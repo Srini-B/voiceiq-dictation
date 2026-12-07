@@ -235,6 +235,8 @@ final class ValidationGateTests: XCTestCase {
         let mean = "It's a small change, I mean, we can ship it today."
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("It's a small change, we can ship it today.",
                                                               before: "Thanks, that fixed the build.", transcript: mean))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Forward it to Arun.", before: "Priya has the file.",
+                                                              transcript: "Send it to Priya, I mean, forward it to Arun."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Tell her it's a small change, we can ship it today.",
                                                              before: "Hi Devika, thanks for the draft.",
                                                              transcript: "Tell Devika it's a small change, I mean, we can ship it today."))

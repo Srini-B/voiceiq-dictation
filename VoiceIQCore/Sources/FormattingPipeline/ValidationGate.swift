@@ -328,7 +328,14 @@ public enum ValidationGate {
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && after.starts(with: span.prefix(need))
-                    guard (start < said.count && stop - start <= 2) || again else { continue }
+                    guard (start < said.count && stop - start <= 2) || again else {
+                        // A longer correction said another way, which the writer
+                        // applied ("Send it to Priya, I mean, forward it to Arun."
+                        // → "Forward it to Arun."): the clause before is gone, down
+                        // to its last word, so its words were taken back.
+                        if marks, let last = span.last, !output.contains(last) { taken.formUnion(clauseStart..<index) }
+                        continue
+                    }
                 }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
