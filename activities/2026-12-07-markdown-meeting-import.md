@@ -70,3 +70,13 @@ transcript search; header fields are only taken when their value fits (and
 not when the label repeats, as "Host:" turns do); merging two files of one
 meeting keeps participants and only changes the source when it merges;
 "**Ada:**" lines are speakers; an empty parenthesis is no owner.
+
+## iPhone simulator run (5e98c799)
+
+Both fixture files imported on an iPhone 18 Pro simulator (iOS 27, sync off
+in test mode, no iCloud): preview, report, each part in place, and a second
+import of the same files found nothing new. Two follow-ups decided here:
+a meeting whose file gives only the day no longer shows "12:00 AM"; the
+note header keeps listing the voices heard ("You, Speaker 1"), as it does
+for every meeting, since "Them" may be several people. The file's
+participants are listed in the notes and offered when naming speakers.

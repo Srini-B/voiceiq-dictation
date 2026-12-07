@@ -394,6 +394,12 @@ public enum GranolaImport {
         return MeetingID(uuid: UUID(uuid: uuid))
     }
 
+    /// Local midnight to the second: a file that gave the day without a time.
+    public static func isDayOnly(_ date: Date) -> Bool {
+        let parts = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        return parts.hour == 0 && parts.minute == 0 && parts.second == 0 && (parts.nanosecond ?? 0) < 1_000_000
+    }
+
     static func meta(_ meeting: GranolaMeeting) -> MeetingMeta {
         var meta = MeetingMeta(id: meeting.id, startedAt: meeting.createdAt, status: .done, title: meeting.title)
         meta.importedFrom = meeting.source

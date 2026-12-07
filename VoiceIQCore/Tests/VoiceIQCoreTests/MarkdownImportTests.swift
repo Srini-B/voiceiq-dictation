@@ -45,6 +45,8 @@ final class MarkdownImportTests: XCTestCase {
         XCTAssertEqual(meta.title, "Harbour launch review with Lena")
         XCTAssertEqual(meta.importedFrom, "Granola")
         XCTAssertEqual(day(meta.startedAt), [2026, 11, 17, 0, 0])
+        // Only the day was given: no "12:00 AM" under the title.
+        XCTAssertEqual(meta.whenText, meta.startedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
 
         let notes = try store.loadNotes(id: id)
         XCTAssertEqual(notes.summary, "Imported from Granola.")
