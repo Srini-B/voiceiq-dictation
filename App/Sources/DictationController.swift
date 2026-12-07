@@ -148,29 +148,36 @@ final class DictationController {
                     self.engine.resetGrammar()
                     continue
                 }
-                // A refused press of a modifier trigger keeps its grammar
-                // session open until the chord check ends, so ⌥-letter can
-                // still abort it and stay silent.
-                if self.pendingMicrophoneRefusal != nil, intent != .begin {
-                    switch intent {
-                    case .lockIn:
-                        break // arrives with the refused begin
-                    case .abortAccidental, .cancel:
-                        self.dropMicrophoneRefusal()
-                    case .finalize:
-                        // Pressed again: a deliberate press. The grammar is idle
-                        // already; a reset here would wipe a press queued behind it.
-                        self.dropMicrophoneRefusal()
-                        self.reportMicrophoneOff(MicrophoneAccess.offNotice)
-                    case .begin:
-                        break
-                    }
-                    continue
-                }
                 // While a dictation records (hands-free from the pill), the press
                 // is its stop: the refused-begin path below finalizes it.
                 var recording = false
                 if case .recording = self.coordinator.state { recording = true }
+                // A refused press of a modifier trigger keeps its grammar
+                // session open until the chord check ends, so ⌥-letter can
+                // still abort it and stay silent. ⌘Esc, and a stop while the
+                // pill's session records, still reach the coordinator: an
+                // earlier dictation may be finalizing or transcribing.
+                if self.pendingMicrophoneRefusal != nil {
+                    switch intent {
+                    case .begin:
+                        break // a new press: checked below
+                    case .lockIn:
+                        continue // arrives with the refused begin
+                    case .abortAccidental:
+                        self.dropMicrophoneRefusal()
+                        continue
+                    case .cancel:
+                        self.dropMicrophoneRefusal()
+                    case .finalize:
+                        // Pressed again. The grammar is idle already; a reset
+                        // here would wipe a press queued behind it.
+                        self.dropMicrophoneRefusal()
+                        guard recording || self.coordinator.state == .warming else {
+                            self.reportMicrophoneOff(MicrophoneAccess.offNotice)
+                            continue
+                        }
+                    }
+                }
                 if intent == .begin, !recording, let notice = Self.microphoneBlocker {
                     if SettingsStore().dictationTrigger.isModifier {
                         // .begin comes at modifier-down, before the grammar can

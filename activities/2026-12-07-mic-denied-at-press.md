@@ -29,7 +29,8 @@ Codex pointed out that the first version gave feedback too early for a bare-modi
 
 For a modifier trigger, the press is now still refused at `.begin` (nothing reaches the coordinator), but the grammar session stays open and the report waits in `pendingMicrophoneRefusal`:
 
-- `.abortAccidental` (it was a shortcut) or `.cancel` (⌘Esc): dropped silently. The grammar is already idle.
+- `.abortAccidental` (it was a shortcut): dropped silently. The grammar is already idle.
+- `.cancel` (⌘Esc): dropped silently, and still passed on to the coordinator (see the second Codex comment below).
 - `.finalize` (the key pressed again): the press was deliberate, so it is reported at once, without a grammar reset (see Neon's Lows below).
 - Otherwise, when the 1 s window ends, the grammar is reset and the refusal reported.
 - The `.lockIn` that arrives with `.begin` is ignored.
@@ -46,6 +47,12 @@ Rebased onto main at `cd87e64f` (#303, #296, #304) first. None of those touched 
 - **Second press wiped a third:** two presses then ⌥-letter within 1 s. The second press (`.finalize`) committed with `resetGrammar()`, which could wipe the `.locked` phase of a third press already in the grammar, so its chord was missed and that shortcut opened Settings a second later. `.finalize` now drops the pending task and reports, with no reset: the grammar is idle after `.finalize` anyway. Only the timeout path resets, since there the grammar's phantom session is still open.
 - **Debug audio files:** with `DebugDictationAudioFiles` set, `FileAudioCapture` replaces the mic, so a denied mic must not refuse. `microphoneBlocker` returns nil when that array is non-empty.
 - **Stopping a hands-free dictation after the mic is revoked:** the guard skipped the existing refused-begin path, which turns a press into `.finalize` while `.recording`, so the key no longer stopped the dictation. The guard now does not run while the coordinator is `.recording`, and the press stops it as before.
+
+## Second Codex comment: ⌘Esc during a pending refusal
+
+Codex was right. The guard skips only `.recording`, so a modifier press while an earlier dictation is `.finalizing`, `.transcribing` or `.inserting` creates a pending refusal. The grammar is then `.locked`, so a ⌘Esc within the second reaches it as `.escDown` → `.cancel`. The pending branch consumed that `.cancel`, so the transcription went on and could insert text the user had just cancelled. The state machine accepts `.cancel` in `.finalizing` and `.transcribing`, so without the pending refusal the same ⌘Esc would have cancelled it.
+
+The pending branch now drops the refusal and lets `.cancel` continue through the loop (the cancel confirmation, then `coordinator.handle`). `.finalize` had the same flaw in one case: if access came back within the second and a hands-free session started from the pill, the next key press was swallowed and did not stop it. `.finalize` now reaches the coordinator while it is `.warming` or `.recording`, and otherwise reports the refusal as before. A `.begin` falls through to the mic check as before. Only `.abortAccidental` and the `.lockIn` that comes with the refused begin are still consumed.
 
 ## Checks
 
@@ -66,4 +73,5 @@ Manual check on the signed, notarized app in test mode (AGENTS.md, docs/DEBUG_LO
 8. Press the modifier, then click the pill dot within 1 s. Expect one refusal, one Settings window.
 9. With the mic on, start hands-free from the pill dot, turn the mic off in System Settings, press the key. Expect the dictation to stop.
 10. Turn VoiceiQ back on and press the key. Expect a normal dictation.
-11. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.
+11. While a long dictation is transcribing, turn the mic off, tap the modifier, then press ⌘Esc within a second. Expect the transcription cancelled and no text inserted.
+12. Optional: `tccutil reset Microphone io.blue.voiceiq` and press. Expect the system prompt, not the refusal.
