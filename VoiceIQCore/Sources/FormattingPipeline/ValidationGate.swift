@@ -318,10 +318,17 @@ public enum ValidationGate {
                 // can ship it today") is content, which the rules keep. Then it
                 // neither takes back nor replaces anything, unless it corrects
                 // like for like: a replacement of a few words, or one that says
-                // the clause again ("ask Raghav, wait, ask Imran").
+                // the clause again ("ask Raghav, wait, ask Imran"). A clause
+                // opening with a pronoun says it again only with the word after
+                // it too ("I asked Priya, I mean, I asked Arun"; not "It's a
+                // small change, I mean, it only touches two files").
                 if cue == .aside, phrase == ["i", "mean"] || keptWithNext {
-                    let stop = spoken[(index + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
-                    guard stop - index <= 3 || (!after.isEmpty && after.first == span.first) else { continue }
+                    let start = said[index...].firstIndex { !fillers.contains($0) } ?? said.count
+                    let stop = start < said.count ? spoken[(start + 1)...].firstIndex(where: \.startsClause) ?? spoken.count : start
+                    let need = span.first.map(subjects.contains) == true
+                        ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
+                    let again = span.count >= need && after.starts(with: span.prefix(need))
+                    guard (start < said.count && stop - start <= 2) || again else { continue }
                 }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(clauseStart..<index) }
@@ -377,6 +384,11 @@ public enum ValidationGate {
         /// marks the clause before as replaced.
         case lead
     }
+
+    /// Words a clause often opens with whatever it says, and the tails of
+    /// their contractions as `words` splits them ("it's" is "it", "s").
+    private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
+    private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
 
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
@@ -468,7 +480,7 @@ public enum ValidationGate {
         // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
         // "So" may also be said in the fragment ("I said so we").
         let written = words(text), lead = written.prefix { fillers.contains($0) }.count
-        for skip in Set([0, lead]).sorted() {
+        for skip in 0...lead {
             for count in stride(from: fragment.count, through: 1, by: -1)
                 where (count == fragment.count || count > 1) && written.dropFirst(skip).starts(with: fragment.suffix(count)) {
                 var seen = 0, index = text.startIndex

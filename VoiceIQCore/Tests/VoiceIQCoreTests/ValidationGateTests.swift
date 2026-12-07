@@ -28,6 +28,8 @@ final class ValidationGateTests: XCTestCase {
                                                    transcript: "So, can you send me the invoice?"), "the invoice?")
         XCTAssertEqual(ValidationGate.droppingEcho("so we can ship it.", before: "I said so we",
                                                    transcript: "I said so we can ship it."), "can ship it.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Okay, so we can ship it.", before: "I said so we",
+                                                   transcript: "Okay, I said so we can ship it."), "can ship it.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "Ask Meera. Tomas",
                                                    transcript: "Tomas knows the API best."), "knows the API best.")
         XCTAssertEqual(ValidationGate.droppingEcho("Tomas knows the API best.", before: "I asked Tomas.",
@@ -220,7 +222,14 @@ final class ValidationGateTests: XCTestCase {
                                 ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
                                 ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
                                 ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
-                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR.")] {
+                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("We should ship it today, we already tested everything.", "We should ship it today, I mean, we already tested everything."),
+                                ("It's a small change, it only touches two files.", "It's a small change, I mean, it only touches two files."),
+                                ("I'm running late, sorry, I hit traffic on the highway.", "I'm running late, sorry, I hit traffic on the highway."),
+                                ("It's a small change, so we can ship it today.", "It's a small change, I mean, so, we can ship it today."),
+                                ("It's a small change, okay.", "It's a small change, I mean, okay."),
+                                ("I'm running late, sorry, traffic is bad.", "I'm running late, sorry, traffic is bad."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we're ready.")] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: "Sounds good.", transcript: said), said)
         }
         let mean = "It's a small change, I mean, we can ship it today."
@@ -232,7 +241,9 @@ final class ValidationGateTests: XCTestCase {
         for (written, said) in [("Send it to Priya, send it to Arun.", "Send it to Priya, I mean, send it to Arun."),
                                 ("Tag Priya, Arun, on the PR.", "Tag Priya, I mean, Arun, on the PR."),
                                 ("Send it to Priya, send it to Arun on Monday.", "Send it to Priya, no, I mean, send it to Arun on Monday."),
-                                ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday.")] {
+                                ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday."),
+                                ("I asked Priya, I asked Arun about it.", "I asked Priya, I mean, I asked Arun about it."),
+                                ("It's on Monday, it's on Tuesday this week.", "It's on Monday, I mean, it's on Tuesday this week.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Priya has the file.", transcript: said), said)
         }
         // A cue kept with the word after it is content only within its sentence.
