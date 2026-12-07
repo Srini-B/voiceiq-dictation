@@ -615,7 +615,9 @@ final class KeyboardModel: ObservableObject {
             // The dictation before it settles first, as in `insert`.
             onWillInsertDictation?()
             keepDraft(.beforeEdit, because: "this keyboard typed other text")
-            guard !checksDraft else { return }
+            // A keep made plain with `unmarkText` this turn, and not checked
+            // (its field changed): the result goes in on a later turn.
+            guard !checksDraft, !markedTextThisTurn else { return }
             if waitingResult != nil { waitingResult = nil }
             store.markInserted(delivery)
             let waited = Int(Date().timeIntervalSince(delivery.createdAt).rounded())

@@ -317,8 +317,9 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
      exactly what it held before the dictation (`refused`); the keyboard
      says "This field didn't take it. Paste last has it", and History has
      the written text.
-   - After a refusal's plain insert, a report exactly equal to the text
-     before, which the written text also ends with, ends the check
+   - After the clearing or a refusal's plain insert, a report that fits
+     both the text before and the written text (cut at a sentence, a word
+     or a window), ends the check
      (`stopped`), not `refused`: a host may have cut its report back to it
      (at a sentence, a word or a window), so `Ok.` after `Ok.` may have gone
      in, and "Paste last has it" would double it.

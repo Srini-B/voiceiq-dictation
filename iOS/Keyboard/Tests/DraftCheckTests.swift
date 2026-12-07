@@ -216,6 +216,19 @@ final class DraftCheckTests: XCTestCase {
         XCTAssertEqual(field.string, "Hi!")
     }
 
+    /// A one-character swap (`i` to `I`): the nudge's -1 reads the written
+    /// character after the cursor, which is no kept draft for an insert. The
+    /// check finds it clean and puts the cursor back, at a field's start too.
+    func testAOneCharacterSwapIsClean() throws {
+        for start in ["", "Hi"] {
+            let field = nativeField(start)
+            XCTAssertEqual(try dictate("i", written: "I", into: field), .clean, start)
+            field.insertText("!")
+            field.endTurn()
+            XCTAssertEqual(field.string, start.isEmpty ? "I!" : "Hi I!")
+        }
+    }
+
     /// The user dictates a phrase in front of an earlier copy of it, in a
     /// field that takes the swap. However the host cuts its report, the
     /// field's own text after the cursor also reads as a stray draft, so the
@@ -384,6 +397,26 @@ final class DraftCheckTests: XCTestCase {
         field.refusesInsertsOverMarkedText = true
         XCTAssertEqual(try dictate("ok", written: "ok", into: field), .refusedAndRecovered)
         XCTAssertEqual(field.string, "ok ok")
+    }
+
+    /// A refusal pushed whole, then a report cut at a word after the
+    /// clearing (Safari cuts only after a move): `ok` reads both as `Hi ok`
+    /// and as `Hi ok ok`. The check calls it neither clean (the text would
+    /// be lost and Undo would take the user's ` ok`) nor refused, and
+    /// writes nothing more.
+    func testACutReportAfterTheClearingIsNotClean() {
+        typealias Reading = DraftCheck.Reading
+        let timing = DraftCheck.Timing()
+        let before = Reading(before: "Hi ok", after: "")
+        var check = DraftCheck(before: "Hi ok", after: "", typed: " ok", draft: " ok", ending: .insert)
+        XCTAssertEqual(check.start(), .wait(timing.refusal))
+        XCTAssertEqual(check.pushed(Reading(before: "Hi ok", after: "", marked: " ok")), .write(.clearMarked))
+        XCTAssertEqual(check.wrote(prior: before), .write(.unmark))
+        XCTAssertEqual(check.wrote(prior: before), .write(.move(-1)))
+        XCTAssertEqual(check.wrote(prior: before), .wait(timing.move))
+        XCTAssertEqual(check.pushed(Reading(before: "o", after: "k")), .write(.move(1)))
+        XCTAssertEqual(check.wrote(prior: Reading(before: "Hi o", after: "k")), .wait(timing.move))
+        guard case .done(.stopped) = check.elapsed(before) else { return XCTFail("not stopped") }
     }
 
     /// A field that refuses the swap and takes the plain insert, reporting

@@ -390,9 +390,7 @@ struct DraftCheck: FieldCheck {
     /// host that reports from the line's start, it is empty with text before.
     private func atStart(for purpose: Purpose) -> Bool {
         if let news, news.before.isEmpty { return true }
-        // The kept-behind state is one only for a draft kept with `unmarkText` (`settled`).
-        let states = purpose == .swap && ending == .insert ? Array(states(for: purpose).prefix(2)) : states(for: purpose)
-        return copy.before.isEmpty && states.contains { $0.before.isEmpty }
+        return copy.before.isEmpty && states(for: purpose).contains { $0.before.isEmpty }
     }
 
     private mutating func recover() -> Step {
@@ -489,27 +487,33 @@ struct DraftCheck: FieldCheck {
             // is that text, though it may also read as a window cut at a
             // word from the written text after it (`ok` in `ok ok`).
             let unchanged = asBefore(reading)
-            if !unchanged, fits(reading, before + typed, after) { return finish(.clean) }
-            guard unchanged || fits(reading, before, after) else {
+            let written = fits(reading, before + typed, after), atBefore = fits(reading, before, after)
+            // A cut report that fits both (`ok` of `Hi ok` and of `Hi ok ok`)
+            // says neither: no second insert, and no clean either.
+            if !unchanged, written, atBefore {
+                return finish(.stopped("the field reads the same with the written text and without it"))
+            }
+            if !unchanged, written { return finish(.clean) }
+            guard unchanged || atBefore else {
                 return finish(.stopped("the field holds something else after the clearing"))
             }
             phase = .inserting
             return write(.insert(typed))
         case .recovered:
-            let unchanged = asBefore(reading)
+            let atBefore = asBefore(reading) || fits(reading, before, after)
             let written = fits(reading, before + typed, after)
-            // A report equal to `before` that the written text also ends with
+            // A report that fits `before` and that the written text also ends with
             // may be the plain insert cut back to it (at a sentence's or
             // line's start, a word, a window): `Ok.` after `Ok.`, `ok` after
             // `ok`. Saying it was refused would send the user to Paste last,
             // doubling it. In a spaceless script (`好.` after `好.`) no word
             // edge marks the cut, so `fits` misses it and the suffix doesn't.
             let couldBeWritten = written || (!before.isEmpty && (before + typed).lowercased().hasSuffix(before.lowercased()))
-            if unchanged, couldBeWritten {
+            if atBefore, couldBeWritten {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
-            if !unchanged, written { return finish(.refusedAndRecovered) }
-            if unchanged || fits(reading, before, after) { return finish(.refused) }
+            if written { return finish(.refusedAndRecovered) }
+            if atBefore { return finish(.refused) }
             return finish(.stopped("the field holds something else after the plain insert"))
         case .movedPastKept:
             return fits(reading, before + typed, after)
@@ -554,7 +558,12 @@ struct DraftCheck: FieldCheck {
     private func states(for purpose: Purpose) -> [(before: String, after: String)] {
         switch purpose {
         case .swap:
-            return [(before + typed, after), (before + typed, draft + after), (before, typed + after)]
+            // Each ending's own states (`settled`): the kept-behind state of
+            // an `unmarkText` is, for an insert, the clean state one character
+            // back, and taking it for one broke every one-character swap.
+            return ending == .insert
+                ? [(before + typed, after), (before + typed, draft + after)]
+                : [(before + typed, after), (before, typed + after)]
         case .cleared, .recovered:
             return [(before + typed, after), (before, after)]
         case .deleted(let count, let from):

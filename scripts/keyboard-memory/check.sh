@@ -38,6 +38,10 @@ cleanup() {
 trap cleanup EXIT
 
 command -v axe >/dev/null || { echo "axe is missing: brew install cameroncooke/axe/axe" >&2; exit 2; }
+# A failure before measuring made no run: exit 2, not 1 (over budget).
+# Not inherited by functions (no errtrace): a failing query there may be
+# captured by $(...), and its message would read as an answer.
+trap 'echo "UNUSABLE: setup failed at line $LINENO" >&2; exit 2' ERR
 
 app=${1:-}
 if [[ -z "$app" ]]; then
@@ -94,7 +98,11 @@ xcrun simctl boot "$D"
 xcrun simctl bootstatus "$D" -b >/dev/null
 # Keyboard Clicks off before anything types: they play through the Mac's
 # speaker (iOS 27's key; "keyboard" alone does nothing).
-xcrun simctl spawn "$D" defaults write com.apple.preferences.sounds keyboard-audio -bool NO
+for k in keyboard-audio keyboard; do
+  xcrun simctl spawn "$D" defaults write com.apple.preferences.sounds "$k" -bool NO
+  [[ "$(xcrun simctl spawn "$D" defaults read com.apple.preferences.sounds "$k")" == 0 ]] \
+    || { echo "UNUSABLE: Keyboard Clicks are still on ($k)"; exit 2; }
+done
 xcrun simctl spawn "$D" defaults write .GlobalPreferences AppleKeyboards -array \
   "en_US@sw=QWERTY;hw=Automatic" "emoji@sw=Emoji" "io.blue.voiceiq.ios.keyboard"
 xcrun simctl spawn "$D" defaults write .GlobalPreferences AppleKeyboardsExpanded -bool true
@@ -184,6 +192,7 @@ measure() {
   python3 "$here/budget.py" "$log"
 }
 
+trap - ERR
 echo "▸ Measuring VoiceiQ $version"
 status=0
 measure 1 || status=$?
