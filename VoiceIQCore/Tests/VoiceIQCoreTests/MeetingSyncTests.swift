@@ -189,4 +189,29 @@ final class MeetingSyncTests: XCTestCase {
         XCTAssertFalse(store.applyFromCloud(copy, systemFields: fields))
         XCTAssertNil(store.folder(for: synced))
     }
+
+    /// The iCloud copies read before old meetings are measured are brought in
+    /// one at a time: an account change while one is applied stops the rest,
+    /// so the old account's records never land after it. A copy whose zone is
+    /// gone, like one never uploaded, has nothing to bring in.
+    func testAnAccountChangeWhileICloudCopiesAreBroughtInStopsTheOldAccountsCopies() async throws {
+        let first = try finishedMeeting(), second = try finishedMeeting(title: "Budget review")
+        let records = try [first, second].map { try XCTUnwrap(MeetingSync.record(for: XCTUnwrap(store.synced(id: $0)), systemFields: nil)) }
+        var results = Dictionary(uniqueKeysWithValues: records.map { ($0.recordID, Result<CKRecord, any Error>.success($0)) })
+        var generation = 0
+        var applied: [MeetingID] = []
+        let finished = await MeetingSync.applyCopies(results, isCurrent: { generation == 0 }, apply: { meeting, _ in
+            applied.append(meeting.meta.id)
+            generation += 1
+        })
+        XCTAssertFalse(finished)
+        XCTAssertEqual(applied.count, 1)
+
+        let noZone = CKRecord.ID(recordName: UUID().uuidString, zoneID: MeetingSync.zoneID)
+        results = [records[0].recordID: .success(records[0]), noZone: .failure(CKError(.zoneNotFound))]
+        applied = []
+        let allIn = await MeetingSync.applyCopies(results, isCurrent: { true }, apply: { meeting, _ in applied.append(meeting.meta.id) })
+        XCTAssertTrue(allIn)
+        XCTAssertEqual(applied, [first])
+    }
 }

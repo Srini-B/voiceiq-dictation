@@ -153,22 +153,36 @@ public actor MeetingSync {
         if !ids.isEmpty {
             let started = generation
             let database = CKContainer(identifier: HistorySync.containerID).privateCloudDatabase
-            guard let results = try? await database.records(for: ids), generation == started else { return }
-            for (_, result) in results {
-                switch result {
-                case .success(let record):
-                    guard let meeting = Self.meeting(from: record) else { return }
-                    let fields = Self.systemFields(of: record)
-                    _ = await onMain { $0.applyFromCloud(meeting, systemFields: fields) }
-                case .failure(let error as CKError) where error.code == .unknownItem:
-                    break  // never uploaded: nothing to overwrite
-                case .failure:
-                    return
-                }
-            }
+            guard let results = try? await database.records(for: ids),
+                  await Self.applyCopies(results, isCurrent: { generation == started }, apply: { meeting, fields in
+                      _ = await onMain { $0.applyFromCloud(meeting, systemFields: fields) }
+                  })
+            else { return }
         }
         measured = true
         await onMain { $0.measureDoneMeetings() }
+    }
+
+    /// Brings in the iCloud copies `measureDoneMeetings` read, one at a time,
+    /// in the caller's isolation. `isCurrent` is asked before each one: the
+    /// account can change while one is applied, and the old account's
+    /// records must not land after it. False when it stopped early: the
+    /// account changed, or a copy could not be read.
+    static func applyCopies(_ results: [CKRecord.ID: Result<CKRecord, any Error>],
+                            isolation: isolated (any Actor)? = #isolation,
+                            isCurrent: () -> Bool, apply: (SyncedMeeting, Data) async -> Void) async -> Bool {
+        for (_, result) in results {
+            switch result {
+            case .success(let record):
+                guard let meeting = Self.meeting(from: record), isCurrent() else { return false }
+                await apply(meeting, Self.systemFields(of: record))
+            case .failure(let error as CKError) where error.code == .unknownItem || error.code == .zoneNotFound:
+                break  // never uploaded, or no zone yet: nothing to overwrite
+            case .failure:
+                return false
+            }
+        }
+        return true
     }
 
     private static func recordID(_ id: MeetingID) -> CKRecord.ID {

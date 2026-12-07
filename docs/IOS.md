@@ -1463,7 +1463,15 @@ because a restore from a backup brings the defaults back but not iCloud's
 store. A record restored from a backup, or an update's settings, waits for
 it, so it never replaces a newer value iCloud has not shown yet. Known gap:
 values this install wrote in an earlier launch that ended before its
-download (offline, or quit within seconds) also count as proof.
+download (offline, or quit within seconds) also count as proof. A switch to
+another iCloud account starts over the same way: the proof is cleared, and
+only edits made after the switch go up until a value of the new account is
+readable here.
+
+A value in iCloud of a type this build cannot store (a later build changed
+that setting's type) is neither stored nor recorded. While it is the newer
+value, this device's value does not go up over it; an edit made here later
+is newer and does.
 
 - First launch after a reinstall, or on a new device: the sync starts before
   onboarding. Settings nothing has set are not written, so iCloud's values

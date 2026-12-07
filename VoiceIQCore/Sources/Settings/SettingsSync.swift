@@ -137,6 +137,10 @@ struct SettingsSyncPlan: Equatable {
     ///   - launchedAt: when this launch started the sync.
     ///   - changedAt: when a change to a setting was last seen, if earlier
     ///     than `now`; such a change is stamped then.
+    ///   - refused: settings whose value in iCloud this build cannot store
+    ///     (`SharedSetting.accepts`): a later build changed its type. Such a
+    ///     value is neither stored nor recorded here, and while it is the
+    ///     newer one this device's value does not go up over it.
     ///
     /// A value that differs from the record changed here since then and is
     /// stamped `now`, or just after the time it replaces when this device's
@@ -158,7 +162,8 @@ struct SettingsSyncPlan: Equatable {
     /// settings never go up: absent already means the default.
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
                      remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
-                     cloudSeen: Bool, launchedAt: Date, changedAt: [String: Date] = [:]) -> SettingsSyncPlan {
+                     cloudSeen: Bool, launchedAt: Date, changedAt: [String: Date] = [:],
+                     refused: Set<String> = []) -> SettingsSyncPlan {
         // A key added to the shared list in a later build is stamped as a
         // change the first time an install with a record sees it set; give it
         // a baseline of its own before then if that build ships an update.
@@ -177,7 +182,7 @@ struct SettingsSyncPlan: Equatable {
         }
 
         var merged = local, apply: [String: SyncedValue?] = [:], upload: [String: SyncedSetting] = [:]
-        for (key, theirs) in remote where current[key] != nil {
+        for (key, theirs) in remote where current[key] != nil && !refused.contains(key) {
             guard local[key].map({ theirs.updatedAt > $0.updatedAt }) ?? true else { continue }
             merged[key] = theirs
             if let stored = current[key], stored != theirs.value { apply[key] = theirs.value }
@@ -220,11 +225,11 @@ public final class SettingsSync {
 
     private(set) var started = false
     private var scheduled = false
-    private var launchedAt = Date()
+    private(set) var launchedAt = Date()
     /// iCloud's first download is known to have finished. Proved again on
-    /// every launch, never stored: a restore from a backup brings the app's
-    /// defaults back, but not what iCloud holds.
-    private var cloudSeen = false
+    /// every launch and account change, never stored: a restore from a
+    /// backup brings the app's defaults back, but not what iCloud holds.
+    private(set) var cloudSeen = false
     /// The shared settings as last read. Defaults change many times a second
     /// while the iPhone records; only a change to one of these counts.
     private var lastRead: [String: SyncedValue?] = [:]
@@ -258,15 +263,8 @@ public final class SettingsSync {
             let reason = note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             Task { @MainActor in
                 let sync = SettingsSync.shared
-                // A failed upload proves nothing about the download.
-                guard reason != NSUbiquitousKeyValueStoreQuotaViolationChange else { return }
-                // Proof only once a value iCloud sent is readable here: Apple
-                // describes the initial-sync reason as a download in progress.
-                let first = !sync.cloudSeen
-                    && keys?.contains(where: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil }) == true
-                if first { sync.cloudSeen = true }
-                // The first one also lets the settings held back for it go up.
-                guard first || keys?.contains(where: { $0.hasPrefix(SettingsSync.keyPrefix) }) ?? true else { return }
+                guard sync.iCloudChanged(reason: reason, keys: keys, isStored: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil })
+                else { return }
                 sync.reconcile(because: "iCloud change")
             }
         }
@@ -286,6 +284,28 @@ public final class SettingsSync {
             Task { @MainActor in SettingsSync.shared.schedule() }
         }
         reconcile(because: "start")
+    }
+
+    /// A change from iCloud (`didChangeExternallyNotification`): whether to
+    /// reconcile. `isStored`: the store holds a value for the key now.
+    ///
+    /// An account change replaced the store with the new account's values,
+    /// which may not have downloaded yet: like a launch, only edits made
+    /// from then on go up until that account's download is proved, so this
+    /// device's older settings never go up over values it has not shown.
+    func iCloudChanged(reason: Int?, keys: [String]?, now: Date = Date(), isStored: (String) -> Bool) -> Bool {
+        // A failed upload proves nothing about the download.
+        guard reason != NSUbiquitousKeyValueStoreQuotaViolationChange else { return false }
+        if reason == NSUbiquitousKeyValueStoreAccountChange {
+            cloudSeen = false
+            launchedAt = now
+        }
+        // Proof only once a value iCloud sent is readable here: Apple
+        // describes the initial-sync reason as a download in progress.
+        let first = !cloudSeen && keys?.contains(where: isStored) == true
+        if first { cloudSeen = true }
+        // The first one also lets the settings held back for it go up.
+        return first || keys?.contains(where: { $0.hasPrefix(Self.keyPrefix) }) ?? true
     }
 
     /// Call when the app quits or goes to the background: a change still
@@ -346,14 +366,17 @@ public final class SettingsSync {
             }
         }
         let current = Self.read()
+        let refused = Set(SharedSetting.here.filter { setting in
+            remote[setting.key].map { !setting.accepts($0.value) } ?? false
+        }.map(\.key))
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
                                          existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt,
-                                         changedAt: changedAt)
+                                         changedAt: changedAt, refused: refused)
         if !changedAt.isEmpty { changedAt = [:] }
 
         for setting in SharedSetting.here {
-            if let value = plan.apply[setting.key], setting.accepts(value) { setting.apply(value) }
+            if let value = plan.apply[setting.key] { setting.apply(value) }
         }
         // After the values: a crash in between then reads as a change here
         // and goes up again, instead of undoing the other device's.

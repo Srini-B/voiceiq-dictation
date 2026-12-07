@@ -298,7 +298,8 @@ final class KeyboardModel: ObservableObject {
         draft = nil
         lastUnmark = Date()
         // Read before `keep` makes it plain: the field as the draft left it.
-        var inField = !moved
+        // A field this keyboard can't read is another input session, or none.
+        var inField = false
         if documentID == held.documentID, let proxy = controller?.textDocumentProxy {
             inField = held.isInPlace(proxy)
             let unmarked = held.keep(proxy, commit)
