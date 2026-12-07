@@ -79,7 +79,7 @@ final class DraftPlacesTests: XCTestCase {
         let store = SharedStore(defaults: UserDefaults(suiteName: suite))
         let first = UUID(), second = UUID()
         store.reportKeptDrafts([first], reason: "the keyboard was dismissed", inField: true)
-        store.reportKeptDrafts([first, second], reason: "the keyboard left its field", inField: false)
+        store.reportKeptDrafts([first, second, second], reason: "the keyboard left its field", inField: false)
         XCTAssertEqual(store.keptDrafts.map(\.draftID), [first, second])
         XCTAssertEqual(store.keptDrafts.map(\.reason), ["the keyboard was dismissed", "the keyboard left its field"])
         XCTAssertEqual(store.keptDrafts.first?.isDraftInField, true)

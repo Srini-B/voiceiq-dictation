@@ -137,10 +137,11 @@ public final class SharedStore: @unchecked Sendable {
     /// read its field. A later keyboard that gets the written text knows
     /// only that it no longer holds the draft, not where the text is.
     public func reportKeptDrafts(_ draftIDs: [UUID], reason: String, inField: Bool) {
-        let reported = Set(keptDrafts.map(\.draftID))
-        let draftIDs = draftIDs.filter { !reported.contains($0) }
+        let existing = keptDrafts
+        var seen = Set(existing.map(\.draftID))
+        let draftIDs = draftIDs.filter { seen.insert($0).inserted }
         guard !draftIDs.isEmpty else { return }
-        let reports = keptDrafts + draftIDs.map { KeptDraftReport(draftID: $0, reason: reason, draftInField: inField) }
+        let reports = existing + draftIDs.map { KeptDraftReport(draftID: $0, reason: reason, draftInField: inField) }
         encode(Array(reports.suffix(16)), forKey: Key.keptDrafts)
         DarwinNotifier.post(.keptDraft)
     }
