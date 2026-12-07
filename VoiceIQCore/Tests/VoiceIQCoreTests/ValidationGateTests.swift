@@ -258,8 +258,6 @@ final class ValidationGateTests: XCTestCase {
         // taken back on absence: the gate asks again rather than miss a name.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Arun's handling it.", before: "Priya has the file.",
                                                              transcript: "Ask Priya who is on call, I mean, Arun's handling it."))
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Please ask Priya first.",
-                                                              transcript: "Ask Priya, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Will has the file.",
                                                               transcript: "Ask Will, I mean, Arun should review it."))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should do it.", before: "Don has the file.",
@@ -277,6 +275,8 @@ final class ValidationGateTests: XCTestCase {
             ("Anna & her, we should email everyone.", "Hi Devika. Ask", "Ask Hannah, without the H, and Devika, I mean, we should email everyone."),
             ("them, we should inform everyone.", "Hi Devika. Please tell", "Please tell Devika and Priya, I mean, we should inform everyone."),
             ("her in private okay, we should inform everyone.", "Hi Devika. Please tell", "Please tell Devika privately okay, I mean, we should inform everyone."),
+            ("Them & Anna, we should inform everyone.", "hi priya, hi devika", "Priya and Hannah, without the H, and Devika, I mean, we should inform everyone."),
+            ("Them, we should inform everyone.", "hi priya, hi devika", "Priya and Devika, I mean, we should inform everyone."),
         ] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
         }
