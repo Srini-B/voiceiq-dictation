@@ -16,6 +16,9 @@ protocol FieldCheck {
     mutating func wrote(prior: DraftCheck.Reading) -> Step
     /// The keyboard went or left the field before the check ended.
     static func abandoned(_ reason: String) -> Outcome
+    /// The cursor move that undoes the check's moves made so far: what an
+    /// abandoned check still owes the field.
+    var owedMove: Int { get }
 }
 
 enum FieldStep<Outcome: Equatable>: Equatable {
@@ -183,6 +186,15 @@ struct DraftCheck: FieldCheck {
 
     static func abandoned(_ reason: String) -> Outcome { .stopped(reason) }
 
+    var owedMove: Int {
+        switch phase {
+        case .back: copy.before.isEmpty ? 0 : 1
+        // The +1 is asked for and not made yet.
+        case .forth, .undoing: writing ? 1 : 0
+        default: 0
+        }
+    }
+
     init(before: String, after: String, typed: String, draft: String, ending: Ending, timing: Timing = Timing()) {
         self.before = before
         self.after = after
@@ -203,7 +215,15 @@ struct DraftCheck: FieldCheck {
     mutating func pushed(_ reading: Reading) -> Step {
         guard !writing else { return .listen }
         switch phase {
-        case .refusal, .lateRefusal:
+        case .refusal:
+            // A push that could also be the accepted text cut at a sentence
+            // (`Ok.` after `Ok.`) is a refusal only with the draft still
+            // marked, as every measured refusal pushed it: a recovery would
+            // type the text twice. Otherwise the 50 ms reading decides.
+            guard refused(reading) else { return .listen }
+            let couldBeAccepted = (before + typed).lowercased().hasSuffix(reading.before.lowercased())
+            return couldBeAccepted && (reading.marked ?? "").isEmpty ? .listen : recover()
+        case .lateRefusal:
             return refused(reading) ? recover() : .listen
         case .back(let purpose), .forth(let purpose):
             return heard(reading, for: purpose)
@@ -257,10 +277,13 @@ struct DraftCheck: FieldCheck {
         guard !writing else { return .listen }
         switch phase {
         case .refusal:
-            // The proxy's own copy, not a push: a refusal only while it still
-            // reads the draft as marked. A sentence-cut copy of an accepted
-            // insert in a spaceless script (`好.` after `好.`) reads like the
-            // text before the draft.
+            // A refusal only while the field still reads the draft as
+            // marked. Where the host reports from the sentence's start, an
+            // accepted repeat of a short sentence reads like the text before
+            // the draft: `好.` after `好.` in a spaceless script, and `Ok.`
+            // after `Ok.` in any script. Such a check stops: text and cursor
+            // are right, but Undo and learning skip that dictation, and
+            // drafts end for the input session.
             if refused(reading) {
                 // With no marked text to read, a refusal and that copy look
                 // the same: neither a plain insert (it could double the text)
@@ -279,8 +302,12 @@ struct DraftCheck: FieldCheck {
         case .lateRefusal:
             return refused(reading) ? recover() : finish(.stopped("the field kept marked text and reported no refusal"))
         case .back(let purpose):
-            // No report showed the -1: the +1 is owed all the same.
             phase = .forth(purpose)
+            // A -1 from the start of the text moves nothing, and hosts say
+            // nothing of a move that can't be made: no +1 is owed, and one
+            // would put the cursor a character into the text.
+            if copy.before.isEmpty { return elapsed(reading) }
+            // No report showed the -1: the +1 is owed all the same.
             return write(.move(1))
         case .forth(let purpose):
             if let sawBack { return settled(sawBack, for: purpose) }
@@ -350,7 +377,7 @@ struct DraftCheck: FieldCheck {
     /// Stops the check; a -1 written and not yet undone gets its +1 first,
     /// so the cursor is left where the write put it.
     private mutating func stop(_ reason: String) -> Step {
-        guard case .back(let purpose) = phase else { return finish(.stopped(reason)) }
+        guard case .back(let purpose) = phase, !copy.before.isEmpty else { return finish(.stopped(reason)) }
         phase = .undoing(purpose, reason)
         return write(.move(1))
     }
@@ -445,15 +472,20 @@ struct DraftCheck: FieldCheck {
             // A push of the state before an accepted insert reads as a
             // refusal; the field then holds the written text, and a plain
             // insert would put it in twice.
-            if fits(reading, before + typed, after) { return finish(.clean) }
-            guard fits(reading, before, after) else {
+            // A report of exactly the text before, short enough to be whole,
+            // is that text, though it may also read as a window cut at a
+            // word from the written text after it (`ok` in `ok ok`).
+            let unchanged = asBefore(reading)
+            if !unchanged, fits(reading, before + typed, after) { return finish(.clean) }
+            guard unchanged || fits(reading, before, after) else {
                 return finish(.stopped("the field holds something else after the clearing"))
             }
             phase = .inserting
             return write(.insert(typed))
         case .recovered:
-            if fits(reading, before + typed, after) { return finish(.refusedAndRecovered) }
-            if fits(reading, before, after) { return finish(.refused) }
+            let unchanged = asBefore(reading)
+            if !unchanged, fits(reading, before + typed, after) { return finish(.refusedAndRecovered) }
+            if unchanged || fits(reading, before, after) { return finish(.refused) }
             return finish(.stopped("the field holds something else after the plain insert"))
         case .movedPastKept:
             return fits(reading, before + typed, after)
@@ -546,17 +578,31 @@ struct DraftCheck: FieldCheck {
             let restored = Reading(before: reading.before + step, after: after, marked: reading.marked)
             if !matching(restored, for: purpose).isEmpty { return restored }
         }
-        // A native text view moves one UTF-16 unit back from after an emoji
-        // and reports the halves of the split pair as two characters, one
-        // each side (Simulator, 2026-12-02).
         for state in states(for: purpose) {
-            guard let pair = state.before.last, pair.utf16.count > 1,
-                  reading.before.last == "\u{FFFD}", reading.after.first == "\u{FFFD}" else { continue }
-            let restored = Reading(before: String(reading.before.dropLast()) + String(pair),
-                                   after: String(reading.after.dropFirst()), marked: reading.marked)
-            if fits(restored, state.before, state.after) { return restored }
+            if let restored = Self.joined(reading, splitting: state.before.unicodeScalars.last),
+               fits(restored, state.before, state.after) { return restored }
         }
         return nil
+    }
+
+    /// A native text view moves one UTF-16 unit back from after an emoji
+    /// and reports the halves of the split pair as two U+FFFD, one each side
+    /// (Simulator, 2026-12-02). In a cluster of several scalars (ZWJ, skin
+    /// tone, flag) the pair split is its last scalar. `reading` with the
+    /// halves joined back into `scalar`; nil where it is no such split.
+    static func joined(_ reading: Reading, splitting scalar: Unicode.Scalar?) -> Reading? {
+        guard let scalar, scalar.value > 0xFFFF,
+              reading.before.unicodeScalars.last == "\u{FFFD}", reading.after.unicodeScalars.first == "\u{FFFD}" else { return nil }
+        var before = String.UnicodeScalarView(reading.before.unicodeScalars.dropLast())
+        before.append(scalar)
+        let after = String.UnicodeScalarView(reading.after.unicodeScalars.dropFirst())
+        return Reading(before: String(before), after: String(after), marked: reading.marked)
+    }
+
+    /// Whether `reading` is the text around the draft exactly, whole.
+    private func asBefore(_ reading: Reading) -> Bool {
+        before.count < Self.window && after.count < Self.window
+            && reading.before.lowercased() == before.lowercased() && reading.after.lowercased() == after.lowercased()
     }
 
     private func fits(_ reading: Reading, _ expectedBefore: String, _ expectedAfter: String) -> Bool {

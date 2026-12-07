@@ -187,8 +187,8 @@ final class KeyboardModel: ObservableObject {
     /// The keyboard is going: a draft still marked becomes plain text, as
     /// heard. Its written text is in Paste last and History.
     func willDisappear() {
-        checker?.abandon("the keyboard was dismissed")
-        copyChecker?.abandon("the keyboard was dismissed")
+        checker?.abandon("the keyboard was dismissed", putsBack: true)
+        copyChecker?.abandon("the keyboard was dismissed", putsBack: true)
         keepDraft(.alone, because: "the keyboard was dismissed", checks: false)
     }
 
@@ -268,6 +268,17 @@ final class KeyboardModel: ObservableObject {
     /// touched stays as heard now, not at the next poll.
     /// `text`: from `textDidChange`, whose context is what the host pushed.
     func hostChanged(text: Bool = false) {
+        // In another field a check can't read its own, and would end only on
+        // its timer: keys typed here meanwhile would wait for it and be
+        // dropped as typed for the field it left.
+        if let documentID {
+            if let checker, checker.documentID != documentID {
+                checker.abandon("the keyboard moved to another field")
+            }
+            if let copyChecker, copyChecker.documentID != documentID {
+                copyChecker.abandon("the keyboard moved to another field")
+            }
+        }
         if let checker {
             if text { checker.hostTextChanged() }
             return
@@ -595,6 +606,13 @@ final class KeyboardModel: ObservableObject {
         switch route {
         case .type(let match):
             guard match == .sameSession || match == .unaddressed || settled else { return }
+            // A held draft becomes plain first, and the write that makes it
+            // so is checked before anything else goes in: the result then
+            // waits for a later poll, and is marked typed only when it is.
+            // The dictation before it settles first, as in `insert`.
+            onWillInsertDictation?()
+            keepDraft(.beforeEdit, because: "this keyboard typed other text")
+            guard !checksDraft else { return }
             if waitingResult != nil { waitingResult = nil }
             store.markInserted(delivery)
             let waited = Int(Date().timeIntervalSince(delivery.createdAt).rounded())

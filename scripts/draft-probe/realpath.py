@@ -47,10 +47,14 @@ def main():
             run([step(op("mic"), then=1500)], timeout=8)
         except RuntimeError:
             # The app came forward to start recording: back to the host, as
-            # its back link would.
+            # its back link would. Safari and system apps too, or the run's
+            # dictation goes nowhere.
             time.sleep(2)
-            if host.kind in ("zoo", "zooweb"):
-                sh("xcrun", "simctl", "launch", device, ZOO_ID)
+            back = {"zoo": ZOO_ID, "zooweb": ZOO_ID, "safari": "com.apple.mobilesafari"}.get(host.kind)
+            if host.kind == "app":
+                back = host.field.split(":")[0]
+            if back:
+                sh("xcrun", "simctl", "launch", device, back)
             wait_attached(time.time() - 1, timeout=15)
             time.sleep(1)
         log = run([step(op("mic"), then=7000), step(op("sample", label="end"))], timeout=40)

@@ -46,12 +46,12 @@ final class DraftCheckTests: XCTestCase {
     /// host's reports as they arrive on the test's clock, then the end of
     /// each wait.
     /// `drainBy`: reports that arrived by then were read before the check
-    /// started; 0 hands the swap's own push to the check.
-    private func run<Check: FieldCheck>(_ check: Check, in field: HostField, drainBy: TimeInterval = 0.05,
+    /// started. At 0 (those of the turns before the swap) the swap's own
+    /// push reaches the check, as it does in the keyboard.
+    private func run<Check: FieldCheck>(_ check: Check, in field: HostField, drainBy: TimeInterval = 0,
                                         meanwhile: ((HostField) -> Void)? = nil, at: Int = 0) -> Check.Outcome {
         var check = check
-        // Reports from before the check were read when they came; a late
-        // one (after the 50 ms refusal wait) comes during the check.
+        // Reports from before the check were read when they came.
         while field.takeReport(by: drainBy) != nil {}
         var step = check.start()
         var writes = 0
@@ -114,14 +114,62 @@ final class DraftCheckTests: XCTestCase {
 
     /// A native text view's -1 from after an emoji splits its UTF-16 pair:
     /// the check still finds the swap clean, and its +1 puts the cursor
-    /// back after the emoji, so the next key goes after it.
+    /// back after the emoji, so the next key goes after it. The same for
+    /// emoji of several scalars: a skin tone, a ZWJ family, a flag.
     func testANudgeThatSplitsAnEmojiStillEndsAfterIt() throws {
+        for emoji in ["👋", "👋🏽", "👨‍👩‍👧", "🇮🇳"] {
+            let field = nativeField("Hi")
+            field.splitsPairs = true
+            XCTAssertEqual(try dictate("see you waving", written: "See you \(emoji)", into: field), .clean, emoji)
+            field.insertText("!")
+            field.endTurn()
+            XCTAssertEqual(field.string, "Hi See you \(emoji)!")
+        }
+    }
+
+    /// The copy check over an emoji's split pair confirms at once, and a
+    /// reading without the U+FFFD halves is the host's own state, not the
+    /// split: it is confirmed again from it.
+    func testACopyEndingInAnEmojiIsConfirmed() {
+        for emoji in ["👋", "🇮🇳"] {
+            let field = nativeField("Hi \(emoji)")
+            field.splitsPairs = true
+            XCTAssertEqual(run(DraftCopyCheck(copy: field.reading), in: field), .confirmed, emoji)
+            field.insertText("!")
+            field.endTurn()
+            XCTAssertEqual(field.string, "Hi \(emoji)!")
+        }
+    }
+
+    /// A draft kept as heard at the start of a field whose script left the
+    /// cursor before it: the -1 can't move and nobody reports it, so no +1
+    /// follows and the cursor stays where the field put it, not one
+    /// character into the transcript.
+    func testANudgeAtTheStartOwesNoMove() {
+        let field = HostField("")
+        field.hostDid { $0.insertAfterCursor("so this") }
+        let check = DraftCheck(before: "", after: "", typed: "so this", draft: "so this", ending: .unmark)
+        _ = run(check, in: field)
+        field.insertText("A")
+        field.endTurn()
+        XCTAssertEqual(field.string, "Aso this")
+    }
+
+    /// A check left mid-nudge owes the field the +1 (`owedMove`), which the
+    /// keyboard makes while it still reaches the field.
+    func testACheckLeftAfterTheMinusOwesThePlus() {
         let field = nativeField("Hi")
-        field.splitsPairs = true
-        XCTAssertEqual(try dictate("see you waving", written: "See you 👋", into: field), .clean)
+        var check = DraftCheck(before: "Hi", after: "", typed: "", draft: "", ending: .unmark)
+        XCTAssertEqual(check.start(), .write(.move(-1)))
+        XCTAssertEqual(check.owedMove, 0, "not made yet")
+        let prior = field.reading
+        field.adjustTextPosition(byCharacterOffset: -1)
+        field.endTurn()
+        _ = check.wrote(prior: prior)
+        field.adjustTextPosition(byCharacterOffset: check.owedMove)
         field.insertText("!")
         field.endTurn()
-        XCTAssertEqual(field.string, "Hi See you 👋!")
+        XCTAssertEqual(field.string, "Hi!")
     }
 
     /// The user dictates a phrase in front of an earlier copy of it, in a
@@ -288,10 +336,44 @@ final class DraftCheckTests: XCTestCase {
     /// A refusing field whose text already ends with the dictated word: the
     /// refusal is still seen, and the written text goes in once.
     func testARefusalAfterTheSameWordIsStillARefusal() throws {
-        let field = nativeField("Hi ok")
+        let field = nativeField("ok")
         field.refusesInsertsOverMarkedText = true
         XCTAssertEqual(try dictate("ok", written: "ok", into: field), .refusedAndRecovered)
-        XCTAssertEqual(field.string, "Hi ok ok")
+        XCTAssertEqual(field.string, "ok ok")
+    }
+
+    /// A field reporting from the sentence's start, and a short sentence
+    /// dictated again (`Ok.` after `Ok.`, `好.` after `好.`): the 50 ms
+    /// reading, and a push within it, of the accepted text read like a
+    /// refusal, with no marked text. Neither types it again; the check
+    /// stops with nothing written.
+    func testAnAcceptedRepeatThatReadsLikeARefusalIsNotDoubled() throws {
+        let asIs: KeyboardDraft.Fit = { text, _, _ in text }
+        for (start, heard) in [("Ok.", "ok."), ("好.", "好.")] {
+            for pushes in [false, true] {
+                let field = nativeField(start)
+                field.reportsSentence = true
+                field.reportsStaleInsert = pushes
+                let draft = try XCTUnwrap(KeyboardDraft.type(heard, id: UUID(), documentID: UUID(), into: field, fit: asIs))
+                field.endTurn()
+                guard case .replaced(let typed) = draft.replace(draft.parts[0].id, with: start, in: field, fit: asIs) else {
+                    return XCTFail("no swap")
+                }
+                field.endTurn()
+                let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
+                guard case .stopped = run(check, in: field) else { return XCTFail("not stopped: \(start), push \(pushes)") }
+                XCTAssertEqual(field.string, start + start, "push \(pushes)")
+            }
+        }
+    }
+
+    /// The stop itself writes nothing: no nudge, no plain insert.
+    func testAReadingLikeARefusalWithNoMarkedTextWritesNothing() {
+        var check = DraftCheck(before: "Ok.", after: "", typed: "Ok.", draft: "ok.", ending: .insert)
+        XCTAssertEqual(check.start(), .wait(DraftCheck.Timing().refusal))
+        guard case .done(.stopped) = check.elapsed(DraftCheck.Reading(before: "Ok.", after: "", marked: nil)) else {
+            return XCTFail("wrote to the field")
+        }
     }
 
     /// A spaceless script, a host that reports from the sentence's start,
@@ -474,7 +556,7 @@ final class DraftCheckTests: XCTestCase {
         field.endTurn()
         let check = DraftCheck(before: draft.before, after: draft.after, typed: typed, draft: draft.text, ending: .insert)
         // The stale push reaches the check as a push, read as a refusal.
-        XCTAssertEqual(run(check, in: field, drainBy: 0), .clean)
+        XCTAssertEqual(run(check, in: field), .clean)
         XCTAssertEqual(field.string, "Hi XYZ")
     }
 
