@@ -1,29 +1,28 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
-index bb93b0cc..76a63548 100644
+index 08e0ba20..839e4669 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
-@@ -19,7 +19,8 @@ struct AdaptiveTouchSettings {
-     }
- 
+@@ -24,10 +24,8 @@ struct AdaptiveTouchSettings {
+     /// follows Learn how I type, Privacy's switch for learning from your taps, which is on
+     /// until turned off too.
      var isEnabled: Bool {
--        get { defaults?.bool(forKey: Key.enabled) ?? false }
+-        get {
+-            guard let defaults else { return false }
+-            return defaults.object(forKey: Key.enabled) as? Bool ?? TypingJournalSettings(defaults: defaults).isEnabled
+-        }
 +        // VoiceiQ: Adaptive touch is always on, with no switch (cyron, 2026-11-28).
 +        get { true }
          nonmutating set { defaults?.set(newValue, forKey: Key.enabled) }
      }
  
-diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Keys.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Keys.swift
-index 98f1d14a..a1d3e1c6 100644
---- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Keys.swift
-+++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Keys.swift
-@@ -13,7 +13,9 @@ extension FullKeyboardEngine {
-     /// ("ofthe." -> "of the.").
-     func syncDecoderKeys() {
-         guard let keys = TypingDecoder.Keys(layout: layout, offsets: tapOffsets) else { return }
--        guard let adaptive = adaptiveTouch?.offsets(for: layout),
-+        // VoiceiQ: Adaptive touch is always on, so until it has a profile for this layout
-+        // Learn how I type's offsets keep moving the centres, as they did before.
-+        guard let adaptive = adaptiveTouch?.offsets(for: layout), !adaptive.isEmpty,
-               let personal = TypingDecoder.Keys(layout: layout, offsets: adaptive) else {
-             autocorrect.decoderKeys = keys
-             autocorrect.decoderBaselineKeys = nil
+@@ -36,7 +34,9 @@ struct AdaptiveTouchSettings {
+     /// Access may not be able to read the App Group at all (`docs/verification.md`), and then
+     /// could not tell a switch you turned off from one never touched.
+     func isEnabled(fullAccess: Bool) -> Bool {
+-        fullAccess ? isEnabled : defaults?.object(forKey: Key.enabled) as? Bool == true
++        // VoiceiQ: on with or without Full Access, as there is no switch to read; without it
++        // the averages stay in memory (`AdaptiveTouch.sharedIfEnabled`).
++        isEnabled
+     }
+ 
+     /// When Reset touch learning (or Delete what Hex learned) last ran: any keyboard holding

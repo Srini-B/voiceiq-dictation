@@ -203,6 +203,23 @@ enum CallWindowText {
         (value(window, kAXDocumentAttribute) as? String).map(isMeetRoom(address:)) ?? false
     }
 
+    /// A window's title. An installed web app's window (Chromium's app shim)
+    /// has no AXTitle; its title shows only as the title bar's text
+    /// ("Meet - abc-defg-hij 🔊", MEASURED 2026-12-07 on Chrome 158, five
+    /// groups down), the first text outside the page.
+    static func title(_ window: AXUIElement) -> String? {
+        if let title = value(window, kAXTitleAttribute) as? String, !title.isEmpty { return title }
+        var queue = [(window, 0)], visited = 0
+        while !queue.isEmpty, visited < 300 {
+            let (element, depth) = queue.removeFirst(); visited += 1
+            let role = value(element, kAXRoleAttribute) as? String
+            if role == "AXStaticText", let text = value(element, kAXValueAttribute) as? String, !text.isEmpty { return text }
+            guard role != "AXWebArea", depth < 8, let children = value(element, kAXChildrenAttribute) as? [AXUIElement] else { continue }
+            queue += children.prefix(24).map { ($0, depth + 1) }
+        }
+        return nil
+    }
+
     private static func frame(_ window: AXUIElement) -> CGRect? {
         var origin = CGPoint.zero, size = CGSize.zero
         guard let position = value(window, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),

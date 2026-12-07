@@ -147,7 +147,32 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    against window titles and the URL of each window's `AXWebArea` (searched 9
    levels deep, 300 elements at most, as FluidVoice does for Safari). The
    offer names the page's host ("meet.google.com"); a page found only by its
-   title gets the name in `CallApps.meetingTitles` ("Google Meet");
+   title gets the name in `CallApps.meetingTitles` ("Google Meet").
+   Since 2026-12-07 the browser's installed web apps count as the browser:
+   Google Meet installed as a Chrome app shows its call window from its own
+   process (`com.google.Chrome.app.<id>`), not Chrome's, while the audio is
+   taken to come from Chrome's own processes (not yet measured on a Mac,
+   activities/2026-12-07-meet-web-app-calls.md). When the browser's own
+   pages give no call by the rules above, `CallDetector` reads the windows
+   of each running app whose bundle ID is the browser's plus `.app.`
+   (`webAppPIDs`), the same way, and the first one that gives a call is the
+   browser's call, confirmed
+   (`browserMeeting`; from Hex `43d797cbb`). The web apps' windows count as
+   the browser's windows (`webAppReadOrder`, by the on-screen window list,
+   which needs no permission): web apps are read front to back by their
+   on-screen windows, those with none last, so an idle Teams app launched
+   earlier does not name the call a Meet app in front shows; and a browser
+   that only plays has a web app read only when that app's window is in
+   front of every window of the browser and its other web apps, so a room
+   in a web app's back, minimized or hidden window does not start a call
+   (Neon on #301). Every Chromium browser names its
+   web apps so (Edge `com.microsoft.edgemac.app.…`, Brave
+   `com.brave.Browser.app.…`); one browser's web apps are never another's.
+   Safari's web apps (Add to Dock) are named otherwise and are not read.
+   A web app's window has no AXTitle and, unless AXEnhancedUserInterface is
+   on, no page address (measured on Chrome 158), so each window's title is
+   read with `CallWindowText.title`, which falls back to the title bar's
+   text ("Meet - abc-defg-hij 🔊"), and the web app is matched by that title;
 4. a browser on any other page both captures the mic and plays sound, except
    the pages in `CallApps.notCallPages` (ChatGPT, Claude, Gemini, Chrome
    Remote Desktop). `CallDetector` keeps the first such browser as

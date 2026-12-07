@@ -1,5 +1,18 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
+index a0a486d5..25472e48 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
+@@ -121,7 +121,7 @@ extension KeyboardLayout {
+         add(.space, row: 3, x: x, w: leftSpaceW, label: "space", rightHalf: false)
+ 
+         var trailing = field.keysRightOfSpace(width: G.smallKeyWidth)
+-        if !placement.isInStrip {
++        if placement == .leftOfSpace || placement == .rightOfSpace {
+             trailing.append((.hex, G.smallKeyWidth, "hex"))
+         }
+         trailing.append((.returnKey, G.returnWidth, "return"))
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-index 12eec9a..a6f5ccf 100644
+index 2c836f01..06701140 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 @@ -570,6 +570,8 @@ nonisolated enum HexKeyPlacement: String, CaseIterable, Sendable {
@@ -20,48 +33,18 @@ index 12eec9a..a6f5ccf 100644
          self.orientation = orientation
          self.layer = layer
          self.field = field
-@@ -699,7 +701,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
+@@ -698,7 +700,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
              padLetterWidth = Self.padLetterWidth(innerWidth: innerWidth, metrics: metrics, layer: layer, language: language, letters: letters)
              self.keys = Self.buildPadKeys(
-                 width: width, metrics: metrics, orientation: orientation, layer: layer, field: rowsField,
+                 width: width, metrics: metrics, orientation: orientation, layer: layer, field: field,
 -                showsGlobe: showsGlobe, showsEmoji: showsEmoji, inset: self.horizontalInset, language: language, letters: letters
 +                showsGlobe: showsGlobe, showsEmoji: showsEmoji, showsHex: self.hexPlacement != .hidden,
 +                inset: self.horizontalInset, language: language, letters: letters
              )
              self.split = nil
              return
-@@ -1424,7 +1427,7 @@ extension KeyboardLayout {
-         add(.space, row: 3, x: x, w: leftSpaceW, label: "space", rightHalf: false)
- 
-         var trailing = field.keysRightOfSpace(width: G.smallKeyWidth)
--        if !placement.isInStrip {
-+        if placement == .leftOfSpace || placement == .rightOfSpace {
-             trailing.append((.hex, G.smallKeyWidth, "hex"))
-         }
-         trailing.append((.returnKey, G.returnWidth, "return"))
-diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
-index 8b6dfc0..a9911a0 100644
---- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
-+++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
-@@ -77,6 +77,7 @@ extension KeyboardLayout {
-         field: KeyboardFieldKind,
-         showsGlobe: Bool,
-         showsEmoji: Bool,
-+        showsHex: Bool = true,
-         inset: CGFloat,
-         language: KeyboardLanguage,
-         letters: KeyboardLetterLayout
-@@ -125,7 +126,7 @@ extension KeyboardLayout {
-         var lead: [(KeyKind, CGFloat, String)] = []
-         if showsGlobe { lead.append((.globe, small, "globe")) }
-         lead.append((pageKey.0, small, pageKey.1))
--        lead.append((.hex, small, "hex"))
-+        if showsHex { lead.append((.hex, small, "hex")) }
-         // Apple's docked web search row is its text row, `.` staying on row 3 (iPad mini, iOS 27.2).
-         var trail = field == .webSearch ? [] : field.keysRightOfSpace(width: lw)
-         trail.append(showsEmoji && layer == .letters ? (.emoji, wide, "emoji") : (pageKey.0, wide, pageKey.1))
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
-index 7ae7bf9..7705f1d 100644
+index 73b08168..e416c3fc 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
 @@ -127,7 +127,9 @@ nonisolated extension KeyboardLayout {
@@ -75,32 +58,32 @@ index 7ae7bf9..7705f1d 100644
          return keys
      }
  
-diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 8e1d109..c5a1f20 100644
---- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-+++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-@@ -802,6 +802,8 @@ final class FullKeyboardView: UIView {
-             hexKey.center = CGPoint(x: hit.midX, y: hit.midY)
-             hexKey.keycapFrame = hex.frame.offsetBy(dx: -hex.hitFrame.minX, dy: -hex.hitFrame.minY)
-             hexKey.markCenterY = layout.metrics.stripTop + layout.metrics.stripTextCenter - hex.hitFrame.minY
-+        } else {
-+            hexKey.isHidden = true
-         }
-         if let globe = layout.key(.globe), emojiPanel == nil || routedTarget.isSearching {
-             globeButton.isHidden = false
-@@ -1159,6 +1161,7 @@ final class FullKeyboardView: UIView {
-     /// the Hex key and the keys take their own. Not while the bar shows the Full Access hint
-     /// or a notice, or a dictation, the emoji panel or the style menu is up.
-     private func takesBarHold(at point: CGPoint) -> Bool {
-+        guard engine.hexPlacement != .hidden else { return false }
-         let m = engine.layout.metrics
-         let bar = CGRect(x: 0, y: appliedLift, width: bounds.width, height: m.stripTop + m.stripHeight)
-         guard bar.contains(point), !showsRecording, emojiPanel == nil, styleMenu == nil,
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
+index 1b4e6bc5..8023eb8c 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
+@@ -77,6 +77,7 @@ extension KeyboardLayout {
+         field: KeyboardFieldKind,
+         showsGlobe: Bool,
+         showsEmoji: Bool,
++        showsHex: Bool = true,
+         inset: CGFloat,
+         language: KeyboardLanguage,
+         letters: KeyboardLetterLayout
+@@ -125,7 +126,7 @@ extension KeyboardLayout {
+         var lead: [(KeyKind, CGFloat, String)] = []
+         if showsGlobe { lead.append((.globe, small, "globe")) }
+         if !field.isNumberPad { lead.append((pageKey.0, small, pageKey.1)) }
+-        lead.append((.hex, small, "hex"))
++        if showsHex { lead.append((.hex, small, "hex")) }
+         // Apple's docked web search row is its text row, `.` staying on row 3 (iPad mini, iOS 27.2).
+         var trail = field == .webSearch ? [] : field.keysRightOfSpace(width: lw)
+         if !field.isNumberPad {
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
-index 706e2b6..9897555 100644
+index a6a1392c..4790bd61 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
-@@ -328,7 +328,7 @@ extension TypingDecoderModel {
+@@ -333,7 +333,7 @@ extension TypingDecoderModel {
          if let cached = loaded[language] { return cached }
          var url = Bundle.main.url(forResource: language, withExtension: "hextm")
          if url == nil, let plugins = Bundle.main.builtInPlugInsURL,
@@ -109,16 +92,37 @@ index 706e2b6..9897555 100644
              url = keyboard.url(forResource: language, withExtension: "hextm")
          }
          let model = url.flatMap { TypingDecoderModel(url: $0) }
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
+index 1e6a0550..e7d71b2e 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
+@@ -756,6 +756,8 @@ final class FullKeyboardView: UIView {
+             hexKey.center = CGPoint(x: hit.midX, y: hit.midY)
+             hexKey.keycapFrame = hex.frame.offsetBy(dx: -hex.hitFrame.minX, dy: -hex.hitFrame.minY)
+             hexKey.markCenterY = layout.metrics.stripTop + layout.metrics.stripTextCenter - hex.hitFrame.minY
++        } else {
++            hexKey.isHidden = true
+         }
+         if let globe = layout.key(.globe), emojiPanel == nil || routedTarget.isSearching {
+             globeButton.isHidden = false
+@@ -1157,6 +1159,7 @@ final class FullKeyboardView: UIView {
+     /// the Hex key and the keys take their own. Not while the bar shows the Full Access hint
+     /// or a notice, or a dictation, the emoji panel or the style menu is up.
+     private func takesBarHold(at point: CGPoint) -> Bool {
++        guard engine.hexPlacement != .hidden else { return false }
+         let m = engine.layout.metrics
+         let bar = CGRect(x: 0, y: appliedLift, width: bounds.width, height: m.stripTop + m.stripHeight)
+         guard bar.contains(point), !showsRecording, emojiPanel == nil, styleMenu == nil,
 diff --git a/iOS/Keyboard/Hex/Support/HexWordList.swift b/iOS/Keyboard/Hex/Support/HexWordList.swift
-index 959590c..f9c35a5 100644
+index 75287b9b..5cc84c4e 100644
 --- a/iOS/Keyboard/Hex/Support/HexWordList.swift
 +++ b/iOS/Keyboard/Hex/Support/HexWordList.swift
-@@ -84,7 +84,7 @@ nonisolated final class HexWordList: @unchecked Sendable {
-         if let cached = loaded[name] { return cached }
-         var url = Bundle.main.url(forResource: language, withExtension: kind)
+@@ -100,7 +100,7 @@ nonisolated final class HexWordList: @unchecked Sendable {
+         let extensions = kind == "valid" ? ["validb", "valid"] : [kind]
+         var url = extensions.lazy.compactMap { Bundle.main.url(forResource: language, withExtension: $0) }.first
          if url == nil, let plugins = Bundle.main.builtInPlugInsURL,
 -           let keyboard = Bundle(url: plugins.appendingPathComponent("HEXKeyboard.appex")) {
 +           let keyboard = Bundle(url: plugins.appendingPathComponent("VoiceIQKeyboard.appex")) {
-             url = keyboard.url(forResource: language, withExtension: kind)
+             url = extensions.lazy.compactMap { keyboard.url(forResource: language, withExtension: $0) }.first
          }
          let list = url.flatMap { HexWordList(url: $0) }

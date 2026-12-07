@@ -10,6 +10,9 @@ import VoiceIQBridge
 
 enum KeyboardBridge {
     static let appGroup = SharedStore.appGroupID
+    /// One App Group defaults handle for Hex's settings, journal, learned words and
+    /// Adaptive touch, as Hex's own `KeyboardBridge` keeps it.
+    nonisolated(unsafe) static let sharedDefaults: UserDefaults? = UserDefaults(suiteName: appGroup)
 }
 
 /// Hex's live in-field dictation typing stays out (VoiceiQ's keyboard never records);
@@ -210,6 +213,13 @@ final class LiveDictationPreviewHost {
 nonisolated struct KeyboardParakeetPlan: Sendable {
     var awaitsV2Download: Bool { false }
     static func current() -> KeyboardParakeetPlan { KeyboardParakeetPlan() }
+}
+
+/// Hex's in-keyboard speech model budget, which VoiceiQ doesn't ship; Labs › Smart context
+/// autocorrect (`TypingLMBudget`, off, with no model in VoiceiQ) reads only its keyboard limit.
+/// Hex's value: a 91 MB recording, 16 MB transcription rise and 24 MB margin.
+nonisolated enum KeyboardParakeetBudget {
+    static var requiredLimit: Int { (91 + 16 + 24) * 1_048_576 }
 }
 
 nonisolated struct KeyboardParakeetNotice: Sendable {

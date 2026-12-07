@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-index ee95dc6..7496f10 100644
+index 0ab106dd..f7b6240e 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-@@ -793,14 +793,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
+@@ -783,14 +783,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
  
      /// Apple's predictive bar here: the strip with the Hex key's room (`stripFrame` leaves it out).
      /// VoiceiQ: room its shortcut buttons take at the bar's two ends (cursor control and
@@ -22,10 +22,10 @@ index ee95dc6..7496f10 100644
          if let split {
              if hexOnLeading {
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-index 0e85f4d..5dd39fe 100644
+index ac94ed4f..e99b3ca1 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-@@ -452,6 +452,7 @@ final class KeyboardStripView: UIView {
+@@ -461,6 +461,7 @@ final class KeyboardStripView: UIView {
          for (idx, button) in slotButtons.enumerated() {
              button.inSystemPlatter = inSystemPlatter
              button.frame = slots[idx]
@@ -33,7 +33,7 @@ index 0e85f4d..5dd39fe 100644
          }
          updateDividers(animated: false)
      }
-@@ -468,9 +469,30 @@ final class KeyboardStripView: UIView {
+@@ -477,9 +478,30 @@ final class KeyboardStripView: UIView {
      }
  
      private var currentSlotFrames: [CGRect] {
@@ -67,44 +67,60 @@ index 0e85f4d..5dd39fe 100644
      }
  
      /// Apple's dividers: 1 pt wide, ending on the slot boundary, centred on the words' line, no
-@@ -816,6 +838,9 @@ final class KeyboardStripView: UIView {
-             let glyphs: [Glyph]
-         }
- 
+@@ -639,10 +661,9 @@ final class KeyboardStripView: UIView {
+         static let letterIn: CFTimeInterval = 0.25
+         static let letterOut: CFTimeInterval = 0.2
+         private static let chipPadding: CGFloat = 12
+-        private static let revertArrowSize: CGFloat = 13
+-        private static let revertArrowGap: CGFloat = 5
++        static let revertArrowSize: CGFloat = 13
++        static let revertArrowGap: CGFloat = 5
+         private static let wordFont = UIFont.systemFont(ofSize: 17, weight: .regular)
+-        private static let smallWordFont = UIFont.systemFont(ofSize: 15, weight: .regular)
+         private static let emojiFont = UIFont.systemFont(ofSize: 22, weight: .regular)
+         private static let revertArrowImage = UIImage(
+             systemName: "arrow.uturn.backward",
+@@ -654,6 +675,8 @@ final class KeyboardStripView: UIView {
+         private let pillView = UIView()
+         private let label = UILabel()
+         private var revertArrowView: UIImageView?
 +        /// The last shrunk word's type size for its room.
 +        private var fit: (text: String, room: CGFloat, size: CGFloat)?
-+
-         private func layout(_ suggestion: KeyboardSuggestion) -> Word {
-             let midY = textCenterY ?? bounds.height * 0.5
-             // Apple's words are all SF 17 pt regular, the one in the capsule included.
-@@ -837,9 +862,23 @@ final class KeyboardStripView: UIView {
-                 }
-                 return Word(text: text, font: font, origin: origin, width: size.width, box: nil, glyphs: glyphs)
-             }
--            let small = UIFont.systemFont(ofSize: 15, weight: .regular)
-+            // VoiceiQ: as the system keyboard does, the type shrinks until the whole word fits
-+            // the slot's width less 3 pt a side (down to 10 pt); only a longer word loses its middle.
-+            // SF is tracked wider at smaller sizes, so each half point is measured, once per
-+            // word and width (this runs at every animation frame).
-+            let room = max(20, bounds.width - 6 - arrowRoom)
-+            var fitted = max(10, min(15, (17 * room / size.width * 2).rounded(.down) / 2))
-+            if let fit, fit.text == text, fit.room == room {
-+                fitted = fit.size
-+            } else {
-+                while fitted > 10, (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: fitted)]).width.rounded(.up) + 1 > room {
-+                    fitted -= 0.5
+ 
+         override init(frame: CGRect) {
+             super.init(frame: frame)
+@@ -739,11 +762,27 @@ final class KeyboardStripView: UIView {
+             let primaryFont = suggestion.kind == .emoji ? Self.emojiFont : Self.wordFont
+             label.font = primaryFont
+             var measured = label.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: bounds.height))
++            var wordW = min(maxTextW, ceil(measured.width))
+             if suggestion.kind != .emoji, measured.width > maxTextW {
+-                label.font = Self.smallWordFont
++                // VoiceiQ: as the system keyboard does, the type shrinks until the whole word fits
++                // the slot's width less 3 pt a side (down to 10 pt); only a longer word loses its middle.
++                // SF is tracked wider at smaller sizes, so each half point is measured, once per
++                // word and width.
++                let text = suggestion.displayText
++                let room = max(20, bounds.width - 6 - arrowRoom)
++                var fitted = max(10, min(15, (17 * room / measured.width * 2).rounded(.down) / 2))
++                if let fit, fit.text == text, fit.room == room {
++                    fitted = fit.size
++                } else {
++                    while fitted > 10, (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: fitted)]).width.rounded(.up) + 1 > room {
++                        fitted -= 0.5
++                    }
++                    fit = (text, room, fitted)
 +                }
-+                fit = (text, room, fitted)
-+            }
-+            let small = UIFont.systemFont(ofSize: fitted, weight: .regular)
-             let smallSize = (text as NSString).size(withAttributes: [.font: small])
--            let width = min(maxTextW, smallSize.width)
-+            let width = min(room, smallSize.width.rounded(.up) + 1)
-             let origin = CGPoint(x: textMidX - width / 2, y: midY - smallSize.height / 2)
-             let box = CGSize(width: width, height: smallSize.height)
-             let glyph = Glyph(text: text, font: small, offset: 0, y: origin.y, box: box)
++                label.font = UIFont.systemFont(ofSize: fitted, weight: .regular)
+                 measured = label.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: bounds.height))
++                wordW = min(room, ceil(measured.width) + 1)
+             }
+-            let wordW = min(maxTextW, ceil(measured.width))
+             let wordH = ceil(measured.height)
+             let wordX = textMidX - wordW / 2
+             label.frame = CGRect(x: wordX, y: midY - wordH / 2, width: wordW, height: wordH)
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 2213a9e..c8e21d5 100644
+index 5b9cace4..020ca233 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 @@ -30,8 +30,9 @@ final class FullKeyboardView: UIView {
@@ -119,7 +135,7 @@ index 2213a9e..c8e21d5 100644
      var onStripRowLayout: ((CGRect, Bool) -> Void)?
      /// VoiceiQ: the words the strip is about to show, after Hex has set the strip's
      /// visibility for a selection, so the host can hide it again while it covers the row.
-@@ -781,7 +782,8 @@ final class FullKeyboardView: UIView {
+@@ -732,7 +733,8 @@ final class FullKeyboardView: UIView {
          callout.frame = content
          accentCallout.frame = content
          stripView.frame = layout.stripFrame.offsetBy(dx: 0, dy: lift)

@@ -25,7 +25,7 @@ nonisolated enum KoreanKeyboardExperiment {
     static let key = "experiments.koreanKeyboard"
 
     static var isEnabled: Bool {
-        UserDefaults(suiteName: KeyboardBridge.appGroup)?.bool(forKey: key) ?? false
+        KeyboardBridge.sharedDefaults?.bool(forKey: key) ?? false
     }
 
     /// The flag in a store a caller already owns (LanguageSettings' injected defaults), so a
@@ -74,6 +74,9 @@ struct FullKeyboardSettings {
     /// Simulator scenes pass `--experiment-quick-accents` for Settings › Labs ›
     /// Quick accents.
     static let quickAccentsLaunchArgument = "--experiment-quick-accents"
+    /// Simulator scenes pass `--experiment-smart-context` for Settings › Labs ›
+    /// Smart context autocorrect.
+    static let smartContextLaunchArgument = "--experiment-smart-context"
 
     private enum Key {
         static let fullKeyboard = "experiments.fullKeyboard"
@@ -83,6 +86,7 @@ struct FullKeyboardSettings {
         static let germanSpatialAutocorrect = "experiments.germanSpatialAutocorrect"
         static let koreanKeyboard = KoreanKeyboardExperiment.key
         static let keyPopups = "settings.keyboardKeyPopups"
+        static let animateSuggestions = "settings.keyboardAnimateSuggestions"
         static let haptics = "settings.keyboardHaptics"
         static let hapticStrength = "settings.keyboardHapticStrength"
         static let suggestSwearWords = "settings.keyboardSuggestSwearWords"
@@ -96,6 +100,7 @@ struct FullKeyboardSettings {
         static let swipeDeleteLetterByLetter = "experiments.swipeDeleteLetterByLetter"
         static let twoThumbSelection = "experiments.twoThumbSelection"
         static let trackpadHaptics = "experiments.trackpadHaptics"
+        static let adaptiveTouchHitTest = "experiments.adaptiveTouchHitTest"
         static let coreHapticsKeyTicks = "experiments.coreHapticsKeyTicks"
         static let hideWordSuggestions = "experiments.hideWordSuggestions"
         static let hexKeyOnLeft = "settings.keyboardHexKeyLeft"
@@ -107,11 +112,12 @@ struct FullKeyboardSettings {
         static let commaPeriodKeys = "experiments.commaPeriodKeys"
         static let quickAccents = "experiments.quickAccents"
         static let emojiShortcodes = "experiments.emojiShortcodes"
+        static let smartContextAutocorrect = "experiments.smartContextAutocorrect"
     }
 
     private let defaults: UserDefaults?
 
-    init(defaults: UserDefaults? = UserDefaults(suiteName: KeyboardBridge.appGroup)) {
+    init(defaults: UserDefaults? = KeyboardBridge.sharedDefaults) {
         self.defaults = defaults
     }
 
@@ -204,6 +210,14 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.keyPopups) }
     }
 
+    /// Settings › Keyboard › Animate suggestions: the strip's words spring into place as they
+    /// change. On by default; off, they fade instead, as under Reduce Motion
+    /// (`StripMotion.reduced`).
+    var animateSuggestions: Bool {
+        get { defaults?.object(forKey: Key.animateSuggestions) as? Bool ?? true }
+        nonmutating set { defaults?.set(newValue, forKey: Key.animateSuggestions) }
+    }
+
     /// A light tap under your finger for each key press. On by default.
     var haptics: Bool {
         get { defaults?.object(forKey: Key.haptics) as? Bool ?? true }
@@ -278,6 +292,16 @@ struct FullKeyboardSettings {
     /// turned on, whatever theme is stored.
     var effectiveKeyboardTheme: KeyboardTheme {
         keyboardThemesEnabled ? keyboardTheme : .automatic
+    }
+
+    /// Settings › Labs › Shift key targets: while Adaptive touch has a profile in use, a touch
+    /// near a key's border is read with your own centres, so a thumb that lands off a key
+    /// still types it (`FullKeyboardEngine.personalKey`). Off by default. Stored as
+    /// `experiments.adaptiveTouchHitTest`; off, or with Adaptive touch off, every touch
+    /// types the key drawn under it, as it always did.
+    var adaptiveTouchHitTest: Bool {
+        get { defaults?.object(forKey: Key.adaptiveTouchHitTest) as? Bool ?? false }
+        nonmutating set { defaults?.set(newValue, forKey: Key.adaptiveTouchHitTest) }
     }
 
     /// Settings › Labs › Two-thumb selection: while the space bar is the trackpad, a
@@ -422,6 +446,16 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.emojiShortcodes) }
     }
 
+    /// Settings › Labs › Smart context autocorrect: autocorrect also reads the sentence before
+    /// the word, with a typing model Hex downloads once (`TypingLMModelStore`) and the keyboard
+    /// runs on the iPhone (`KeyboardNeuralLM`). Off by default, like every experiment: a
+    /// keyboard without it, or before the model is there, corrects exactly as before. Stored as
+    /// `experiments.smartContextAutocorrect`; without Full Access the App Group reads false.
+    var smartContextAutocorrect: Bool {
+        get { defaults?.object(forKey: Key.smartContextAutocorrect) as? Bool ?? false }
+        nonmutating set { defaults?.set(newValue, forKey: Key.smartContextAutocorrect) }
+    }
+
     /// Settings › Keyboard › Auto-start: when the dictation bar starts dictating by itself.
     /// When switching by default.
     var dictationBarAutoStart: DictationBarAutoStart {
@@ -446,8 +480,9 @@ struct FullKeyboardSettings {
     /// `--hex-key left|right` for the Hex key's side, `--number-row on|off` for the number row,
     /// `--join-unfolded-keyboard on|off` for the joined keyboard on the Duo unfolded,
     /// `--experiment-dvorak-punctuation` for the Dvorak punctuation keys,
-    /// `--experiment-comma-period-keys` for the comma and period keys, and
-    /// `--experiment-quick-accents` for the quick accents.
+    /// `--experiment-comma-period-keys` for the comma and period keys,
+    /// `--experiment-quick-accents` for the quick accents, and
+    /// `--experiment-smart-context` for Smart context autocorrect.
     func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
         if arguments.contains(Self.launchArgument) {
             isEnabled = true
@@ -474,6 +509,9 @@ struct FullKeyboardSettings {
         }
         if arguments.contains(Self.quickAccentsLaunchArgument) {
             quickAccents = true
+        }
+        if arguments.contains(Self.smartContextLaunchArgument) {
+            smartContextAutocorrect = true
         }
         if arguments.contains(Self.keyboardThemesLaunchArgument) {
             keyboardThemesEnabled = true

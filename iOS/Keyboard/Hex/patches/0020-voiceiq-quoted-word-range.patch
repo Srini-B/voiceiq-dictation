@@ -1,0 +1,231 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+TokenPolicy.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+TokenPolicy.swift
+index 99b107a1..3b8bdc9f 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+TokenPolicy.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+TokenPolicy.swift
+@@ -45,6 +45,15 @@ extension AutocorrectEngine {
+         return token
+     }
+ 
++    /// VoiceiQ: what follows `currentToken` before the caret: the closing quote of a quoted
++    /// word ("'teh'" gives "'"), else "". An edit that replaces the word deletes and puts back
++    /// this too, so the quote stays where it was.
++    static func currentTokenTail(in beforeInput: String?) -> String {
++        guard let beforeInput, let token = currentToken(in: beforeInput), !beforeInput.hasSuffix(token),
++              beforeInput.hasSuffix(token + "'") else { return "" }
++        return "'"
++    }
++
+     /// The existing corpus's capitalization shares disambiguate names that also have a
+     /// lowercase dictionary sense (Tom, John). Ordinary code nouns like Data do not qualify.
+     func isProperName(_ word: String) -> Bool {
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+index b3e1d8e0..bc93e1af 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
+@@ -296,8 +296,8 @@ final class AutocorrectEngine {
+         dismantledTypedAny = false
+     }
+ 
+-    func recordAppliedCorrection(original: String, corrected: String, anchor: String, changes: [AppliedCorrection.Change]) {
+-        lastCorrection = AppliedCorrection(original: original, corrected: corrected, changes: changes, anchor: anchor)
++    func recordAppliedCorrection(original: String, corrected: String, anchor: String, changes: [AppliedCorrection.Change], tail: String = "") {
++        lastCorrection = AppliedCorrection(original: original, corrected: corrected, changes: changes, anchor: anchor, tail: tail)
+         clearDismantledCorrection()
+     }
+ 
+@@ -315,7 +315,8 @@ final class AutocorrectEngine {
+               lastCorrection.suffixAfterPrefix(in: after)?.isEmpty == true,
+               let remaining = lastCorrection.suffixAfterPrefix(in: before),
+               !remaining.isEmpty,
+-              remaining.count <= lastCorrection.corrected.count + 2,
++              // VoiceiQ: a quoted word's closing quote (`tail`) is part of what delete takes.
++              remaining.count <= lastCorrection.corrected.count + lastCorrection.tail.count + 2,
+               lastCorrection.corrected.hasPrefix(remaining.prefix(lastCorrection.corrected.count))
+         else { return }
+         dismantledCorrection = lastCorrection
+@@ -339,7 +340,7 @@ final class AutocorrectEngine {
+         guard let dismantled = dismantledCorrection,
+               let typed = dismantled.suffixAfterPrefix(in: beforeInput ?? "") else { return false }
+         if !typed.isEmpty { dismantledTypedAny = true }
+-        return typed.caseInsensitiveCompare(dismantled.original) == .orderedSame
++        return dismantled.isRetype(typed)
+     }
+ 
+     /// Consumes `dismantledCorrection` once `beforeInput` finishes retyping its original text
+@@ -352,7 +353,7 @@ final class AutocorrectEngine {
+             return nil
+         }
+         dismantledTypedAny = true
+-        if typed.caseInsensitiveCompare(dismantled.original) == .orderedSame {
++        if dismantled.isRetype(typed) {
+             clearDismantledCorrection()
+             lastCorrection = nil
+             for change in dismantled.changes {
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
+index 779cedee..a09cd825 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
+@@ -55,14 +55,15 @@ extension FullKeyboardEngine {
+             TypingLogField("inserted", .string(correction.original)),
+             TypingLogField("src", .string("strip")),
+         ])
+-        let prefix = before.map { String($0.dropLast(correction.corrected.count)) }
+-        let rendered = smartened(correction.original, after: .some(prefix?.last))
++        // VoiceiQ: a quoted word's closing quote (`tail`) is deleted and put back with it.
++        let prefix = before.map { String($0.dropLast(correction.corrected.count + correction.tail.count)) }
++        let rendered = smartened(correction.original + correction.tail, after: .some(prefix?.last))
+         rememberTypingContext(before: prefix, inserted: rendered)
+         tokenTaps.removeAll()
+         finishedWord = nil
+         adaptiveLearning?.undone(original: correction.original)
+         withOwnEdit {
+-            for _ in 0..<correction.corrected.count {
++            for _ in 0..<(correction.corrected.count + correction.tail.count) {
+                 target.deleteBackward()
+             }
+             target.insertText(rendered)
+@@ -104,18 +105,28 @@ extension AutocorrectEngine {
+         let changes: [Change]
+         /// The text before the cursor right after `corrected`.
+         let anchor: String
++        /// VoiceiQ: what follows `corrected` before the cursor: a quoted word's closing quote
++        /// ("'the'"), else "". The revert deletes and puts it back with the word.
++        var tail = ""
+ 
+         /// How much of the text before the cursor must read as `anchor`: hosts give a window of
+         /// it, which may start elsewhere once the text is long.
+         static let anchorTail = 64
+ 
+         var prefixAnchor: String {
+-            anchor.hasSuffix(corrected) ? String(anchor.dropLast(corrected.count)) : ""
++            anchor.hasSuffix(corrected + tail) ? String(anchor.dropLast(corrected.count + tail.count)) : ""
++        }
++
++        /// VoiceiQ: whether `typed`, after `prefixAnchor`, is what you typed again: `original`,
++        /// or for a quoted word `original` and its closing quote ("teh'").
++        func isRetype(_ typed: Substring) -> Bool {
++            typed.caseInsensitiveCompare(original) == .orderedSame
++                || (!tail.isEmpty && typed.caseInsensitiveCompare(original + tail) == .orderedSame)
+         }
+ 
+         /// Whether the cursor is right after `corrected`, with the same text before it.
+         func isAtEnd(of before: String?) -> Bool {
+-            guard let before, before.hasSuffix(corrected) else { return false }
++            guard let before, before.hasSuffix(corrected + tail) else { return false }
+             guard anchor.count >= Self.anchorTail, before.count >= Self.anchorTail else { return before == anchor }
+             return before.suffix(Self.anchorTail) == anchor.suffix(Self.anchorTail)
+         }
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+index b1a4f716..6cbffd16 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+@@ -526,15 +526,21 @@ final class FullKeyboardEngine {
+                 }
+             }
+         }
++        // VoiceiQ: a quoted word's closing quote goes back after the pick.
++        var tail = ""
++        if let token = replacing, before?.hasSuffix(token) != true {
++            tail = AutocorrectEngine.currentTokenTail(in: before)
++            guard before?.hasSuffix(token + tail) == true else { return }
++        }
+         if let token = replacing {
+             adaptiveLearning?.picked(
+                 token: token, replacement: suggestion.replacement,
+                 overCorrection: suggestion.kind == .keepLiteral && suggestions.contains(where: \.willAutoReplace),
+                 before: typingContext
+             )
+-            rememberShadowDelete(before: before, count: token.count)
++            rememberShadowDelete(before: before, count: token.count + tail.count)
+             withOwnEdit {
+-                for _ in 0..<token.count {
++                for _ in 0..<(token.count + tail.count) {
+                     target.deleteBackward()
+                 }
+             }
+@@ -542,7 +548,7 @@ final class FullKeyboardEngine {
+                 autocorrect.suppressAndKeep(token)
+             }
+         }
+-        insertPicked(suggestion.replacement)
++        insertPicked(suggestion.replacement + tail)
+     }
+ 
+     /// Types an emoji from the emoji panel: no spacing or autocorrect around it.
+@@ -1249,11 +1255,14 @@ final class FullKeyboardEngine {
+             )
+         }
+         guard let fix else { return false }
++        // VoiceiQ: a quoted word ("'teh'") is corrected inside its quotes.
++        let tail = before.hasSuffix(fix.original) ? "" : AutocorrectEngine.currentTokenTail(in: before)
++        guard before.hasSuffix(fix.original + tail) else { return false }
+         let decodeUs = Int((DispatchTime.now().uptimeNanoseconds - decodeStarted) / 1_000)
+         retroactiveRepair.clearTransient()
+         adaptiveLearning?.finish(token: token, corrected: fix.replacement, previousRevised: false, before: before)
+-        let inserted = word + ending
+-        let prefix = String(before.dropLast(fix.original.count))
++        let inserted = word + tail + ending
++        let prefix = String(before.dropLast(fix.original.count + tail.count))
+         ownWordEnded(nil, before: prefix)
+         let rendered = smartened(inserted, after: .some(prefix.last))
+         rememberTypingContext(before: prefix, inserted: rendered)
+@@ -1269,23 +1278,26 @@ final class FullKeyboardEngine {
+         if ending != " " { fields.append(TypingLogField("ending", .string(ending))) }
+         typingLog?.edit("autocorrect", fields)
+         withOwnEdit {
+-            for _ in 0..<fix.original.count {
++            for _ in 0..<(fix.original.count + tail.count) {
+                 target.deleteBackward()
+             }
+             target.insertText(rendered)
+         }
+         let changes: [AutocorrectEngine.AppliedCorrection.Change] = [.init(from: fix.original, to: word, language: fixLanguage)]
+         learning?.record(.autocorrected, typed: fix.original, final: word, language: fixLanguage?.rawValue)
+-        recordCorrection(original: fix.original, corrected: word, ending: ending, changes: changes)
++        recordCorrection(original: fix.original, corrected: word, ending: ending, changes: changes, tail: tail)
+         swipedWord = nil
+         return true
+     }
+ 
+     /// Keeps the autocorrection just typed (`corrected` then `ending`) for the strip's revert.
+-    func recordCorrection(original: String, corrected: String, ending: String, changes: [AutocorrectEngine.AppliedCorrection.Change]) {
++    /// VoiceiQ: `tail`, a quoted word's closing quote after `corrected`, is part of the record.
++    func recordCorrection(
++        original: String, corrected: String, ending: String, changes: [AutocorrectEngine.AppliedCorrection.Change], tail: String = ""
++    ) {
+         let before = typingContext ?? ""
+-        let anchor = before.range(of: corrected, options: .backwards).map { String(before[..<$0.upperBound]) } ?? before
+-        autocorrect.recordAppliedCorrection(original: original, corrected: corrected, anchor: anchor, changes: changes)
++        let anchor = before.range(of: corrected + tail, options: .backwards).map { String(before[..<$0.upperBound]) } ?? before
++        autocorrect.recordAppliedCorrection(original: original, corrected: corrected, anchor: anchor, changes: changes, tail: tail)
+     }
+ 
+     /// The taps of the word being typed when every letter came from a key, else nil.
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/RetroactiveWordRepair.swift b/iOS/Keyboard/Hex/FullKeyboard/RetroactiveWordRepair.swift
+index ad9aacf3..03864df1 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/RetroactiveWordRepair.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/RetroactiveWordRepair.swift
+@@ -315,7 +315,9 @@ extension FullKeyboardEngine {
+ 
+     func rememberFinishedWord(typed: String?, taps: [CGPoint]?, space: CGPoint?) {
+         guard let typed, let before = typingContext, before.last == " ",
+-              let word = AutocorrectEngine.currentToken(in: String(before.dropLast())) else {
++              let word = AutocorrectEngine.currentToken(in: String(before.dropLast())),
++              // VoiceiQ: not a quoted word ("'the' "): its span would take in the closing quote.
++              before.dropLast().hasSuffix(word) else {
+             finishedWord = nil
+             return
+         }
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView+Emoji.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView+Emoji.swift
+index 8318306c..89a2aa8c 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView+Emoji.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView+Emoji.swift
+@@ -382,6 +382,8 @@ extension FullKeyboardView {
+               !suggestions.contains(where: { $0.kind == .swiped }),
+               let token = AutocorrectEngine.currentToken(in: engine.typingContext ?? engine.textBefore),
+               token.count >= 2, token.allSatisfy(\.isLetter),
++              // VoiceiQ: not for a quoted word ("'pizza'"): the chip replaces only what ends the text.
++              (engine.typingContext ?? engine.textBefore)?.hasSuffix(token) == true,
+               !(engine.target.documentContextAfterInput?.first.map { $0.isLetter || $0.isNumber } ?? false),
+               !suggestions.contains(where: { $0.willAutoReplace && $0.replacement.caseInsensitiveCompare(token) != .orderedSame }),
+               let library = loadEmojiLibrary(),
