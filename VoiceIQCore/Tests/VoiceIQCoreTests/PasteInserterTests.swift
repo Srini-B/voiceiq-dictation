@@ -101,13 +101,22 @@ final class PasteInserterTests: XCTestCase {
         let (inserter, pasteboard) = makeInserter(clipboard: "old")
         defer { pasteboard.releaseGlobally() }
 
+        let t0 = ContinuousClock.now
         let posted = await inserter.paste("new", waitsForRead: true)
         XCTAssertTrue(posted)
+        let ccWritten = pasteboard.changeCount
         try await Task.sleep(for: .milliseconds(1300))
-        // As a reading app does; the same path as the snapshot tests above.
-        XCTAssertEqual(pasteboard.pasteboardItems?.first?.string(forType: .string), "new")
+        let tRead = ContinuousClock.now
+        let marker = NSPasteboard.PasteboardType("io.blue.voiceiq.transient")
+        let items = pasteboard.pasteboardItems
+        let tItems = ContinuousClock.now
+        let got = items?.first?.string(forType: .string)
+        let tGot = ContinuousClock.now
+        print("DIAG read: at \(tRead - t0) items took \(tItems - tRead) string took \(tGot - tItems) got \(got ?? "nil") cc written \(ccWritten) cc after read \(pasteboard.changeCount) mainMode \(String(describing: CFRunLoopCopyCurrentMode(CFRunLoopGetMain())))")
+        XCTAssertEqual(got, "new")
 
         await inserter.finishPendingRestore()
+        print("DIAG done: at \(ContinuousClock.now - t0) cc \(pasteboard.changeCount) marker \(pasteboard.pasteboardItems?.first?.string(forType: marker) != nil) types \(pasteboard.pasteboardItems?.first?.types ?? [])")
         XCTAssertEqual(pasteboard.pasteboardItems?.count, 1)
         XCTAssertEqual(pasteboard.string(forType: .string), "old")
     }
