@@ -137,8 +137,6 @@ struct DictationSettingsView: View {
     @State private var calendar = SettingsStore().calendarForMeetings && CalendarMeetings.isAuthorized
     private var calendarDenied: Bool { !calendar && CalendarMeetings.isDenied }
     @State private var microphone = MobileSettings.microphoneChoice
-    @State private var voiceIsolation = SettingsStore().voiceIsolation
-    @State private var showIsolationDelay = false
     @State private var language = SettingsStore().dictationLanguage
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
@@ -169,18 +167,8 @@ struct DictationSettingsView: View {
                     ForEach(MobileSettings.MicrophoneChoice.allCases) { Text($0.label).tag($0) }
                 }
                 .onChange(of: microphone) { _, value in MobileSettings.microphoneChoice = value }
-                Toggle("Voice isolation", isOn: Binding(get: { voiceIsolation }, set: { on in
-                    voiceIsolation = on
-                    if on { showIsolationDelay = true }
-                }))
-                    .onChange(of: voiceIsolation) { _, value in settings.setVoiceIsolation(value) }
-                    .alert("Recording starts a little later", isPresented: $showIsolationDelay) {
-                        Button("OK", role: .cancel) {}
-                    } message: {
-                        Text("With Voice isolation on, the mic takes a moment longer to start. Speak once VoiceiQ shows it's recording.")
-                    }
             } footer: {
-                Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate. Voice isolation turns down background noise while you dictate; it can switch Bluetooth headphones to call-quality sound too, and recording takes a moment longer to start.")
+                Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate.")
             }
             Section {
                 Picker("Language", selection: $language) {
@@ -228,7 +216,6 @@ struct DictationSettingsView: View {
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             // Settings from another device (SettingsSync).
-            case "voiceIsolation": voiceIsolation = settings.voiceIsolation
             case "dictationLanguage": language = settings.dictationLanguage
             case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
             case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity

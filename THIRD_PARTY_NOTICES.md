@@ -211,10 +211,7 @@ SOFTWARE.
   (Dictionary sound-alike spellings, from
   `ios/HEXShared/Spelling/SoundAlikeSpelling.swift`, added in `165fa676`),
   adapted with their test cases in
-  `VoiceIQCore/Tests/VoiceIQCoreTests/OnDeviceTextTests.swift`; and voice
-  isolation (`492d8c28`: `src/voice_processing.swift`,
-  `ios/HEXMobile/AudioBackend.swift`), rewritten in Swift in
-  `AudioCaptureEngine.swift` and `KeepAliveAudio.swift`
+  `VoiceIQCore/Tests/VoiceIQCoreTests/OnDeviceTextTests.swift`
 - Also, from Hex at `012bdbbe`, rewritten in Swift: the macOS 27.3 posting
   grant in `VoiceIQCore/Sources/InsertionEngine/KeystrokeAccess.swift` and the
   checks that use it (`341046f8`: `src/paste.rs`, `src/paste/macos.rs`,

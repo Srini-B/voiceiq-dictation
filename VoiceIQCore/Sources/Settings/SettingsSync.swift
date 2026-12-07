@@ -37,8 +37,11 @@ struct SharedSetting: Sendable {
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
         .init(key: "dictationLanguage", kind: .string),
-        .init(key: "voiceIsolation", kind: .bool),
     ]
+
+    /// Shared settings of removed features: Voice isolation (0.12.0). Older
+    /// builds still read and sync them (`SettingsSyncPlan.retirements`).
+    static let retired = ["voiceIsolation"]
 
     /// Mac preferences, shared with the user's other Macs.
     static let mac: [SharedSetting] = [
@@ -194,6 +197,27 @@ struct SettingsSyncPlan: Equatable {
         }
         return SettingsSyncPlan(ledger: merged, apply: apply, upload: upload)
     }
+
+    /// What iCloud should hold for settings of removed features: each one at
+    /// its default, stamped `now`, unless iCloud already holds the default.
+    /// A device still on an older build takes that as the latest change and
+    /// turns the setting off, instead of syncing its own value back.
+    ///
+    /// Nothing until iCloud's first download has finished: before it, a
+    /// value this device wrote would count as proof of that download on the
+    /// next launch, and the download could bring an older device's value.
+    static func retirements(held: [String: SyncedSetting], keys: [String], now: Date,
+                            cloudSeen: Bool) -> [String: SyncedSetting] {
+        guard cloudSeen else { return [:] }
+        var writes: [String: SyncedSetting] = [:]
+        for key in keys where held[key].map({ $0.value != nil }) ?? true {
+            // Just after the value it replaces when that device's clock is
+            // ahead, or the older build keeps its value.
+            let after = held[key].map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
+            writes[key] = SyncedSetting(value: nil, updatedAt: max(now, after))
+        }
+        return writes
+    }
 }
 
 /// Keeps the user's settings the same on their devices, and brings them back
@@ -251,6 +275,7 @@ public final class SettingsSync {
     /// never starts it, so a test copy neither uploads its settings nor takes
     /// the owner's.
     public func start() {
+        for key in SharedSetting.retired { SettingsStore.defaults.removeObject(forKey: key) }
         guard !started, !CloudSync.isDisabledForTests, FileLayout.testDataFolder == nil else { return }
         started = true
         launchedAt = Date()
@@ -266,6 +291,9 @@ public final class SettingsSync {
                 let sync = SettingsSync.shared
                 guard sync.iCloudChanged(reason: reason, keys: keys, isStored: { NSUbiquitousKeyValueStore.default.object(forKey: $0) != nil })
                 else { return }
+                // The first download, or an older build's write, may bring a
+                // retired setting's old value; nothing is written before the proof.
+                sync.retire()
                 sync.reconcile(because: "iCloud change")
             }
         }
@@ -278,6 +306,7 @@ public final class SettingsSync {
         // count too.
         let voiceIQKeys = [DictionarySync.key, WritingRulesSync.key, WritingRulesSync.legacyKey]
         cloudSeen = store.dictionaryRepresentation.keys.contains { voiceIQKeys.contains($0) || $0.hasPrefix(Self.keyPrefix) }
+        retire()
         // Every defaults write, the App Group's included. Writes made in one
         // pass are looked at once, and only a changed shared setting starts a
         // reconcile, so its own writes end there.
@@ -349,6 +378,22 @@ public final class SettingsSync {
                 try? await Task.sleep(for: Self.settleDelay)
                 guard !Task.isCancelled else { return }
                 reconcile(because: "local change")
+            }
+        }
+    }
+
+    /// Writes the retired settings `SettingsSyncPlan.retirements` asks for.
+    private func retire() {
+        let store = NSUbiquitousKeyValueStore.default
+        var held: [String: SyncedSetting] = [:]
+        for key in SharedSetting.retired {
+            held[key] = store.data(forKey: Self.keyPrefix + key).flatMap { try? JSONDecoder().decode(SyncedSetting.self, from: $0) }
+        }
+        let writes = SettingsSyncPlan.retirements(held: held, keys: SharedSetting.retired, now: Date(), cloudSeen: cloudSeen)
+        for (key, setting) in writes {
+            if let data = try? JSONEncoder().encode(setting) {
+                store.set(data, forKey: Self.keyPrefix + key)
+                Log.session.info("settings sync: retired \(key, privacy: .public) in iCloud")
             }
         }
     }

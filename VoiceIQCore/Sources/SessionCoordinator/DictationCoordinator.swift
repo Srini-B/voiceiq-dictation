@@ -140,8 +140,8 @@ public final class DictationCoordinator: ObservableObject {
     /// A stop waits for it: stopping an engine mid-start races its build.
     private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
     /// Stops a capture that was cancelled or finalized mid-start. The next
-    /// start waits for it, so two voice-processing graphs never overlap, and
-    /// so does a later stop of the same capture.
+    /// start waits for it, so two graphs never overlap, and so does a later
+    /// stop of the same capture.
     private var releasing: (capture: AudioCapturing, task: Task<Void, Never>)?
     /// The first audio arrived before the start returned; `audioFlowing`
     /// follows `.recording`, which the start tone and pill rely on.
@@ -395,10 +395,10 @@ public final class DictationCoordinator: ObservableObject {
             live = stream
             if let stream { capture.onSamples = { samples in stream.append(samples) } }
         }
-        // Off the main actor: with Voice isolation on, start() blocks about
-        // 1.2 s in setVoiceProcessingEnabled, and the listening pill (dimmed
-        // until the first audio) could not draw until it returned (Mac mini,
-        // 3 Dec 2026).
+        // Off the main actor: a cold start (a Bluetooth input, or a graph
+        // rebuilt at the key press) blocks while the graph is built, and the
+        // listening pill (dimmed until the first audio) could not draw until
+        // it returned.
         let url = FileLayout.audioCAF(in: folder)
         let task = Task.detached(priority: .userInitiated) { () -> Error? in
             do { try capture.start(writingTo: url); return nil } catch { return error }
@@ -509,7 +509,7 @@ public final class DictationCoordinator: ObservableObject {
         micRMS = 0
         audioFlowing = false
         // Held until key-up, not until the stop returns: a stop that waits for
-        // a slow start (Voice isolation) must not turn a blip into an error.
+        // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
         let stop = Task { @MainActor in
             await prior?.value

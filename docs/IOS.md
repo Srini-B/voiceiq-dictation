@@ -645,14 +645,12 @@ mic. The setting replaced the Bool `preferBuiltInMic`: a stored `true` reads
 as Automatic and `false` as Bluetooth until the user picks again. The port
 orders come from Hex (see `THIRD_PARTY_NOTICES.md`).
 
-Voice isolation (Settings › Dictation, `SettingsStore.voiceIsolation`, off by
-default) turns on voice processing in the dictation's `AudioCaptureEngine`,
-which turns down background noise, with the same raw fallback as the Mac, and
-records in the `.voiceChat` session mode; the warm session goes back to
-`.default` with the iPhone's mic. The mode alone does not process the mic
-(Apple applies voice processing only with Voice-Processing I/O). Voice chat enables hands-free Bluetooth by
-itself, so with AirPods connected a dictation can switch them to call audio
-whatever the Microphone choice. From Hex `492d8c28` (MIT). Enabling voice processing takes about 1 s on a Mac (activities/2026-12-03-voice-isolation-start-delay.md; not measured on an iPhone), so turning the setting on shows an alert that recording starts a little later.
+Dictation always records the raw mic in the `.default` session mode. The
+Voice isolation setting (Apple voice processing and the `.voiceChat` mode)
+was removed in 0.12.0: it added about 1.2 s to the mic start, moved AirPods
+to call audio for every dictation, and never showed better accuracy
+(activities/2026-12-07-remove-voice-isolation.md). Its synced value is
+retired as described under settings sync below.
 
 A session that the keyboard started shows a Live Activity (Settings ›
 Dictation › "Show in the Dynamic Island", `MobileSettings.showsSessionActivity`,
@@ -1458,7 +1456,7 @@ when it changed. The later change wins per setting, so edits to two
 different settings on two devices both survive.
 
 Shared (`SharedSetting`):
-- both apps: tidy style, dictation language and voice isolation;
+- both apps: tidy style and dictation language;
 - Mac only, between the user's Macs: the resting dot, hiding the pill from
   screen sharing, sounds and their volume, muting other audio, Press Return
   after paste and its apps, copying recovered text, meeting detection and the
@@ -1467,6 +1465,17 @@ Shared (`SharedSetting`):
   ready, the Live Activity, and the keyboard's switches (auto-correction,
   auto-capitalization, slide to type, haptics, number row, learning how you
   type), which live in the App Group.
+
+Retired (`SharedSetting.retired`): Voice isolation (`voiceIsolation`), removed
+in 0.12.0. On every launch, `SettingsSync.start` deletes the local value.
+Outside test mode, once iCloud's first download is proved (at start, or when
+the first download arrives), and again on every later iCloud change, it
+writes `settings.v1.voiceIsolation` as the default, stamped now (or just after the value it replaces, when that device's clock is ahead), unless iCloud
+already holds the default (`SettingsSyncPlan.retirements`). Before that proof
+it writes nothing: its own write would pass for the download on the next
+launch. A device still on an older build takes the newer default and turns
+Voice isolation off. It does not sync its own value back, and updated builds
+never read the key.
 
 Writing rules and the Dictionary, prioritized words included, have their own
 values (above). Everything else stays on each device. That includes where a
