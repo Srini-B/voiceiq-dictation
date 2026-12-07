@@ -8,7 +8,9 @@ public extension Notification.Name {
 
 /// Whether a posted ⌘V actually put the text in the field. A synthetic paste
 /// has no delivery receipt, so the field is read before the paste and again
-/// at about 0.15, 0.5 and 1.5 s. Only a field that is still readable and
+/// at about 0.15, 0.5 and 1.5 s (a dictation's, once more at about 2.35 s,
+/// after its lazily offered text can no longer be read late). Only a field
+/// that is still readable and
 /// exactly unchanged at the last read counts as missed; anything else is
 /// landed or unknown, and unknown says nothing. FluidVoice checks its pastes
 /// the same way (altic-dev/FluidVoice); this is our own implementation.
@@ -178,11 +180,13 @@ extension PasteCheck {
 
     /// Reads the field back after the paste, returning as soon as the text is
     /// seen, and calls `missed` only on a certain miss. A key press or click
-    /// after the paste makes the result unknown, so nothing is said.
+    /// after the paste makes the result unknown, so nothing is said. `delays`
+    /// adds reads after `readDelays`, later than the last.
     @MainActor
     static func watch(element: AXUIElement, before: Reading, text: String, postedAt: Date,
+                      laterReads delays: [TimeInterval] = [],
                       missed: @MainActor () -> Void) async -> Verdict {
-        for delay in readDelays {
+        for delay in readDelays + delays {
             let wait = postedAt.addingTimeInterval(delay).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !userActed(since: postedAt) else { return .unknown }

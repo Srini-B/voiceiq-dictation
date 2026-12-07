@@ -415,10 +415,12 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
         durationSeconds < 60 ? "\(Int(durationSeconds)) s" : "\(Int(durationSeconds / 60)) min"
     }
 
-    /// "Thu, Nov 26 · 11:50 PM · 17 min" under a note's title; an import has no length.
+    /// "Thu, Nov 26 · 11:50 PM · 17 min" under a note's title; an import has
+    /// no length, and one whose file gave only the day has no time.
     public var whenText: String {
         let day = startedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         let time = startedAt.formatted(date: .omitted, time: .shortened)
+        if importedFrom != nil, GranolaImport.isDayOnly(startedAt) { return day }
         guard importedFrom == nil, durationSeconds >= 1 else { return "\(day) · \(time)" }
         return "\(day) · \(time) · \(lengthText)"
     }

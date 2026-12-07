@@ -71,9 +71,10 @@ final class GranolaImportTests: XCTestCase {
             TranscriptSegment(speaker: "s1", text: "Yes, scope first.\nThe beta goes to fifty partners.", chunkIndex: 0),
         ])
 
-        // Bold lines as headings, numbered next steps as actions, no labels in the transcript.
+        // Bold lines as headings, an overview as the summary, numbered next steps as actions, no labels in the transcript.
         let call = try store.loadNotes(id: customer)
-        XCTAssertEqual(call.sections, [NoteSection(title: "Overview", items: ["They want exports."])])
+        XCTAssertEqual(call.summary, "They want exports.")
+        XCTAssertNil(call.sections)
         XCTAssertEqual(call.actions, [ActionItem(text: "Send the API docs")])
         XCTAssertEqual(try store.loadTranscript(id: customer), [
             TranscriptSegment(speaker: GranolaImport.unlabeledSpeaker, text: "Thanks for joining. We mostly use spreadsheets today.", chunkIndex: 0),
@@ -355,7 +356,7 @@ final class GranolaImportTests: XCTestCase {
 
     func testFilesThatAreNotAGranolaExportAreRefusedWithAReason() throws {
         XCTAssertThrowsError(try GranolaImport.read(try fixture("not-granola"))) { error in
-            XCTAssertEqual(error as? GranolaImportError, .unreadable("This ZIP has no CSV file in it. Choose the ZIP from Granola's export email."))
+            XCTAssertEqual(error as? GranolaImportError, .unreadable("This ZIP has no CSV or Markdown file in it. Choose the ZIP from Granola's export email."))
         }
         XCTAssertThrowsError(try GranolaImport.read(zip: Data("not a zip at all, just text".utf8))) { error in
             XCTAssertEqual(error as? GranolaImportError, .unreadable("This isn't a ZIP file. Choose the ZIP from Granola's export email."))
