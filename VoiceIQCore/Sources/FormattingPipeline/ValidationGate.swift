@@ -718,7 +718,8 @@ public enum ValidationGate {
     /// of its sentences (`opensASentence`); when the transcript has its
     /// longer words, in any order, all but one, when it has four or more;
     /// or, when it has two or three, when one sentence has them in order and
-    /// close together (`saidInOrder`). The writer adds the small words speech
+    /// close together (`saidInOrder`); or when one sentence has every word of
+    /// it three letters or longer, in any order. The writer adds the small words speech
     /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
     /// puts a long sentence in written order, and joins two sentences into
     /// one or one line. A number the line has in digits may be heard as
@@ -735,16 +736,24 @@ public enum ValidationGate {
         } else if long.count >= 2, saidInOrder(kept, in: transcript) {
             return true
         }
+        // A short line said whole in another order ("Tomorrow, send invoice."):
+        // one sentence has every word of it three letters or longer.
+        let content = kept.filter { $0.count >= 3 }
+        if content.count >= 2, sentences(in: transcript).contains(where: { Set(spokenWords(String($0))).isSuperset(of: content) }) {
+            return true
+        }
         return opensASentence(line, in: transcript)
     }
 
-    /// `line` without its numbers in digits when it has other words and the
-    /// transcript says a number in words ("Call 555-123-4567" read out digit
-    /// by digit); `numbered` tells which. A number nobody said in words stays,
-    /// so "Option 1:" is not said by "That option works".
+    /// `line` without its numbers in digits when the transcript says a number
+    /// in words and the line has two other words ("it costs $50") or a
+    /// number of several parts ("Call 555-123-4567", "$125.50"); `numbered`
+    /// tells which. A label's lone number stays, so "Option 1:" is not said
+    /// by "That option saves fifty dollars".
     private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
-        guard !unnumbered.isEmpty, unnumbered.count < line.count,
+        guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
+              unnumbered.count < line.count,
               spokenWords(transcript).contains(where: { spokenNumbers.contains($0) || numberWords[$0] != nil })
         else { return (line, false) }
         return (unnumbered, true)
