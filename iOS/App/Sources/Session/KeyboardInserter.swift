@@ -22,10 +22,6 @@ final class DictationTarget {
 
     var fields = Fields()
 
-    /// The dictation in progress skipped the on-device model for lack of
-    /// free memory (`LocalTranscriber.Start.notEnoughMemory`).
-    var skippedModelForMemory = false
-
     var host: String? { fields.host }
 
     /// The text goes where Stop was tapped. Stopped from outside a keyboard

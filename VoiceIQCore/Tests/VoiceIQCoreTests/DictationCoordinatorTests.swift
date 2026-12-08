@@ -186,6 +186,7 @@ final class DictationCoordinatorTests: XCTestCase {
 
     private func makeCoordinator(
         transcription: TranscriptionServicing = FakeTranscription(),
+        localFactory: @escaping @MainActor (URL) -> LocalTranscriber.Start = { _ in .unavailable },
         passwordFieldFocused: @escaping @MainActor () -> Bool = { false }
     ) -> DictationCoordinator {
         capture = FakeCapture()
@@ -195,6 +196,7 @@ final class DictationCoordinatorTests: XCTestCase {
             audioFactory: { [capture] in capture! },
             transcription: transcription,
             insertion: inserter,
+            localFactory: localFactory,
             now: { [weak self] in self?.fakeNow ?? Date() },
             // Never read the host's focused field.
             passwordFieldFocused: passwordFieldFocused
@@ -607,6 +609,25 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.finalize)
         await settle()
         XCTAssertEqual(c.state, .failed(.auth))
+    }
+
+    /// iPhone: the on-device model was skipped for lack of memory and no key
+    /// let AssemblyAI take the recording. History records a memory failure,
+    /// which a Retry with memory free fixes, not a key failure.
+    func testLowMemorySkipWithoutKeyIsSavedAsMemory() async {
+        var t = FakeTranscription()
+        t.result = .failure(.auth)
+        let c = makeCoordinator(transcription: t, localFactory: { _ in .notEnoughMemory })
+        var updates: [SessionMeta] = []
+        c.onSessionUpdate = { meta, _ in updates.append(meta) }
+        c.handle(.begin)
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(c.state, .failed(.notEnoughMemory))
+        XCTAssertEqual(updates.last?.status, .failed)
+        XCTAssertEqual(updates.last?.errorCode, "memory")
+        XCTAssertEqual(updates.last?.errorMessage, "Not enough free memory for the on-device model. Close some apps, then Retry.",
+                       "History shows the message, not the bare code")
     }
 
     // Production pass 2 P0: Esc during transcription must honor the keep rule
