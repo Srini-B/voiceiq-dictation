@@ -38,7 +38,7 @@ def main():
     symbols = subprocess.run(["nm", str(symbol_file)], check=True, capture_output=True, text=True).stdout
     if mac:
         helper = app / "Contents/Helpers/VoiceiQLocalSpeech.app/Contents/MacOS/VoiceiQLocalSpeech"
-        if "10FluidAudio" in symbols or "_nemo_normalize" in symbols:
+        if "10FluidAudio" in symbols or "_nemo_normalize" in symbols or "_transcribe_run" in symbols:
             raise SystemExit("Mac UI still links the inference runtime")
         symbols = subprocess.run(["nm", str(helper)], check=True, capture_output=True, text=True).stdout
         if any(name in symbols for name in ["11VoiceIQCore", "GRDB"]):

@@ -67,6 +67,8 @@ private actor HelperLifetime {
             session = nil
             idleExit = Task {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                // A command that arrived as the sleep ended cancelled this.
+                guard !Task.isCancelled else { return }
                 exit(0)
             }
             return .transcript(output)

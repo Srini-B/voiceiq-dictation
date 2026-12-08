@@ -132,16 +132,28 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(left, ["cohere-transcribe-2-gguf", "cohere-transcribe-2-nano-gguf", "speaker-diarization-community-1"])
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a second launch finds nothing to replace")
 
-        // 0.12's Core ML builds on the Mac: the 4.26 GB full model and Nano
-        // are both replaced by the GGUFs; one verified copy owes a download.
-        LocalModelStore.replacementDue = false
+        #if os(macOS)
+        // 0.12's Core ML builds on the Mac: the 4.26 GB full model (32 GB
+        // Macs) and Nano (smaller Macs) are replaced by the GGUFs. Either
+        // one verified copy owes a download.
+        for downloaded in ["cohere-transcribe-2", "cohere-transcribe-2-nano"] {
+            LocalModelStore.replacementDue = false
+            try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
+            FileManager.default.createFile(atPath: models.appendingPathComponent("\(downloaded)/rev/.verified").path, contents: Data())
+            XCTAssertTrue(FileLayout.removeRetiredModels(), downloaded)
+            XCTAssertTrue(LocalModelStore.replacementDue, downloaded)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), left)
+        }
+        #else
+        // iPhone and iPad keep Core ML Nano; the full model never reached them.
         try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
-        FileManager.default.createFile(atPath: models.appendingPathComponent("cohere-transcribe-2/rev/.verified").path, contents: Data())
-        XCTAssertTrue(FileLayout.removeRetiredModels())
-        XCTAssertTrue(LocalModelStore.replacementDue)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), left)
+        FileManager.default.createFile(atPath: models.appendingPathComponent("cohere-transcribe-2-nano/rev/.verified").path, contents: Data())
+        XCTAssertFalse(FileLayout.removeRetiredModels())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), (left + ["cohere-transcribe-2-nano"]).sorted())
+        #endif
     }
 
+    #if os(macOS)
     /// The Mac downloads Handy's Q8_0 GGUFs, one file each, into folders of
     /// their own; a stored choice of the full model still reads as it.
     func testMacUsesHandyGGUFs() {
@@ -155,6 +167,17 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().localSpeechModel, .cohereTranscribe2)
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
     }
+    #else
+    /// iPhone and iPad offer only Core ML Nano; a stored full-model choice
+    /// reads as Nano.
+    func testIOSUsesCoreMLNano() {
+        XCTAssertEqual(LocalSpeechModel.available, [.cohereTranscribe2Nano])
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2Nano.manifest.directoryName, "cohere-transcribe-2-nano")
+        UserDefaults.standard.set("cohereTranscribe2", forKey: "onDeviceSpeechModel")
+        XCTAssertEqual(SettingsStore().localSpeechModel, .cohereTranscribe2Nano)
+        UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
+    }
+    #endif
 
     /// Writing Off tidies in the chosen style, after the spoken marks and
     /// before nothing else: the Dictionary's spelling lands inside a styled

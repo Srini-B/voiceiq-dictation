@@ -26,7 +26,14 @@ actor TranscribeSession: LocalSpeechSession {
         guard !stopped else { return false }
         let started = Date()
         let path = directory.appendingPathComponent(model.ggufFileName).path
-        let task = Task.detached(priority: .userInitiated) { try TranscribeEngine(path: path) }
+        // Cancelled by `stop`: skip the load, or drop a finished one here so
+        // nothing keeps the mapped file open after `stop` returns.
+        let task = Task.detached(priority: .userInitiated) { () throws -> TranscribeEngine in
+            try Task.checkCancellation()
+            let engine = try TranscribeEngine(path: path)
+            try Task.checkCancellation()
+            return engine
+        }
         loading = task
         do {
             let loaded = try await task.value
