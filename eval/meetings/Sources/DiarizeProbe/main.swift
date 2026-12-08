@@ -10,8 +10,10 @@ import Foundation
 // Runs the app's far-side speaker model (`LocalMeetingJob.clustered`, the
 // count it chooses included) on each audio file and writes OUT_DIR/<name>.json:
 // the chosen segments and every chunk embedding with its speaker, so the
-// voices' sizes and distances can be read offline. Each file is levelled to
-// about -20 dBFS first, as the app levels the far track (`TrackAudio`).
+// voices' sizes and distances can be read offline. Each file's speech is
+// brought to about -20 dBFS first, as the app levels a track
+// (`TrackAudio.gain`, copied here: this target doesn't link VoiceIQCore).
+// Probe runs before 2026-12-08's #340 levelled by whole-file RMS instead.
 // MODEL_DIR is the installed Speaker Separation folder.
 
 let args = CommandLine.arguments
@@ -25,9 +27,17 @@ try FileManager.default.createDirectory(at: out, withIntermediateDirectories: tr
 
 func levelled(_ url: URL) throws -> URL {
     var samples = try AudioConverter().resampleAudioFile(url)
-    let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(max(1, samples.count))).squareRoot()
-    if rms > 0 {
-        let gain = min(Float(pow(10, -20.0 / 20)) / rms, 30)
+    // dBFS per 100 ms; room tone is the quietest tenth, speech the 90th
+    // percentile of windows 10 dB above it.
+    let levels = stride(from: 0, to: samples.count - 1_599, by: 1_600).map { start -> Double in
+        let rms = (samples[start..<(start + 1_600)].reduce(0) { $0 + $1 * $1 } / 1_600).squareRoot()
+        return rms > 0 ? 20 * log10(Double(rms)) : -120
+    }.sorted()
+    let floor = levels.isEmpty ? -120 : levels[levels.count / 10]
+    let active = levels.filter { $0 > floor + 10 }
+    let speech = active.isEmpty ? floor : active[active.count * 9 / 10]
+    if speech > floor {
+        let gain = Float(min(pow(10, (-20 - speech) / 20), 40))
         for index in samples.indices { samples[index] = max(-1, min(1, samples[index] * gain)) }
     }
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!

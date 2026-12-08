@@ -54,8 +54,10 @@ for a, b in itertools.combinations(pure, 2):
 same.sort(key=lambda t: t[0]); diff.sort(key=lambda t: t[0])
 q = lambda xs, f: xs[min(len(xs)-1, int(f*len(xs)))][0]
 print(f"clusters {len(clusters)} pure {len(pure)}; same-person pairs {len(same)}, different {len(diff)}")
-print("same: min %.3f p50 %.3f p90 %.3f max %.3f" % (same[0][0], q(same, .5), q(same, .9), same[-1][0]))
-print("diff: min %.3f p10 %.3f p50 %.3f" % (diff[0][0], q(diff, .1), q(diff, .5)))
+if same: print("same: min %.3f p50 %.3f p90 %.3f max %.3f" % (same[0][0], q(same, .5), q(same, .9), same[-1][0]))
+else: print("same: none (no person in two meetings)")
+if diff: print("diff: min %.3f p10 %.3f p50 %.3f" % (diff[0][0], q(diff, .1), q(diff, .5)))
+else: print("diff: none")
 for d, a, b in diff[:6]: print("  closest diff %.3f %s/%s %s(%s) vs %s/%s %s(%s)" % (d, a["m"], a["k"], a["p"], a["c"], b["m"], b["k"], b["p"], b["c"]))
 for d, a, b in same[-6:]: print("  farthest same %.3f %s/%s %s vs %s/%s" % (d, a["m"], a["k"], a["p"], b["m"], b["k"]))
 
@@ -66,7 +68,8 @@ for T, M in [(0.2, 0.05), (0.25, 0.05), (0.3, 0.05), (0.3, 0.1), (0.35, 0.1), (0
     for E in ["ES2004a", "ES2004b", "ES2004c", "ES2004d", "IS1009a", "TS3003a"]:
         known = defaultdict(list)
         for c in pure:
-            if c["m"] == E: known[c["p"]].append(c["v"])
+            # As the app: a voice under 5 s teaches nobody.
+            if c["m"] == E and c["sec"] >= 5: known[c["p"]].append(c["v"])
         for m in set(c["m"] for c in clusters) - {E}:
             for kind in ("far", "room"):
                 cs = [c for c in clusters if c["m"] == m and c["k"] == kind]

@@ -499,11 +499,13 @@ import VoiceIQSpeech
                 return
             }
             try store.save(transcript: transcript, id: id)
+            let earlier = meta.screenNames
             meta.screenNames = ScreenSpeakerNames.byAddress(
                 ScreenSpeakerNames.match(samples: store.loadScreenSamples(id: id) ?? [], transcript: transcript),
                 transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])
             meta.screenNames = SpeakerVoices.named(meta.screenNames, voices: SpeakerVoices.load(folder: folder),
                                                    known: known.people, typed: meta.speakerNames)
+            meta.screenNames = SpeakerVoices.keepingCorrections(meta.screenNames, earlier: earlier, typed: meta.speakerNames)
             if let screen = meta.screenNames {
                 Log.meeting.info("screen names: \(screen.speakers.count, privacy: .public) speakers named, \(screen.seen.count, privacy: .public) names seen")
                 if screen.probablyMerged == true {

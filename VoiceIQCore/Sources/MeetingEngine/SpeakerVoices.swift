@@ -217,6 +217,20 @@ public enum SpeakerVoices {
         return given.isEmpty ? screen : out
     }
 
+    /// `fresh` names for a redone meeting, still holding each voice name of
+    /// `earlier` the user typed a different name over: that correction puts
+    /// the voice on probation (`KnownVoices`), and a redo must not forget it.
+    public static func keepingCorrections(_ fresh: ScreenNames?, earlier: ScreenNames?, typed: [String: String]) -> ScreenNames? {
+        let corrected = (earlier?.speakers ?? [:]).filter { speaker, match in
+            let name = typed[speaker]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return match.isByVoice && !name.isEmpty && name.lowercased() != match.name.lowercased()
+        }
+        guard !corrected.isEmpty else { return fresh }
+        var out = fresh ?? ScreenNames(seen: [], speakers: [:])
+        out.speakers.merge(corrected) { _, correction in correction }
+        return out
+    }
+
     /// In a room recording (`keep` returned true), the speaker whose voice is
     /// the owner's becomes "you", and the others keep their IDs, so names
     /// already typed for them on a retried meeting stay on the right person.
@@ -356,7 +370,8 @@ public struct KnownVoices: Sendable {
             for (speaker, voice) in heard {
                 guard let name = typed[speaker] else { continue }
                 let key = name.lowercased()
-                claimed.insert(key)
+                // One speaker per person per meeting, even when two were typed with one name.
+                guard claimed.insert(key).inserted else { continue }
                 // Corrected in this very meeting: on probation, so it learns nothing here.
                 if probatedNow.contains(key) { continue }
                 let lifted = probation.remove(key) != nil

@@ -32,6 +32,16 @@ final class MeetingTracksTests: XCTestCase {
                   micIsEchoFree: true, detectedCall: true)
     }
 
+    /// A room recording whose system track only hissed (nothing played on
+    /// the Mac) is not a call; one whose far side talked 20 s is.
+    func testASilentSystemTrackIsNoFarSide() throws {
+        let mic = try track("mic.caf", duration: 40, loud: [0...30])
+        let silent = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: []))
+        XCTAssertFalse(silent.isOnline)
+        let talking = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [10...35]), micIsEchoFree: true)
+        XCTAssertTrue(talking.isOnline)
+    }
+
     private func word(_ text: String, _ speaker: String, _ at: Double) -> TimedWord {
         TimedWord(text: text, speaker: speaker, start: at, end: at + 0.5)
     }

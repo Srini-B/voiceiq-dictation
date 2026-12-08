@@ -65,6 +65,12 @@ final class SpeakerVoicesTests: XCTestCase {
         try meeting(["s1": voice([0.9, 0.4, 0, 0])], names: ["s1": "Arun"], daysAgo: 3, screen: guess("Priya Raman"))
         XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
 
+        // A redo writes the names again; the correction survives it, and a
+        // voice name the user agreed with is not kept as one.
+        let redone = SpeakerVoices.keepingCorrections(nil, earlier: guess("Priya Raman"), typed: ["s1": "Arun"])
+        XCTAssertEqual(redone?.speakers["s1"]?.name, "Priya Raman")
+        XCTAssertNil(SpeakerVoices.keepingCorrections(nil, earlier: guess("Priya Raman"), typed: ["s1": "priya raman"]))
+
         // Confirmed, by voice, in the same week: still waiting, since it is older.
         try meeting(["s1": voice([1, 0.05, 0, 0])], names: ["s1": "Priya Raman"], daysAgo: 5, screen: guess("Priya Raman"))
         XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])

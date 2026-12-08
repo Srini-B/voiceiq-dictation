@@ -165,6 +165,8 @@ truth = {p: unit([sum(x) for x in zip(*vs)]) for p, vs in truth.items()}
 failed = False
 totals = defaultdict(int)
 tracks = ["far", "room"]
+if not conditions:
+    sys.exit("no audio conditions under DIR")
 combos = list(itertools.product(conditions, tracks))
 # Each sequence rotates through the conditions and tracks from a different start.
 for shift in range(len(combos)):
@@ -199,6 +201,9 @@ for shift in range(len(combos)):
     totals["drift"] = max(totals["drift"], drift)
     totals["apart"] = min(totals.get("apart", 2), apart)
     if named["wrong"] or bad or apart < SAME:
+        failed = True
+    if not sum(named.values()):
+        print("  no speakers to name: insufficient data")
         failed = True
 print(f"TOTAL {totals['runs']} sequences: right {totals['right']} wrong {totals['wrong']} unnamed {totals['unnamed']}; "
       f"updates {totals['updates']} wrong-person {totals['bad']}; worst drift {totals['drift']:.3f}; "

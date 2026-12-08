@@ -136,8 +136,11 @@ public struct CallAudio: Sendable {
         self.mic = mic; self.system = system; self.micIsEchoFree = micIsEchoFree; self.detectedCall = detectedCall
         let micSpeech = mic.speechLevel, systemSpeech = system.speechLevel
         let count = max(mic.levels.count, system.levels.count)
+        // A system track with nothing above its own room tone (nothing played
+        // on the Mac) has no far side; at its floor every window would count.
+        let systemHasSpeech = system.speechLevel > system.floor
         let far = (0..<count).map { index -> Bool in
-            guard index < system.levels.count else { return false }
+            guard systemHasSpeech, index < system.levels.count else { return false }
             let level = system.levels[index]
             let micLevel = index < mic.levels.count ? mic.levels[index] : -120
             // An echo-free mic's level says nothing about the far side.

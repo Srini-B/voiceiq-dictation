@@ -412,6 +412,9 @@ The owner is everything on the mic when the tracks go separately, and otherwise 
 (`MeetingTranscriber.markOwner`). This runs only when the recording is a call
 (`CallAudio.isOnline`): at least 5 s of far-side speech when the recording
 started on a detected call (`MeetingMeta.source`), and 20 s otherwise.
+A system track with nothing above its own room tone (nothing played on the
+Mac) has no far-side speech at all; before 2026-12-08 its silence counted
+as far-side speech, so a 20 s room recording on the Mac read as a call.
 Before 2026-10-27 every recording needed 20 s. A 2.5-minute Meet call had
 15.9 s, so the owner became an ordinary speaker and got a participant's name
 from the screen.
