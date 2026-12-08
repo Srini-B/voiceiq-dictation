@@ -91,3 +91,28 @@ is deleted.
 - Neon r2 at `987427f0` (BASE `1e734611`): 96, all six closed, no new
   findings. Cost: 85,438 tokens (input 67,854, output 17,584); Gemini weekly
   33% to 32%. Telemetry off, checked 2026-12-08 08:41 IST.
+- CodeRabbit at `987427f0`: four Majors in our code, fixed in `8260b083`.
+  The download request refuses cellular and hotspots without a yes to
+  cellular. A network change no longer cancels a run. Download offline
+  starts nothing. A removed model clears a load the keyboard set aside.
+  Five Majors were in Hex's clipboard history panel, which is off and has no
+  switch in VoiceiQ. CodeRabbit withdrew them for VoiceiQ.
+- Neon r3 at `8260b083` (BASE `987427f0`): 82. Medium: a Download the user
+  tapped failed on Low Data Mode Wi-Fi. Medium: a keyboard stayed stuck after
+  Remove then Download on the same screen. Low: an offline Download
+  overwrote state while a run was going. All fixed in `bcb1a8ab`. Mac mini:
+  106/106, and a fresh keyboard after reinstall loads the model and fixes
+  "thus". Cost: 112,196 tokens; Gemini weekly 31% to 31%.
+- Neon r4 at `bcb1a8ab` (BASE `8260b083`): 94, all r3 findings closed. One
+  Low: a load still running for the replaced copy could leave the keyboard
+  set aside. Fixed with Neon's own suggested change (unload on `.loading`
+  too when the install date changes), checked by CI's iOS build. No r5:
+  the gate was met at 94, and the fix is the reviewer's own two-case
+  change. Cost: 91,137 tokens; Gemini weekly 31% to 30%.
+- Codex at `bcb1a8ab`: `SmartPunctuation.closesOpenDoubleQuote` (Hex
+  `5d1fcbe2`) reads a closing quote after a space (`"hello "`) as opening.
+  A word slid after a later opening quote then gets no space before it.
+  Real and minor, and it is Hex's code, so it is not patched here. To report
+  to Hex upstream.
+- Neon quota fell between reviews while no review held the lock: something
+  else on the account used agy.

@@ -138,11 +138,16 @@ final class TypingBridge: ObservableObject {
             return
         }
         // Installed again since this process last looked (Remove, then Download): a load it
-        // set aside was for the old copy, so it is forgotten. The same copy stays set aside.
+        // set aside, or one still running, was for the old copy, so it is forgotten. The same
+        // copy stays set aside.
         let marker = TypingLMModelStore.directory.appendingPathComponent(TypingLMModelStore.completeMarker)
         let installedAt = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date
         if installedAt != Self.seenInstall {
-            if case .unavailable = model.status { model.unload() }
+            // A load still running may be of the old copy too: it goes, and the new one loads.
+            switch model.status {
+            case .unavailable, .loading: model.unload()
+            default: break
+            }
             Self.seenInstall = installedAt
         }
         model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
