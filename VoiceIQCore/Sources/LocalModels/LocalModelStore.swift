@@ -190,19 +190,27 @@ public final class LocalModelStore: ObservableObject {
     /// for an install that dictates on device. Ends once the model is ready,
     /// or once the user cancels or deletes a speech model's download.
     static func downloadReplacementIfDue() async {
-        guard replacementDue else { return }
-        let settings = SettingsStore()
-        guard settings.localTranscriptionEnabled else { return }
-        let store = Self.store(for: settings.localSpeechModel)
-        if store.state == .ready {
-            replacementDue = false
-            return
-        }
+        guard replacementStore() != nil else { return }
         #if os(iOS)
         // On cellular data this waits for the user's yes, like any download.
         await CellularModelDownloads.shared.firstPath()
         #endif
-        store.download()
+        // Read again: Settings may have changed while the network was awaited.
+        replacementStore()?.download()
+    }
+
+    /// The store the replacement should download into, or nil once it is no
+    /// longer due: dictation is not On device (choosing it later downloads
+    /// from Settings), or the selected model is ready or unsupported.
+    private static func replacementStore() -> LocalModelStore? {
+        guard replacementDue else { return nil }
+        let settings = SettingsStore()
+        let store = Self.store(for: settings.localSpeechModel)
+        guard settings.localTranscriptionEnabled, store.state != .ready, store.state != .unsupported else {
+            replacementDue = false
+            return nil
+        }
+        return store
     }
 
     /// `object` of `.gtSettingDidChange` when a model finishes downloading.
