@@ -603,6 +603,11 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Dr. Patel tomorrow. Then email me.", before: "1. Call Dr. Patel tomorrow.\n2. ",
                                                    transcript: "I agree with that plan. Call Dr. Patel tomorrow. Then email me."),
                        "Call Dr. Patel tomorrow. Then email me.", "a title's period ends no sentence")
+        let avenue = "The destination is confirmed. 5th Avenue. "
+        XCTAssertEqual(ValidationGate.droppingEcho(avenue + "Then call me.", before: avenue, transcript: "Fifth Avenue. Then call me."),
+                       avenue + "Then call me.", "an ordinal written with its suffix")
+        XCTAssertEqual(ValidationGate.droppingEcho(avenue + "Then call me.", before: avenue, transcript: "Sixth Avenue. Then call me."),
+                       "Then call me.", "another ordinal is not the field's")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),

@@ -762,8 +762,15 @@ public enum ValidationGate {
     /// must open the sentence, so a label ("Option 1:") isn't said by a number
     /// elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
-        let at = line.indices.filter { Int(line[$0]) != nil }
-        guard at.count == 1, let position = at.first, let number = Int(line[position]), line.count >= 2 else { return false }
+        // An ordinal written with its suffix ("5th Avenue") is said only as an ordinal.
+        let value = { (token: String) -> (number: Int, ordinal: Bool)? in
+            if let number = Int(token) { return (number, false) }
+            guard ["st", "nd", "rd", "th"].contains(String(token.suffix(2))), let number = Int(token.dropLast(2)) else { return nil }
+            return (number, true)
+        }
+        let at = line.indices.filter { value(line[$0]) != nil }
+        guard at.count == 1, let position = at.first, let parsed = value(line[position]), line.count >= 2 else { return false }
+        let (number, written) = parsed
         let lead = Array(line[..<position]), rest = line[(position + 1)...]
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
@@ -789,13 +796,13 @@ public enum ValidationGate {
                 let digits = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
                     .map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
                 let read = digits.count >= 2 && digits == line[position]
-                // A date's day said as an ordinal ("May fifth" for "May 5",
+                // An ordinal, or a date's day said as one ("May fifth" for "May 5",
                 // "May twenty first" for "May 21").
                 let ordinal = { (word: String) in ordinals.contains(word) ? numberWords[word] : dayOrdinals[word] }
                 let day = after.count >= 2 && [20, 30].contains(tens[after[0]] ?? 0)
                     ? ordinal(after[1]).map { tens[after[0]]! + $0 } : ordinal(after.first ?? "")
-                let dated = months.contains(lead.last ?? "") && day == number
-                return (openingNumber(after) == number || large || read || dated)
+                let dated = (written || months.contains(lead.last ?? "")) && day == number
+                return (!written && (openingNumber(after) == number || large || read) || dated)
                     && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
             }
         }
