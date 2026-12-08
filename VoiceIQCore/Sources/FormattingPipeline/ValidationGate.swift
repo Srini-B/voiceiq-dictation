@@ -765,14 +765,19 @@ public enum ValidationGate {
         let lead = Array(line[..<position]), rest = line[(position + 1)...]
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
+            let start = heard.firstIndex { !fillers.contains($0) } ?? heard.count
             return heard.indices.contains { i in
-                guard lead.isEmpty ? i == heard.startIndex : heard[i...].starts(with: lead) else { return false }
+                guard lead.isEmpty ? i == start : heard[i...].starts(with: lead) else { return false }
                 let after = Array(heard[(i + lead.count)...])
                 // openingNumber reads up to 999; a larger amount ("one thousand",
                 // "two million") said in the number's place counts as it.
-                let large = number >= 1000 && numberWords[after.first ?? ""] != nil
+                let large = number >= 1000 && numberWords[after.first ?? ""] != nil && !ordinals.contains(after.first ?? "")
                     && after.prefix(6).contains { ["thousand", "million", "billion"].contains($0) }
-                return (openingNumber(after) == number || large) && found(Array(rest), in: after[...]) == rest.count
+                // The line's words after the number come right after the spoken number.
+                let used = after.prefix { numberWords[$0] != nil && !ordinals.contains($0) || tens[$0] != nil
+                    || ["hundred", "thousand", "million", "billion", "and"].contains($0) || Int($0) != nil }.count
+                let tail = after.dropFirst(used)
+                return (openingNumber(after) == number || large) && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
             }
         }
     }
@@ -798,11 +803,12 @@ public enum ValidationGate {
 
     /// Whether one sentence of the transcript has every word of `line`, short
     /// ones too, but for the articles the writer adds, close together in any
-    /// order: "Tomorrow, call me." says "Call me tomorrow.". The whole line,
-    /// so "They said we should" doesn't say "We should go if they do".
+    /// order: "Tomorrow, call me." says "Call me tomorrow.". The whole line, of
+    /// three words or more, so "They said we should" doesn't say "We should go
+    /// if they do", nor "Did we get it?" "We did.".
     private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
         let all = Set(line.filter { !["the", "and"].contains($0) })
-        guard all.count >= 2 else { return false }
+        guard all.count >= 3 else { return false }
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
             return heard.indices.contains { Set(heard[$0..<min($0 + all.count + 2, heard.count)]).isSuperset(of: all) }
@@ -818,7 +824,7 @@ public enum ValidationGate {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
         guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
               unnumbered.count < line.count,
-              spokenWords(transcript).contains(where: { $0 != "point" && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
+              spokenWords(transcript).contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
         else { return (line, false) }
         return (unnumbered, true)
     }
@@ -877,7 +883,7 @@ public enum ValidationGate {
                 total = units * 100
             } else if word == "and", let sum = total, sum % 100 == 0 {
                 continue
-            } else if let value = numberWords[word] ?? tens[word], total.map({ $0 % (value < 10 ? 10 : 100) == 0 }) ?? true {
+            } else if !ordinals.contains(word), let value = numberWords[word] ?? tens[word], total.map({ $0 % (value < 10 ? 10 : 100) == 0 }) ?? true {
                 total = (total ?? 0) + value
             } else if whole {
                 return nil
@@ -892,6 +898,11 @@ public enum ValidationGate {
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
 
     private static let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
+
+    /// "first" to "tenth": a place in a list, not a number said in its place
+    /// ("First, let's check" is not "1", "Fifth Avenue" not "5").
+    private static let ordinals: Set<String> = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh",
+                                                 "eighth", "ninth", "tenth"]
 
     private static let numberWords: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,

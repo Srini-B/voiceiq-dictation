@@ -549,6 +549,27 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call me tomorrow. Then email me.", before: "1. Call me tomorrow.\n2. ",
                                                    transcript: "Tomorrow, call me. Then email me."),
                        "Call me tomorrow. Then email me.", "a whole short line said in another order")
+        // Neon's third review of #335.
+        XCTAssertEqual(ValidationGate.droppingEcho("We did. Did we get the invoice yet?", before: "We did. ",
+                                                   transcript: "Did we get the invoice yet?"),
+                       "Did we get the invoice yet?", "two words in any order are chance")
+        let minutes = "The meeting has been confirmed. 5 minutes. "
+        XCTAssertEqual(ValidationGate.droppingEcho(minutes + "Then call me.", before: minutes,
+                                                   transcript: "Okay, five minutes. Then call me."),
+                       minutes + "Then call me.", "a number said after a filler")
+        XCTAssertEqual(ValidationGate.droppingEcho(minutes + "Five people joined the call and talked for twenty minutes.", before: minutes,
+                                                   transcript: "Five people joined the call and talked for twenty minutes."),
+                       "Five people joined the call and talked for twenty minutes.", "the line's words must follow the number")
+        XCTAssertEqual(ValidationGate.droppingEcho("[1] First, let's check the budget.", before: "[1] ",
+                                                   transcript: "First, let's check the budget."),
+                       "First, let's check the budget.", "an ordinal is not the list number")
+        let fifth = "We reserved meeting room 5. "
+        XCTAssertEqual(ValidationGate.droppingEcho(fifth + "Fifth Avenue is closed today.", before: fifth,
+                                                   transcript: "Fifth Avenue is closed today."),
+                       "Fifth Avenue is closed today.", "an ordinal is not the field's last number")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call 555-123-4567. First, call Priya later.", before: "1. Call 555-123-4567.\n2. ",
+                                                   transcript: "First, call Priya later."),
+                       "First, call Priya later.", "an ordinal is not a spoken number")
         let process = "The new process is for this project. "
         XCTAssertEqual(ValidationGate.droppingEcho(process + "Thanks for this. I will send feedback later.", before: process,
                                                    transcript: "Thanks for this. I will send feedback later."),
