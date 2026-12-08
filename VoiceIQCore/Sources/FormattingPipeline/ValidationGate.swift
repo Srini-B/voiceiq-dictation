@@ -548,6 +548,10 @@ public enum ValidationGate {
             if start != .sameLine || gap.contains(where: \.isNewline)
                 || before.last(where: { !$0.isWhitespace }).map({ !$0.isLetter && !$0.isNumber }) == true {
                 rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
+                // A closing mark set off by a space ("vendredi !") goes too.
+                let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
+                let mark = spaced.prefix { "!?;:»)\"”’…".contains($0) }
+                if !mark.isEmpty, spaced[mark.endIndex...].first.map(\.isWhitespace) ?? true { rest = spaced[mark.endIndex...] }
             }
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)

@@ -343,6 +343,9 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "Are we sure we can open the moved folder, right? ",
                                                    transcript: "Right, the app opens only images."),
                        "Right, the app opens only images.", "the spoken opening word is already after the echo")
+        XCTAssertEqual(ValidationGate.droppingEcho("Le vendeur confirme pour vendredi ! Demandez une validation.",
+                                                   before: "Le vendeur confirme pour vendredi ! ", transcript: "Demandez une validation."),
+                       "Demandez une validation.", "a mark set off by a space goes with the echo")
     }
 
     /// Field text the writer put at the start of its answer stays whole when
