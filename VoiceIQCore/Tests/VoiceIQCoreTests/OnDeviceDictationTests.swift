@@ -80,11 +80,11 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
-    /// A Mac with 16 GB gets the full model; 8 GB and 12 GB get Nano.
+    /// A Mac with 32 GB gets the full model; 16 GB and 24 GB get Nano.
     func testMacMemoryPicksTheModel() {
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 8 << 30), .cohereTranscribe2Nano)
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 12 << 30), .cohereTranscribe2Nano)
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 16 << 30), .cohereTranscribe2)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 16 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 24 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 32 << 30), .cohereTranscribe2)
     }
 
     /// A model chosen in an earlier build reads as this device's suggested

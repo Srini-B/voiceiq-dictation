@@ -77,8 +77,8 @@ Meetings get no language setting: AssemblyAI detects each track's language.
 
 | Model | Size | Languages | Offered on |
 | --- | --- | --- | --- |
-| Cohere Transcribe 2 (2B, FP16 Core ML, `FluidInference/cohere-transcribe-2.0-coreml@04c8409`, `f16/`) | 4,255.2 MB | 14 | Mac; suggested from 16 GB of RAM |
-| Cohere Transcribe 2 Nano (450M, INT8 encoder, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | Mac below 16 GB; every iPhone and iPad |
+| Cohere Transcribe 2 (2B, FP16 Core ML, `FluidInference/cohere-transcribe-2.0-coreml@04c8409`, `f16/`) | 4,255.2 MB | 14 | Mac; suggested from 32 GB of RAM |
+| Cohere Transcribe 2 Nano (450M, INT8 encoder, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | Mac below 32 GB; every iPhone and iPad |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
@@ -93,8 +93,12 @@ sound-alike spellings.
 `LocalSpeechModel.available` gives the Mac both models and iOS only Nano: the
 full model keeps about 4.2 GB resident, past what an iOS app can count on.
 Until the user picks one, `LocalSpeechModel.suggested` is the full model on a
-Mac with 16 GB or more (`suggested(physicalMemory:)`, 15 GiB line) and Nano
-everywhere else. The choice is stored as `onDeviceSpeechModel`.
+Mac with 32 GB or more (`suggested(physicalMemory:)`, 31 GiB line) and Nano
+everywhere else. The choice is stored as `onDeviceSpeechModel`. The full
+model's encoder runs on the Neural Engine (`DictationCompute`): on the CPU its
+FP16 encoder swapped a 16 GB M2 for minutes on one clip. Its first load after
+an OS update compiles for the Neural Engine (about 25 s on an M2); Nano's runs
+on the CPU and loads in a fraction of a second.
 
 ### Moving from Fluid Speech
 
@@ -364,16 +368,28 @@ writes less than the ideal (`written`), the case records what it writes
 (`tidy`), for example "Send it to Sarah." where the writing model resolves "it" to "the
 invoice".
 
-## Measured (cloud Mac, M4 Pro VM, 2026-11-22)
+## Measured (Mac mini M2 16 GB, 2026-12-08)
 
-Speech models:
+80 clips of the hard-audio set (`eval/hard-audio`, first 10 per stratum,
+822 s), raw transcripts scored with `wer.py --ondevice --spoken` (WER; CER for
+Tamil):
 
-- Download: Mini 252.7 MB in 4 s, Pro 652.3 MB in 6 s, speaker model 1 s.
-- Decode: median 0.25 s per dictation for both models. The first cold load
-  took 1.2 s for Pro and 1.9 s for Mini. In the iOS Simulator, Pro loaded in
-  2.3 s and decoded a 9.7 s dictation in 1.55 s on the CPU.
-- Word error rate on 10 LibriSpeech clips (254 words): Pro, Mini and Gemini
-  each 2.76%; on-device plus Gemini writing 1.97%.
+| | Fluid Speech Mini | Fluid Speech Pro | Transcribe 2 Nano | Transcribe 2 (ANE) |
+| --- | --- | --- | --- | --- |
+| English pooled | 8.9% | 8.1% | 7.6% | 7.5% |
+| Tamil-accented English (monsoon_ta) | 3.7% | 4.8% | 4.5% | 4.3% |
+| Other Indian English (monsoon_in) | 7.3% | 6.5% | 4.1% | 4.1% |
+| Far-field (chime6) | 25.5% | 19.9% | 19.9% | 20.9% |
+| Tamil (indicvoices_ta, CER) | 94.7% | 94.9% | 96.7% | 95.3% |
+| Resident memory | 1.47 GB | 1.49 GB | 0.94 GB | 4.17 GB |
+
+On 382 clips, Nano's English pooled WER was 6.2% against Pro's 7.2%. No model
+writes Tamil: the earlier ones transliterate it, Nano does too, and the full
+model sometimes writes unrelated English ("Max, I'm sorry, I'm not sure.").
+In the iOS Simulator Nano matched its Mac WER (7.6%) at 1.1 GB resident.
+
+Earlier models (cloud Mac, M4 Pro VM, 2026-11-22):
+
 - On-device plus Gemini writing took a median 1.9–2.0 s, against 2.7 s for
   Gemini from audio.
 - Without a writing step or tidy-up, the text keeps "um" and "uh" and does not collapse

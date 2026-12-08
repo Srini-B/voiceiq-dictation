@@ -31,10 +31,11 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
     }
 
     /// The model for a Mac with `physicalMemory` bytes: the full model from
-    /// 16 GB, where its 4.2 GB footprint leaves room for everything else, and
-    /// Nano below that.
+    /// 32 GB, Nano below. On a 16 GB M2 the full model's 4.2 GB resident set
+    /// pushed the Mac into swap for a 0.1-point English WER gain over Nano
+    /// (80 hard-audio clips, 2026-12-08).
     public static func suggested(physicalMemory: UInt64) -> LocalSpeechModel {
-        physicalMemory >= 15 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
+        physicalMemory >= 31 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
     }
 
     public var displayName: String {
