@@ -519,7 +519,8 @@ final class ValidationGateTests: XCTestCase {
                                                        transcript: "\(spoken) needs a projector."),
                            room + "Needs a projector.", spoken)
         }
-        for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100"), ("15", "Fifteen thousand", "15000"), ("9", "Nine one one", "911")] {
+        for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100"), ("15", "Fifteen thousand", "15000"), ("9", "Nine one one", "911"),
+                                        ("15", "15 hundred", "1500"), ("9", "9.50", "9.50"), ("1", "One thousand million", "1000000000")] {
             let room = "We reserved meeting room \(number). "
             XCTAssertEqual(ValidationGate.droppingEcho(room + "\(digits) needs a projector.", before: room,
                                                        transcript: "\(spoken) needs a projector."),
@@ -613,7 +614,9 @@ final class ValidationGateTests: XCTestCase {
                              ("On May fifth.", "On May 5th. "), ("May twenty first.", "May 21st. "),
                              ("Pay fifty dollars and leave.", "Pay $50 and leave. "),
                              ("Pay the fifty dollars.", "Pay $50. "), ("Pay 1 million dollars.", "Pay $1000000. "),
-                             ("Take B twelve.", "Take B12. ")] {
+                             ("Take B twelve.", "Take B12. "),
+                             // Neon's fifth review of #335.
+                             ("One second.", "1 second. "), ("Forty second Street.", "42nd Street. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -626,6 +629,17 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Dr. Patel tomorrow. Then email me.", before: "1. Call Dr. Patel tomorrow.\n2. ",
                                                    transcript: "I agree with that plan. \"Call Dr. Patel tomorrow.\" Then email me."),
                        "Call Dr. Patel tomorrow. Then email me.", "a title after a quote mark")
+        XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
+                                                   transcript: "Ask him."),
+                       "Ask him.", "an ordinal day is not a title")
+        let format = "The format is set. A4. "
+        XCTAssertEqual(ValidationGate.droppingEcho(format + "Then call me.", before: format,
+                                                   transcript: "We need a four page handout. Then call me."),
+                       "Then call me.", "a lone token must open the sentence")
+        let five = "We reserved meeting room 5. "
+        XCTAssertEqual(ValidationGate.droppingEcho(five + "Twenty people signed up.", before: five,
+                                                   transcript: "Five. Twenty people signed up."),
+                       five + "Twenty people signed up.", "the number is read in the first sentence only")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),

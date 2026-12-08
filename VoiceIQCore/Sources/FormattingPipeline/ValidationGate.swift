@@ -616,7 +616,8 @@ public enum ValidationGate {
         // The field's last number said to open the dictation, read whole ("Five",
         // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
         // Not when the answer already has that number right after the copy ("5. Five needs…").
-        if let last = echo.last, let number = Int(last), openingNumber(Array(opening))?.value == number,
+        let firstSentence = spokenWords(String(sentences(in: transcript).first ?? "")).drop { fillers.contains($0) }
+        if let last = echo.last, let number = Int(last), openingNumber(Array(firstSentence))?.value == number,
            afterOpening.first != last, openingNumber(Array(afterOpening))?.value != number { return true }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
@@ -689,7 +690,7 @@ public enum ValidationGate {
             if c.isNewline { return String(field[index...]) }
             guard ".!?…:;".contains(c), index == field.endIndex || field[index].isWhitespace else { continue }
             if c == ".", let title = field[..<mark].split(whereSeparator: \.isWhitespace).last,
-               titles.contains(title.drop { !$0.isLetter }.lowercased()) { continue }
+               titles.contains(title.drop { !$0.isLetter && !$0.isNumber }.lowercased()) { continue }
             return String(field[index...])
         }
         return field
@@ -711,14 +712,14 @@ public enum ValidationGate {
     /// one more thing" after "[1] " does not.
     private static func spoken(_ repeated: [String], in transcript: String) -> Bool {
         guard !repeated.isEmpty else { return false }
-        let all = words(transcript)
+        let first = words(String(sentences(in: transcript).first ?? ""))
         let heard = spokenWords(transcript).prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { said in openingNumber(said).flatMap { $0.count == said.count ? $0.value : nil } }
-        guard let said = openingNumber(all)?.value ?? afterFiller else { return false }
+        guard let said = openingNumber(first)?.value ?? afterFiller else { return false }
         // Only a number alone, whole or in parts ("3", "$125.50", "10:30"): a
         // label's number ("Option 1") is not said by another phrase's number.
         return repeated.allSatisfy { Int($0) != nil } && Int(repeated[0]) == said
@@ -762,7 +763,9 @@ public enum ValidationGate {
     /// must open the sentence, so a label ("Option 1:") isn't said by a number
     /// elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
-        // Letters that lead a number ("B12", "A4") are said as a word before it ("B twelve").
+        // Letters that lead a number ("B12", "A4") are said as a word before it
+        // ("B twelve"); a line of that token alone must open the sentence.
+        let single = line.count == 1
         let line = line.flatMap { token -> [String] in
             guard let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) else { return [token] }
             return [String(match.1), String(match.2)]
@@ -781,7 +784,7 @@ public enum ValidationGate {
             let heard = spokenWords(String(sentence))
             let start = heard.firstIndex { !fillers.contains($0) } ?? heard.count
             return heard.indices.contains { i in
-                guard lead.isEmpty ? i == start : heard[i...].starts(with: lead) else { return false }
+                guard heard[i...].starts(with: lead), !(lead.isEmpty || single) || i == start else { return false }
                 // The speaker may say an article the writer leaves out ("Pay the fifty dollars").
                 let after = Array(heard[(i + lead.count)...].drop { $0 == "the" })
                 // A number read digit by digit ("nine one one" for "911").
@@ -791,7 +794,7 @@ public enum ValidationGate {
                 // "May twenty first" for "May 21").
                 let ordinal = { (word: String) in ordinals.contains(word) ? numberWords[word] : dayOrdinals[word] }
                 var day = ordinal(after.first ?? "").map { (value: $0, count: 1) }
-                if after.count >= 2, let ten = tens[after[0]], ten <= 30, ordinals.contains(after[1]), let unit = numberWords[after[1]], unit < 10 {
+                if after.count >= 2, let ten = tens[after[0]], written || ten <= 30, ordinals.contains(after[1]), let unit = numberWords[after[1]], unit < 10 {
                     day = (value: ten + unit, count: 2)
                 }
                 // How many words say the number, so the line's next words come right after it.
@@ -881,7 +884,7 @@ public enum ValidationGate {
             let next = transcript.index(after: index)
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
             if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last,
-               titles.contains(title.drop { !$0.isLetter }.lowercased()) { continue }
+               titles.contains(title.drop { !$0.isLetter && !$0.isNumber }.lowercased()) { continue }
             sentences.append(transcript[start..<index])
             start = next
         }
@@ -910,35 +913,38 @@ public enum ValidationGate {
     /// The number the words open with, and how many words say it: "five",
     /// "twenty five", "one hundred and four", "fifteen hundred", "a thousand",
     /// "one thousand and fifty", "two million three hundred thousand", "12",
-    /// "1 million".
-    /// Nil when a number word follows that doesn't fit the number ("nine one
-    /// one", "twenty first"), so part of a number isn't read as the whole.
+    /// "1 million". Nil when a number word or digits follow that don't fit
+    /// the number ("nine one one", "twenty first", "15 hundred thousand",
+    /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
+    /// ordinal that can't join it ends it ("one second").
     private static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
-        // Digits stand alone, or lead a scale word ("1 million").
-        if let first = words.first, let digits = Int(first),
-           words.count < 2 || scales[words[1]] == nil || !(1..<1000).contains(digits) { return (digits, 1) }
-        let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] }
+        let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {
             let next = i + 1 < words.count ? words[i + 1] : ""
+            let rest = (group ?? 0) % 100
             if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
-            } else if i == 0, let digits = Int(word) {
-                group = digits
-            } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil {
+            } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
-            } else if word == "hundred", let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) {
+            } else if word == "hundred", count > 0 {
+                guard let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) else { return nil }
                 group = units * 100
-            } else if let size = scales[word], let units = group, (1..<1000).contains(units), size < scale {
+            } else if let size = scales[word], count > 0 {
+                guard let units = group, (1..<1000).contains(units), size < scale else { return nil }
                 total += units * size
                 group = nil
                 scale = size
             } else if let value = cardinal(word) {
-                let rest = (group ?? 0) % 100
-                guard group == nil || rest == 0 || value < 10 && rest >= 20 && rest % 10 == 0 else { return nil }
+                // Digits only open the number, and "zero" stands alone.
+                guard count == 0 || Int(word) == nil && group != 0 && word != "zero"
+                        && (group == nil || rest == 0 || value < 10 && rest >= 20 && rest % 10 == 0) else { return nil }
                 group = (group ?? 0) + value
             } else if count > 0, ordinals.contains(word) || dayOrdinals[word] != nil {
-                return nil
+                // "twenty first", "one hundred first" are ordinals, not this number.
+                let unit = numberWords[word] ?? 10
+                if group == nil || rest == 0 || rest >= 20 && rest % 10 == 0 && unit < 10 { return nil }
+                break
             } else {
                 break
             }
