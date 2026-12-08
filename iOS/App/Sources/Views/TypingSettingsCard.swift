@@ -93,7 +93,7 @@ private struct SmartContextRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text("Smart context autocorrect")
-            Text("Reads the whole sentence to catch typos that are real words, such as \u{201C}how can we fix thus?\u{201D}, and can fix the word behind the one you\u{2019}re typing. Delete or the suggestion strip undoes a fix in one tap. It runs only on this \(UIDevice.current.localizedModel).")
+            Text("Reads the whole sentence to catch typos that are real words, such as \u{201C}how can we fix thus?\u{201D}, and can fix the word behind the one you\u{2019}re typing. To undo a fix, press Delete, then tap what you typed in the suggestion strip. A fix to the word behind needs only one of the two. It runs only on this \(UIDevice.current.localizedModel).")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
             Text(status)
