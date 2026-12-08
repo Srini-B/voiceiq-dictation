@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import VoiceIQBridge
 
 /// Strips the wrappers a model sometimes puts around its answer.
@@ -864,7 +865,7 @@ public enum ValidationGate {
         guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
               unnumbered.count < line.count,
               heard.contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
-                || !heard.contains(where: englishWords.contains)
+                || !inEnglish(transcript)
         else { return (line, false) }
         return (unnumbered, true)
     }
@@ -992,11 +993,15 @@ public enum ValidationGate {
                                       "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
                                       "twentieth": 20, "thirtieth": 30]
 
-    /// Common words only English has, to tell an English transcript from one
-    /// in another language.
-    private static let englishWords: Set<String> = ["the", "and", "to", "you", "of", "that", "for", "with", "this", "are",
-                                                    "was", "have", "will", "please", "can", "not", "your", "they", "it", "we",
-                                                    "my", "is"]
+    /// Whether the transcript is English, or too short to tell.
+    private static func inEnglish(_ transcript: String) -> Bool {
+        let recognizer = NLLanguageRecognizer()
+        // Most dictation is English, and a short English sentence ("First, call
+        // Priya later.") reads as another language too easily.
+        recognizer.languageHints = [.english: 0.8]
+        recognizer.processString(transcript)
+        return recognizer.dominantLanguage.map { $0 == .english } ?? true
+    }
 
     /// The small words the writer adds to speech that left them out: articles,
     /// "and", and linking verbs ("Invoice due" is "The invoice is due").
