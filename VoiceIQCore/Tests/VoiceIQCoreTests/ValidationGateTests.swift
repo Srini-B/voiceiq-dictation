@@ -333,6 +333,10 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "Notes\nThe vendor confirmed Friday. Send the invoice today.\n- ",
                                                    transcript: "ask priya to approve it"),
                        "Ask Priya to approve it.", "the line's own period goes, the field's bullet stays")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Send the invoice today. Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday.\nSend the invoice today.\n",
+                                                   transcript: "Send the invoice today. Ask Priya to approve it."),
+                       "Send the invoice today. Ask Priya to approve it.", "a sentence said again stays, the one before it goes")
         XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
                                                    transcript: "It is still a file, right? Please check it."),
                        "It is still a file, right? Please check it.")

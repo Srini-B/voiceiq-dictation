@@ -528,7 +528,13 @@ public enum ValidationGate {
         let field = words(before), written = words(text)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            guard !said(Array(field.suffix(count)), in: transcript) else { return nil }
+            // The speaker may have said the last of those sentences again: they
+            // stay, and only the sentences before them go, when four words or more.
+            let starts = wordStarts(text)
+            if let kept = (0..<count).first(where: { ($0 == 0 || starts[$0].sentence)
+                && said(Array(written[$0..<count]), in: transcript) }) {
+                return kept >= 4 ? String(text[starts[kept].index...]) : nil
+            }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
@@ -541,6 +547,23 @@ public enum ValidationGate {
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
+    }
+
+    /// Where each word of `text` starts, as `words` splits them, and whether
+    /// it opens a sentence or a line.
+    private static func wordStarts(_ text: String) -> [(index: String.Index, sentence: Bool)] {
+        var starts: [(index: String.Index, sentence: Bool)] = [], ended = true, index = text.startIndex
+        while index < text.endIndex {
+            if text[index].isLetter || text[index].isNumber {
+                starts.append((index, ended))
+                ended = false
+                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+            } else {
+                if ".!?…".contains(text[index]) || text[index].isNewline { ended = true }
+                index = text.index(after: index)
+            }
+        }
+        return starts
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
