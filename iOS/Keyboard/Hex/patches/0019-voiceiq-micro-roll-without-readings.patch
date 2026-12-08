@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
-index 1e091794..91da56b4 100644
+index 950cf10..315b7cc 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeTyping.swift
-@@ -248,9 +248,10 @@ final class SwipeTyping {
+@@ -261,9 +261,10 @@ final class SwipeTyping {
              return
          }
          if isMicroRoll(stroke, layout: layout), let start = stroke.points.first,

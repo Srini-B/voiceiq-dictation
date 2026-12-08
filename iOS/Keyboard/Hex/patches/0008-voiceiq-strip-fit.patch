@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-index 0ab106dd..f7b6240e 100644
+index 0ab106d..f7b6240 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 @@ -783,14 +783,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
@@ -22,10 +22,10 @@ index 0ab106dd..f7b6240e 100644
          if let split {
              if hexOnLeading {
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-index ac94ed4f..e99b3ca1 100644
+index 0389660..eb4ce68 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-@@ -461,6 +461,7 @@ final class KeyboardStripView: UIView {
+@@ -539,6 +539,7 @@ final class KeyboardStripView: UIView {
          for (idx, button) in slotButtons.enumerated() {
              button.inSystemPlatter = inSystemPlatter
              button.frame = slots[idx]
@@ -33,7 +33,7 @@ index ac94ed4f..e99b3ca1 100644
          }
          updateDividers(animated: false)
      }
-@@ -477,9 +478,30 @@ final class KeyboardStripView: UIView {
+@@ -555,9 +556,30 @@ final class KeyboardStripView: UIView {
      }
  
      private var currentSlotFrames: [CGRect] {
@@ -67,7 +67,7 @@ index ac94ed4f..e99b3ca1 100644
      }
  
      /// Apple's dividers: 1 pt wide, ending on the slot boundary, centred on the words' line, no
-@@ -639,10 +661,9 @@ final class KeyboardStripView: UIView {
+@@ -717,10 +739,9 @@ final class KeyboardStripView: UIView {
          static let letterIn: CFTimeInterval = 0.25
          static let letterOut: CFTimeInterval = 0.2
          private static let chipPadding: CGFloat = 12
@@ -80,7 +80,7 @@ index ac94ed4f..e99b3ca1 100644
          private static let emojiFont = UIFont.systemFont(ofSize: 22, weight: .regular)
          private static let revertArrowImage = UIImage(
              systemName: "arrow.uturn.backward",
-@@ -654,6 +675,8 @@ final class KeyboardStripView: UIView {
+@@ -732,6 +753,8 @@ final class KeyboardStripView: UIView {
          private let pillView = UIView()
          private let label = UILabel()
          private var revertArrowView: UIImageView?
@@ -89,7 +89,7 @@ index ac94ed4f..e99b3ca1 100644
  
          override init(frame: CGRect) {
              super.init(frame: frame)
-@@ -739,11 +762,27 @@ final class KeyboardStripView: UIView {
+@@ -817,11 +840,27 @@ final class KeyboardStripView: UIView {
              let primaryFont = suggestion.kind == .emoji ? Self.emojiFont : Self.wordFont
              label.font = primaryFont
              var measured = label.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: bounds.height))
@@ -120,7 +120,7 @@ index ac94ed4f..e99b3ca1 100644
              let wordX = textMidX - wordW / 2
              label.frame = CGRect(x: wordX, y: midY - wordH / 2, width: wordW, height: wordH)
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 5b9cace4..020ca233 100644
+index 7b07059..1bb05e6 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 @@ -30,8 +30,9 @@ final class FullKeyboardView: UIView {
@@ -135,7 +135,7 @@ index 5b9cace4..020ca233 100644
      var onStripRowLayout: ((CGRect, Bool) -> Void)?
      /// VoiceiQ: the words the strip is about to show, after Hex has set the strip's
      /// visibility for a selection, so the host can hide it again while it covers the row.
-@@ -732,7 +733,8 @@ final class FullKeyboardView: UIView {
+@@ -747,7 +748,8 @@ final class FullKeyboardView: UIView {
          callout.frame = content
          accentCallout.frame = content
          stripView.frame = layout.stripFrame.offsetBy(dx: 0, dy: lift)

@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
-index a0a486d5..25472e48 100644
+index a0a486d..25472e4 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout+Split.swift
 @@ -121,7 +121,7 @@ extension KeyboardLayout {
@@ -12,7 +12,7 @@ index a0a486d5..25472e48 100644
          }
          trailing.append((.returnKey, G.returnWidth, "return"))
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-index 2c836f01..06701140 100644
+index 2c836f0..0670114 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 @@ -570,6 +570,8 @@ nonisolated enum HexKeyPlacement: String, CaseIterable, Sendable {
@@ -44,7 +44,7 @@ index 2c836f01..06701140 100644
              self.split = nil
              return
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
-index 73b08168..e416c3fc 100644
+index 73b0816..e416c3f 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardNumberPad.swift
 @@ -127,7 +127,9 @@ nonisolated extension KeyboardLayout {
@@ -59,7 +59,7 @@ index 73b08168..e416c3fc 100644
      }
  
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
-index 1b4e6bc5..8023eb8c 100644
+index 1b4e6bc..8023eb8 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardPadRows.swift
 @@ -77,6 +77,7 @@ extension KeyboardLayout {
@@ -80,7 +80,7 @@ index 1b4e6bc5..8023eb8c 100644
          var trail = field == .webSearch ? [] : field.keysRightOfSpace(width: lw)
          if !field.isNumberPad {
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
-index a6a1392c..4790bd61 100644
+index a6a1392..4790bd6 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/TypingDecoder.swift
 @@ -333,7 +333,7 @@ extension TypingDecoderModel {
@@ -93,28 +93,28 @@ index a6a1392c..4790bd61 100644
          }
          let model = url.flatMap { TypingDecoderModel(url: $0) }
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 1e6a0550..e7d71b2e 100644
+index bfb4b60..63be681 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-@@ -756,6 +756,8 @@ final class FullKeyboardView: UIView {
+@@ -771,6 +771,8 @@ final class FullKeyboardView: UIView {
              hexKey.center = CGPoint(x: hit.midX, y: hit.midY)
              hexKey.keycapFrame = hex.frame.offsetBy(dx: -hex.hitFrame.minX, dy: -hex.hitFrame.minY)
              hexKey.markCenterY = layout.metrics.stripTop + layout.metrics.stripTextCenter - hex.hitFrame.minY
 +        } else {
 +            hexKey.isHidden = true
          }
-         if let globe = layout.key(.globe), emojiPanel == nil || routedTarget.isSearching {
+         if let globe = layout.key(.globe), (emojiPanel == nil || routedTarget.isSearching) && clipboardPanel == nil {
              globeButton.isHidden = false
-@@ -1157,6 +1159,7 @@ final class FullKeyboardView: UIView {
+@@ -1178,6 +1180,7 @@ final class FullKeyboardView: UIView {
      /// the Hex key and the keys take their own. Not while the bar shows the Full Access hint
      /// or a notice, or a dictation, the emoji panel or the style menu is up.
      private func takesBarHold(at point: CGPoint) -> Bool {
 +        guard engine.hexPlacement != .hidden else { return false }
          let m = engine.layout.metrics
          let bar = CGRect(x: 0, y: appliedLift, width: bounds.width, height: m.stripTop + m.stripHeight)
-         guard bar.contains(point), !showsRecording, emojiPanel == nil, styleMenu == nil,
+         guard bar.contains(point), !showsRecording, emojiPanel == nil, clipboardPanel == nil, styleMenu == nil,
 diff --git a/iOS/Keyboard/Hex/Support/HexWordList.swift b/iOS/Keyboard/Hex/Support/HexWordList.swift
-index 75287b9b..5cc84c4e 100644
+index 75287b9..5cc84c4 100644
 --- a/iOS/Keyboard/Hex/Support/HexWordList.swift
 +++ b/iOS/Keyboard/Hex/Support/HexWordList.swift
 @@ -100,7 +100,7 @@ nonisolated final class HexWordList: @unchecked Sendable {

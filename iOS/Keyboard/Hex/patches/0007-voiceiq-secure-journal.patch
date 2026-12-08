@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingJournal.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingJournal.swift
-index 429a530..4ba387e 100644
+index 80c05ed..a9f8a6d 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/TypingJournal.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/TypingJournal.swift
-@@ -219,7 +219,8 @@ final class TypingJournal {
+@@ -264,7 +264,8 @@ final class TypingJournal {
      /// Fields a journal may learn from: plain text or web search that allows autocorrect,
      /// never addresses, codes, or anything credential-shaped.
      static func allows(field: KeyboardFieldKind, target: KeyboardTextTarget) -> Bool {

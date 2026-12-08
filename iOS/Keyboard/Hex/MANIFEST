@@ -30,3 +30,7 @@ ios/HEXShared/TypingLog                    iOS/Keyboard/Hex/TypingLog
 ios/HEXShared/DictationEditInference.swift iOS/Keyboard/Hex/Dictation/DictationEditInference.swift
 ios/HEXShared/DictationCorrections.swift   iOS/Keyboard/Hex/Dictation/DictationCorrections.swift
 ios/HEXShared/DictationEditTracker.swift   iOS/Keyboard/Hex/Dictation/DictationEditTracker.swift
+
+# For the app only (project.yml leaves App out of the keyboard): the safe unzip that
+# unpacks Smart context autocorrect's typing model after the app downloads it.
+ios/HEXMobile/CleanupV3/CleanupV3Archive.swift iOS/Keyboard/Hex/App/CleanupV3Archive.swift

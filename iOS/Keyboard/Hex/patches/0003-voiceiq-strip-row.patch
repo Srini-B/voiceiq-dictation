@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
-index 06701140..0ab106dd 100644
+index 0670114..0ab106d 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardLayout.swift
 @@ -782,8 +782,16 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
@@ -21,10 +21,10 @@ index 06701140..0ab106dd 100644
              if hexOnLeading {
                  // Over the left half with the Hex key, for the left thumb, mirroring the right.
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-index bb4786d6..ac94ed4f 100644
+index 5202826..0389660 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardStripView.swift
-@@ -670,7 +670,8 @@ final class KeyboardStripView: UIView {
+@@ -748,7 +748,8 @@ final class KeyboardStripView: UIView {
  
              label.isUserInteractionEnabled = false
              label.textAlignment = .center
@@ -35,7 +35,7 @@ index bb4786d6..ac94ed4f 100644
              addSubview(label)
          }
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index e7d71b2e..74db3806 100644
+index 63be681..7d508b1 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 @@ -30,6 +30,9 @@ final class FullKeyboardView: UIView {
@@ -48,7 +48,7 @@ index e7d71b2e..74db3806 100644
      /// The return key is about to type its line break.
      var onReturnKey: (() -> Void)?
  
-@@ -726,6 +729,7 @@ final class FullKeyboardView: UIView {
+@@ -741,6 +744,7 @@ final class FullKeyboardView: UIView {
          callout.frame = content
          accentCallout.frame = content
          stripView.frame = layout.stripFrame.offsetBy(dx: 0, dy: lift)

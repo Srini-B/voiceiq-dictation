@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-index a636b7f5..b6f2ddec 100644
+index afb2581..8cee510 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 @@ -182,11 +182,13 @@ nonisolated extension SwipeDecoder {

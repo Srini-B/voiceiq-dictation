@@ -57,7 +57,9 @@ struct VoiceIQMobileApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: delegate.model.appBecameActive()
+            case .active:
+                delegate.model.appBecameActive()
+                TypingModelDownload.shared.startAutomaticallyIfNeeded()
             case .background: delegate.model.appEnteredBackground()
             default: break
             }

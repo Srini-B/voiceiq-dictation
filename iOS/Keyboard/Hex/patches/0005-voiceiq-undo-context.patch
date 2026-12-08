@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index cf64449..7a95feb 100644
+index 7d508b1..d5e2efb 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-@@ -1325,8 +1325,16 @@ final class FullKeyboardView: UIView {
+@@ -1344,8 +1344,16 @@ final class FullKeyboardView: UIView {
          let before = target.documentContextBeforeInput ?? ""
          let after = target.documentContextAfterInput ?? ""
          // Right before the cursor, with what followed it when it went in still after the cursor.

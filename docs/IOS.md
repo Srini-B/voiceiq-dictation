@@ -1090,7 +1090,22 @@ VoiceiQ adds no row.
     space still decides at once.
   - Hex's Labs features (Shift key targets, Smart context autocorrect) stay
     off with no switch, and the Smart context model is not shipped or
-    downloaded.
+    downloaded. (Both on since `0866310d`, below.)
+- Since Hex `0866310d` (activities/2026-12-08-smart-context-keyboard.md):
+  - Smart context autocorrect is on (below), with the app downloading its
+    model, and Shift key targets are on (Hex's new defaults, `a70b93f1`).
+  - Sentence-aware slide to type: with the model loaded, swipe candidates
+    are re-ranked by the sentence so far, and a swiped word can be repaired
+    once the next word comes, with the same one-tap undo (`5d1fcbe2`).
+  - Double-tapping Shift right after an automatic capital locks caps
+    (`185b2ec9`); closing quotes after an inch mark (`5"`) are told apart.
+  - Hex's Labs › Clipboard history panel (`479761d8`) comes with the code and
+    stays off: VoiceiQ has no switch for it. Hex's swipe in more languages,
+    Core Haptics key ticks and trackpad haptics are on by Hex's new defaults;
+    VoiceiQ ships English only, and the haptics need Key haptics and Full
+    Access as before.
+  - Learn how I type is always on (`0025`); `0004` (a kept word held for the
+    session only with it off) is gone with the switch.
 - The edit panel (`EditPanel`, `EditController`), in place of the keys, in
   three rows of one height: line start, previous word, left and right chevrons
   that repeat while held, next word and line end; then copy, cut, paste (Full
@@ -1297,15 +1312,56 @@ of 56 MB over the run, and 3 MB kept over 10 reopens. Main at 0.11.0
 50.8 MB peak and no growth. A session takes about 5 minutes; a run over
 budget is run once more, and the check fails only if both are over.
 
-**Learning.** Hex's "Learn how I type" is on, as in Hex: per-key tap offsets
-and word-level fixes (`TypingJournal`) stay on the iPhone,
-in the App Group. Nothing is sent anywhere.
-Settings › Keyboard & Permissions › Typing turns it off (Adaptive touch stays
-on with it off) and erases what it learned (`TypingSettingsCard`), beside Auto-correction, Auto-capitalization,
-Slide to type, Key haptics and Number row. The card writes Hex's own keys in
+**Learning.** Hex's "Learn how I type" is always on in VoiceiQ, with no switch
+(cyron's rule; `0025-voiceiq-learning-always-on.patch` reads it as on whatever
+an older build stored): per-key tap offsets, your own words and word-level
+fixes (`TypingJournal`, `LearnedWordsStore`) stay on the iPhone, in the App
+Group, and it never learns in a secure field or one `TypingJournal.allows`
+skips. Nothing is sent anywhere. Settings › Keyboard & Permissions › Typing
+erases what it learned (`TypingSettingsCard`), beside Auto-correction,
+Auto-capitalization, Slide to type, Key haptics and Number row. The card writes Hex's own keys in
 the App Group, which the keyboard reads each time it appears; Hex's other
 switches (key colours, emoji shortcodes and its other Labs experiments) keep
 Hex's defaults.
+
+**Smart context autocorrect** (Hex's Labs switch, on by Hex's default since
+`a70b93f1`; VoiceiQ has no switch). Hex's HexTypingLM-38M, a 37M-parameter
+language model trained from scratch on 23 languages, reads the sentence
+before the cursor (32 tokens) on the iPhone. With it the keys catch real-word
+typos the word pairs in `en.hextm` miss ("how can we fix thus" → "this", "my
+moms birthday" → "mom's"): the word just typed is scored in its sentence, and
+the word behind it (`RetroactiveWordRepair`) is fixed once the next word
+shows it was wrong, if that word ends within 5 s. One Delete, or the strip's revert, takes a fix back, and
+it is then left alone for the session. It skips URL, email, web search,
+secure and private fields, @mentions, code and anything the host has changed.
+
+The model is not in the app. The app downloads Hex's release
+(`HexTypingLM-38M-v1-fp16.zip`, 69,548,524 bytes, pinned by size and SHA-256
+in `TypingLMModelStore.release`) from GitHub by itself whenever it is active
+on Wi-Fi (not cellular, a hotspot or Low Data Mode), with 300 MB free, on
+iPhones with 6 GB of memory or more (`TypingLMHardwareGate`), and resumes a
+partial download. It unzips it, writes the tokenizer table, compiles it with
+Core ML and marks the folder complete last, in the App Group's `Library/
+Application Support/models/typing-lm-v1` (out of backups;
+`TypingModelDownload.swift`, adapted from Hex). Settings › Keyboard &
+Permissions › Typing shows where it stands, with Download (asks first on
+cellular), Cancel, Try again or Remove; Remove keeps the automatic download
+off until Download. The keyboard makes no network request: with Full Access,
+each time it appears, `TypingBridge` asks `KeyboardNeuralLM` to load what is
+there (`.cpuAndNeuralEngine`), off the main thread and only with room to spare
+under the keyboard's limit (`TypingLMBudget`: a limit of 131 MB or more, 48 MB
+free, 24 MB left once loaded); a memory warning lets it go for five minutes.
+Until it answers, and on any iPhone without it, the keys type exactly as
+before. Its notes (no text) go to the system log, subsystem
+`io.blue.voiceiq.ios.keyboard`, category `typing-model`.
+
+**Shift key targets** (Hex's Labs switch, on by Hex's default since
+`a70b93f1`; no switch in VoiceiQ; the name means shifting the keys'
+targets, not the Shift key): once Adaptive touch has a profile in use, a touch
+near a letter key's border on the letters page is read against your own key
+centres (`FullKeyboardEngine.personalKey`), so a thumb that lands just off the
+key it meant still types it. The keys drawn don't move. Before a profile,
+every touch types the key under it, as before.
 
 **Adaptive touch** (Hex's Labs › Adaptive touch, off by default in Hex) is
 always on in VoiceiQ, with no switch (`0011-voiceiq-adaptive-touch-on.patch`).

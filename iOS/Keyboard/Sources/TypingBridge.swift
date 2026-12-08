@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 import VoiceIQBridge
@@ -117,7 +118,47 @@ final class TypingBridge: ObservableObject {
         keyboard?.keyboardDidAppear()
         keyboard?.warmUpTextCheckerAsync()
         keyboard?.textDidChange()
+        loadTypingModel()
     }
+
+    /// Smart context autocorrect, as Hex's `KeyboardViewController.syncTypingLM` does it: once
+    /// the keys are up, with Full Access (the model is in the App Group, where the app put it),
+    /// on an iPhone that runs it. `KeyboardNeuralLM` loads it off the main thread only if memory
+    /// allows (`TypingLMBudget`), and is a no-op when it is loaded or was set aside; the keys
+    /// type as before until it answers. VoiceiQ's keyboard never records, so it never has to
+    /// step aside for a dictation.
+    private func loadTypingModel() {
+        guard controller?.hasFullAccess == true, TypingLMHardwareGate.isEligible(),
+              FullKeyboardSettings().smartContextAutocorrect else { return }
+        let model = KeyboardNeuralLM.shared
+        // Removed in the app: let it go.
+        if TypingLMModelStore.installed() == nil {
+            if model.status != .unloaded { model.unload() }
+            Self.seenInstall = nil
+            return
+        }
+        // Installed again since this process last looked (Remove, then Download): a load it
+        // set aside, or one still running, was for the old copy, so it is forgotten. The same
+        // copy stays set aside.
+        let marker = TypingLMModelStore.directory.appendingPathComponent(TypingLMModelStore.completeMarker)
+        let installedAt = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date
+        if installedAt != Self.seenInstall {
+            // A load still running may be of the old copy too: it goes, and the new one loads.
+            switch model.status {
+            case .unavailable, .loading: model.unload()
+            default: break
+            }
+            Self.seenInstall = installedAt
+        }
+        model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
+        model.warmUp()
+    }
+
+    /// When the installed model's folder was marked complete, as this process last saw it.
+    private static var seenInstall: Date?
+
+    /// The model's load and memory notes (no text), for the memory check and a device's Console.
+    private nonisolated static let typingModelLog = Logger(subsystem: "io.blue.voiceiq.ios.keyboard", category: "typing-model")
 
     func refreshHostTraits() {
         dictation.needsGlobeKey = controller?.needsInputModeSwitchKey ?? true
@@ -227,12 +268,15 @@ final class TypingBridge: ObservableObject {
     /// while the panel is up), and what Learn how I type and Adaptive touch hold is
     /// written out, since iOS may end the extension before it is shown again.
     func disappeared() {
+        KeyboardNeuralLM.shared.clearPrefetch()
         keyboard?.closeEmojiPanel()
         keyboard?.handleMemoryWarning()
         saveLearning()
     }
 
     func handleMemoryWarning() {
+        // First, as in Hex: it is the cheapest of the keyboard's memory to load again.
+        KeyboardNeuralLM.shared.handleMemoryWarning()
         keyboard?.handleMemoryWarning()
         saveLearning()
     }

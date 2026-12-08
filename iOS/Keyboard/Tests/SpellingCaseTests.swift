@@ -371,7 +371,10 @@ final class SpellingCaseTests: XCTestCase {
     /// Adaptive touch is always on (`0011-voiceiq-adaptive-touch-on.patch`): with Learn how I
     /// type off, a switch left off in the App Group, and without Full Access, where Hex since
     /// `35d68e7f` turns it off.
-    func testAdaptiveTouchIsOnWithoutFullAccessOrLearning() throws {
+    /// Adaptive touch and learning have no off switch (cyron's rule): a switch stored off by an
+    /// older build is not read (`0011`, `0025`). Shift key targets and Smart context follow
+    /// Hex's defaults, on, which VoiceiQ has no switch to change.
+    func testAdaptiveTouchAndLearningStayOnWhateverIsStored() throws {
         let suite = "adaptive-touch-\(UUID().uuidString)"
         suites.append(suite)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -381,6 +384,77 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertTrue(settings.isEnabled)
         XCTAssertTrue(settings.isEnabled(fullAccess: true))
         XCTAssertTrue(settings.isEnabled(fullAccess: false), "on without Full Access, in memory")
+        XCTAssertTrue(TypingJournalSettings(defaults: defaults).isEnabled, "learning")
+        XCTAssertTrue(FullKeyboardSettings(defaults: defaults).adaptiveTouchHitTest, "Shift key targets")
+        XCTAssertTrue(FullKeyboardSettings(defaults: defaults).smartContextAutocorrect, "Smart context")
+    }
+
+    /// Smart context autocorrect with the real typing model (HexTypingLM-38M), through the real
+    /// keys: a real word typed for another, which the sentence gives away, is fixed once the
+    /// next word is typed; the same word in a sentence where it is right stays; one Delete
+    /// takes a fix back. Opt-in, as Hex's own: `HEX_TYPING_LM_DIR` (TEST_RUNNER_ prefix with
+    /// xcodebuild) names a folder with the compiled model and its tokenizer.
+    func testSmartContextFixesRealWordTyposBehindTheCursor() throws {
+        guard ProcessInfo.processInfo.environment["HEX_TYPING_LM_DIR"]?.isEmpty == false,
+              let installed = TypingLMModelStore.installed() else {
+            throw XCTSkip("set HEX_TYPING_LM_DIR to a folder with the compiled model and its tokenizer")
+        }
+        let suite = "smart-context-\(UUID().uuidString)"
+        suites.append(suite)
+        let model = KeyboardNeuralLM(
+            execution: .immediate, locate: { installed }, shared: nil,
+            local: try XCTUnwrap(UserDefaults(suiteName: suite)), requiresNeuralEngine: false
+        )
+        model.warmUp()
+        XCTAssertEqual(model.status, .ready)
+
+        /// Types `word` (one letter's tap drifted 36% of the way to a neighbour, as a thumb
+        /// lands) and then `rest` after `before`, with or without the model.
+        func typed(_ before: String, _ word: String, drift: (Int, Character)?, _ rest: String,
+                   smart: Bool = true) throws -> (Field, FullKeyboardEngine) {
+            let field = Field(text: before)
+            let keys = try engine(field)
+            if smart { keys.autocorrect.typingLM = model }
+            for (index, letter) in word.enumerated() {
+                let key = try XCTUnwrap(keys.layout.key(.character(String(letter))))
+                var at = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                if let (driftIndex, toward) = drift, driftIndex == index,
+                   let neighbour = keys.layout.key(.character(String(toward))) {
+                    at.x += 0.36 * (neighbour.frame.midX - key.frame.midX)
+                    at.y += 0.36 * (neighbour.frame.midY - key.frame.midY)
+                }
+                keys.touchBegan(id: 1, at: at)
+                keys.touchEnded(id: 1, at: at)
+            }
+            tap(.space, keys)
+            for letter in rest { tap(letter == " " ? .space : .character(String(letter)), keys) }
+            return (field, keys)
+        }
+        func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{2019}", with: "'") }
+
+        let cases: [(before: String, word: String, drift: (Int, Character)?, rest: String, want: String)] = [
+            ("how can we fix ", "thus", (2, "i"), "before the release ", "how can we fix this before the release "),
+            ("my ", "moms", nil, "birthday is tomorrow ", "my mom's birthday is tomorrow "),
+            ("wait a little ", "but", (1, "i"), "longer please ", "wait a little bit longer please "),
+            // Right as typed, with the same off-centre taps.
+            ("it was cold and ", "thus", (2, "i"), "we stayed inside ", "it was cold and thus we stayed inside "),
+            ("both ", "moms", nil, "were there ", "both moms were there "),
+            ("i like it ", "but", (1, "i"), "not today ", "i like it but not today "),
+        ]
+        var withoutModel = 0
+        for item in cases {
+            let (field, _) = try typed(item.before, item.word, drift: item.drift, item.rest)
+            XCTAssertEqual(plain(field.text), item.want)
+            let (plainField, _) = try typed(item.before, item.word, drift: item.drift, item.rest, smart: false)
+            if plain(plainField.text) == item.want { withoutModel += 1 }
+        }
+        XCTAssertLessThan(withoutModel, cases.count, "the model fixes what the keys alone leave")
+
+        // One Delete takes the fix behind the cursor back, leaving the word after it.
+        let (field, keys) = try typed("my ", "moms", drift: nil, "birthday ")
+        XCTAssertEqual(plain(field.text), "my mom's birthday ")
+        tap(.delete, keys)
+        XCTAssertEqual(field.text, "my moms birthday ")
     }
 
     /// A loop whose end is not back on its start point: the start point's departure stays

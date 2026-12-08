@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 020ca233..546b92df 100644
+index 1bb05e6..ebe3d03 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-@@ -832,9 +832,12 @@ final class FullKeyboardView: UIView {
+@@ -849,9 +849,12 @@ final class FullKeyboardView: UIView {
          guard !modelRefreshPending else { return }
          modelRefreshPending = true
          RunLoop.main.perform { [weak self] in

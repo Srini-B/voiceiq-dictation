@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index bc93e1af..ee4bae18 100644
+index b5b10fe..008fbdd 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-@@ -661,12 +661,15 @@ final class AutocorrectEngine {
+@@ -660,12 +660,15 @@ final class AutocorrectEngine {
          self.beforeInput = beforeInput
  
          let lower = token.lowercased()
@@ -20,7 +20,7 @@ index bc93e1af..ee4bae18 100644
          partner?.beforeInput = beforeInput
          // Autocorrect off: your text replacements only.
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
-index a09cd825..168d3817 100644
+index a09cd82..168d381 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
 @@ -113,8 +113,10 @@ extension AutocorrectEngine {
@@ -46,10 +46,10 @@ index a09cd825..168d3817 100644
                  guard before.hasPrefix(prefix) else { return nil }
                  return before.dropFirst(prefix.count)
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 03756704..c31bbd73 100644
+index fe734d9..67c7f11 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -1139,8 +1139,11 @@ final class FullKeyboardEngine {
+@@ -1140,8 +1140,11 @@ final class FullKeyboardEngine {
          guard let last = before?.last, last.isLetter || last == "'", let token = AutocorrectEngine.currentToken(in: before) else { return false }
          // "approx." and "etc." are abbreviations, not typos.
          if mark == ".", AutocorrectEngine.abbreviations.contains(token.lowercased()) { return false }
@@ -63,7 +63,7 @@ index 03756704..c31bbd73 100644
          autocorrect.decoderTaps = currentTokenTaps
          guard finishWord(ending: text, sureOnly: beforeSlash) else { return false }
          finishedWord = nil
-@@ -1395,8 +1398,12 @@ final class FullKeyboardEngine {
+@@ -1397,8 +1400,12 @@ final class FullKeyboardEngine {
          let ending = " "
          let token = AutocorrectEngine.currentToken(in: beforeSpace)
          let taps = currentTokenTaps
@@ -79,7 +79,7 @@ index 03756704..c31bbd73 100644
          if !afterSwipe, applyTextReplacement(ending: ending) {
              lastSpaceAt = now
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-index 8cee5101..63142609 100644
+index 8cee510..6314260 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 @@ -105,7 +105,7 @@ nonisolated extension SwipeDecoder {
@@ -92,10 +92,10 @@ index 8cee5101..63142609 100644
          var cleanArr: [Double] = []
          var cleanDep: [Double] = []
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
-index d8789601..fb69b740 100644
+index c607054..298e866 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
-@@ -619,7 +619,9 @@ nonisolated struct SwipeDecoder: Sendable {
+@@ -652,7 +652,9 @@ nonisolated struct SwipeDecoder: Sendable {
      }
  
      static func normalized(_ points: [Vec]) -> [Vec] {
@@ -107,7 +107,7 @@ index d8789601..fb69b740 100644
              return points.map { Vec(x: ($0.x - centre.x) * scale, y: ($0.y - centre.y) * scale) }
          }
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
-index 87ec6733..8950adaf 100644
+index 87ec673..8950ada 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
 @@ -167,7 +167,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
