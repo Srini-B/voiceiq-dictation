@@ -47,6 +47,28 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertTrue(talking.isOnline)
     }
 
+    /// Assign speakers plays a far-side speaker from the system track on a
+    /// call even when the owner never spoke (a listen-only call), and
+    /// everyone from the mic in a room.
+    func testLinesPlayFromTheTrackTheyWereHeardOn() throws {
+        let listening = [TranscriptSegment(speaker: "s1", text: "Welcome, everyone.", chunkIndex: 0, start: 5, end: 20),
+                         TranscriptSegment(speaker: "s2", text: "Thanks, here are the numbers.", chunkIndex: 0, start: 20, end: 35)]
+        try JSONEncoder().encode(listening).write(to: root.appendingPathComponent("transcript.json"))
+        let mic = root.appendingPathComponent("mic.caf"), system = root.appendingPathComponent("system.caf")
+        // The owner only listened: the mic has the far side's echo from the speakers.
+        _ = try track("mic.caf", duration: 40, loud: [5...35], amplitude: 2_000)
+        _ = try track("system.caf", duration: 40, loud: [5...35])
+
+        let call = MeetingTranscriber.playbackTracks(for: ["s1", "s2", MeetingSpeaker.you], folder: root)
+        XCTAssertEqual(call["s1"], system)
+        XCTAssertEqual(call["s2"], system)
+        XCTAssertEqual(call[MeetingSpeaker.you], mic)
+
+        _ = try track("mic.caf", duration: 40, loud: [5...35])
+        _ = try track("system.caf", duration: 40, loud: [])
+        XCTAssertEqual(MeetingTranscriber.playbackTracks(for: ["s1", "s2"], folder: root), ["s1": mic, "s2": mic])
+    }
+
     private func word(_ text: String, _ speaker: String, _ at: Double) -> TimedWord {
         TimedWord(text: text, speaker: speaker, start: at, end: at + 0.5)
     }

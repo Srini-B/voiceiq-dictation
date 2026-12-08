@@ -218,13 +218,11 @@ public struct MeetingTranscriber: Sendable {
     /// The cancelled mic is kept only if it came out echo-free; otherwise the
     /// raw mic is ducked under the far side as before.
     static func callAudio(folder: URL) throws -> CallAudio {
-        let micURL = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
-        let system = try TrackAudio(url: systemURL)
-        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
-        let detectedCall = meta?.source != nil
-        let raw = CallAudio(mic: try TrackAudio(url: micURL), system: system, detectedCall: detectedCall)
+        let raw = try recordedAudio(folder: folder)
         guard raw.isOnline else { return raw }
         #if os(macOS)
+        let micURL = raw.mic.url, systemURL = raw.system.url
+        let system = raw.system, detectedCall = raw.detectedCall
         let cancelledURL = folder.appendingPathComponent("mic-aec.caf")
         do {
             if !FileManager.default.fileExists(atPath: cancelledURL.path) {
@@ -247,6 +245,29 @@ public struct MeetingTranscriber: Sendable {
         // there is no far-side reference to cancel against.
         return raw
         #endif
+    }
+
+    /// Both tracks as recorded, before any echo cancellation.
+    private static func recordedAudio(folder: URL) throws -> CallAudio {
+        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
+        return CallAudio(mic: try TrackAudio(url: folder.appendingPathComponent("mic.caf")),
+                         system: try TrackAudio(url: folder.appendingPathComponent("system.caf")),
+                         detectedCall: meta?.source != nil)
+    }
+
+    /// The track each speaker's lines are played from, the way transcription
+    /// heard them: on a call (the far side talked, `CallAudio.isOnline`)
+    /// the owner is on the mic and everyone else on the system track, even
+    /// when the owner never spoke; in a room everyone is on the mic. Reads
+    /// both tracks, so call it off the main thread.
+    public static func playbackTracks(for speakers: [String], folder: URL) -> [String: URL] {
+        let call = !SpeakerVoices.isRoom(folder: folder) && ((try? recordedAudio(folder: folder))?.isOnline ?? false)
+        var out: [String: URL] = [:]
+        for speaker in speakers {
+            let names = speaker == MeetingSpeaker.you ? ["mic-aec.caf", "mic.caf"] : [call ? "system.caf" : "mic.caf"]
+            out[speaker] = names.map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        return out
     }
 
     /// Echo left above the mic's room tone, in dB, that still counts as
