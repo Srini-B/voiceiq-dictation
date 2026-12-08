@@ -21,7 +21,8 @@ let modelDir = URL(fileURLWithPath: args[2]), clips = URL(fileURLWithPath: args[
 let ids = try String(contentsOfFile: args[4], encoding: .utf8).split(separator: "\n").map(String.init)
 let units: MLComputeUnits = args.count > 6 && args[6] == "ane" ? .cpuAndNeuralEngine : .cpuOnly
 
-/// The process's memory footprint, the number iOS's per-app limit checks.
+/// The process's peak memory footprint so far, kept by the kernel, the
+/// number iOS's per-app limit checks.
 func footprint() -> UInt64 {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -30,7 +31,7 @@ func footprint() -> UInt64 {
             task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
         }
     }
-    return result == KERN_SUCCESS ? info.phys_footprint : 0
+    return result == KERN_SUCCESS ? info.ledger_phys_footprint_peak : 0
 }
 
 func samples(_ url: URL) throws -> [Float] {

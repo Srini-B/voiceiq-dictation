@@ -54,14 +54,20 @@ actor CohereSession: LocalSpeechSession {
         // back to detection rather than to a wrong language.
         let language = CohereAsrConfig.Language(rawValue: String(options.language.prefix(2)))
         let task = Task { () throws -> LocalSpeechOutput? in
-            let samples = try SpeechAudio.read(audioURL, frames: framesWritten)
             // Verbatim, as the earlier models were: the writing step or the
-            // tidy-up decides what to drop.
-            let result = try await CoherePipeline().transcribeLong(
-                audio: samples, models: models, language: language, transcriptMode: .verbatim
-            )
+            // tidy-up decides what to drop. Five-minute pieces bound memory;
+            // a word spoken across a piece boundary may be split.
+            let pipeline = CoherePipeline()
+            var texts: [String] = []
+            try await SpeechAudio.forEachPiece(audioURL, frames: framesWritten) { samples in
+                let result = try await pipeline.transcribeLong(
+                    audio: samples, models: models, language: language, transcriptMode: .verbatim
+                )
+                texts.append(result.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
             try Task.checkCancellation()
-            return Self.output(result.text, options: options)
+            let separator = language?.writesWithoutSpaces == true ? "" : " "
+            return Self.output(texts.filter { !$0.isEmpty }.joined(separator: separator), options: options)
         }
         recognition = task
         let started = Date()
