@@ -973,7 +973,11 @@ public enum ValidationGate {
         for (i, word) in words.enumerated() {
             let next = i + 1 < words.count ? words[i + 1] : ""
             let rest = (group ?? 0) % 100
-            if word == "a", i == 0, next == "hundred" || scales[next] != nil {
+            if word == "half", i == 0, next == "a", let size = scales[words.dropFirst(2).first ?? ""],
+               !numberLike(words.dropFirst(3).first ?? "") {
+                // "half a million".
+                return (size / 2, 3)
+            } else if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
             } else if word == "and", next == "a", words.dropFirst(i + 2).first == "half", let units = group, (1..<1000).contains(units),
                       let size = scales[words.dropFirst(i + 3).first ?? ""], size < scale, !numberLike(words.dropFirst(i + 4).first ?? "") {
