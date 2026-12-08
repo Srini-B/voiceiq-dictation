@@ -542,6 +542,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(confirmed + "Then call me.", before: confirmed,
                                                    transcript: "Five minutes. Then call me."),
                        confirmed + "Then call me.", "a line that leads with its number, said in words")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call me tomorrow. Then email me.", before: "1. Call me tomorrow.\n2. ",
+                                                   transcript: "Tomorrow, call me. Then email me."),
+                       "Call me tomorrow. Then email me.", "a whole short line said in another order")
         let process = "The new process is for this project. "
         XCTAssertEqual(ValidationGate.droppingEcho(process + "Thanks for this. I will send feedback later.", before: process,
                                                    transcript: "Thanks for this. I will send feedback later."),

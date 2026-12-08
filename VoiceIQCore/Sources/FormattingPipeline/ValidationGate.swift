@@ -749,8 +749,8 @@ public enum ValidationGate {
         } else if long.count >= 2, saidInOrder(kept, in: transcript) {
             return true
         }
-        return saidInAnyOrder(kept, in: transcript) || opensASentence(line, in: transcript)
-            || saidWithNumber(line, in: transcript)
+        return saidInAnyOrder(kept, in: transcript) || saidWholeInAnyOrder(kept, in: transcript)
+            || opensASentence(line, in: transcript) || saidWithNumber(line, in: transcript)
     }
 
     /// Whether a sentence of the transcript says `line`, which has one number
@@ -789,6 +789,19 @@ public enum ValidationGate {
             return heard.indices.contains { i in
                 Set(heard[i..<min(i + window, heard.count)]).isSuperset(of: content)
             }
+        }
+    }
+
+    /// Whether one sentence of the transcript has every word of `line`, short
+    /// ones too, but for the articles the writer adds, close together in any
+    /// order: "Tomorrow, call me." says "Call me tomorrow.". The whole line,
+    /// so "They said we should" doesn't say "We should go if they do".
+    private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
+        let all = Set(line.filter { !["the", "and"].contains($0) })
+        guard all.count >= 2 else { return false }
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            return heard.indices.contains { Set(heard[$0..<min($0 + all.count + 2, heard.count)]).isSuperset(of: all) }
         }
     }
 
