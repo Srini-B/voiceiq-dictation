@@ -558,7 +558,7 @@ public enum ValidationGate {
     /// those right after the echo's last word, then any closing or sentence
     /// marks that stand alone after a space ("! »"); a mark that opens the
     /// next word (an opening quote) or a line ("- ", "• ", "« ") is the
-    /// dictation's, and so is any but a closing or sentence mark when nil. A writer's mark stands for a field mark of
+    /// dictation's. A writer's mark stands for a field mark of
     /// the same kind: a closing quote or bracket, a sentence end, or the
     /// same symbol ("%"). A field mark the writer left out is skipped, so
     /// "Friday." after the field's “Friday” keeps its joining period.
@@ -567,7 +567,7 @@ public enum ValidationGate {
         let closers = ")]}\"'’”»", ends = ".!?…,;:"
         let closing = { (c: Character) in closers.contains(c) || ends.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
-        while index < text.endIndex, isMark(text[index]), fieldMarks != nil || closing(text[index]) {
+        while index < text.endIndex, isMark(text[index]) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))

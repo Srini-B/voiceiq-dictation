@@ -443,6 +443,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for the trip. - Passport", before: "Things to pack for the trip.\n",
                                                    transcript: "passport"),
                        "- Passport")
+        // After a line break, the writer's marks attached to the echo all go.
+        XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25%. Ask Priya to approve it.",
+                                                   before: "The discount remains at 25%\n", transcript: "Ask Priya to approve it."),
+                       "Ask Priya to approve it.")
         // After a line break and a bullet, the writer's joining period goes.
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Ask Priya to approve it.",
                                                    before: "The vendor confirmed Friday\n- ", transcript: "ask priya to approve it"),
