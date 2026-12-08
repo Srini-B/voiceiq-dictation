@@ -298,16 +298,19 @@ struct PrivacyView: View {
 }
 
 /// A model download started on cellular data asks once, then runs on any network.
+/// Only the buttons clear `pending`: an alert that can't present (its view is
+/// covered by a sheet) also reports a dismissal, which must not drop the
+/// question, so it waits for the sheet's own alert or for the sheet to close.
 private struct CellularDownloadAlert: ViewModifier {
     @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
 
     func body(content: Content) -> some View {
         content.alert("Download on cellular data?", isPresented: Binding(
             get: { cellularDownloads.pending != nil },
-            set: { if !$0 { cellularDownloads.pending = nil } }
+            set: { _ in }
         ), presenting: cellularDownloads.pending) { store in
             Button("Download") { cellularDownloads.confirm(store) }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { cellularDownloads.pending = nil }
         } message: { store in
             Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
         }

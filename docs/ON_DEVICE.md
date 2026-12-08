@@ -141,7 +141,9 @@ connection", because the downloader retries a lost connection by itself and
 could otherwise come back on cellular unasked. Downloads are never held for Wi-Fi and there is no setting; the
 decision is `CellularDownloadConsent`, held by `CellularModelDownloads` in
 memory only. The alert is attached once, on `RootView`, so it shows on any
-screen, and again on the Notes tab's key sheet, which covers the root. Hex holds its downloads for Wi-Fi behind a "Use mobile data"
+screen, and again on each sheet that covers the root (the Notes tab's key
+sheet, keyboard setup). Only its buttons clear the question, so an alert that
+can't present under a sheet leaves it for the sheet's own. Hex holds its downloads for Wi-Fi behind a "Use mobile data"
 button (`9e41970e`, MIT); VoiceiQ asks instead. The Mac never asks.
 
 On a model's first load Core ML writes a prepared copy of it for this device
