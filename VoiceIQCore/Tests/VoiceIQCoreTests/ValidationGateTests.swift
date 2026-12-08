@@ -424,6 +424,31 @@ final class ValidationGateTests: XCTestCase {
                        "We deployed it on Fly.io yesterday.", "never inside a word")
     }
 
+    /// Release review of 0.13.0 (Neon): field text written again must go
+    /// when the speaker didn't say it, and stay when they did, however short.
+    func testEchoGuardHoldsOnReleaseReviewCases() {
+        // Two longer words heard in another order are not the field's phrase said again.
+        let plan = "I think we should ask if they have a plan for this. "
+        XCTAssertEqual(ValidationGate.droppingEcho(plan + "They said we should also book the hotel.", before: plan,
+                                                   transcript: "They said we should also book the hotel."),
+                       "They said we should also book the hotel.")
+        // A short field sentence said again, with a word left out or a number spoken, stays.
+        XCTAssertEqual(ValidationGate.droppingEcho("Send the invoice. Then call me.", before: "Send the invoice. ",
+                                                   transcript: "Send invoice. Then call me."),
+                       "Send the invoice. Then call me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("It costs $50. Pay it today.", before: "It costs $50. ",
+                                                   transcript: "It costs fifty dollars. Pay it today."),
+                       "It costs $50. Pay it today.")
+        // After a line break, a bullet that opens the dictation stays.
+        XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for the trip. - Passport", before: "Things to pack for the trip.\n",
+                                                   transcript: "passport"),
+                       "- Passport")
+        // After a line break and a bullet, the writer's joining period goes.
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday\n- ", transcript: "ask priya to approve it"),
+                       "Ask Priya to approve it.")
+    }
+
     /// After a line that holds only its number, another line's number is
     /// the field's too, and so is a whole earlier line written again.
     func testDropsAnotherLinesMarkerAndAnEarlierLine() {
