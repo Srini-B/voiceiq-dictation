@@ -106,7 +106,12 @@ file's, not the helper's own memory, and the OS can drop them under
 pressure. transcribe.cpp cuts long audio at pauses into pieces of at most
 35 s; a piece whose decode reaches the 512-token cap is a loop, and the
 dictation goes to AssemblyAI (or fails without a key) instead of using it.
-On iOS, Nano's INT8 encoder runs on the CPU (`DictationCompute`) and loads
+The full model's first load takes about 8 s on an M2 while Metal compiles
+its shaders, past the 5 s a stopped dictation waits (`localColdLoad`), so
+with a key the first dictation after the download can go to AssemblyAI while
+the load finishes as a warm-up; later loads take about 0.1 s. The helper
+frees a loaded model before it exits: ggml's Metal teardown aborts at exit
+while a model's buffers are alive. On iOS, Nano's INT8 encoder runs on the CPU (`DictationCompute`) and loads
 in a fraction of a second.
 
 ### Moving to the GGUF models on the Mac
@@ -407,16 +412,26 @@ invoice".
 
 80 clips of the hard-audio set (`eval/hard-audio`, first 10 per stratum,
 822 s), raw transcripts scored with `wer.py --ondevice --spoken` (WER; CER for
-Tamil):
+Tamil). The GGUF columns are what the Mac runs; the Core ML columns are what
+0.12 ran, and Core ML Nano is what iPhone and iPad run.
 
-| | Fluid Speech Mini | Fluid Speech Pro | Transcribe 2 Nano | Transcribe 2 (ANE) |
-| --- | --- | --- | --- | --- |
-| English pooled | 8.9% | 8.1% | 7.6% | 7.5% |
-| Tamil-accented English (monsoon_ta) | 3.7% | 4.8% | 4.5% | 4.3% |
-| Other Indian English (monsoon_in) | 7.3% | 6.5% | 4.1% | 4.1% |
-| Far-field (chime6) | 25.5% | 19.9% | 19.9% | 20.9% |
-| Tamil (indicvoices_ta, CER) | 94.7% | 94.9% | 96.7% | 95.3% |
-| Resident memory | 1.47 GB | 1.49 GB | 0.94 GB | 4.17 GB |
+| | Transcribe 2 (GGUF Q8_0, Metal) | Transcribe 2 Nano (GGUF Q8_0, Metal) | Transcribe 2 Nano (Core ML, CPU) | Transcribe 2 (FP16 Core ML, ANE) | Fluid Speech Pro | Fluid Speech Mini |
+| --- | --- | --- | --- | --- | --- | --- |
+| English pooled | 7.6% | 7.9% | 7.6% | 7.5% | 8.1% | 8.9% |
+| Tamil-accented English (monsoon_ta) | 4.3% | 4.5% | 4.5% | 4.3% | 4.8% | 3.7% |
+| Other Indian English (monsoon_in) | 4.1% | 4.1% | 4.1% | 4.1% | 6.5% | 7.3% |
+| Far-field (chime6) | 20.9% | 19.9% | 19.9% | 20.9% | 19.9% | 25.5% |
+| Tamil (indicvoices_ta, CER) | 95.3% | 96.4% | 96.7% | 95.3% | 94.9% | 94.7% |
+| Size on disk | 2.35 GB | 0.53 GB | 0.53 GB | 4.26 GB | | |
+| Memory | 2.2 GB mapped weights + 0.24 GB | 0.5 GB mapped weights + 0.19 GB | 1.11 GB | 4.17 GB | 1.49 GB | 1.47 GB |
+| First load / next load | 7.8 s / 0.11 s | 0.23 s / 0.08 s | 3.9 s | about 25 s once per OS update | | |
+| Time for the 80 clips | 33 s | 12 s | 33 s | | | |
+
+GGUF Nano's 0.3-point gap to Core ML Nano is formatting in two dictation
+clips ("$62,000" for "sixty-two thousand", one sentence split), not
+recognition. The full GGUF's first load is mostly Metal compiling its
+shaders once; the weights are memory-mapped, so they count as file pages the
+OS can drop, not as the helper's own memory. The Mac did not swap.
 
 On 382 clips, Nano's English pooled WER was 6.2% against Pro's 7.2%. No model
 writes Tamil: the earlier ones transliterate it, Nano does too, and the full

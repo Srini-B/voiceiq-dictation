@@ -32,7 +32,9 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
     }
 
     /// The model for a Mac with `physicalMemory` bytes: the full model from
-    /// 16 GB, Nano below.
+    /// 16 GB, Nano below. On a 16 GB M2 the full GGUF mapped 2.2 GB of
+    /// weights into Metal plus about 0.24 GB of its own, with no swap, for
+    /// 7.6% English WER against Nano's 7.9% (80 hard-audio clips, 2026-12-08).
     public static func suggested(physicalMemory: UInt64) -> LocalSpeechModel {
         physicalMemory >= 15 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
     }
