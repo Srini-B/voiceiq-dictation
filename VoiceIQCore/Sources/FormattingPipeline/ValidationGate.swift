@@ -594,8 +594,9 @@ public enum ValidationGate {
     /// fillers, opens with the echo's last word or words ("No approval
     /// today." after "...there is no approval."), unless the answer already
     /// has them right after the echo; or, for four words or more, the
-    /// transcript has the whole echo, one of the field's sentences in it, or
-    /// an end of it three words or longer (`said`, which allows for words the writer adds, such as "the" and
+    /// transcript has the whole echo, one of the field's sentences in it,
+    /// an end of it three words or longer, or any three to six words of it
+    /// with two of four letters or more (`said`, which allows for words the writer adds, such as "the" and
     /// "is"), or three of its words in a row (two, such as "it is", are
     /// shared by chance too often). `echo` is the end of `field`.
     private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
@@ -617,8 +618,16 @@ public enum ValidationGate {
             covered += line.count
             if !line.isEmpty, said(line, in: transcript) { return true }
         }
-        // The end of a field sentence said with words left out ("invoice due tomorrow").
+        // Part of a field sentence said with words left out ("invoice due tomorrow"):
+        // its end, or any three to six words of it with two longer words in them
+        // ("it is still a" alone is too common to count).
         return (1...(echo.count - 3)).contains { said(Array(echo[$0...]), in: transcript) }
+            || (0...(echo.count - 3)).contains { start in
+                (3...min(6, echo.count - start)).contains { length in
+                    let span = Array(echo[start..<(start + length)])
+                    return span.filter { $0.count >= 4 }.count >= 2 && said(span, in: transcript)
+                }
+            }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.

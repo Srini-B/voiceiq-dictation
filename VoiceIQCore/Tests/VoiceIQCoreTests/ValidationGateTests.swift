@@ -400,6 +400,8 @@ final class ValidationGateTests: XCTestCase {
             ("\"The vendor confirmed Friday.\"\nSend the invoice today.", "Send the invoice today. Ask Priya to review it."),
             ("The vendor confirmed during our planning meeting on Friday that the invoice is due tomorrow.",
              "Invoice due tomorrow. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that the invoice is due tomorrow and the shipment will arrive Monday.",
+             "Invoice due tomorrow. Ask Priya to review it."),
         ]
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed during our planning meeting on Friday. The invoice is due tomorrow. Ask Priya to approve it.",
                                                    before: "The vendor confirmed during our planning meeting on Friday.\nThe invoice is due tomorrow.\n",
