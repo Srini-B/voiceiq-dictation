@@ -703,9 +703,16 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   - Anything unsure moves nothing (the voice freezes): a voice near two
     people, one not close enough, a clue or voice name for someone else, or
     the owner's own voice leaking into the call.
+  - Each person learns from one speaker per meeting: the one the user
+    typed, else the closest match. Matches are judged against the voices
+    as they were before that meeting.
+  - A typed name whose voice is far from a voice learned only from clues
+    starts that person again from the typed voice, so a wrong clue doesn't
+    linger. The newest typed spelling is the person's name.
 - **Probation.** When the user types a different name over a voice name,
   that person's voice names nobody and learns nothing until the user names
-  them again in a later meeting (`ScreenNames.Match.byVoice`).
+  them again in a later meeting, on a speaker with a usable voice; their
+  voice then starts again from that one (`ScreenNames.Match.byVoice`).
 
 MEASURED 2026-12-08 (`eval/meetings/learning.py`, AMI clusters clean,
 through Opus 16 kbps and through 8 kHz G.711, 21 meetings per sequence
