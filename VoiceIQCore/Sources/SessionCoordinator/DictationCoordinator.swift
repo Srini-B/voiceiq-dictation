@@ -919,6 +919,7 @@ public final class DictationCoordinator: ObservableObject {
         case .timeout: failure = .timeout; code = "timeout"
         case .emptyTranscript: failure = .validation; code = "empty"
         case .safetyBlocked: failure = .safetyBlocked; code = "safety"
+        case .notEnoughMemory: failure = .validation; code = "memory"
         case nil: failure = .network; code = "unknown"
         }
         return (failure, code, detail)
