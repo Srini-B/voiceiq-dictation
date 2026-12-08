@@ -685,27 +685,39 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   named as before. The model downloads for the first meeting that needs it;
   on an iPhone on cellular data the download asks first, once, and a
   meeting processed before the answer has no voices.
-- **Known voices.** `KnownVoices` reads every meeting on the device each
-  time: a speaker the user named (Assign speakers, on either device) in a
-  meeting with that speaker's voice is that person, with up to 8 voices per
-  name, newest first. The owner's voice is the mean of their mic voice on
-  the last 8 calls. Nothing is kept apart from the meetings: renaming,
-  clearing a name or deleting the meeting changes what is known.
-- **No drift.** A voice is learned only from a name the user typed or
-  confirmed, never from a match, so a wrong guess can't pull a known voice
-  toward someone else. Each meeting keeps its own print (up to 8 per
-  person, matched by the nearest), so a headset and a laptop mic both
-  match and one bad print affects only matches near it.
+- **Known voices.** `KnownVoices` replays every meeting on the device,
+  oldest first, each time it is needed (after Transcripted,
+  r3dbars/transcripted). Each person has a learned average voice and the
+  voices the user named them in (up to 8, newest first); a voice matches by
+  the nearest of these. Nothing is kept apart from the meetings: renaming,
+  clearing a name or deleting the meeting changes what is known. The
+  owner's voice is the mean of their mic voice on the last 8 calls.
+  - A name the user typed (Assign speakers, either device) keeps that
+    meeting's voice and moves the average 15 % toward it.
+  - In a person's first meeting, a name from the call window or the
+    calendar (a clue) starts them, when the voice sounds like nobody known
+    (within 0.3). Day one needs no typing.
+  - After that, any speaker whose voice is rock-solid one person's moves
+    that person's average: 15 % within 0.2 and 0.3 clear of the next
+    person, 5 % within 0.3 and 0.2 clear. Typing is not needed for this.
+  - Anything unsure moves nothing (the voice freezes): a voice near two
+    people, one not close enough, a clue or voice name for someone else, or
+    the owner's own voice leaking into the call.
 - **Probation.** When the user types a different name over a voice name,
-  that person's voice names nobody until the user names them again in a
-  later meeting (`ScreenNames.Match.byVoice`, read by `KnownVoices`).
+  that person's voice names nobody and learns nothing until the user names
+  them again in a later meeting (`ScreenNames.Match.byVoice`).
+
+MEASURED 2026-12-08 (`eval/meetings/learning.py`, AMI clusters clean,
+through Opus 16 kbps and through 8 kHz G.711, 21 meetings per sequence
+named only by clues and voice): 344 right, 0 wrong, 112 unnamed with
+learning, against 322 right and 134 unnamed with voices frozen; no update
+reached the wrong person, and no two people came within 0.3.
 - **Suggested until confirmed.** Every name the user didn't type (screen,
   calendar, voice, or the notes model) shows as a suggestion with its
   reason: on the Mac in Assign speakers, with a Confirm button; on the
   iPhone above the speaker's name list, where choosing the name confirms
-  it. Confirming types the name, so it also teaches that voice. The
-  transcript and notes still use the suggested name, so a speaker is never
-  left unnamed only because nobody confirmed it.
+  it. Confirming types the name. The transcript and notes use the
+  suggested name, so nobody needs to confirm anything for names to appear.
 - **Naming.** After the screen match and `byAddress`, `SpeakerVoices.named`
   gives an unnamed speaker with at least 5 s of speech the known name whose
   voice is within 0.3 of theirs and at least 0.1 nearer than any other
