@@ -188,4 +188,26 @@ final class SpeakerVoicesTests: XCTestCase {
         let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[1]]
         XCTAssertEqual(SpeakerVoices.findingOwner(call, folder: folder, known: known).map(\.speaker), [MeetingSpeaker.you, "s2"])
     }
+
+    /// A fresh redo whose speaker model fails keeps none of the voices saved
+    /// for the earlier transcript: its speaker IDs may name other people now.
+    func testAFailedSpeakerModelLeavesNoVoicesFromAnEarlierTranscript() async throws {
+        let folder = root.appendingPathComponent("room", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, talks) in [("mic.caf", true), ("system.caf", false)] {
+            try FarSideSpeakers.writeMix(duration: 20, samples: { range in
+                (Int(range.lowerBound * TrackAudio.sampleRate)..<Int(range.upperBound * TrackAudio.sampleRate)).map { index in
+                    talks ? Int16(9_000 * sin(2 * .pi * 300 * Double(index) / TrackAudio.sampleRate)) : Int16(index % 7 - 3)
+                }
+            }, to: folder.appendingPathComponent(name))
+        }
+        SpeakerVoices.save(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 1, 0, 0])], folder: folder)
+        struct ModelFailed: Error {}
+        let redo = [TranscriptSegment(speaker: "s1", text: "Shall we start?", chunkIndex: 0, start: 0, end: 3)]
+
+        let room = try await SpeakerVoices.keep(redo, folder: folder, model: { _ in throw ModelFailed() })
+
+        XCTAssertFalse(room)
+        XCTAssertEqual(SpeakerVoices.load(folder: folder), [:])
+    }
 }

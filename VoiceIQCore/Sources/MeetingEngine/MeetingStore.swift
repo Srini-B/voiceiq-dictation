@@ -104,12 +104,23 @@ public final class MeetingStore: @unchecked Sendable {
         transcript[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         try save(transcript: transcript, id: id)
     }
-    /// Removes one turn and leaves every other one as it was.
+    /// Removes one turn and leaves every other one as it was. A speaker's
+    /// last turn takes their voice and name with it.
     public func deleteTranscriptSegment(_ segmentID: TranscriptSegment.ID, meeting id: MeetingID) throws {
         var transcript = try loadTranscript(id: id)
         guard let index = transcript.firstIndex(where: { $0.id == segmentID }) else { return }
-        transcript.remove(at: index)
+        let speaker = transcript.remove(at: index).speaker
         try save(transcript: transcript, id: id)
+        // Their last turn: the meeting forgets their voice and name, so a
+        // voice no turn shows can't name anyone later (`KnownVoices`).
+        guard !transcript.contains(where: { $0.speaker == speaker }) else { return }
+        let folder = try requiredFolder(id)
+        var voices = SpeakerVoices.load(folder: folder)
+        if voices.removeValue(forKey: speaker) != nil { SpeakerVoices.save(voices, folder: folder) }
+        var meta = try load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json"))
+        meta.speakerNames[speaker] = nil
+        meta.screenNames?.speakers[speaker] = nil
+        try save(meta: meta)
     }
     /// Name-like text read off the screen while recording; see `ScreenNameSampler`.
     public func save(screenSamples: [ScreenNameSample], id: MeetingID) throws { try save(screenSamples, id: id, name: "screen-names.json") }

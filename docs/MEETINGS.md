@@ -71,8 +71,10 @@ Gemini, the provider before 0.8.0, got the speaker count right in 16 of 36
 runs; the model got 31 of 33 in ours
 ([activities/2026-11-06-offline-speaker-diarizer.md](../activities/2026-11-06-offline-speaker-diarizer.md)).
 When the model is missing, the first meeting that needs it downloads it
-without asking (`MeetingEngine.farSideDiarizer`); nothing it hears leaves the
-Mac. The decision is in
+(`MeetingEngine.farSideDiarizer`; an iPhone on cellular data asks first).
+A download that failed, offline say, is tried again by the next meeting,
+and Settings shows the failed row with Retry. Nothing the model hears
+leaves the device. The decision is in
 [activities/2026-11-26-meeting-speakers-hybrid.md](../activities/2026-11-26-meeting-speakers-hybrid.md).
 
 When Core ML fails a prediction ("Unable to compute the asynchronous
@@ -963,7 +965,11 @@ since a redo then would write over the change.
   line is untouched. `MeetingStore.editTranscriptSegment(_:text:meeting:)`
   and `deleteTranscriptSegment(_:meeting:)` name the line by
   `TranscriptSegment.id`, which stays the same when other lines are edited
-  or deleted and when the line's own words change. Until a line is edited
+  or deleted and when the line's own words change.
+- Deleting a speaker's last line also forgets them in that meeting: their
+  voice print (`speaker-voices.json`), the name typed for them and the name
+  read from the call screen or calendar go, so `KnownVoices` no longer
+  learns from them. Deleting the meeting forgets every voice in it. Until a line is edited
   its id is a hash of its content, so no id is written for it and
   transcripts saved before editing existed are unchanged on disk and in
   sync. An edited line, or an exact repeat of an earlier line (a second

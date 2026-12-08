@@ -327,7 +327,7 @@ struct PrivacyPane: View {
                     leaves("Dictionary terms", "Sent with each dictation and meeting notes, so names are spelled right")
                     leaves("Dictionary", "Synced to your iPhone through your iCloud account")
                     leaves("History", "Final text synced to your iPhone through your iCloud account")
-                    leaves("Meetings", "Notes, transcripts and questions synced to your iPhone through your iCloud account; recordings stay on this Mac")
+                    leaves("Meetings", "Notes, transcripts, questions and speakers' voice prints synced to your iPhone through your iCloud account; recordings stay on this Mac")
                     leaves("Coding agents", "Only if you let them read History and meetings; what they read goes to their AI provider")
                     leaves("Screen snapshots", "Only if screen context is on; never stored")
                     leaves("Names on a call screen", "Read on this Mac while a meeting records; only the names go to AssemblyAI for notes")

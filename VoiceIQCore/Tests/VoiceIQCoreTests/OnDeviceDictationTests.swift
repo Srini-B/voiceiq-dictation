@@ -1,5 +1,6 @@
 import XCTest
 import VoiceIQSpeech
+import Combine
 @testable import VoiceIQCore
 
 final class OnDeviceDictationTests: XCTestCase {
@@ -139,6 +140,43 @@ final class OnDeviceDictationTests: XCTestCase {
         )
         guard case .unavailable = start else { return XCTFail("expected unavailable, got \(start)") }
         XCTAssertEqual(memoryEvents, 0)
+    }
+
+    /// A speaker-model download that failed (offline, say) is tried again by
+    /// the next meeting instead of skipping speakers until a relaunch, and
+    /// its row stays in Settings with Retry.
+    @MainActor func testAFailedSpeakerModelDownloadIsTriedAgainByTheNextMeeting() async throws {
+        let store = LocalModelStore.speakerDiarizer
+        try XCTSkipIf(store.state == .unsupported, "no on-device models here")
+        XCTAssertTrue(LocalModelRow.isVisible(.failed("offline"), offered: false))
+        // A file where the data folder should be: every download fails at once, with no network.
+        let blocked = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: blocked)
+        FileLayout.overrideRoot = blocked
+        defer {
+            FileLayout.overrideRoot = nil
+            try? FileManager.default.removeItem(at: blocked)
+        }
+        _ = store.canAcquire() // a model on the real disk reads as not downloaded here
+        store.download()
+        for _ in 0..<100 where !isFailed(store.state) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(isFailed(store.state), "\(store.state)")
+
+        var states: [LocalModelState] = []
+        let watch = store.$state.sink { states.append($0) }
+        defer { watch.cancel() }
+        let nextMeeting = MeetingEngine.farSideDiarizer { _ in
+            XCTFail("no model to run")
+            throw CancellationError()
+        }
+        let heard = try await nextMeeting(blocked)
+
+        XCTAssertNil(heard)
+        XCTAssertTrue(states.contains { if case .downloading = $0 { return true } else { return false } }, "\(states)")
+    }
+
+    private func isFailed(_ state: LocalModelState) -> Bool {
+        if case .failed = state { return true } else { return false }
     }
 
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere

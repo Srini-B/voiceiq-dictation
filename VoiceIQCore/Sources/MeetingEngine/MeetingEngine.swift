@@ -527,7 +527,8 @@ import VoiceIQSpeech
     /// missing model is downloaded without asking (on an iPhone on cellular
     /// data, once the user agrees): it is 21.6 MB, takes about a second, and
     /// nothing it hears leaves the device
-    /// (activities/2026-11-26-meeting-speakers-hybrid.md).
+    /// (activities/2026-11-26-meeting-speakers-hybrid.md). A download that
+    /// failed before is tried again by the next meeting.
     /// Nil when the model cannot be had, or stays busy, within two minutes.
     /// Each meeting makes its own: once it gives nil, it gives nil at once
     /// for the rest of that meeting, so a declined cellular alert is not
@@ -556,9 +557,10 @@ import VoiceIQSpeech
                         // Busy, or its files are gone and it reads as not downloaded now.
                         guard case .notDownloaded = store.state else { return (nil, true) }
                         return download()
-                    case .notDownloaded: return download()
+                    // A download that failed before (offline, say) is tried again once per meeting.
+                    case .notDownloaded, .failed: return download()
                     case .downloading: return (nil, true)
-                    case .unsupported, .deleting, .failed: return (nil, false)
+                    case .unsupported, .deleting: return (nil, false)
                     }
                 }
                 directory = session

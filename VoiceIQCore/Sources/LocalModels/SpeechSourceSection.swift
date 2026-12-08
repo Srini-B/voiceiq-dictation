@@ -108,7 +108,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 } header: {
                     header("Meeting speakers")
                 } footer: {
-                    Text("Tells the other people on a call apart, on this \(device). AssemblyAI transcribes every meeting; this model is downloaded for it without asking.")
+                    Text(Self.meetingSpeakersNote(device: device))
                         .foregroundStyle(VQ.Colors.muted)
                 }
             }
@@ -145,6 +145,19 @@ public struct SpeechSourceSection<Header: View>: View {
             let fallback = hasKey ? " If the on-device model is missing or fails, AssemblyAI transcribes the recording." : ""
             return "No writing step.\(dictation)\(fallback)"
         }
+    }
+
+    /// What the speaker model does and when it downloads: an iPhone records
+    /// rooms, not calls, and asks before a download on cellular data.
+    static func meetingSpeakersNote(device: String) -> String {
+        #if os(iOS)
+        let heard = "Tells the people in a recording apart and knows their voices again, on this \(device)."
+        let download = "It downloads when a meeting first needs it, after asking if you're on cellular data."
+        #else
+        let heard = "Tells the people in a call or a room apart and knows their voices again, on this \(device)."
+        let download = "It downloads when a meeting first needs it."
+        #endif
+        return "\(heard) \(download) Voice prints stay with their meeting and sync with it to your iCloud. To forget a voice, delete its meeting, or every turn that speaker said."
     }
 
     static var assemblyAIWrites: String {

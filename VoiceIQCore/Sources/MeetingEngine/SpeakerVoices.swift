@@ -69,9 +69,9 @@ public enum SpeakerVoices {
     /// ran), the owner's from a run over the mic when it heard only them and
     /// they spoke long enough to name, and a room's speakers from a run over
     /// the whole recording. Turns without times give no voice. Nothing here
-    /// changes who said what. A missing model leaves no voices; one that
-    /// fails leaves the voices saved before (the owner's alone, when only
-    /// the mic's run fails). True for a room: a recording with no call, whose
+    /// changes who said what. A missing or failing model leaves no voices;
+    /// when only the mic's run fails, the owner's voice saved before stays.
+    /// True for a room: a recording with no call, whose
     /// owner only their voice can find (`findingOwner`).
     @discardableResult
     public static func keep(_ transcript: [TranscriptSegment], folder: URL,
@@ -98,6 +98,9 @@ public enum SpeakerVoices {
             throw CancellationError()
         } catch {
             Log.meeting.error("speaker voices not kept: \(String(describing: error), privacy: .public)")
+            // Voices saved before belong to an earlier transcript's speaker
+            // IDs (a fresh redo numbers them anew), so none are kept.
+            save([:], folder: folder)
             return false
         }
         let talk = spans.filter { $0.speaker == MeetingSpeaker.you }.reduce(0) { $0 + $1.end - $1.start }
