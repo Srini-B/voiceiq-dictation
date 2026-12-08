@@ -47,6 +47,7 @@ public enum ValidationGate {
         if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
             return restarted
         }
+        if let unechoed = droppingFieldText(text, before: before, transcript: transcript) { return unechoed }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -504,12 +505,7 @@ public enum ValidationGate {
         for skip in 0...lead {
             for count in stride(from: fragment.count, through: 1, by: -1)
                 where (count == fragment.count || count > 1) && written.dropFirst(skip).starts(with: fragment.suffix(count)) {
-                var seen = 0, index = text.startIndex
-                while index < text.endIndex, seen < skip + count {
-                    guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
-                    while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
-                    seen += 1
-                }
+                let index = end(ofWords: skip + count, in: text)
                 // Never inside a word: "that" before "that's", "user" before "user-facing".
                 if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
                 let rest = text[index...].drop { $0.isWhitespace }
@@ -517,6 +513,45 @@ public enum ValidationGate {
             }
         }
         return nil
+    }
+
+    /// The written text without the end of the field written again before
+    /// what was said: one sentence or several, however the writer cased,
+    /// punctuated or broke them, and as far back as it reads the field.
+    /// The 80-character check in `droppingEcho` misses a longer line, and
+    /// its earlier-line check skips the line the cursor is on. Four words
+    /// or more, kept when the speaker said them (`said`) or when nothing
+    /// else is written; nil when there is no such echo. Seen 2026-12-08
+    /// (cyron): after a 130-character line of questions, the writer wrote
+    /// that line again before the one new sentence, and both went in.
+    private static func droppingFieldText(_ text: String, before: String, transcript: String) -> String? {
+        let field = words(before), written = words(text)
+        for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
+            where written.prefix(count).elementsEqual(field.suffix(count)) {
+            guard !said(Array(field.suffix(count)), in: transcript) else { return nil }
+            var rest = text[end(ofWords: count, in: text)...]
+            // Never inside a word: "vendor" before "vendor's".
+            if let next = rest.first, "'’-".contains(next) { return nil }
+            // The field's closing marks ("right?") were written again with it.
+            let marks = String(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            rest = rest.drop(while: \.isWhitespace)
+            if !marks.isEmpty, rest.hasPrefix(marks) { rest = rest.dropFirst(marks.count) }
+            rest = rest.drop(while: \.isWhitespace)
+            return rest.isEmpty ? nil : String(rest)
+        }
+        return nil
+    }
+
+    /// Where the first `count` words of `text` end, as `words` splits them.
+    private static func end(ofWords count: Int, in text: String) -> String.Index {
+        var seen = 0, index = text.startIndex
+        while index < text.endIndex, seen < count {
+            guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+            while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+            seen += 1
+        }
+        return index
     }
 
     /// The text after the field's last sentence end, line break, colon or
