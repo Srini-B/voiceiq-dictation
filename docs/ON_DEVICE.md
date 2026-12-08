@@ -5,8 +5,9 @@ sending audio to AssemblyAI. With an AssemblyAI key stored, AssemblyAI is the
 default; without one, on device is, so VoiceiQ dictates with no key or account
 (see [No key](#no-key)). The models are Cohere
 Transcribe 2 and Transcribe 2 Nano (Cohere, open weights, Apache 2.0),
-converted to Core ML by Fluid Inference and run through FluidAudio's
-`CoherePipeline`. Meetings are always
+run on the Mac through transcribe.cpp from Handy's Q8_0 GGUFs, and on iPhone
+and iPad (Nano only) as Fluid Inference's Core ML conversion through
+FluidAudio's `CoherePipeline`. Meetings are always
 transcribed by AssemblyAI; on the Mac, pyannote community-1 tells the far side's
 speakers apart ([Meetings](#meetings)). With writing Off, an on-device
 dictation is tidied by rules on the device, with no model, so no model
@@ -77,8 +78,9 @@ Meetings get no language setting: AssemblyAI detects each track's language.
 
 | Model | Size | Languages | Offered on |
 | --- | --- | --- | --- |
-| Cohere Transcribe 2 (2B, FP16 Core ML, `FluidInference/cohere-transcribe-2.0-coreml@04c8409`, `f16/`) | 4,255.2 MB | 14 | Mac; suggested from 32 GB of RAM |
-| Cohere Transcribe 2 Nano (450M, INT8 encoder, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | Mac below 32 GB; every iPhone and iPad |
+| Cohere Transcribe 2 (2B, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-gguf@c5ee570`) | 2,352.4 MB | 14 | Mac; suggested from 16 GB of RAM |
+| Cohere Transcribe 2 Nano (450M, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`) | 527.8 MB | 14 | Mac; suggested below 16 GB |
+| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
@@ -90,15 +92,35 @@ Neither model takes a vocabulary list, so the Dictionary reaches an on-device
 transcript only through the writing step, the Dictionary's replacements and
 sound-alike spellings.
 
-`LocalSpeechModel.available` gives the Mac both models and iOS only Nano: the
-full model keeps about 4.2 GB resident, past what an iOS app can count on.
-Until the user picks one, `LocalSpeechModel.suggested` is the full model on a
-Mac with 32 GB or more (`suggested(physicalMemory:)`, 31 GiB line) and Nano
-everywhere else. The choice is stored as `onDeviceSpeechModel`. The full
-model's encoder runs on the Neural Engine (`DictationCompute`): on the CPU its
-FP16 encoder swapped a 16 GB M2 for minutes on one clip. Its first load after
-an OS update compiles for the Neural Engine (about 25 s on an M2); Nano's runs
-on the CPU and loads in a fraction of a second.
+`LocalSpeechModel.available` gives the Mac both models and iOS only Nano: no
+Core ML build of the full model is smaller than FP16's 4.2 GB resident, past
+what an iOS app can count on. Until the user picks one,
+`LocalSpeechModel.suggested` is the full model on a Mac with 16 GB or more
+(`suggested(physicalMemory:)`, 15 GiB line) and Nano everywhere else. The
+choice is stored as `onDeviceSpeechModel`, only when the user picks a model.
+
+On the Mac the VoiceiQLocalSpeech helper runs the GGUF through transcribe.cpp
+v0.6.0 (`TranscribeSession`; MIT, the release's prebuilt static library with
+Metal). The weights are memory-mapped, so a loaded model's pages count as the
+file's, not the helper's own memory, and the OS can drop them under
+pressure. transcribe.cpp cuts long audio at pauses into pieces of at most
+35 s; a piece whose decode reaches the 512-token cap is a loop, and the
+dictation goes to AssemblyAI (or fails without a key) instead of using it.
+On iOS, Nano's INT8 encoder runs on the CPU (`DictationCompute`) and loads
+in a fraction of a second.
+
+### Moving to the GGUF models on the Mac
+
+Builds after 0.12 on the Mac replace both Core ML folders: the 4.26 GB FP16
+full model (`Models/cohere-transcribe-2`) and Core ML Nano
+(`Models/cohere-transcribe-2-nano`). They are retired folders like Fluid
+Speech's below: launch records the owed download, deletes them and Core ML's
+prepared copies, and downloads the selected model's GGUF
+(`Models/cohere-transcribe-2-gguf` or `-nano-gguf`) when Dictation is On
+device. A stored `cohereTranscribe2` or `cohereTranscribe2Nano` choice stays
+as it was; a Mac with no stored choice follows the 16 GB line, so a 16 GB Mac
+that used Core ML Nano downloads the 2.35 GB full model. On iPhone and iPad
+only `Models/cohere-transcribe-2` is retired, which was never offered there.
 
 ### Moving from Fluid Speech
 
@@ -150,8 +172,10 @@ button (`9e41970e`, MIT); VoiceiQ asks instead. The Mac never asks.
 
 On a model's first load Core ML writes a prepared copy of it for this device
 into the loading process's caches, `com.apple.e5rt.e5bundlecache/<OS build>/`.
-Copies of the speech models can reach about 1 GB. On the Mac the models load in the
-`VoiceiQLocalSpeech` helper, so the copies sit in `~/Library/Caches/io.blue.voiceiq.localspeech`; on iOS they sit
+Copies of the speech models can reach about 1 GB. On the Mac only the
+speaker separation model is Core ML (the speech models are GGUFs, which need
+no prepared copy); it loads in the `VoiceiQLocalSpeech` helper, so its copy
+sits in `~/Library/Caches/io.blue.voiceiq.localspeech`; on iOS the copies sit
 in the app's `Library/Caches/<bundle id>/com.apple.e5rt.e5bundlecache`. The
 cache has no per-model index, so deleting any model removes all of it
 (`LocalModelInstaller.removeAll`) and the models still downloaded are prepared
