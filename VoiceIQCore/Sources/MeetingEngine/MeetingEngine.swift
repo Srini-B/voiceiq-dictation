@@ -485,9 +485,12 @@ import VoiceIQSpeech
             }
             try mark(&meta, .transcribing)
             guard hasKey() else { throw MeetingFailure.noKey }
-            let heard = try await MeetingTranscriber(client: client, diarizeFarSide: localMeeting.map(Self.farSideDiarizer)).transcribe(folder: folder)
+            let speakerModel = localMeeting.map(Self.farSideDiarizer)
+            let heard = try await MeetingTranscriber(client: client, diarizeFarSide: speakerModel).transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
-            let transcript = Self.corrected(heard, rules: DictionaryStore().replacementRules())
+            try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
+            let known = KnownVoices(store: store, excluding: id)
+            let transcript = Self.corrected(SpeakerVoices.findingOwner(heard, folder: folder, known: known), rules: DictionaryStore().replacementRules())
             let words = transcript.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
             guard words >= Self.minimumSummarizableWords else {
                 Log.meeting.info("transcript too short to summarize (\(words, privacy: .public) words)")
@@ -498,6 +501,8 @@ import VoiceIQSpeech
             meta.screenNames = ScreenSpeakerNames.byAddress(
                 ScreenSpeakerNames.match(samples: store.loadScreenSamples(id: id) ?? [], transcript: transcript),
                 transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])
+            meta.screenNames = SpeakerVoices.named(meta.screenNames, voices: SpeakerVoices.load(folder: folder),
+                                                   known: known.people, typed: meta.speakerNames)
             if let screen = meta.screenNames {
                 Log.meeting.info("screen names: \(screen.speakers.count, privacy: .public) speakers named, \(screen.seen.count, privacy: .public) names seen")
                 if screen.probablyMerged == true {
@@ -512,22 +517,28 @@ import VoiceIQSpeech
         } catch { saveFailure(id: id, meta: &meta, error: error) }
     }
 
-    /// The on-device speaker model alone, for telling the far side's voices
-    /// apart after AssemblyAI transcribed them. A missing model is downloaded
-    /// without asking: it is 21.6 MB, takes about a second, and nothing it
-    /// hears leaves the Mac (activities/2026-11-26-meeting-speakers-hybrid.md).
+    /// The on-device speaker model alone: it tells the far side's voices
+    /// apart after AssemblyAI transcribed them, and gives each speaker's
+    /// voice for naming (`SpeakerVoices`), on the Mac and the iPhone. A
+    /// missing model is downloaded without asking (on an iPhone on cellular
+    /// data, once the user agrees): it is 21.6 MB, takes about a second, and
+    /// nothing it hears leaves the device
+    /// (activities/2026-11-26-meeting-speakers-hybrid.md).
     /// Nil when the model cannot be had, or stays busy, within two minutes.
     nonisolated static func farSideDiarizer(_ runner: @escaping LocalMeetingRunner) -> MeetingTranscriber.FarSideDiarizer {
         { audio in
             let id = UUID(), job = FarSideJob()
             var directory: URL?
-            for _ in 0..<60 {
+            for attempt in 0..<60 {
                 let (session, waiting) = await MainActor.run { () -> (URL?, Bool) in
                     let store = LocalModelStore.speakerDiarizer
                     switch store.state {
                     // Deleting the model stops the pass and waits for it before the files go.
                     case .ready: return (store.acquireSession(id: id, cancel: { await job.cancel() }), true)
-                    case .notDownloaded: store.download(); return (nil, true)
+                    // Asked once: on an iPhone on cellular data each ask is an alert.
+                    case .notDownloaded:
+                        if attempt == 0 { store.download() }
+                        return (nil, true)
                     case .downloading: return (nil, true)
                     case .unsupported, .deleting, .failed: return (nil, false)
                     }
@@ -540,7 +551,7 @@ import VoiceIQSpeech
             defer { Task { @MainActor in LocalModelStore.speakerDiarizer.releaseSession(id: id) } }
             return try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
                 try await job.run {
-                    try await runner(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly)).segments
+                    try await runner(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly))
                 }
             }
         }
@@ -735,10 +746,10 @@ public enum MeetingFailure: Error, Equatable {
 /// The far-side speaker pass, so deleting the speaker model can stop it and
 /// wait for it: on the Mac cancelling kills its helper.
 private actor FarSideJob {
-    private var task: Task<[LocalMeetingResult.Segment], Error>?
+    private var task: Task<LocalMeetingResult, Error>?
     private var cancelled = false
 
-    func run(_ body: @escaping @Sendable () async throws -> [LocalMeetingResult.Segment]) async throws -> [LocalMeetingResult.Segment] {
+    func run(_ body: @escaping @Sendable () async throws -> LocalMeetingResult) async throws -> LocalMeetingResult {
         guard !cancelled else { throw CancellationError() }
         let task = Task { try await body() }
         self.task = task

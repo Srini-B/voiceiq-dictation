@@ -84,7 +84,7 @@ struct LocalModelRow: View {
                         ForEach(languages, id: \.code) { Text($0.name).tag($0.code) }
                     }
                     .pickerStyle(.menu)
-                } else if let languages {
+                } else if let languages = languages?.filter({ $0 != .detect }) {
                     Text(languages.count == 1 ? "Languages: \(languages[0].name)" : "\(languages.count) languages")
                         .font(.caption)
                         .foregroundStyle(VQ.Colors.muted)

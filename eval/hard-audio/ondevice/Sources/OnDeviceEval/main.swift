@@ -38,7 +38,7 @@ func footprint() -> UInt64 {
             task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
         }
     }
-    return result == KERN_SUCCESS ? info.ledger_phys_footprint_peak : 0
+    return result == KERN_SUCCESS ? UInt64(info.ledger_phys_footprint_peak) : 0
 }
 
 func samples(_ url: URL) throws -> [Float] {

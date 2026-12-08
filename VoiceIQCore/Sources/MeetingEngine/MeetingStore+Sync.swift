@@ -11,10 +11,15 @@ public struct SyncedMeeting: Codable, Equatable, Sendable {
     /// The folders it is filed in (`MeetingStore.folderIDs(of:)`). Nil for
     /// none, so a meeting in no folder has the digest it had before folders.
     public var folderIDs: [UUID]?
+    /// Each speaker's voice (`SpeakerVoices`), so a speaker named on either
+    /// device is known by voice on both. Nil for none, so a meeting without
+    /// voices has the digest it had before.
+    public var voices: [String: SpeakerVoice]?
 
     public init(meta: MeetingMeta, notes: MeetingNotes?, transcript: [TranscriptSegment], chat: [MeetingChatTurn],
-                folderIDs: [UUID]? = nil) {
+                folderIDs: [UUID]? = nil, voices: [String: SpeakerVoice]? = nil) {
         self.meta = meta; self.notes = notes; self.transcript = transcript; self.chat = chat; self.folderIDs = folderIDs
+        self.voices = voices
     }
 
     /// Names the content, so a meeting goes up again only when it changed.
@@ -149,8 +154,9 @@ extension MeetingStore {
         let folderIDs = try? load([UUID].self, from: folder.appendingPathComponent(Self.folderIDsFile))
         if notes == nil && exists("notes.json") || transcript == nil && exists("transcript.json")
             || folderIDs == nil && exists(Self.folderIDsFile) { return nil }
+        let voices = SpeakerVoices.load(folder: folder)
         return SyncedMeeting(meta: meta, notes: notes, transcript: transcript ?? [], chat: loadChat(id: id),
-                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 })
+                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices.isEmpty ? nil : voices)
     }
 
     /// Finished, and changed since it was last sent or received.
@@ -245,6 +251,9 @@ extension MeetingStore {
         try save(meeting.transcript, id: id, name: "transcript.json", fromSync: true)
         try save(meeting.chat, id: id, name: "chat.json", fromSync: true)
         try writeFolderIDs(meeting.folderIDs ?? [], id: id, fromSync: true)
+        // A copy sent without voices (by a build before them) leaves this
+        // device's in place; they go up again with its next change.
+        if let voices = meeting.voices { try save(voices, id: id, name: SpeakerVoices.fileName, fromSync: true) }
         try save(meeting.meta, id: id, name: "meta.json", fromSync: true)
     }
 

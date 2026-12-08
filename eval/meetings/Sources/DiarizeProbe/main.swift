@@ -1,4 +1,5 @@
 import AVFoundation
+import VoiceIQSpeech
 import FluidAudio
 import Foundation
 @testable import VoiceIQInference
@@ -53,5 +54,7 @@ for path in args[3...] {
     let name = source.deletingPathExtension().lastPathComponent
     try JSONSerialization.data(withJSONObject: ["file": path, "segments": segments, "chunks": chunks])
         .write(to: out.appendingPathComponent("\(name).json"))
-    print("\(name): \(Set(segments.compactMap { $0["speaker"] as? String }).count) speakers, \(segments.count) segments, \(chunks.count) chunks")
+    // What the app gets: the same clustering after split-off pieces joined their speaker.
+    let app = try await LocalMeetingJob.run(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: models, audio: audio))
+    print("\(name): \(Set(segments.compactMap { $0["speaker"] as? String }).count) speakers clustered, \(Set(app.segments.map(\.speaker)).count) in the app, \(segments.count) segments, \(chunks.count) chunks")
 }

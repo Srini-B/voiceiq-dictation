@@ -100,6 +100,17 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().localSpeechLanguage.cohereCode, "ja")
     }
 
+    /// Detect is a stored choice, and what the dictation reads as decides the
+    /// English-only formatting.
+    func testDetectKeepsItsChoiceAndReadsTheTranscriptsLanguage() {
+        UserDefaults.standard.set("auto", forKey: "onDeviceSpeechLanguage")
+        XCTAssertEqual(SettingsStore().localSpeechLanguage, .detect)
+        XCTAssertEqual(LocalSpeechLanguage.detected(in: "Can you send the invoice to the client before lunch tomorrow?"), "en")
+        XCTAssertEqual(LocalSpeechLanguage.detected(in: "Peux-tu envoyer la facture au client avant le déjeuner demain ?"), "fr")
+        XCTAssertEqual(LocalSpeechLanguage.detected(in: "明日の昼までに請求書を送ってください。"), "ja")
+        UserDefaults.standard.set("en-US", forKey: "onDeviceSpeechLanguage")
+    }
+
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
     /// and diarizer folders, and asks for a replacement download only when a
     /// downloaded (verified) retired speech model was there.

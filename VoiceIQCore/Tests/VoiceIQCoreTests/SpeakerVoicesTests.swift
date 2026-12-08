@@ -1,0 +1,87 @@
+import XCTest
+@testable import VoiceIQCore
+import VoiceIQSpeech
+
+/// Names from voices heard in earlier meetings, whatever app the call was in.
+final class SpeakerVoicesTests: XCTestCase {
+    private var root: URL!
+    private var store: MeetingStore!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("SpeakerVoicesTests-\(UUID().uuidString)")
+        store = MeetingStore(root: root)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func voice(_ values: [Float], seconds: Double = 60) -> SpeakerVoice {
+        SpeakerVoice(embedding: SpeakerVoices.unit(values)!, seconds: seconds)
+    }
+
+    /// A meeting on this Mac with saved voices and the names the user typed.
+    @discardableResult
+    private func meeting(_ voices: [String: SpeakerVoice], names: [String: String], daysAgo: Double = 1) throws -> MeetingID {
+        var meta = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceNow: -daysAgo * 86_400), status: .done)
+        meta.speakerNames = names
+        let folder = try store.create(meta: meta)
+        SpeakerVoices.save(voices, folder: folder)
+        return meta.id
+    }
+
+    func testANamedVoiceNamesTheClosestUnnamedSpeakerOnce() throws {
+        try meeting(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 1, 0, 0]), "s3": voice([0, 0, 1, 0])],
+                    names: ["s1": "Priya Raman", "s2": "Arun", "s3": ""])
+        let known = KnownVoices(store: store)
+        XCTAssertEqual(Set(known.people.map(\.name)), ["Priya Raman", "Arun"], "a cleared name is no one's voice")
+
+        let heard = [
+            "s1": voice([0.95, 0.3, 0, 0]),  // Priya
+            "s2": voice([0.7, 0.7, 0, 0]),   // as close to Priya as to Arun: nobody
+            "s3": voice([0.1, 1, 0, 0]),     // Arun, but the screen gave Arun to s4
+            "s4": voice([0, 0, 0, 1]),
+            "s5": voice([1, 0.05, 0, 0], seconds: 2),  // too little voice to tell
+        ]
+        let screen = ScreenNames(seen: ["Arun"], speakers: ["s4": .init(name: "Arun", seen: 5, of: 6)])
+        let named = try XCTUnwrap(SpeakerVoices.named(screen, voices: heard, known: known.people, typed: [:]))
+        XCTAssertEqual(named.speakers.mapValues(\.name), ["s1": "Priya Raman", "s4": "Arun"])
+        XCTAssertEqual(named.speakers["s1"]?.reason, "Sounds like Priya Raman from an earlier meeting")
+
+        // A name typed in this meeting is not given again, and the voice
+        // closest to it does not fall back to its second-closest name.
+        XCTAssertNil(SpeakerVoices.named(nil, voices: heard, known: known.people, typed: ["s3": "Priya Raman"]))
+    }
+
+    /// A speaker named on one device is known by voice on the other.
+    func testVoicesTravelWithTheMeeting() throws {
+        let id = try meeting(["s1": voice([1, 0, 0, 0])], names: ["s1": "Priya Raman"])
+        let sent = try XCTUnwrap(store.synced(id: id))
+        let other = MeetingStore(root: root.appendingPathComponent("other-device", isDirectory: true))
+        other.applyFromCloud(sent, systemFields: Data())
+        XCTAssertEqual(KnownVoices(store: other).people.map(\.name), ["Priya Raman"])
+    }
+
+    /// With no call to say whose the mic is, the owner's voice from earlier
+    /// calls finds them, and the rest are numbered from Speaker 1.
+    func testTheOwnersVoiceFromCallsFindsThemInARoom() throws {
+        try meeting([MeetingSpeaker.you: voice([0, 0, 1, 0.1]), "s1": voice([1, 0, 0, 0])], names: [:])
+        try meeting([MeetingSpeaker.you: voice([0, 0, 1, -0.1])], names: [:], daysAgo: 2)
+        let known = KnownVoices(store: store)
+
+        let folder = root.appendingPathComponent("room", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        SpeakerVoices.save(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 0.1, 1, 0])], folder: folder)
+        let room = [
+            TranscriptSegment(speaker: "s1", text: "Shall we start?", chunkIndex: 0, start: 0),
+            TranscriptSegment(speaker: "s2", text: "Yes, I have the numbers.", chunkIndex: 0, start: 3),
+        ]
+        let found = SpeakerVoices.findingOwner(room, folder: folder, known: known)
+        XCTAssertEqual(found.map(\.speaker), ["s1", MeetingSpeaker.you])
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s1", MeetingSpeaker.you])
+
+        // A call already says who the owner is.
+        let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[0]]
+        XCTAssertEqual(SpeakerVoices.findingOwner(call, folder: folder, known: known).map(\.speaker), [MeetingSpeaker.you, "s1"])
+    }
+}

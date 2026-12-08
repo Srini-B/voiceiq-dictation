@@ -65,7 +65,7 @@ that time, not `gemini-3.5-transcribe`.
 On every call, the on-device speaker model (pyannote community-1, 21.6 MB,
 in Settings as Speaker Separation) runs over the whole system track and
 decides which far-side person said each word (`MeetingTranscriber.splitFarSide`,
-cached as `transcribe-far-speakers-v1.json`). AssemblyAI's own far-side labels are
+cached as `transcribe-far-speakers-v2.json` with each voice). AssemblyAI's own far-side labels are
 kept only when the model is unavailable or heard nobody. In an outside test
 Gemini, the provider before 0.8.0, got the speaker count right in 16 of 36
 runs; the model got 31 of 33 in ours
@@ -85,6 +85,16 @@ the cached transcription. Both ask first, since the run replaces transcript
 edits. Only the Mac that recorded the meeting has its audio, so a synced copy
 says to split it there
 ([activities/2026-11-28-speaker-model-retry.md](../activities/2026-11-28-speaker-model-retry.md)).
+
+A cluster of fewer than 10 chunk embeddings whose voice is within 0.4
+(cosine distance) of one other cluster with 10 or more, and at least 0.2
+nearer to it than to any other, is a piece of that speaker the clustering
+split off, and joins it (`LocalMeetingJob.merges`). MEASURED 2026-12-08 with
+`eval/meetings` DiarizeProbe on 17 recordings (the Meet mock, AMI ES2004a-d,
+IS1009a and TS3003a as far sides and rooms, s1-s4): the Meet mock's Lena
+Fischer came back as a 7-chunk cluster for her first turn, 0.304 from her
+own voice and 0.92 from the next, which is why her first turn stayed
+unnamed; no other cluster in the 17 had fewer than 10 chunks.
 
 A far-side voice the model hears for less than 1% of the meeting is not a
 participant: each of its words goes to the nearest word of another far-side
@@ -621,8 +631,8 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
    `seen`; the notes model returns `participants`, the people among them.
 
 Name shown for a speaker (`MeetingMeta.displayName`): the name the user typed,
-then the screen match, then the notes model's
-suggestion, then "Speaker N".
+then the screen match (with the names from voices below), then the notes
+model's suggestion, then "Speaker N".
 `MeetingMeta.knownNames` lists every name from those sources for Assign speakers.
 
 Limits: outside a Meet room, a gallery view with every tile always visible
@@ -651,6 +661,60 @@ vouches only for the one person it can be. An answer about someone else
 ("He's on mute") names nobody, and a voice that answered two names, or a name
 two voices answered, is nobody's. Voices already known, the window's and the
 user's, count among those who answered.
+
+## Names from voices
+
+Names from the call window depend on the call app, and names from the
+notes model on what was said. A voice does not, so this works for every
+meeting: any call app, a browser, a phone call, or a room, on the Mac and
+the iPhone, whichever model transcribed it (`SpeakerVoices`).
+
+- **Each speaker's voice.** After transcription, `SpeakerVoices.keep` runs
+  the on-device speaker model (pyannote community-1) and saves each
+  transcript speaker's voice in the meeting's `speaker-voices.json`: a
+  256-number mean embedding and how long they talked. It reads only the
+  finished transcript's speakers and turn times, so it works on any
+  transcription model's output. On a call, the far side's voices come from
+  the run that split the far side, and the owner's from a run over the mic
+  when it is echo-free. A room recording (no far side: the iPhone, or a Mac
+  recording with no call) gets a run over the whole recording, and each of
+  the transcript's speakers takes the voices of the model's clusters whose
+  stretches its turns overlap most. Runs are cached beside the audio
+  (`transcribe-mic-speakers-v2.json`, `transcribe-room-speakers-v2.json`).
+  Without the model, or when it fails, the meeting has no voices and is
+  named as before. The model downloads for the first meeting that needs it;
+  on an iPhone on cellular data the download asks first, once, and a
+  meeting processed before the answer has no voices.
+- **Known voices.** `KnownVoices` reads every meeting on the device each
+  time: a speaker the user named (Assign speakers, on either device) in a
+  meeting with that speaker's voice is that person, with up to 8 voices per
+  name, newest first. The owner's voice is the mean of their mic voice on
+  the last 8 calls. Nothing is kept apart from the meetings: renaming,
+  clearing a name or deleting the meeting changes what is known.
+- **Naming.** After the screen match and `byAddress`, `SpeakerVoices.named`
+  gives an unnamed speaker with at least 5 s of speech the known name whose
+  voice is within 0.3 of theirs and at least 0.1 nearer than any other
+  known name, when that name is on no other speaker; each name goes to one
+  speaker. It is stored with the screen matches (reason "Sounds like
+  <name> from an earlier meeting"), so the notes request, `byElimination`
+  and the transcript use it like a name read off the screen.
+- **The owner in a room.** A recording with no owner (no call) whose
+  speaker is within 0.3 of the owner's voice, and 0.1 nearer than any other
+  speaker, gets that speaker as "you"; the others are numbered from Speaker
+  1 again (`SpeakerVoices.findingOwner`).
+- **Sync.** The voices travel with the meeting (`SyncedMeeting.voices`), so a
+  speaker named on the iPhone is known on the Mac and the other way round.
+  A copy sent by a build without voices leaves the device's own in place.
+
+MEASURED 2026-12-08 (`eval/meetings/voices.py` over DiarizeProbe's clusters
+of AMI ES2004a-d, the same four people in four meetings, each as a far side
+and as a room, and IS1009a and TS3003a, eight other people): one person's
+voices in different meetings were 0.03 to 0.42 apart (median 0.10), two
+people's at least 0.58. Naming each meeting's speakers from each other
+meeting's at 0.3 and 0.1 gave 86 right names, 0 wrong and 4 unnamed. Not
+measured: a laptop's room mic against a headset (AMI's rooms here are its
+headsets summed), and how many people a user names before two of them sound
+alike.
 
 ## The notes request
 

@@ -38,6 +38,7 @@ let package = Package(
             name: "DiarizeProbe",
             dependencies: [
                 .product(name: "VoiceIQInference", package: "VoiceIQCore"),
+                .product(name: "VoiceIQSpeech", package: "VoiceIQCore"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "Sources/DiarizeProbe"

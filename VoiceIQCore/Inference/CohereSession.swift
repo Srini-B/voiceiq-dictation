@@ -50,8 +50,8 @@ actor CohereSession: LocalSpeechSession {
         guard !stopped, let models else { return nil }
         let audioURL = audioURL
         let options = options
-        // The picker offers only Cohere's languages; a code it lacks falls
-        // back to detection rather than to a wrong language.
+        // Detect ("auto"), or a code Cohere lacks, lets the model detect the
+        // language rather than force a wrong one.
         let language = CohereAsrConfig.Language(rawValue: String(options.language.prefix(2)))
         guard framesWritten > 0 else { return nil }
         // Detached: reading the file and Core ML run off this actor, so
@@ -99,8 +99,10 @@ actor CohereSession: LocalSpeechSession {
     }
 
     /// English number formatting would rewrite other languages as English.
+    /// With Detect, it applies when the transcript reads as English.
     private static func output(_ text: String, options: LocalSpeechOptions) -> LocalSpeechOutput? {
-        guard options.language.hasPrefix("en") else {
+        let language = options.language == LocalSpeechLanguage.detect.code ? LocalSpeechLanguage.detected(in: text) : options.language
+        guard language?.hasPrefix("en") == true else {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : LocalSpeechOutput(original: text, normalized: text)
         }

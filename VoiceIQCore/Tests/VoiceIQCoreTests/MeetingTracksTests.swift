@@ -156,7 +156,7 @@ final class MeetingTracksTests: XCTestCase {
                 try await FarSideSpeakers.retrying(delays: [0, 0], sleep: { _ in }) { cpuOnly in
                     calls.cpuOnly.append(cpuOnly)
                     if calls.cpuOnly.count <= failures { throw error }
-                    return segments
+                    return LocalMeetingResult(words: [], segments: segments)
                 }
             })
         }

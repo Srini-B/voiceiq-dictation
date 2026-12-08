@@ -42,11 +42,24 @@ public struct LocalMeetingResult: Codable, Sendable, Equatable {
             self.speaker = speaker; self.start = start; self.end = end
         }
     }
+    /// One diarizer slot's voice: the unit-length mean of its chunk
+    /// embeddings (WeSpeaker, 256 values), and how many chunks made it.
+    public struct Voice: Codable, Sendable, Equatable {
+        public var speaker: Int
+        public var embedding: [Float]
+        public var chunks: Int
+        public init(speaker: Int, embedding: [Float], chunks: Int) {
+            self.speaker = speaker; self.embedding = embedding; self.chunks = chunks
+        }
+    }
     public var words: [Word]
     public var segments: [Segment]
-    public init(words: [Word], segments: [Segment]) {
+    /// Nil from a helper that predates voices, or with no diarizer.
+    public var voices: [Voice]?
+    public init(words: [Word], segments: [Segment], voices: [Voice]? = nil) {
         self.words = words
         self.segments = segments
+        self.voices = voices
     }
 }
 
