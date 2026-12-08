@@ -865,15 +865,14 @@ public enum ValidationGate {
     /// number of several parts ("Call 555-123-4567", "$125.50"); `numbered`
     /// tells which. A label's lone number stays, so "Option 1:" is not said
     /// by "That option saves fifty dollars". A transcript in another language
-    /// ("Llama al nueve uno uno") reads numbers in words this doesn't know,
-    /// so there the digits are set aside without them.
+    /// ("Llama nueve uno uno") reads numbers in words this doesn't know,
+    /// so there the digits are set aside without them, a label's too.
     private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
-        let heard = spokenWords(transcript)
-        guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
+        let heard = spokenWords(transcript), english = inEnglish(transcript)
+        guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2 || !english,
               unnumbered.count < line.count,
-              heard.contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
-                || !inEnglish(transcript)
+              !english || heard.contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
         else { return (line, false) }
         return (unnumbered, true)
     }

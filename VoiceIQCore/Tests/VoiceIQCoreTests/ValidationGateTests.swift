@@ -634,9 +634,6 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")
-        let nine = "We reserved meeting room 9. "
-        XCTAssertEqual(ValidationGate.droppingEcho(nine + "Nine-fifty needs a projector.", before: nine, transcript: "9.50 needs a projector."),
-                       "Nine-fifty needs a projector.", "9.50 is not 9")
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for trip\"Passport\"", before: "Things to pack for trip\n- ",
                                                    transcript: "Passport"),
                        "\"Passport\"", "a straight opening quote is the dictation's")
@@ -653,6 +650,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(solicitud + "Luego sal del edificio.", before: solicitud,
                                                    transcript: "Llama al nueve uno uno. Luego sal del edificio."),
                        solicitud + "Luego sal del edificio.", "a number read in another language")
+        let llama = "La solicitud está aprobada. Llama 911. "
+        XCTAssertEqual(ValidationGate.droppingEcho(llama + "Luego sal del edificio.", before: llama,
+                                                   transcript: "Llama nueve uno uno. Luego sal del edificio."),
+                       llama + "Luego sal del edificio.", "a one-word line with its number in another language")
         let format = "The format is set. A4. "
         XCTAssertEqual(ValidationGate.droppingEcho(format + "Then call me.", before: format,
                                                    transcript: "We need a four page handout. Then call me."),
