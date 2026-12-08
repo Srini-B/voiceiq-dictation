@@ -317,12 +317,12 @@ final class ValidationGateTests: XCTestCase {
     }
 
     /// The writer wrote the field's text again before the new dictation
-    /// (cyron, 2026-12-08): a line longer than 80 characters, and the
-    /// field's last lines joined onto one. Only what was said goes in,
-    /// unless the speaker said some of the field's text again.
+    /// (cyron, 2026-12-08; this fixture has the shape of his field, not its
+    /// words): a line longer than 80 characters, and the field's last lines
+    /// joined onto one. Only what was said goes in.
     func testDropsTheFieldsLongTextWrittenAgain() {
-        let field = "Are we sure we are unable to open the short SharePoint link? And what is the issue with the renamed file? It is still a file, right?"
-        let said = "App supports only PDF, right? Even if it is a document of other type, it won't open, right?"
+        let field = "Did we confirm the venue can host forty people? And what happened with the catering quote? It is still valid, right?"
+        let said = "Parking covers only the first floor, right? Even if it is a weekday, it won't be free, right?"
         XCTAssertEqual(ValidationGate.droppingEcho(field + " " + said, before: field + " ", transcript: said), said)
         XCTAssertEqual(ValidationGate.droppingEcho(field + " " + said, before: field, transcript: said), said)
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Send the invoice today. Ask Priya to approve it.",
@@ -336,27 +336,49 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed it all. Ask Priya to approve it.",
                                                    before: "The vendor confirmed it all! ", transcript: "ask priya to approve it"),
                        "Ask Priya to approve it.", "the echo's mark goes when the writer changed it")
-        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Send the invoice today. Ask Priya to approve it.",
-                                                   before: "The vendor confirmed Friday.\nSend the invoice today.\n",
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday\n", transcript: "ask priya to approve it"),
+                       "Ask Priya to approve it.", "after a line break the writer's joining period goes too")
+        XCTAssertEqual(ValidationGate.droppingEcho("Are we sure we can open the moved folder, right? Right, the app opens only images.",
+                                                   before: "Are we sure we can open the moved folder, right? ",
+                                                   transcript: "Right, the app opens only images."),
+                       "Right, the app opens only images.", "the spoken opening word is already after the echo")
+    }
+
+    /// Field text the writer put at the start of its answer stays whole when
+    /// the speaker said any of it again, so no spoken word is lost and no
+    /// quote of a cut sentence is left alone: the whole of it, three words of
+    /// it in a row (hesitations aside), or its last words to open the dictation.
+    func testKeepsFieldTextTheSpeakerSaidAgain() {
+        let echoed = [
+            ("The vendor confirmed it on Friday.", "The vendor confirmed it. Ask Priya to review it."),
+            ("The invoice is due Friday.", "Invoice due Friday. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that the invoice is due tomorrow.",
+             "The invoice is due tomorrow. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that we need approval.",
+             "We need approval. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that we need approval.",
+             "We, um, need approval. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that there is no approval.", "No approval. Ask Priya to review it."),
+            ("The plan requires approval.", "Requires approval. Ask Priya to review it."),
+            ("The plan requires approval.", "Requires, um, approval. Ask Priya to review it."),
+            ("\"The vendor confirmed Friday.\"\nSend the invoice today.", "Send the invoice today. Ask Priya to review it."),
+        ]
+        for (field, transcript) in echoed {
+            let text = field.replacingOccurrences(of: "\n", with: " ") + " Ask Priya to review it."
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: field + "\n", transcript: transcript), text, transcript)
+            XCTAssertEqual(ValidationGate.droppingEcho(text, before: field + " ", transcript: transcript), text, transcript)
+        }
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. \"Send the invoice today.\" Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday.\n\"Send the invoice today.\"\n",
                                                    transcript: "Send the invoice today. Ask Priya to approve it."),
-                       "Send the invoice today. Ask Priya to approve it.", "a sentence said again stays, the one before it goes")
-        let meeting = "The vendor confirmed during our detailed planning meeting on Friday that the invoice is due tomorrow."
-        XCTAssertEqual(ValidationGate.droppingEcho(meeting + " Ask Priya to approve it.", before: meeting + " ",
-                                                   transcript: "The invoice is due tomorrow. Ask Priya to approve it."),
-                       meeting + " Ask Priya to approve it.", "part of it was said: no words the speaker said are lost")
-        let approval = "The vendor confirmed during our detailed planning meeting on Friday that we need approval."
-        XCTAssertEqual(ValidationGate.droppingEcho(approval + " Ask Priya to review it.", before: approval + " ",
-                                                   transcript: "We need approval. Ask Priya to review it."),
-                       approval + " Ask Priya to review it.", "three words of it said are enough to keep it")
-        let none = "The vendor confirmed during our detailed planning meeting on Friday that there is no approval."
-        XCTAssertEqual(ValidationGate.droppingEcho(none + " Today.", before: none, transcript: "No approval today."),
-                       none + " Today.", "a dictation that opens with the field's last words keeps them")
-        XCTAssertEqual(ValidationGate.droppingEcho("The plan requires approval. Today.", before: "The plan requires approval.",
-                                                   transcript: "Requires approval today."),
-                       "The plan requires approval. Today.", "a short field too")
-        XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
-                                                   transcript: "It is still a file, right? Please check it."),
-                       "It is still a file, right? Please check it.")
+                       "\"Send the invoice today.\" Ask Priya to approve it.", "the said line keeps both its quotes")
+        XCTAssertEqual(ValidationGate.droppingEcho("Rename the column user_id to account_id.", before: "Rename the column user ",
+                                                   transcript: "underscore id to account id"),
+                       "Rename the column user_id to account_id.", "never inside a word")
+        XCTAssertEqual(ValidationGate.droppingEcho("We deployed it on Fly.io yesterday.", before: "We deployed it on Fly.",
+                                                   transcript: "dot io yesterday"),
+                       "We deployed it on Fly.io yesterday.", "never inside a word")
     }
 
     /// After a line that holds only its number, another line's number is

@@ -47,7 +47,7 @@ public enum ValidationGate {
         if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
             return restarted
         }
-        if let unechoed = droppingFieldText(text, before: before, transcript: transcript) { return unechoed }
+        if let unechoed = droppingFieldText(text, before: before, transcript: transcript, start: start) { return unechoed }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -61,7 +61,8 @@ public enum ValidationGate {
             let repeated = words(String(start))
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
-                  !spoken(repeated, in: transcript), !opensWithEnd(of: repeated, transcript) else { return text }
+                  !spoken(repeated, in: transcript),
+                  !saidAgain(repeated, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -520,30 +521,32 @@ public enum ValidationGate {
     /// punctuated or broke them, and as far back as it reads the field.
     /// The 80-character check in `droppingEcho` misses a longer line, and
     /// its earlier-line check skips the line the cursor is on. Four words
-    /// or more, dropped only when the transcript shares nothing with them:
-    /// not the whole (`said`) and no three words in a row (two, such as
-    /// "it is", are shared by chance too often), and not when the transcript
-    /// opens with the field's last words. Anything partly
-    /// said is left to the checks after this one, since a cut through it
-    /// could lose words the speaker said. Kept, too, when nothing else is
-    /// written; nil when there is no such echo. Seen 2026-12-08 (cyron):
-    /// after a 130-character line of questions, the writer wrote that line
-    /// again before the one new sentence, and both went in.
-    private static func droppingFieldText(_ text: String, before: String, transcript: String) -> String? {
-        let field = words(before), written = words(text), heard = words(transcript)
+    /// or more, dropped only when the speaker did not say them again
+    /// (`saidAgain`): anything partly said is left whole, since a cut
+    /// through it could lose words the speaker said. Kept, too, when
+    /// nothing else is written; nil when there is no such echo. Seen
+    /// 2026-12-08 (cyron): after a 130-character line of questions, the
+    /// writer wrote that line again before the one new sentence, and both
+    /// went in.
+    private static func droppingFieldText(_ text: String, before: String, transcript: String,
+                                          start: LineStart) -> String? {
+        let field = words(before), written = words(text)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            let echo = Array(field.suffix(count))
-            guard !said(echo, in: transcript),
-                  !(0...(count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }),
-                  !opensWithEnd(of: echo, transcript) else { return nil }
+            guard !saidAgain(Array(field.suffix(count)), in: transcript, after: Array(written.dropFirst(count)))
+            else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
-            // Never inside a word: "vendor" before "vendor's".
-            if let next = rest.first, "'’-".contains(next) { return nil }
-            // When the field's last word has marks right after it ("right?"), the
-            // writer's marks there go with the echo, even when it changed them;
-            // a line marker after the field's marks ("\n- ") is the field's own.
-            if let last = before.last(where: { !$0.isWhitespace }), !last.isLetter, !last.isNumber {
+            // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
+            if let next = rest.first, "'’-".contains(next)
+                || ("_:./".contains(next) && rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true) { return nil }
+            // The writer's marks right after the echo go with it, even when it
+            // changed them ("right?" written "right."), unless the field stops
+            // on a word on the cursor's line: then they join the dictation to it
+            // (". Next sentence"). A line marker after the field's marks ("\n- ")
+            // is the field's own.
+            let gap = before.reversed().prefix(while: \.isWhitespace)
+            if start != .sameLine || gap.contains(where: \.isNewline)
+                || before.last(where: { !$0.isWhitespace }).map({ !$0.isLetter && !$0.isNumber }) == true {
                 rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
             }
             rest = rest.drop(while: \.isWhitespace)
@@ -552,12 +555,23 @@ public enum ValidationGate {
         return nil
     }
 
-    /// Whether the transcript, after any fillers, opens with the last word
-    /// or words of `echo`: the speaker said the end of the field again
-    /// ("No approval today." after "...there is no approval.").
-    private static func opensWithEnd(of echo: [String], _ transcript: String) -> Bool {
-        let opening = words(transcript).drop { fillers.contains($0) }
-        return (1..<(min(echo.count, opening.count) + 1)).contains { echo.suffix($0).elementsEqual(opening.prefix($0)) }
+    /// Whether the speaker said the field's `echo` again, so the field text
+    /// written at the start of the answer is theirs and stays. Hesitations
+    /// don't count (`spokenWords`). Said again: the transcript, after any
+    /// fillers, opens with the echo's last word or words ("No approval
+    /// today." after "...there is no approval."), unless the answer already
+    /// has them right after the echo; or, for four words or more, the
+    /// transcript has the whole echo (`said`) or three of its words in a row
+    /// (two, such as "it is", are shared by chance too often).
+    private static func saidAgain(_ echo: [String], in transcript: String, after: [String]) -> Bool {
+        let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
+        if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
+            let overlap = opening.prefix(k)
+            return echo.suffix(k).elementsEqual(overlap)
+                && (!after.starts(with: overlap) || opening.dropFirst(k).starts(with: overlap))
+        }) { return true }
+        guard echo.count >= 4 else { return false }
+        return said(echo, in: transcript) || (0...(echo.count - 3)).contains { contains(heard, Array(echo[$0..<($0 + 3)])) }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.

@@ -1,19 +1,38 @@
 # Field text written twice (2026-12-08)
 
-cyron reported (Mac, History): with a few lines already in a field, the next dictation inserted those lines again before the new sentence. History showed "What you said" as only the new sentence ("App supports only PDF, right? Even if it is a document of other type, it won't open, right?") and "Written" as the field's line ("Are we sure we are unable to open the short SharePoint link? And what is the issue with the renamed file? It is still a file, right?") followed by it.
+cyron reported (Mac, History) that with a few lines already in a field, the next dictation inserted those lines again before the new sentence. History's "What you said" held only the one new sentence, two questions long. "Written" held the field's text, one line of three questions about 130 characters long, followed by that sentence.
 
 ## Cause
 
-The writer copied the field's text (sent as context, `PromptV1.fieldContext`) into its answer, and the guard meant to catch that let it through. `ValidationGate.droppingEcho` compared the answer's start only with the last 80 characters of the field, and its whole-earlier-line check skips the line the cursor is on. cyron's field was one line of about 130 characters, so neither check matched, and `writesAgainWithoutField` doesn't look for added text. Nothing after the gate adds field text, so the copy came from the writer.
+The writer copied the field's text into its answer. The field text reaches the writer as context through `PromptV1.fieldContext`. The guard meant to catch such a copy let it through: `ValidationGate.droppingEcho` compared the answer's start only with the last 80 characters of the field, and its whole-earlier-line check skips the line the cursor is on. cyron's line was longer than 80 characters, so neither check matched. `writesAgainWithoutField` doesn't look for added text. Nothing after the gate adds field text, so the copy came from the writer.
 
-The Mac app and the iPhone app both send their writer answers through `AssemblyAITranscriptionService`, so this happened on both.
+The Mac app and the iPhone app both send writer answers through `AssemblyAITranscriptionService`, so the bug affected both.
 
 ## Fix
 
-`droppingEcho` also drops four or more of the field's last words when the answer opens with them again, compared word by word. That catches a copy whatever its case, punctuation or line breaks, and however long the line is, back as far as the writer reads the field (300 characters). The field's closing marks the writer copied with it ("right?") go too. The copy is dropped only when the transcript shares nothing with it: not the whole, and no three words in a row (two, such as "it is", would match cyron's own dictation by chance). A copy the speaker said even part of is left to the older checks, because cutting through it could lose words the speaker said; Codex's review of #332 found five ways a partial cut did. It is kept, too, when the transcript opens with the field's last words ("No approval today." after "…there is no approval."). One gap remains: two words of the field said in the middle of the dictation are lost when the writer copies the whole field sentence. The words also stay when nothing else is written, or when the match ends inside a word ("vendor" before "vendor's").
+`droppingEcho` now first tries `droppingFieldText`. It drops four or more of the field's last words when the answer opens with them again. The comparison is word by word, so case, punctuation and line breaks don't matter, and it reaches as far back as the writer reads the field (300 characters). The writer's marks right after the copied words go with them, even when it changed them ("right?" written "right."). They stay only when the field stops on a word on the cursor's line, because there they join the dictation to it (". Next sentence").
 
-`ValidationGateTests.testDropsTheFieldsLongTextWrittenAgain` covers cyron's field and answer, with and without a trailing space, and three lines that the writer joined into one. The old code left those unchanged, or dropped only the first line. The test also checks that a sentence the speaker really said again stays.
+Words the speaker said are never dropped. `saidAgain` keeps the copy whole when any of these holds:
+
+- the transcript has the whole copy (`said`);
+- it has three of the copy's words in a row;
+- it opens with the copy's last words ("No approval today." after "...there is no approval."), unless the answer already has them after the copy.
+
+Hesitations don't count. The older 80-character check uses the same rule, so it can't drop what this one kept. The copy also stays whole when nothing else is written, or when the match ends inside a word ("user" before "user_id", "Fly" before "Fly.io").
+
+Copies the speaker partly said are never cut. Codex's and CodeRabbit's reviews of #332 found six ways that cutting part of such a copy lost spoken words or left a stray quote or period.
+
+Known limit: when the speaker repeats only two words of the field in the middle of the dictation and the writer copies the whole field sentence, those two words are lost. A two-word rule would also keep cyron's own duplicate, because his field and his dictation share "it is".
+
+## Tests
+
+The test fixtures copy the shape of cyron's field and dictation but use synthetic text, not his words.
+
+- `ValidationGateTests.testDropsTheFieldsLongTextWrittenAgain` covers his case, with and without a trailing space. It also covers three lines joined into one, a field ending in a bullet, a changed mark, a field ending in a line break, and an opening word already after the copy.
+- `testKeepsFieldTextTheSpeakerSaidAgain` covers each way the speaker can say the field's text again, hesitations included. It also checks that a said line keeps its quotes and that a match inside a word is left alone.
 
 ## Verification
 
-Apple tests run in CI on the PR (`swift test --package-path VoiceIQCore`, xcode-27 runner). It wasn't reproduced on the signed app: the bug is in a deterministic gate over the writer's answer, and the test feeds it the writer's actual answer from cyron's History. The test AssemblyAI key has no LLM Gateway access, and there is no budget for writer prompt evals.
+CI runs the Apple tests on the PR (`swift test --package-path VoiceIQCore` on the xcode-27 runner). The fix wasn't reproduced on the signed app. The bug is in a deterministic gate over the writer's answer, and the tests feed that gate answers of the shape the writer gave. The test AssemblyAI key has no LLM Gateway access, and there is no budget for writer prompt evals.
+
+Neon review (agy, gemini-4-neon-high), first pass on b9c91c00: 72/100. It found one High (the 80-character check dropped what `droppingFieldText` kept), two Mediums (hesitations broke the overlap checks; a stray period after a field ending in a line break) and two Lows (a match inside "user_id" or "Fly.io"; an opening word already after the copy). It cost 102,689 tokens, and the Gemini weekly quota went from 36.45% to 35.71% left. The Telemetry check on 2026-12-08 found it off. All five findings are fixed above.
