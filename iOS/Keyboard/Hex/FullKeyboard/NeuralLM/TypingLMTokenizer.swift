@@ -229,7 +229,9 @@ nonisolated final class TypingLMTokenizer: @unchecked Sendable {
         ids.reserveCapacity(piece.count)
         for byte in piece {
             let id = base.loadUnaligned(fromByteOffset: Self.headerBytes + 4 * Int(byte), as: UInt32.self)
-            if id != Self.missing { ids.append(id) }
+            // VoiceiQ: a table whose ids run past the vocabulary is damaged; such a byte is left
+            // out, as a missing one is, rather than handed to the model.
+            if id != Self.missing, Int(id) < vocabSize { ids.append(id) }
         }
         while ids.count >= 2 {
             var bestRank = UInt32.max
@@ -250,6 +252,8 @@ nonisolated final class TypingLMTokenizer: @unchecked Sendable {
     }
 
     private func bytes(of id: Int) -> UnsafeRawBufferPointer {
+        // VoiceiQ: an id past the vocabulary would read offsets outside the table.
+        guard id >= 0, id < vocabSize else { return UnsafeRawBufferPointer(start: nil, count: 0) }
         let start = Int(base.loadUnaligned(fromByteOffset: offsetsAt + 4 * id, as: UInt32.self))
         let end = Int(base.loadUnaligned(fromByteOffset: offsetsAt + 4 * (id + 1), as: UInt32.self))
         guard start <= end, blobAt + end <= byteCount else { return UnsafeRawBufferPointer(start: nil, count: 0) }
@@ -262,6 +266,7 @@ nonisolated final class TypingLMTokenizer: @unchecked Sendable {
         while lo < hi {
             let mid = (lo + hi) / 2
             let id = base.loadUnaligned(fromByteOffset: indexAt + 4 * mid, as: UInt32.self)
+            guard Int(id) < vocabSize else { return nil }
             let token = bytes(of: Int(id))
             let shared = min(token.count, piece.count)
             var order = shared == 0 ? 0 : Int(memcmp(token.baseAddress, piece.baseAddress, shared))
@@ -279,10 +284,9 @@ nonisolated final class TypingLMTokenizer: @unchecked Sendable {
             let mid = (lo + hi) / 2
             let found = base.loadUnaligned(fromByteOffset: keysAt + 8 * mid, as: UInt64.self)
             if found == key {
-                return (
-                    base.loadUnaligned(fromByteOffset: ranksAt + 4 * mid, as: UInt32.self),
-                    base.loadUnaligned(fromByteOffset: mergedAt + 4 * mid, as: UInt32.self)
-                )
+                let merged = base.loadUnaligned(fromByteOffset: mergedAt + 4 * mid, as: UInt32.self)
+                guard Int(merged) < vocabSize else { return nil }
+                return (base.loadUnaligned(fromByteOffset: ranksAt + 4 * mid, as: UInt32.self), merged)
             }
             if found < key { lo = mid + 1 } else { hi = mid }
         }
