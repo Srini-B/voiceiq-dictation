@@ -131,6 +131,32 @@ final class MeetingTranscriptEditTests: XCTestCase {
         XCTAssertEqual(try store.loadNotes(id: id).title, "Pricing")
     }
 
+    /// A speaker's last turn takes their voice and names with it, so nothing
+    /// left in the meeting can teach or name that voice; earlier turns don't.
+    func testDeletingASpeakersLastTurnForgetsTheirVoiceAndName() throws {
+        let id = try finishedMeeting(transcript + [TranscriptSegment(speaker: "s1", text: "Friday works.", chunkIndex: 0, start: 15, end: 16)])
+        var meta = try XCTUnwrap(store.list().first { $0.id == id })
+        meta.speakerNames = ["s1": "Priya", "s2": "Arun"]
+        meta.screenNames = ScreenNames(seen: ["Priya", "Arun"], speakers: [
+            "s1": .init(name: "Priya", seen: 3, of: 4), "s2": .init(name: "Arun", seen: 2, of: 2),
+        ])
+        try store.save(meta: meta)
+        let folder = try XCTUnwrap(store.folder(for: id))
+        let voice = SpeakerVoice(embedding: [1, 0], seconds: 5)
+        SpeakerVoices.save(["s1": voice, "s2": voice, "you": voice], folder: folder)
+        let turns = try store.loadTranscript(id: id)
+
+        try store.deleteTranscriptSegment(turns[1].id, meeting: id)
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s1", "s2", "you"], "s1 still talks later")
+        try store.deleteTranscriptSegment(turns[2].id, meeting: id)
+
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s1", "you"])
+        let after = try XCTUnwrap(MeetingStore(root: root).list().first { $0.id == id })
+        XCTAssertEqual(after.speakerNames, ["s1": "Priya"])
+        XCTAssertEqual(after.screenNames?.speakers.keys.sorted(), ["s1"])
+        XCTAssertEqual(try store.synced(id: id)?.voices?.keys.sorted(), ["s1", "you"])
+    }
+
     func testARepeatedTurnIsEditedAndDeletedOnItsOwn() throws {
         let yeah = TranscriptSegment(speaker: "s1", text: "Yeah.", chunkIndex: 0)
         let id = try finishedMeeting([yeah, TranscriptSegment(speaker: "you", text: "Friday?", chunkIndex: 0), yeah])

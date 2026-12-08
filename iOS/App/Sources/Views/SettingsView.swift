@@ -288,7 +288,7 @@ struct PrivacyView: View {
                 LabeledContent("Dictionary terms", value: "To AssemblyAI, with your key, with each dictation and notes")
                 LabeledContent("Dictionary", value: "Your iCloud, to sync")
                 LabeledContent("History", value: "Your iCloud, to sync final text")
-                LabeledContent("Notes", value: "Your iCloud, to sync; not the audio")
+                LabeledContent("Notes", value: "Your iCloud, to sync, with speakers' voice prints; not the audio")
                 LabeledContent("What you type", value: "Never")
             } header: { SettingsSectionHeader("What leaves your \(UIDevice.current.localizedModel)") }
             GranolaImportSection { SettingsSectionHeader("Import meetings") }

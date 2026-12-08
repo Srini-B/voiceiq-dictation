@@ -49,7 +49,8 @@ public struct LocalModelControls: View {
 struct LocalModelRow: View {
     @ObservedObject var store: LocalModelStore
     /// Shown even before download; off, a row stays only while there is
-    /// something on disk or in transit to cancel or delete.
+    /// something on disk or in transit to cancel or delete, or a failed
+    /// download to retry.
     let offered: Bool
     /// Nil for a row that is never selected.
     let selection: (isSelected: Bool, select: () -> Void)?
@@ -108,8 +109,8 @@ struct LocalModelRow: View {
     static func isVisible(_ state: LocalModelState, offered: Bool) -> Bool {
         switch state {
         case .unsupported: return false
-        case .notDownloaded, .failed: return offered
-        case .downloading, .ready, .deleting: return true
+        case .notDownloaded: return offered
+        case .downloading, .ready, .deleting, .failed: return true
         }
     }
 

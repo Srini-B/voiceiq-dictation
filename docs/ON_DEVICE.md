@@ -60,10 +60,10 @@ iPad):
 | Group | Rows | Shown while |
 | --- | --- | --- |
 | On-device transcription | Cohere Transcribe 2 and 2 Nano on the Mac, Nano on iPhone and iPad (the checked one is used, with its Language picker while Dictation is On device) | Dictation is On device |
-| Meeting speakers | Speaker Separation | It is on disk or downloading (it downloads without asking for the first meeting) |
+| Meeting speakers | Speaker Separation | It is on disk, downloading, or failed with Retry (the first meeting that needs it downloads it; an iPhone on cellular data asks first, and a failed download is tried again by the next meeting) |
 
 A group whose choice is not On device still shows while one of its models is
-on disk or downloading, with a note that it is not used, so the model can be
+on disk, downloading or failed, with a note that it is not used, so the model can be
 deleted or the download cancelled.
 
 **Languages.** An AssemblyAI dictation uses Settings → Dictation →
