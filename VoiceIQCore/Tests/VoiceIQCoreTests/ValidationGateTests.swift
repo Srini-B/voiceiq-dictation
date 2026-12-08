@@ -513,6 +513,12 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(reserved + "Needs a projector.", before: reserved,
                                                    transcript: "Five needs a projector."),
                        reserved + "Needs a projector.", "the field's last number opens the dictation")
+        for (number, spoken) in [("30", "Thirty"), ("25", "Twenty five")] {
+            let room = "We reserved meeting room \(number). "
+            XCTAssertEqual(ValidationGate.droppingEcho(room + "Needs a projector.", before: room,
+                                                       transcript: "\(spoken) needs a projector."),
+                           room + "Needs a projector.", spoken)
+        }
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for trip(Passport)", before: "Things to pack for trip\n- ",
                                                    transcript: "Passport"),
                        "(Passport)", "an opening bracket is the dictation's")
