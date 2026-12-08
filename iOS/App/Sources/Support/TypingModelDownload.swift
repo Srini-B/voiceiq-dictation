@@ -293,6 +293,9 @@ final class TypingModelDownload {
     private(set) var network = CellularDownloadConsent.Network.unknown
     @ObservationIgnored private var constrained = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The last run stopped, or a removal: the next run or removal waits for it to finish, so
+    /// two never share the `.partial` and the staging folder.
+    @ObservationIgnored private var draining: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var automatic = false
     /// Cancel was tapped: no automatic start again until the app is launched anew.
@@ -347,8 +350,12 @@ final class TypingModelDownload {
     func remove() {
         defaults?.set(true, forKey: Self.removedByUserKey)
         stop()
-        TypingLMInstaller.remove()
-        revision += 1
+        let prior = draining
+        draining = Task.detached(priority: .utility) { [weak self] in
+            await prior?.value
+            TypingLMInstaller.remove()
+            await MainActor.run { self?.revision += 1 }
+        }
     }
 
     private func networkChanged(_ network: CellularDownloadConsent.Network, constrained: Bool) {
@@ -378,7 +385,10 @@ final class TypingModelDownload {
         let onPreparing: @Sendable () -> Void = { [weak self] in
             Task { @MainActor [weak self] in self?.show(.preparing, run: run) }
         }
+        let prior = draining
         task = Task.detached(priority: .utility) { [weak self] in
+            await prior?.value
+            if Task.isCancelled { return }
             var next = State.idle
             do {
                 try await TypingLMInstaller.install(
@@ -412,7 +422,10 @@ final class TypingModelDownload {
 
     private func stop() {
         generation += 1
-        task?.cancel()
+        if let task {
+            task.cancel()
+            draining = task
+        }
         task = nil
         state = .idle
     }
