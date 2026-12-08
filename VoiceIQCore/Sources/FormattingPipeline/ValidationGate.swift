@@ -63,7 +63,7 @@ public enum ValidationGate {
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
                   !spoken(repeated, in: transcript),
-                  !saidAgain(repeated, of: tail, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
+                  !saidAgain(repeated, of: tail, in: transcript, after: String(text[start.endIndex...])) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -534,7 +534,7 @@ public enum ValidationGate {
         let field = words(before), written = words(text)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: Array(written.dropFirst(count)))
+            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: String(text[end(ofWords: count, in: text)...]))
             else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
@@ -570,7 +570,9 @@ public enum ValidationGate {
         let closing = { (c: Character) in closers.contains(c) || ends.contains(c) || fieldMarks.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
         // An opening mark ("(Passport)") is the dictation's, not the echo's.
-        while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]) {
+        while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]),
+              // A straight quote on the next word ("Passport") opens it.
+              !("\"'".contains(text[index]) && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
@@ -606,9 +608,9 @@ public enum ValidationGate {
     /// its words in a row (two, such as "it is", are shared by chance too
     /// often), or three to six of its words said as a phrase (`saidInOrder`).
     /// `echo` is the end of `field`.
-    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
+    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: String) -> Bool {
         let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
-        let afterOpening = after.drop { fillers.contains($0) }
+        let afterOpening = spokenWords(after).drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
             let overlap = opening.prefix(k)
             return echo.suffix(k).elementsEqual(overlap)
@@ -617,9 +619,9 @@ public enum ValidationGate {
         // The field's last number said to open the dictation, read whole ("Five",
         // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
         // Not when the answer already has that number right after the copy ("5. Five needs…").
-        let firstSentence = spokenWords(String(sentences(in: transcript).first ?? "")).drop { fillers.contains($0) }
-        if let last = echo.last, let number = Int(last), openingNumber(Array(firstSentence))?.value == number,
-           afterOpening.first != last, openingNumber(Array(afterOpening))?.value != number { return true }
+        let firstSentence = { (text: String) in Array(spokenWords(String(sentences(in: text).first ?? "")).drop { fillers.contains($0) }) }
+        if let last = echo.last, let number = Int(last), openingNumber(firstSentence(transcript))?.value == number,
+           afterOpening.first != last, openingNumber(firstSentence(after))?.value != number { return true }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
         guard echo.count >= 4 else { return false }
@@ -767,10 +769,15 @@ public enum ValidationGate {
         // Letters that lead a number ("B12", "A4") are said as a word before it
         // ("B twelve"); a line of such a token alone must open the sentence.
         let single = line.count == 1
+        var unit: Character?
         let line = line.flatMap { token -> [String] in
             if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
-            // A unit written onto the number ("5mg") is said as a word ("five milligrams"); the number is what counts.
-            if let match = token.wholeMatch(of: #/(\d+)([a-z]+)/#), !["st", "nd", "rd", "th"].contains(String(match.2)) { return [String(match.1)] }
+            // A unit written onto the number ("5mg") is said as a word that starts
+            // with its first letter ("five milligrams", not "five grams").
+            if let match = token.wholeMatch(of: #/(\d+)([a-z]+)/#), !["st", "nd", "rd", "th"].contains(String(match.2)) {
+                unit = match.2.first
+                return [String(match.1)]
+            }
             return [token]
         }
         // An ordinal written with its suffix ("5th Avenue") is said only as an ordinal.
@@ -811,7 +818,7 @@ public enum ValidationGate {
                 } else {
                     used = nil
                 }
-                guard let used else { return false }
+                guard let used, unit.map({ after.dropFirst(used).first?.first == $0 }) ?? true else { return false }
                 return found(Array(rest), in: after.dropFirst(used).prefix(rest.count + 2)) == rest.count
             }
         }
@@ -937,14 +944,15 @@ public enum ValidationGate {
             } else if word == "point", count > 0, let units = group, (0..<1000).contains(units) {
                 // "one point five million": a fraction of a scale; another decimal isn't read.
                 let fraction = words[(i + 1)...].prefix { !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }.prefix(3)
-                guard !fraction.isEmpty, let size = scales[words.dropFirst(i + 1 + fraction.count).first ?? ""], size < scale else { return nil }
+                guard !fraction.isEmpty, let size = scales[words.dropFirst(i + 1 + fraction.count).first ?? ""], size < scale,
+                      !numberLike(words.dropFirst(i + 2 + fraction.count).first ?? "") else { return nil }
                 let digits = fraction.reduce(units) { $0 * 10 + (numberWords[$1] ?? 0) }
                 var divisor = 1
                 for _ in fraction { divisor *= 10 }
                 guard (digits * size) % divisor == 0 else { return nil }
                 return (total + digits * size / divisor, i + 2 + fraction.count)
             } else if count == 1, let units = Int(words[0]), units < 1000, word.count <= 3, let fraction = Int(word),
-                      let size = scales[next] {
+                      let size = scales[next], !numberLike(words.dropFirst(i + 2).first ?? "") {
                 // "1.5 million": the speech model's digits for a fraction of a scale.
                 var divisor = 1
                 for _ in word { divisor *= 10 }
@@ -962,7 +970,9 @@ public enum ValidationGate {
                 // Digits only open the number, and "zero" stands alone.
                 guard count == 0 || Int(word) == nil && group != 0 && word != "zero"
                         && (group == nil || rest == 0 || value < 10 && rest >= 20 && rest % 10 == 0) else { return nil }
-                group = (group ?? 0) + value
+                let (sum, overflow) = (group ?? 0).addingReportingOverflow(value)
+                guard !overflow else { return nil }
+                group = sum
             } else if count > 0, ordinals.contains(word) || dayOrdinals[word] != nil {
                 // "twenty first", "one hundred first" are ordinals, not this number.
                 let unit = numberWords[word] ?? 10
@@ -974,6 +984,11 @@ public enum ValidationGate {
             count = i + 1
         }
         return count == 0 ? nil : (total + (group ?? 0), count)
+    }
+
+    /// Whether `word` would carry a number on ("thousand", "five", "12").
+    private static func numberLike(_ word: String) -> Bool {
+        scales[word] != nil || word == "hundred" || numberWords[word] != nil || tens[word] != nil || Int(word) != nil
     }
 
     private static let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]

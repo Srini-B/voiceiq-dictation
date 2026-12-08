@@ -520,7 +520,7 @@ final class ValidationGateTests: XCTestCase {
                            room + "Needs a projector.", spoken)
         }
         for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100"), ("15", "Fifteen thousand", "15000"), ("9", "Nine one one", "911"),
-                                        ("15", "Fifteen hundred thousand", "1500000"), ("9", "9.50", "9.50"), ("1", "One thousand million", "1000000000")] {
+                                        ("15", "Fifteen hundred thousand", "1500000"), ("1", "One thousand million", "1000000000")] {
             let room = "We reserved meeting room \(number). "
             XCTAssertEqual(ValidationGate.droppingEcho(room + "\(digits) needs a projector.", before: room,
                                                        transcript: "\(spoken) needs a projector."),
@@ -634,6 +634,19 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")
+        let nine = "We reserved meeting room 9. "
+        XCTAssertEqual(ValidationGate.droppingEcho(nine + "Nine-fifty needs a projector.", before: nine, transcript: "9.50 needs a projector."),
+                       "Nine-fifty needs a projector.", "9.50 is not 9")
+        XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for trip\"Passport\"", before: "Things to pack for trip\n- ",
+                                                   transcript: "Passport"),
+                       "\"Passport\"", "a straight opening quote is the dictation's")
+        let dose = "The plan has been approved. Take 5mg. "
+        XCTAssertEqual(ValidationGate.droppingEcho(dose + "Then call me.", before: dose, transcript: "Take five grams. Then call me."),
+                       "Then call me.", "another unit is not the field's")
+        let million = "The plan has been approved. Pay $1500000. "
+        XCTAssertEqual(ValidationGate.droppingEcho(million + "Then call me.", before: million,
+                                                   transcript: "Pay one point five million thousand dollars. Then call me."),
+                       "Then call me.", "a fraction of a scale is the whole number")
         let solicitud = "La solicitud está aprobada. Llama al 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(solicitud + "Luego sal del edificio.", before: solicitud,
                                                    transcript: "Llama al nueve uno uno. Luego sal del edificio."),
@@ -646,6 +659,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(five + "Twenty people signed up.", before: five,
                                                    transcript: "Five. Twenty people signed up."),
                        five + "Twenty people signed up.", "the number is read in the first sentence only")
+        XCTAssertEqual(ValidationGate.droppingEcho(five + "Five. Twenty people signed up.", before: five,
+                                                   transcript: "Five. Twenty people signed up."),
+                       "Five. Twenty people signed up.", "the written number is read in its first sentence too")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),
