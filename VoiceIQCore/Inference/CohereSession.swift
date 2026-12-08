@@ -28,7 +28,7 @@ actor CohereSession: LocalSpeechSession {
             try Task.checkCancellation()
             return try await CoherePipeline.loadModels(
                 encoderDir: directory, decoderDir: directory, vocabDir: directory,
-                model: checkpoint, encoderComputeUnits: DictationCompute.encoderUnits
+                model: checkpoint, encoderComputeUnits: DictationCompute.encoderUnits(for: checkpoint)
             )
         }
         loading = task
@@ -37,7 +37,7 @@ actor CohereSession: LocalSpeechSession {
             loading = nil
             guard !stopped else { return false }
             models = loaded
-            Log.transcription.notice("\(self.model.displayName, privacy: .public) cold load complete in \(Date().timeIntervalSince(started), format: .fixed(precision: 2))s, encoder=\(DictationCompute.encoderLabel, privacy: .public)")
+            Log.transcription.notice("\(self.model.displayName, privacy: .public) cold load complete in \(Date().timeIntervalSince(started), format: .fixed(precision: 2))s, encoder=\(DictationCompute.label(DictationCompute.encoderUnits(for: checkpoint)), privacy: .public)")
             return true
         } catch {
             loading = nil
