@@ -520,26 +520,20 @@ public enum ValidationGate {
     /// punctuated or broke them, and as far back as it reads the field.
     /// The 80-character check in `droppingEcho` misses a longer line, and
     /// its earlier-line check skips the line the cursor is on. Four words
-    /// or more, kept when the speaker said them (`said`) or when nothing
-    /// else is written; nil when there is no such echo. Seen 2026-12-08
-    /// (cyron): after a 130-character line of questions, the writer wrote
-    /// that line again before the one new sentence, and both went in.
+    /// or more, dropped only when the transcript shares nothing with them:
+    /// not the whole (`said`) and no four words in a row. Anything partly
+    /// said is left to the checks after this one, since a cut through it
+    /// could lose words the speaker said. Kept, too, when nothing else is
+    /// written; nil when there is no such echo. Seen 2026-12-08 (cyron):
+    /// after a 130-character line of questions, the writer wrote that line
+    /// again before the one new sentence, and both went in.
     private static func droppingFieldText(_ text: String, before: String, transcript: String) -> String? {
-        let field = words(before), written = words(text)
+        let field = words(before), written = words(text), heard = words(transcript)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            // The speaker may have said the last of those sentences again: they
-            // stay, and only the sentences before them go, when four words or more.
-            // A sentence starts where the field or the written text starts one
-            // (the writer may join the field's sentences with a comma).
-            let starts = wordStarts(text), fieldStarts = wordStarts(before), offset = field.count - count
-            if let kept = (0..<count).first(where: { ($0 == 0 || starts[$0].sentence || fieldStarts[offset + $0].sentence)
-                && said(Array(written[$0..<count]), in: transcript) }) {
-                guard kept >= 4 else { return nil }
-                // From after the sentence before it, so an opening quote stays.
-                let rest = text[end(ofWords: kept, in: text)...].drop { $0.isWhitespace || ".!?…,;:".contains($0) }
-                return starts[kept].sentence ? String(rest) : rest.prefix(1).uppercased() + rest.dropFirst()
-            }
+            let echo = Array(field.suffix(count))
+            guard !said(echo, in: transcript),
+                  !(0...(count - 4)).contains(where: { contains(heard, Array(echo[$0..<($0 + 4)])) }) else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
@@ -553,23 +547,6 @@ public enum ValidationGate {
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
-    }
-
-    /// Where each word of `text` starts, as `words` splits them, and whether
-    /// it opens a sentence or a line.
-    private static func wordStarts(_ text: String) -> [(index: String.Index, sentence: Bool)] {
-        var starts: [(index: String.Index, sentence: Bool)] = [], ended = true, index = text.startIndex
-        while index < text.endIndex {
-            if text[index].isLetter || text[index].isNumber {
-                starts.append((index, ended))
-                ended = false
-                while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
-            } else {
-                if ".!?…".contains(text[index]) || text[index].isNewline { ended = true }
-                index = text.index(after: index)
-            }
-        }
-        return starts
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.

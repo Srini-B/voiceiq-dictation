@@ -319,7 +319,7 @@ final class ValidationGateTests: XCTestCase {
     /// The writer wrote the field's text again before the new dictation
     /// (cyron, 2026-12-08): a line longer than 80 characters, and the
     /// field's last lines joined onto one. Only what was said goes in,
-    /// unless the speaker said the field's text again.
+    /// unless the speaker said some of the field's text again.
     func testDropsTheFieldsLongTextWrittenAgain() {
         let field = "Are we sure we are unable to open the short SharePoint link? And what is the issue with the renamed file? It is still a file, right?"
         let said = "App supports only PDF, right? Even if it is a document of other type, it won't open, right?"
@@ -340,14 +340,10 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "The vendor confirmed Friday.\nSend the invoice today.\n",
                                                    transcript: "Send the invoice today. Ask Priya to approve it."),
                        "Send the invoice today. Ask Priya to approve it.", "a sentence said again stays, the one before it goes")
-        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday, send the invoice today. Ask Priya to approve it.",
-                                                   before: "The vendor confirmed Friday.\nSend the invoice today.\n",
-                                                   transcript: "Send the invoice today. Ask Priya to approve it."),
-                       "Send the invoice today. Ask Priya to approve it.", "the field's sentence breaks count when the writer joins them")
-        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. \"Send the invoice today.\" Ask Priya to approve it.",
-                                                   before: "The vendor confirmed Friday.\n\"Send the invoice today.\"\n",
-                                                   transcript: "Send the invoice today. Ask Priya to approve it."),
-                       "\"Send the invoice today.\" Ask Priya to approve it.", "a kept sentence keeps its opening quote")
+        let meeting = "The vendor confirmed during our detailed planning meeting on Friday that the invoice is due tomorrow."
+        XCTAssertEqual(ValidationGate.droppingEcho(meeting + " Ask Priya to approve it.", before: meeting + " ",
+                                                   transcript: "The invoice is due tomorrow. Ask Priya to approve it."),
+                       meeting + " Ask Priya to approve it.", "part of it was said: no words the speaker said are lost")
         XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
                                                    transcript: "It is still a file, right? Please check it."),
                        "It is still a file, right? Please check it.")
