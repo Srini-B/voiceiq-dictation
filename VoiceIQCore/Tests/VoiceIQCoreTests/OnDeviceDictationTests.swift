@@ -111,6 +111,36 @@ final class OnDeviceDictationTests: XCTestCase {
         UserDefaults.standard.set("en-US", forKey: "onDeviceSpeechLanguage")
     }
 
+    /// iPhone's check before a load, as in Hex: 1,000 MiB free or more loads,
+    /// less (0 included) does not, and nil (the Mac and the Simulator, no
+    /// limit) always loads. A model that isn't downloaded is reported as
+    /// unavailable, never as a memory problem, however little is free.
+    @MainActor func testTooLittleMemorySkipsTheModel() {
+        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: nil))
+        XCTAssertFalse(LocalTranscriber.hasRoomToLoad(available: 0))
+        XCTAssertFalse(LocalTranscriber.hasRoomToLoad(available: 999 << 20))
+        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: 1_000 << 20))
+
+        SettingsStore().setDictationSource(.onDevice)
+        defer { UserDefaults.standard.removeObject(forKey: "transcriptionSource") }
+        // The store's first access schedules cleanup of its real folder; make
+        // that happen before the empty root stands in, so the cleanup never
+        // outlives the override and reads the real folder by mistake.
+        _ = LocalModelStore.store(for: SettingsStore().localSpeechModel)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        FileLayout.overrideRoot = root
+        defer { FileLayout.overrideRoot = nil }
+        var memoryEvents = 0
+        LocalTranscriber.onLoadEvent = { if case .notEnoughMemory = $0 { memoryEvents += 1 } }
+        defer { LocalTranscriber.onLoadEvent = nil }
+        let start = LocalTranscriber.makeFromSettings(
+            audioURL: FileManager.default.temporaryDirectory, cloudOnColdLoad: true, freeMemory: 700 << 20,
+            makeSession: { _, _, _ in NoSession() }
+        )
+        guard case .unavailable = start else { return XCTFail("expected unavailable, got \(start)") }
+        XCTAssertEqual(memoryEvents, 0)
+    }
+
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
     /// and diarizer folders, and asks for a replacement download only when a
     /// downloaded (verified) retired speech model was there.
@@ -288,4 +318,10 @@ final class OnDeviceDictationTests: XCTestCase {
         LocalModelInstaller.removeUnusedPreparedModels()
         XCTAssertFalse(fileManager.fileExists(atPath: cache.path))
     }
+}
+
+private actor NoSession: LocalSpeechSession {
+    func load(from directory: URL) async -> Bool { false }
+    func transcribe(framesWritten: Int64) async -> LocalSpeechOutput? { nil }
+    func stop() async {}
 }

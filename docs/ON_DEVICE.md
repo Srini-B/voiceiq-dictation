@@ -149,6 +149,21 @@ as it was; a Mac with no stored choice follows the 16 GB line, so a 16 GB Mac
 that used Core ML Nano downloads the 2.35 GB full model. On iPhone and iPad
 only `Models/cohere-transcribe-2` is retired, which was never offered there.
 
+On iPhone and iPad the model loads in the app's own process, which iOS ends
+past its memory limit. As in Hex, a dictation, a Retry or a warm-up loads Nano
+only when `os_proc_available_memory` reports at least 1,000 MiB free
+(`LocalTranscriber.loadMemory`); a device reporting 0 has no room. The check
+runs only once the model is downloaded and free, so a missing model never
+reads as a memory problem. With too little memory the model is not loaded
+(`LocalTranscriber.Start.notEnoughMemory`, noted in the session log): with an
+AssemblyAI key the dictation goes to AssemblyAI. Without one, a dictation fails
+with "Not enough free memory. Close some apps and Retry from History." and
+stays in History, and a Retry fails with `TranscriptionError.notEnoughMemory`
+("Not enough free memory. Close some apps and try again."). The reason is kept
+per dictation and per Retry, so a background retry never changes what a live
+dictation reports. The Mac, whose model runs in a helper, and the Simulator
+have no limit and always load.
+
 ### Moving from Fluid Speech
 
 Builds after 0.12 replace Fluid Speech Mini and Pro (Parakeet TDT 0.6B v3

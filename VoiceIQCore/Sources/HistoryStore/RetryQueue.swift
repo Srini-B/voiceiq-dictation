@@ -116,7 +116,7 @@ public final class RetryQueue {
             return .rateLimited(retryIn: wait)
         case .blocked(let error):
             onDrainBlocked?(error)
-            return .blocked
+            return .blocked(error)
         case .failed:
             return .failed
         case .skipped:
@@ -126,7 +126,9 @@ public final class RetryQueue {
 
     /// User-facing outcome of a manual Retry — a silent no-op reads as broken.
     public enum RetryOutcome {
-        case stillOffline, blocked, failed, alreadyDone, busy
+        case stillOffline, failed, alreadyDone, busy
+        /// No key, a used-up quota, or (iPhone) too little memory for the model.
+        case blocked(TranscriptionError)
         /// The new text, also written to the History row.
         case recovered(text: String)
         /// The throttle named its wait; a drain is already scheduled for it.
@@ -222,7 +224,7 @@ public final class RetryQueue {
                 switch error {
                 case .offline, .network, .timeout: return .stillOffline
                 case .rateLimitedTransient(let retryAfter): return .rateLimited(Self.rateLimitWait(retryAfter))
-                case .auth, .rateLimitedDaily, .noBalance: return .blocked(error)
+                case .auth, .rateLimitedDaily, .noBalance, .notEnoughMemory: return .blocked(error)
                 default: return .failed
                 }
             }
@@ -231,7 +233,7 @@ public final class RetryQueue {
                 return .stillOffline
             case .rateLimitedTransient(let retryAfter):
                 return .rateLimited(Self.rateLimitWait(retryAfter))
-            case .auth, .rateLimitedDaily, .noBalance:
+            case .auth, .rateLimitedDaily, .noBalance, .notEnoughMemory:
                 // Account-level wall: NOT this row's fault. Keep its queued
                 // status untouched so the promise survives to the next drain.
                 return .blocked(error)

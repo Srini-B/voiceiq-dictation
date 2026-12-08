@@ -755,7 +755,7 @@ public enum MeetingFailure: Error, Equatable {
                 return "\(failed). \(fixHint)"
             case .safetyBlocked:
                 return "The model declined to write notes for this meeting. \(fixHint)"
-            case .badRequest, .emptyTranscript:
+            case .badRequest, .emptyTranscript, .notEnoughMemory:
                 return "\(failed). \(fixHint)"
             }
         default:

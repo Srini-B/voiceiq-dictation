@@ -95,6 +95,10 @@ public enum TranscriptionError: Error, Equatable, Sendable {
     case timeout
     case emptyTranscript
     case safetyBlocked
+    /// On iPhone and iPad: the on-device model had too little free memory to
+    /// load (`LocalTranscriber.loadMemory`) and no AssemblyAI key could take
+    /// the recording instead.
+    case notEnoughMemory
 }
 
 /// The text field that had focus when dictation started, and the text around

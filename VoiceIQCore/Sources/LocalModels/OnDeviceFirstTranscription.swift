@@ -20,16 +20,23 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
         let frames = (try? AVAudioFile(forReading: audioURL))?.length ?? 0
         let makeSession = makeSession
-        if frames > 0,
-           let local = await MainActor.run(body: {
-               LocalTranscriber.makeFromSettings(audioURL: audioURL, cloudOnColdLoad: false, makeSession: makeSession)
-           }) {
-            if let decoded = await local.finish(framesWritten: frames) {
-                return try await cloud.write(decoded, context: context)
+        var start = LocalTranscriber.Start.unavailable
+        if frames > 0 {
+            start = await MainActor.run {
+                LocalTranscriber.makeFromSettings(audioURL: audioURL, cloudOnColdLoad: false, makeSession: makeSession)
             }
         }
+        if let local = start.transcriber, let decoded = await local.finish(framesWritten: frames) {
+            return try await cloud.write(decoded, context: context)
+        }
         try Task.checkCancellation()
-        return try await cloud.transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
+        do {
+            return try await cloud.transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
+        } catch TranscriptionError.auth where !KeychainStore.hasModelKey {
+            // No key to fall back on: say it was memory, not a missing key.
+            if case .notEnoughMemory = start { throw TranscriptionError.notEnoughMemory }
+            throw TranscriptionError.auth
+        }
     }
 
     public func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult {

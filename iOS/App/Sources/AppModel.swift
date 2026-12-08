@@ -85,9 +85,11 @@ final class AppModel: ObservableObject {
                     focusedField: target.fields.text
                 )
             },
-            localFactory: {
-                LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                  makeSession: LocalSpeechInference.makeSession)
+            localFactory: { [target] in
+                let start = LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
+                                                              makeSession: LocalSpeechInference.makeSession)
+                if case .notEnoughMemory = start { target.skippedModelForMemory = true } else { target.skippedModelForMemory = false }
+                return start.transcriber
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
@@ -113,6 +115,9 @@ final class AppModel: ObservableObject {
             case .stillLoading(let model, let waited):
                 SessionDiagnostics.note(String(format: "%@ still loading %.0fs after the recording; sent to AssemblyAI, load goes on",
                                               model.displayName, waited))
+            case .notEnoughMemory(let model, let available):
+                SessionDiagnostics.note(String(format: "%@ not loaded: %llu MiB free, under 1,000 MiB",
+                                              model.displayName, available >> 20))
             }
         }
 
@@ -247,6 +252,7 @@ final class AppModel: ObservableObject {
         case .alreadyDone: return "Couldn't find this recording"
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
+        case .blocked(.notEnoughMemory): return "Not enough free memory. Close some apps and try again."
         case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
@@ -659,7 +665,7 @@ final class AppModel: ObservableObject {
                 SessionDiagnostics.note("background microphone start refused (\(failure)) with mic open \(self.session.canRecordInBackground); next dictation goes through the app")
                 needsForeground = true
                 session.post(notice: "Tap the mic again")
-            } else if state != previousState, let message = Self.notice(for: state, coordinator: coordinator) {
+            } else if state != previousState, let message = Self.notice(for: state, coordinator: coordinator, skippedModelForMemory: target.skippedModelForMemory) {
                 session.post(notice: message)
             }
         }
@@ -768,11 +774,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    static func notice(for state: DictationState, coordinator: DictationCoordinator) -> String? {
+    static func notice(for state: DictationState, coordinator: DictationCoordinator, skippedModelForMemory: Bool) -> String? {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
+            case .auth:
+                if KeychainStore.hasModelKey { return "AssemblyAI key rejected. Check it in VoiceiQ." }
+                return skippedModelForMemory
+                    ? "Not enough free memory. Close some apps and Retry from History."
+                    : "The speech model couldn't run. It's saved in History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."
