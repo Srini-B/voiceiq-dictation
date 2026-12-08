@@ -315,6 +315,8 @@ public struct KnownVoices: Sendable {
         let mine = meetings.compactMap { $0.voices[MeetingSpeaker.you] }.filter { $0.seconds >= SpeakerVoices.minimumSeconds }
             .prefix(Self.printsPerPerson).map(\.embedding)
         owner = mine.first.flatMap { first in SpeakerVoices.unit(mine.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
+        // A local, so the closures below don't capture self before `people` is set.
+        let ownerVoice = owner
         var people: [String: Person] = [:], order: [String] = [], probation = Set<String>()
         func nudge(_ key: String, toward voice: [Float], by weight: Float) {
             let moved = zip(people[key]!.average, voice).map { $0 * (1 - weight) + $1 * weight }
@@ -338,7 +340,7 @@ public struct KnownVoices: Sendable {
             }
             let heard = meeting.voices.sorted { $0.key < $1.key }.filter { speaker, voice in
                 speaker != MeetingSpeaker.you && voice.seconds >= SpeakerVoices.minimumSeconds
-                    && owner.map { SpeakerVoices.distance($0, voice.embedding) > SpeakerVoices.sameVoice } ?? true
+                    && ownerVoice.map { SpeakerVoices.distance($0, voice.embedding) > SpeakerVoices.sameVoice } ?? true
             }
             // Each person learns from one speaker per meeting: the typed one first.
             var claimed = Set<String>()
