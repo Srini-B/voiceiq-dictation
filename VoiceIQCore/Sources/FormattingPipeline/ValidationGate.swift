@@ -821,7 +821,8 @@ public enum ValidationGate {
             return heard.indices.contains { i in
                 guard heard[i...].starts(with: lead), !(lead.isEmpty || single) || i == start else { return false }
                 // The speaker may say an article the writer leaves out ("Pay the fifty dollars").
-                let after = Array(heard[(i + lead.count)...].drop { $0 == "the" })
+                // A sign said in words ("minus five") is the written one, which `words` drops.
+                let after = Array(heard[(i + lead.count)...].drop { ["the", "minus", "negative"].contains($0) })
                 // A number read digit by digit or in groups ("nine one one", "nine
                 // eleven" for "911"; "oh" is "0").
                 var digits = "", digitWords = 0
@@ -895,14 +896,18 @@ public enum ValidationGate {
     /// if they do", nor "Did we get it?" "We did.".
     private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
         let all = Set(line.filter { !writerAdds.contains($0) })
-        // Fewer than three words besides those: only the line's very words, all
-        // three or more of them, reordered ("Tomorrow is the delivery").
-        let exact = all.count < 3 && line.count >= 3
+        // Fewer than three words besides those: only the line's words, all
+        // three or more of them, reordered and side by side, but for the ones
+        // the writer adds ("Tomorrow is the delivery", "Invoice, send").
+        let content = line.filter { !writerAdds.contains($0) }
+        let exact = all.count < 3 && line.count >= 3 && content.count >= 2
         guard all.count >= 3 || exact else { return false }
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
             if exact {
-                return heard.count >= line.count && (0...(heard.count - line.count)).contains { heard[$0..<($0 + line.count)].sorted() == line.sorted() }
+                let spoken = heard.filter { !writerAdds.contains($0) }
+                return spoken.count >= content.count
+                    && (0...(spoken.count - content.count)).contains { spoken[$0..<($0 + content.count)].sorted() == content.sorted() }
             }
             return heard.indices.contains { Set(heard[$0..<min($0 + all.count + 2, heard.count)]).isSuperset(of: all) }
         }

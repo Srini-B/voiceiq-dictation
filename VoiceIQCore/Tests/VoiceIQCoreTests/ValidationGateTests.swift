@@ -620,7 +620,7 @@ final class ValidationGateTests: XCTestCase {
                              ("Take five milligrams.", "Take 5mg. "), ("Pay one point five million dollars.", "Pay $1500000. "),
                              ("Pay 1.5 million dollars.", "Pay $1500000. "), ("Call nine eleven.", "Call 911. "),
                              ("Take five millilitres.", "Take 5ml. "), ("Pay one and a half million dollars.", "Pay $1500000. "),
-                             ("Pay half a million dollars.", "Pay $500000. ")] {
+                             ("Pay half a million dollars.", "Pay $500000. "), ("Set minus five.", "Set -5. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -670,6 +670,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Delivery is tomorrow. Then call me.", before: "1. Delivery is tomorrow.\n2. ",
                                                    transcript: "Tomorrow is delivery. Then call me."),
                        "Delivery is tomorrow. Then call me.", "a whole three-word line reordered")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Send the invoice. Then call me.", before: "1. Send the invoice.\n2. ",
+                                                   transcript: "Invoice, send. Then call me."),
+                       "Send the invoice. Then call me.", "a whole line reordered without the writer's article")
         let llama = "La solicitud está aprobada. Llama 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(llama + "Luego sal del edificio.", before: llama,
                                                    transcript: "Llama nueve uno uno. Luego sal del edificio."),
