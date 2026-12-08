@@ -658,6 +658,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. The delivery is tomorrow. Then email me.", before: "1. The delivery is tomorrow.\n2. ",
                                                    transcript: "Tomorrow is the delivery. Then email me."),
                        "The delivery is tomorrow. Then email me.", "a whole short line reordered")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Delivery is tomorrow. Then call me.", before: "1. Delivery is tomorrow.\n2. ",
+                                                   transcript: "Tomorrow is delivery. Then call me."),
+                       "Delivery is tomorrow. Then call me.", "a whole three-word line reordered")
         let llama = "La solicitud está aprobada. Llama 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(llama + "Luego sal del edificio.", before: llama,
                                                    transcript: "Llama nueve uno uno. Luego sal del edificio."),

@@ -882,8 +882,8 @@ public enum ValidationGate {
     private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
         let all = Set(line.filter { !writerAdds.contains($0) })
         // Fewer than three words besides those: only the line's very words, all
-        // four or more of them, reordered ("Tomorrow is the delivery").
-        let exact = all.count < 3 && line.count >= 4
+        // three or more of them, reordered ("Tomorrow is the delivery").
+        let exact = all.count < 3 && line.count >= 3
         guard all.count >= 3 || exact else { return false }
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
