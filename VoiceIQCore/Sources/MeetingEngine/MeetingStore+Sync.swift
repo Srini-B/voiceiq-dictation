@@ -12,8 +12,9 @@ public struct SyncedMeeting: Codable, Equatable, Sendable {
     /// none, so a meeting in no folder has the digest it had before folders.
     public var folderIDs: [UUID]?
     /// Each speaker's voice (`SpeakerVoices`), so a speaker named on either
-    /// device is known by voice on both. Nil for none, so a meeting without
-    /// voices has the digest it had before.
+    /// device is known by voice on both. Nil for a meeting that never had
+    /// any, so it has the digest it had before (and for a copy from a build
+    /// before voices); empty when they were cleared.
     public var voices: [String: SpeakerVoice]?
 
     public init(meta: MeetingMeta, notes: MeetingNotes?, transcript: [TranscriptSegment], chat: [MeetingChatTurn],
@@ -158,7 +159,7 @@ extension MeetingStore {
         let voices = try? load([String: SpeakerVoice].self, from: voicesFile)
         if voices == nil && exists(SpeakerVoices.fileName) { return nil }
         return SyncedMeeting(meta: meta, notes: notes, transcript: transcript ?? [], chat: loadChat(id: id),
-                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices.flatMap { $0.isEmpty ? nil : $0 })
+                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices)
     }
 
     /// Finished, and changed since it was last sent or received.

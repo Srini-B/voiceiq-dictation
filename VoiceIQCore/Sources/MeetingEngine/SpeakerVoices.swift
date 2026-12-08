@@ -165,10 +165,19 @@ public enum SpeakerVoices {
             .flatMap { try? JSONDecoder().decode([String: SpeakerVoice].self, from: $0) } ?? [:]
     }
 
+    /// Voices cleared from a meeting that had some stay as an empty file, so
+    /// sync sends the clearing (`SyncedMeeting.voices` empty, not nil).
     static func save(_ voices: [String: SpeakerVoice], folder: URL) {
         let url = folder.appendingPathComponent(fileName)
-        guard !voices.isEmpty else { try? FileManager.default.removeItem(at: url); return }
+        guard !voices.isEmpty || FileManager.default.fileExists(atPath: url.path) else { return }
         try? JSONEncoder().encode(voices).write(to: url, options: .atomic)
+    }
+
+    /// A recording with no call, whose speakers are all on the mic: the
+    /// speaker model ran over the whole recording (`keep`), even once the
+    /// owner was found among them.
+    public static func isRoom(folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(roomCacheName).path)
     }
 
     /// A voice this close to a known one, and clearly closer to it than to

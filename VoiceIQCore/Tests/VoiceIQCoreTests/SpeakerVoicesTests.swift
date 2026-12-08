@@ -147,6 +147,14 @@ final class SpeakerVoicesTests: XCTestCase {
             XCTAssertFalse(store.needsUpload(id: id), title)
         }
         XCTAssertEqual(SpeakerVoices.load(folder: try XCTUnwrap(store.folder(for: id))).keys.sorted(), ["s1"])
+
+        // Cleared here (redone without the speaker model): the other device
+        // drops them too instead of keeping its old copy.
+        SpeakerVoices.save([:], folder: try XCTUnwrap(store.folder(for: id)))
+        let cleared = try XCTUnwrap(store.synced(id: id))
+        XCTAssertEqual(cleared.voices, [:])
+        other.applyFromCloud(cleared, systemFields: Data())
+        XCTAssertTrue(KnownVoices(store: other).people.isEmpty)
     }
 
     /// With no call to say whose the mic is, the owner's voice from earlier

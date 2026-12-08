@@ -123,10 +123,11 @@ struct AssignSpeakersView: View {
 
     /// On a call the note owner is on the microphone track and everyone else on
     /// the system track. A meeting with no owner turn was not a call, so
-    /// everyone is on the microphone.
+    /// everyone is on the microphone; nor was a room recording whose owner
+    /// was found by voice.
     private func audio(_ speaker: String) -> URL? {
         guard let folder else { return nil }
-        let call = transcript.contains { $0.speaker == MeetingSpeaker.you }
+        let call = transcript.contains { $0.speaker == MeetingSpeaker.you } && !SpeakerVoices.isRoom(folder: folder)
         let names = speaker == MeetingSpeaker.you ? ["mic-aec.caf", "mic.caf"] : call ? ["system.caf", "mic.caf"] : ["mic.caf"]
         return names.map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
