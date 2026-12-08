@@ -571,8 +571,10 @@ public enum ValidationGate {
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
         // An opening mark ("(Passport)") is the dictation's, not the echo's.
         while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]),
-              // A straight quote on the next word ("Passport") opens it.
-              !("\"'".contains(text[index]) && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true) {
+              // A straight quote on the next word ("Passport") opens it, unless
+              // the field ends with that quote ("all done").
+              !("\"'".contains(text[index]) && !fieldMarks.contains(text[index])
+                && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
@@ -727,10 +729,18 @@ public enum ValidationGate {
         var rest = ArraySlice(first)
         if repeated.count >= 2, repeated.allSatisfy({ part in
             if part.hasPrefix("0"), part.count > 1, rest.first == "oh" { rest = rest.dropFirst() }
-            guard let read = openingNumber(Array(rest)).flatMap({ $0.value == Int(part) ? $0.count : nil })
-                    ?? (1..<min(4, rest.count + 1)).reversed().first(where: { k in
-                        openingNumber(Array(rest.prefix(k))).map { $0.count == k && $0.value == Int(part) } ?? false })
-            else { return false }
+            // A part read whole must be the part ("thirty five" is not 30); only
+            // when the words don't read as one number ("ten thirty") is a shorter
+            // reading tried.
+            let read: Int?
+            if let whole = openingNumber(Array(rest)) {
+                read = whole.value == Int(part) ? whole.count : nil
+            } else {
+                read = (1..<min(4, rest.count + 1)).reversed().first { k in
+                    openingNumber(Array(rest.prefix(k))).map { $0.count == k && $0.value == Int(part) } ?? false
+                }
+            }
+            guard let read else { return false }
             rest = rest.dropFirst(read)
             return true
         }) { return true }
