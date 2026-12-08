@@ -1331,7 +1331,7 @@ before the cursor (32 tokens) on the iPhone. With it the keys catch real-word
 typos the word pairs in `en.hextm` miss ("how can we fix thus" → "this", "my
 moms birthday" → "mom's"): the word just typed is scored in its sentence, and
 the word behind it (`RetroactiveWordRepair`) is fixed once the next word
-shows it was wrong. One Delete, or the strip's revert, takes a fix back, and
+shows it was wrong, if that word ends within 5 s. One Delete, or the strip's revert, takes a fix back, and
 it is then left alone for the session. It skips URL, email, web search,
 secure and private fields, @mentions, code and anything the host has changed.
 
