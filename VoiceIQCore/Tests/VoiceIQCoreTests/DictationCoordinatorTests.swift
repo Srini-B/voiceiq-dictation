@@ -1,5 +1,6 @@
 import XCTest
 import os
+import VoiceIQSpeech
 @testable import VoiceIQCore
 
 final class CallCount: @unchecked Sendable {
@@ -611,6 +612,38 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .failed(.auth))
     }
 
+    /// A transcriber whose session loads and returns `output` from its decode.
+    @MainActor static func decoding(_ output: LocalSpeechOutput?) -> LocalTranscriber {
+        LocalTranscriber(id: UUID(), model: .cohereTranscribe2Nano, worker: DecodingSession(output),
+                         directory: FileManager.default.temporaryDirectory, cloudOnColdLoad: false)
+    }
+
+    /// Mac and iPhone: a decode that heard no words (noise, silence) is an
+    /// empty dictation. Its audio never goes to AssemblyAI and nothing is typed.
+    func testEmptyOnDeviceDecodeNeverUploadsTheAudio() async {
+        let t = FakeTranscription()
+        let c = makeCoordinator(transcription: t, localFactory: { _ in
+            .started(Self.decoding(EnglishText.output("  ", options: LocalSpeechOptions())))
+        })
+        c.handle(.begin)
+        c.handle(.finalize)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(t.audioCalls.value, 0, "an empty decode must not upload the recording")
+        XCTAssertNil(inserter.insertedText)
+    }
+
+    /// The model failed to decode (no output at all): AssemblyAI still takes
+    /// the recording.
+    func testFailedOnDeviceDecodeFallsBackToAssemblyAI() async {
+        let t = FakeTranscription()
+        let c = makeCoordinator(transcription: t, localFactory: { _ in .started(Self.decoding(nil)) })
+        c.handle(.begin)
+        c.handle(.finalize)
+        await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(t.audioCalls.value, 1)
+        XCTAssertEqual(c.state, .done(.inserted))
+    }
+
     /// iPhone: the on-device model was skipped for lack of memory and no key
     /// let AssemblyAI take the recording. History records a memory failure,
     /// which a Retry with memory free fixes, not a key failure.
@@ -1012,4 +1045,14 @@ extension DictationCoordinatorTests {
         XCTAssertEqual(meta.status, .failed, ".silent rows are invisible in History and get purged")
         XCTAssertEqual(meta.errorCode, "tooNoisy")
     }
+}
+
+/// A loaded on-device session whose decode returns `output`; nil stands for
+/// a decode that failed.
+actor DecodingSession: LocalSpeechSession {
+    let output: LocalSpeechOutput?
+    init(_ output: LocalSpeechOutput?) { self.output = output }
+    func load(from directory: URL) async -> Bool { true }
+    func transcribe(framesWritten: Int64) async -> LocalSpeechOutput? { output }
+    func stop() async {}
 }

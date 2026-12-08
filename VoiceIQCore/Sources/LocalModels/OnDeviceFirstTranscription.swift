@@ -26,7 +26,16 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
                 LocalTranscriber.makeFromSettings(audioURL: audioURL, cloudOnColdLoad: false, makeSession: makeSession)
             }
         }
-        if let local = start.transcriber, let decoded = await local.finish(framesWritten: frames) {
+        return try await transcribe(audioURL: audioURL, durationSeconds: durationSeconds, frames: frames,
+                                    context: context, start: start)
+    }
+
+    /// The route once the model is started, or not: a transcript goes to the
+    /// writing step, an empty decode is an empty dictation, and only no
+    /// transcript at all sends the audio to AssemblyAI.
+    func transcribe(audioURL: URL, durationSeconds: Double, frames: Int64, context: DictationContext,
+                    start: LocalTranscriber.Start) async throws -> TranscriptionResult {
+        if let local = start.transcriber, let decoded = try await local.finish(framesWritten: frames) {
             return try await cloud.write(decoded, context: context)
         }
         try Task.checkCancellation()

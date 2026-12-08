@@ -50,6 +50,14 @@ missing, busy, fails or loads too slowly goes to AssemblyAI as audio when a key
 is stored and AssemblyAI transcribes it. AssemblyAI's transcripts always go to
 the writing model, whatever this row says.
 Without a key the dictation fails and stays in History for Retry.
+
+A decode that runs and hears no words (silence, noise) is not a failure: it
+is an empty dictation, judged like an empty AssemblyAI transcript, and its
+audio never goes to AssemblyAI. Sessions return nil only when the model could
+not run (stop, load or decode error, helper disconnect, timeout); an empty
+decode is an empty `LocalSpeechOutput` (`EnglishText.output`), and
+`LocalTranscriber.finish` throws `TranscriptionError.emptyTranscript` for it.
+History's Retry and launch recovery follow the same rule.
 Screen context, when on, sends the screen's text with the writing
 request as it does with an AssemblyAI dictation.
 
@@ -232,7 +240,9 @@ after a delete, and deletes the retired on-device writer's folder
 
 1. `DictationCoordinator` asks `localFactory` for a `LocalTranscriber` when
    the recording starts. The model loads while you speak.
-2. At stop, `LocalTranscriber.finish` decodes the saved CAF.
+2. At stop, `LocalTranscriber.finish` decodes the saved CAF. No words is an
+   empty dictation (`emptyTranscript`); only a model that could not run
+   returns nil, which sends the recording to AssemblyAI.
 3. The coordinator passes the result to `TranscriptionServicing.write`
    (AssemblyAI writing, or the tidy-up when Off).
 4. If the model is still loading `TimeoutPolicy.localColdLoad` after the
