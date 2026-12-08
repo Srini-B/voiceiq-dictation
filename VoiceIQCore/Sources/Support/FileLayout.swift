@@ -72,25 +72,18 @@ public enum FileLayout {
     /// renders cut short by the app quitting. With no on-device model
     /// downloaded, also deletes Core ML's prepared copies of models deleted
     /// earlier. On the Mac, removes files left behind by the retired Chrome
-    /// extension. Deletes retired models (`retiredModelFolders`) and, when
-    /// that removed a speech model, starts downloading its Cohere replacement
-    /// for an install that dictates on device. Runs at every launch, off the
+    /// extension. Deletes retired models (`retiredModelFolders`) and, once a
+    /// downloaded speech model is among them, downloads its Cohere
+    /// replacement at each launch until it is ready
+    /// (`LocalModelStore.downloadReplacementIfDue`). Runs at every launch, off the
     /// main thread; a missing folder or a failed delete is ignored.
     /// Downloaded on-device models (`Models`) are kept; Settings deletes them.
     public static func removeStaleFiles() {
         Task.detached(priority: .utility) {
-            let removedSpeech = FileLayout.removeRetiredModels()
+            if FileLayout.removeRetiredModels() { LocalModelStore.replacementDue = true }
             // Not in a test copy: the prepared-model cache is the real app's (Fable on #161).
             if FileLayout.testDataFolder == nil { LocalModelInstaller.removeUnusedPreparedModels() }
-            if removedSpeech {
-                await MainActor.run {
-                    let settings = SettingsStore()
-                    guard settings.localTranscriptionEnabled else { return }
-                    // On an iPhone on cellular data this waits for the user's
-                    // yes in Settings, like any download.
-                    LocalModelStore.store(for: settings.localSpeechModel).download()
-                }
-            }
+            await LocalModelStore.downloadReplacementIfDue()
             #if os(macOS)
             if FileLayout.overrideRoot == nil {
                 FileLayout.removeRetiredChromeExtensionFiles()
@@ -112,19 +105,30 @@ public enum FileLayout {
     static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b"]
     static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro"]
 
-    /// Deletes `retiredModelFolders`. True when a retired speech model was
-    /// there, so its replacement should be downloaded.
+    /// Deletes `retiredModelFolders`. True when a downloaded retired speech
+    /// model was there (a revision folder with its `.verified` marker), so its
+    /// replacement should be downloaded; a folder left by a cancelled
+    /// download is deleted without one.
     static func removeRetiredModels() -> Bool {
+        let fileManager = FileManager.default
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
         var removedSpeech = false
+        var removedAny = false
         for name in retiredModelFolders {
-            guard (try? FileManager.default.removeItem(at: models.appendingPathComponent(name, isDirectory: true))) != nil else { continue }
-            removedSpeech = removedSpeech || retiredSpeechModelFolders.contains(name)
-            // Core ML's prepared copies of the retired model, up to 1 GB. The
-            // cache has no per-model index; a current model is prepared again
-            // on its next load. Not in a test copy: the cache is the real app's.
-            if testDataFolder == nil { try? LocalModelInstaller.removePreparedModels() }
+            let folder = models.appendingPathComponent(name, isDirectory: true)
+            let downloaded = retiredSpeechModelFolders.contains(name)
+                && ((try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []).contains {
+                    fileManager.fileExists(atPath: folder.appendingPathComponent($0)
+                        .appendingPathComponent(LocalModelManifest.markerName).path)
+                }
+            guard (try? fileManager.removeItem(at: folder)) != nil else { continue }
+            removedAny = true
+            removedSpeech = removedSpeech || downloaded
         }
+        // Core ML's prepared copies of the retired models, up to 1 GB. The
+        // cache has no per-model index; a current model is prepared again on
+        // its next load. Not in a test copy: the cache is the real app's.
+        if removedAny, testDataFolder == nil { try? LocalModelInstaller.removePreparedModels() }
         return removedSpeech
     }
 

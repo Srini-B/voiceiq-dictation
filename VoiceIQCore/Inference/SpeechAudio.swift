@@ -10,7 +10,7 @@ enum SpeechAudio {
     /// frames at a time, rejecting any length or format mismatch.
     static func forEachPiece(_ url: URL, frames: Int64, _ body: ([Float]) async throws -> Void) async throws {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        guard frames >= 0, file.length == frames, file.fileFormat.sampleRate == 16_000, file.fileFormat.channelCount == 1,
+        guard frames > 0, file.length == frames, file.fileFormat.sampleRate == 16_000, file.fileFormat.channelCount == 1,
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                             frameCapacity: AVAudioFrameCount(min(frames, pieceFrames))) else {
             throw CocoaError(.fileReadCorruptFile)

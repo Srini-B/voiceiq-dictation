@@ -110,9 +110,13 @@ that corrected Dictionary terms in Parakeet's output). At launch,
 copies, which frees up to about 1.8 GB. A stored `parakeet`, `fluidSpeechPro`
 or `nemotron` choice no longer parses and reads as the suggested Cohere model;
 a stored language Cohere lacks reads as English. When a retired speech model
-was deleted and Dictation is On device, the suggested Cohere model starts
-downloading by itself (on an iPhone on cellular data it waits for the user's
-yes in Settings). Until it is ready, dictation goes to AssemblyAI when a key is
+was downloaded and Dictation is On device, the suggested Cohere model starts
+downloading by itself, and each launch tries again until it is ready
+(`LocalModelStore.replacementDue`); cancelling or deleting it in Settings ends
+that. On an iPhone the launch first waits up to 3 s for the network monitor;
+on cellular data the download waits for the user's yes in Settings, and starts
+by itself once the phone is on Wi-Fi. A retired folder with no verified
+download (a cancelled one) is deleted without a replacement. Until it is ready, dictation goes to AssemblyAI when a key is
 stored; without one it fails and stays in History for Retry.
 
 Each manifest pins a Hugging Face revision and every file's size and SHA-256.

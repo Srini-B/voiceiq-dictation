@@ -167,20 +167,50 @@ public final class LocalModelStore: ObservableObject {
             // A delete in progress owns the state until it finishes.
             if self.deleteTask == nil { self.state = outcome }
             // Without a key, a model arriving is what makes dictation possible.
+            if outcome == .ready { Self.replacementDue = false }
             if outcome == .ready { NotificationCenter.default.post(name: .gtSettingDidChange, object: LocalModelStore.readyKey) }
         }
+    }
+
+    /// A retired speech model was deleted and its Cohere replacement is not
+    /// ready yet. Kept across launches, so a download that waited for the
+    /// network, the user's cellular yes, or a relaunch is tried again.
+    nonisolated static var replacementDue: Bool {
+        get { UserDefaults.standard.bool(forKey: "cohereReplacementDue") }
+        set { UserDefaults.standard.set(newValue, forKey: "cohereReplacementDue") }
+    }
+
+    /// At launch: downloads the suggested model in place of a retired one,
+    /// for an install that dictates on device. Ends once the model is ready,
+    /// or once the user cancels or deletes a download.
+    static func downloadReplacementIfDue() async {
+        guard replacementDue else { return }
+        let settings = SettingsStore()
+        guard settings.localTranscriptionEnabled else { return }
+        let store = Self.store(for: settings.localSpeechModel)
+        if store.state == .ready {
+            replacementDue = false
+            return
+        }
+        #if os(iOS)
+        // On cellular data this waits for the user's yes, like any download.
+        await CellularModelDownloads.shared.firstPath()
+        #endif
+        store.download()
     }
 
     /// `object` of `.gtSettingDidChange` when a model finishes downloading.
     public static let readyKey = "localModelReady"
 
     public func cancelDownload() {
+        Self.replacementDue = false
         downloadTask?.cancel()
     }
 
     /// Stops any download, waits for every active session to cancel, then
     /// removes the model. The local transcription setting is left as it is.
     public func deleteModel() async {
+        Self.replacementDue = false
         if let deleteTask {
             await deleteTask.value
             return

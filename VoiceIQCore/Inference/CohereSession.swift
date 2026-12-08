@@ -53,13 +53,17 @@ actor CohereSession: LocalSpeechSession {
         // The picker offers only Cohere's languages; a code it lacks falls
         // back to detection rather than to a wrong language.
         let language = CohereAsrConfig.Language(rawValue: String(options.language.prefix(2)))
-        let task = Task { () throws -> LocalSpeechOutput? in
+        guard framesWritten > 0 else { return nil }
+        // Detached: reading the file and Core ML run off this actor, so
+        // `stop` can cancel while they work.
+        let task = Task.detached(priority: .userInitiated) { () throws -> LocalSpeechOutput? in
             // Verbatim, as the earlier models were: the writing step or the
             // tidy-up decides what to drop. Five-minute pieces bound memory;
             // a word spoken across a piece boundary may be split.
             let pipeline = CoherePipeline()
             var texts: [String] = []
             try await SpeechAudio.forEachPiece(audioURL, frames: framesWritten) { samples in
+                try Task.checkCancellation()
                 let result = try await pipeline.transcribeLong(
                     audio: samples, models: models, language: language, transcriptMode: .verbatim
                 )

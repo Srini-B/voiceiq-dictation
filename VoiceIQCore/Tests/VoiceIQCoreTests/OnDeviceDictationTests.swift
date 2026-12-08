@@ -102,7 +102,7 @@ final class OnDeviceDictationTests: XCTestCase {
 
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
     /// and diarizer folders, and asks for a replacement download only when a
-    /// retired speech model was there.
+    /// downloaded (verified) retired speech model was there.
     func testRetiredModelsAreRemoved() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         FileLayout.overrideRoot = root
@@ -117,7 +117,10 @@ final class OnDeviceDictationTests: XCTestCase {
         }
         try ["english-tools", "cohere-transcribe-2-nano", "speaker-diarization-community-1"].forEach(make)
         XCTAssertFalse(FileLayout.removeRetiredModels(), "the English tools alone need no replacement")
+        try make("parakeet-v3")
+        XCTAssertFalse(FileLayout.removeRetiredModels(), "a cancelled download left no model to replace")
         try ["parakeet-v3", "fluid-speech-pro"].forEach(make)
+        FileManager.default.createFile(atPath: models.appendingPathComponent("fluid-speech-pro/rev/.verified").path, contents: Data())
         XCTAssertTrue(FileLayout.removeRetiredModels())
         let left = try FileManager.default.contentsOfDirectory(atPath: models.path).sorted()
         XCTAssertEqual(left, ["cohere-transcribe-2-nano", "speaker-diarization-community-1"])
