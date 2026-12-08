@@ -768,7 +768,11 @@ public enum ValidationGate {
             return heard.indices.contains { i in
                 guard lead.isEmpty ? i == heard.startIndex : heard[i...].starts(with: lead) else { return false }
                 let after = Array(heard[(i + lead.count)...])
-                return openingNumber(after) == number && found(Array(rest), in: after[...]) == rest.count
+                // openingNumber reads up to 999; a larger amount ("one thousand",
+                // "two million") said in the number's place counts as it.
+                let large = number >= 1000 && numberWords[after.first ?? ""] != nil
+                    && after.prefix(6).contains { ["thousand", "million", "billion"].contains($0) }
+                return (openingNumber(after) == number || large) && found(Array(rest), in: after[...]) == rest.count
             }
         }
     }
