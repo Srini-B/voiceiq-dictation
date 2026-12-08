@@ -167,7 +167,7 @@ public final class LocalModelStore: ObservableObject {
             // A delete in progress owns the state until it finishes.
             if self.deleteTask == nil { self.state = outcome }
             // Without a key, a model arriving is what makes dictation possible.
-            if outcome == .ready { Self.replacementDue = false }
+            if outcome == .ready, self.isSpeechModel { Self.replacementDue = false }
             if outcome == .ready { NotificationCenter.default.post(name: .gtSettingDidChange, object: LocalModelStore.readyKey) }
         }
     }
@@ -180,9 +180,15 @@ public final class LocalModelStore: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "cohereReplacementDue") }
     }
 
+    /// A Cohere speech model, not the meeting diarizer: only these settle
+    /// `replacementDue`.
+    private var isSpeechModel: Bool {
+        LocalSpeechModel.allCases.contains { $0.manifest.directoryName == manifest.directoryName }
+    }
+
     /// At launch: downloads the suggested model in place of a retired one,
     /// for an install that dictates on device. Ends once the model is ready,
-    /// or once the user cancels or deletes a download.
+    /// or once the user cancels or deletes a speech model's download.
     static func downloadReplacementIfDue() async {
         guard replacementDue else { return }
         let settings = SettingsStore()
@@ -203,14 +209,14 @@ public final class LocalModelStore: ObservableObject {
     public static let readyKey = "localModelReady"
 
     public func cancelDownload() {
-        Self.replacementDue = false
+        if isSpeechModel { Self.replacementDue = false }
         downloadTask?.cancel()
     }
 
     /// Stops any download, waits for every active session to cancel, then
     /// removes the model. The local transcription setting is left as it is.
     public func deleteModel() async {
-        Self.replacementDue = false
+        if isSpeechModel { Self.replacementDue = false }
         if let deleteTask {
             await deleteTask.value
             return
