@@ -344,6 +344,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(meeting + " Ask Priya to approve it.", before: meeting + " ",
                                                    transcript: "The invoice is due tomorrow. Ask Priya to approve it."),
                        meeting + " Ask Priya to approve it.", "part of it was said: no words the speaker said are lost")
+        let approval = "The vendor confirmed during our detailed planning meeting on Friday that we need approval."
+        XCTAssertEqual(ValidationGate.droppingEcho(approval + " Ask Priya to review it.", before: approval + " ",
+                                                   transcript: "We need approval. Ask Priya to review it."),
+                       approval + " Ask Priya to review it.", "three words of it said are enough to keep it")
         XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
                                                    transcript: "It is still a file, right? Please check it."),
                        "It is still a file, right? Please check it.")
