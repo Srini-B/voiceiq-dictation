@@ -537,8 +537,8 @@ public enum ValidationGate {
             else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
-            if let next = rest.first, "'’-".contains(next)
-                || ("_:./".contains(next) && rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true) { return nil }
+            if let next = rest.first, "'’-_:./".contains(next),
+               rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return nil }
             // The writer's marks right after the echo go with it, even when it
             // changed them ("right?" written "right."), unless the field stops
             // on a word on the cursor's line: then they join the dictation to it
@@ -548,10 +548,13 @@ public enum ValidationGate {
             if start != .sameLine || gap.contains(where: \.isNewline)
                 || before.last(where: { !$0.isWhitespace }).map({ !$0.isLetter && !$0.isNumber }) == true {
                 rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
-                // A closing mark set off by a space ("vendredi !") goes too.
-                let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
-                let mark = spaced.prefix { "!?;:»)\"”’…".contains($0) }
-                if !mark.isEmpty, spaced[mark.endIndex...].first.map(\.isWhitespace) ?? true { rest = spaced[mark.endIndex...] }
+                // Closing marks set off by a space ("vendredi ! »") go too.
+                while true {
+                    let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
+                    let mark = spaced.prefix { "!?;:»)\"”’…".contains($0) }
+                    guard !mark.isEmpty, spaced[mark.endIndex...].first.map(\.isWhitespace) ?? true else { break }
+                    rest = spaced[mark.endIndex...]
+                }
             }
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
@@ -569,10 +572,11 @@ public enum ValidationGate {
     /// (two, such as "it is", are shared by chance too often).
     private static func saidAgain(_ echo: [String], in transcript: String, after: [String]) -> Bool {
         let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
+        let afterOpening = after.drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
             let overlap = opening.prefix(k)
             return echo.suffix(k).elementsEqual(overlap)
-                && (!after.starts(with: overlap) || opening.dropFirst(k).starts(with: overlap))
+                && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
         guard echo.count >= 4 else { return false }
         return said(echo, in: transcript) || (0...(echo.count - 3)).contains { contains(heard, Array(echo[$0..<($0 + 3)])) }

@@ -346,6 +346,20 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("Le vendeur confirme pour vendredi ! Demandez une validation.",
                                                    before: "Le vendeur confirme pour vendredi ! ", transcript: "Demandez une validation."),
                        "Demandez une validation.", "a mark set off by a space goes with the echo")
+        XCTAssertEqual(ValidationGate.droppingEcho("Le vendeur confirme « pour vendredi ! » Demandez une validation.",
+                                                   before: "Le vendeur confirme « pour vendredi ! » ", transcript: "Demandez une validation."),
+                       "Demandez une validation.", "every mark set off by a space goes")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday", transcript: "ask priya to approve it", start: .newLine),
+                       "Ask Priya to approve it.", "on a new line the writer's joining period goes too")
+        let quoted = "Did we confirm the venue can host forty people? And did we check the ‘moved folder’? "
+        XCTAssertEqual(ValidationGate.droppingEcho(quoted + "Parking covers only the first floor.", before: quoted,
+                                                   transcript: "Parking covers only the first floor."),
+                       "Parking covers only the first floor.", "a closing quote after the echo is not inside a word")
+        XCTAssertEqual(ValidationGate.droppingEcho("Are we sure we can open the moved folder, right? Okay, right, the app opens only images.",
+                                                   before: "Are we sure we can open the moved folder, right? ",
+                                                   transcript: "Okay, right, the app opens only images."),
+                       "Okay, right, the app opens only images.", "the spoken opening word is already after the echo, after a filler")
     }
 
     /// Field text the writer put at the start of its answer stays whole when
