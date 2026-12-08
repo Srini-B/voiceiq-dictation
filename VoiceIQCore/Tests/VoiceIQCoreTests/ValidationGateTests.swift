@@ -620,7 +620,10 @@ final class ValidationGateTests: XCTestCase {
                              ("Take five milligrams.", "Take 5mg. "), ("Pay one point five million dollars.", "Pay $1500000. "),
                              ("Pay 1.5 million dollars.", "Pay $1500000. "), ("Call nine eleven.", "Call 911. "),
                              ("Take five millilitres.", "Take 5ml. "), ("Pay one and a half million dollars.", "Pay $1500000. "),
-                             ("Pay half a million dollars.", "Pay $500000. "), ("Set minus five.", "Set -5. ")] {
+                             ("Pay half a million dollars.", "Pay $500000. "), ("Set minus five.", "Set -5. "),
+                             // Neon's sixth review of #335.
+                             ("In twenty twenty four.", "In 2024. "), ("Room two twenty five.", "Room 225. "),
+                             ("Five milligrams.", "5mg. "), ("Fiftieth Street.", "50th Street. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -661,12 +664,19 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("10:30 a.m. Meet by the entrance.", before: "10:30 a.m. ",
                                                    transcript: "Ten thirty in the morning. Meet by the entrance."),
                        "10:30 a.m. Meet by the entrance.", "a time with a.m. said part by part")
+        XCTAssertEqual(ValidationGate.droppingEcho("10:30. Meet by the entrance.", before: "10:30. ", transcript: "Um, ten thirty. Meet by the entrance."),
+                       "10:30. Meet by the entrance.", "a time said part by part after a filler")
+        XCTAssertEqual(ValidationGate.droppingEcho("10:05. Meet by the entrance.", before: "10:05. ", transcript: "Ten zero five. Meet by the entrance."),
+                       "10:05. Meet by the entrance.", "a time's zero said as zero")
         let message = "The message said \"all done\""
         XCTAssertEqual(ValidationGate.droppingEcho(message + "然后通知大家。", before: message, transcript: "然后通知大家。"),
                        "然后通知大家。", "the field's closing quote goes")
         let single = "The message said 'all done'"
         XCTAssertEqual(ValidationGate.droppingEcho(single + "然后通知大家。", before: single, transcript: "然后通知大家。"),
                        "然后通知大家。", "the field's closing apostrophe goes")
+        let curly = "The message said “all done”"
+        XCTAssertEqual(ValidationGate.droppingEcho("The message said \"all done\"然后通知大家。", before: curly, transcript: "然后通知大家。"),
+                       "然后通知大家。", "a straight quote stands for the field's curly one")
         XCTAssertEqual(ValidationGate.droppingEcho("1. The delivery is tomorrow. Then email me.", before: "1. The delivery is tomorrow.\n2. ",
                                                    transcript: "Tomorrow is the delivery. Then email me."),
                        "The delivery is tomorrow. Then email me.", "a whole short line reordered")
@@ -688,6 +698,12 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(five + "Twenty people signed up.", before: five,
                                                    transcript: "Five. Twenty people signed up."),
                        five + "Twenty people signed up.", "the number is read in the first sentence only")
+        XCTAssertEqual(ValidationGate.droppingEcho(five + "Point taken.", before: five, transcript: "Five, point taken."),
+                       five + "Point taken.", "a number before an unrelated point")
+        let long = "The whole team meets on Friday afternoon because the other rooms are full, so we reserved meeting room 5. "
+        XCTAssertEqual(ValidationGate.droppingEcho(long + "Five. Twenty people signed up.", before: long,
+                                                   transcript: "Five. Twenty people signed up."),
+                       "Five. Twenty people signed up.", "the copy's own period doesn't hide the written number")
         XCTAssertEqual(ValidationGate.droppingEcho(five + "Five. Twenty people signed up.", before: five,
                                                    transcript: "Five. Twenty people signed up."),
                        "Five. Twenty people signed up.", "the written number is read in its first sentence too")
