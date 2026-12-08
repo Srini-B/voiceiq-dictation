@@ -635,7 +635,19 @@ final class ValidationGateTests: XCTestCase {
                        "Call J. Smith tomorrow. Then email me.", "a name's initial ends no sentence")
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Acme Inc. at noon. Then email me.", before: "1. Call Acme Inc. at noon.\n2. ",
                                                    transcript: "I agree with that plan. Call Acme Inc. at noon. Then email me."),
-                       "Call Acme Inc. at noon. Then email me.", "an abbreviation before a lower-case word ends no sentence")
+                       "Call Acme Inc. at noon. Then email me.", "an abbreviation's period ends no sentence")
+        let fiveRoom = "We reserved meeting room 5. "
+        XCTAssertEqual(ValidationGate.droppingEcho(fiveRoom + "Twenty people signed up.", before: fiveRoom, transcript: "Five. twenty people signed up."),
+                       fiveRoom + "Twenty people signed up.", "a number's period ends its sentence before a lower-case word")
+        XCTAssertEqual(ValidationGate.droppingEcho(fiveRoom + "Five needs a projector.", before: fiveRoom, transcript: "Five. Five needs a projector."),
+                       fiveRoom + "Five needs a projector.", "the field's number said twice")
+        let total = "The total was approved. 1234000 dollars. "
+        XCTAssertEqual(ValidationGate.droppingEcho(total + "Then call me.", before: total,
+                                                   transcript: "One million two hundred thirty four thousand dollars. Then call me."),
+                       total + "Then call me.", "the line's words after a long spoken number")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor said “all done”.\"Passport\"", before: "The vendor said “all done”.\n",
+                                                   transcript: "Passport"),
+                       "\"Passport\"", "an opening quote after the copied closer")
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")

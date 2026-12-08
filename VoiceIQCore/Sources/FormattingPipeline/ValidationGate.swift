@@ -574,9 +574,9 @@ public enum ValidationGate {
         // An opening mark ("(Passport)") is the dictation's, not the echo's.
         while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]),
               // A straight quote on the next word ("Passport") opens it, unless
-              // the field ends with that quote ("all done").
-              !("\"'".contains(text[index]) && !fieldMarks.contains { sameQuote($0, text[index]) }
-                && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true) {
+              // it stands for a field quote not yet matched ("all done").
+              !("\"'".contains(text[index]) && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true
+                && fieldMarks.filter { sameQuote($0, text[index]) }.count <= written.filter { sameQuote($0.mark, text[index]) }.count) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
@@ -622,9 +622,12 @@ public enum ValidationGate {
         }) { return true }
         // The field's last number said to open the dictation, read whole ("Five",
         // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
-        // Not when the answer already has that number right after the copy ("5. Five needs…").
+        // Not when the answer already has that number right after the copy ("5. Five needs…"),
+        // unless the speaker said it twice ("Five. Five needs…").
+        let openings = sentences(in: transcript).map { Array(spokenWords(String($0)).drop { fillers.contains($0) }) }.filter { !$0.isEmpty }
         if let last = echo.last, let number = Int(last), openingNumber(openingSentence(transcript))?.value == number,
-           afterOpening.first != last, openingNumber(openingSentence(after))?.value != number { return true }
+           afterOpening.first != last && openingNumber(openingSentence(after))?.value != number
+            || openings.count >= 2 && openingNumber(openings[1])?.value == number { return true }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
         guard echo.count >= 4 else { return false }
@@ -702,7 +705,8 @@ public enum ValidationGate {
         return field
     }
 
-    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
+    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "inc", "ltd", "co", "corp",
+                                              "etc", "vs"]
 
     private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
     /// The hesitations `PromptV1.rules` deletes, read the same way in the
@@ -808,7 +812,10 @@ public enum ValidationGate {
                 // An article or a sign said before the number ("Pay the fifty", "minus five").
                 let after = heard[(i + lead.count)...].drop { ["the", "minus", "negative"].contains($0) }
                 guard let first = after.first, !english || saysANumber(first, then: after.dropFirst().first ?? "") else { return false }
-                return found(rest, in: after.dropFirst().prefix(rest.count + 5)) == rest.count
+                // The line's next words come after the whole spoken number ("one million
+                // two hundred thousand dollars"), or soon after one it can't read.
+                let used = openingNumber(Array(after))?.count ?? 1
+                return found(rest, in: after.dropFirst(used).prefix(rest.count + 5)) == rest.count
             }
         }
     }
@@ -896,8 +903,8 @@ public enum ValidationGate {
     }
 
     /// The transcript's sentences. A mark inside a word ("2.31.0"), a
-    /// title's period ("Dr. Patel"), an initial's ("J. Smith"), or one before
-    /// a word in lower case ("Acme Inc. at noon") ends none.
+    /// title's or abbreviation's period ("Dr. Patel", "Acme Inc. at noon") or
+    /// an initial's ("J. Smith") ends none.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
@@ -907,8 +914,6 @@ public enum ValidationGate {
                 let word = title.drop { !$0.isLetter && !$0.isNumber }
                 // A title ("Dr.") or a name's initial ("J. Smith") ends no sentence.
                 if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true { continue }
-                // An abbreviation's period before a word in lower case ("Acme Inc. at noon").
-                if transcript[next...].drop(while: \.isWhitespace).first?.isLowercase == true { continue }
             }
             sentences.append(transcript[start..<index])
             start = next
