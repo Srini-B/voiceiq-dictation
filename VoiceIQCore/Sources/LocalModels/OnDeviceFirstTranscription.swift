@@ -20,9 +20,12 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
         let frames = (try? AVAudioFile(forReading: audioURL))?.length ?? 0
         let makeSession = makeSession
-        let start: LocalTranscriber.Start = frames > 0
-            ? await MainActor.run { LocalTranscriber.makeFromSettings(audioURL: audioURL, cloudOnColdLoad: false, makeSession: makeSession) }
-            : .unavailable
+        var start = LocalTranscriber.Start.unavailable
+        if frames > 0 {
+            start = await MainActor.run {
+                LocalTranscriber.makeFromSettings(audioURL: audioURL, cloudOnColdLoad: false, makeSession: makeSession)
+            }
+        }
         if let local = start.transcriber, let decoded = await local.finish(framesWritten: frames) {
             return try await cloud.write(decoded, context: context)
         }

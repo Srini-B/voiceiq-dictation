@@ -45,7 +45,7 @@ public final class LocalTranscriber: Sendable {
         return available >= loadMemory
     }
 
-    static var freeMemory: UInt64? {
+    @usableFromInline static var freeMemory: UInt64? {
         #if os(iOS) && !targetEnvironment(simulator)
         return UInt64(max(0, os_proc_available_memory()))
         #else
