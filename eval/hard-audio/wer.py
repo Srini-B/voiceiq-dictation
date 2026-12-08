@@ -10,6 +10,9 @@ rate, because the references spell English loanwords in Tamil script.
 Usage:
   wer.py results/LABEL.json                 a run.py result
   wer.py --ondevice ondevice_pro.json       raw on-device transcripts (writing Off)
+  wer.py --ondevice out.json --spoken       against the verbatim SPOKEN reference,
+                                            for comparing raw transcripts without
+                                            the paid INTENDED cache
 """
 import argparse
 import json
@@ -41,9 +44,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("result", nargs="?")
     ap.add_argument("--ondevice")
+    ap.add_argument("--spoken", action="store_true")
     args = ap.parse_args()
     clips = {c["id"]: c for c in map(json.loads, (DATA / "manifest.jsonl").read_text().splitlines())}
-    extra = json.loads(INTENDED.read_text())
+    extra = {} if args.spoken else json.loads(INTENDED.read_text())
     if args.ondevice:
         drafts = json.loads(Path(args.ondevice).read_text())["texts"]
     else:
@@ -54,7 +58,7 @@ def main() -> None:
     by = defaultdict(lambda: [[], []])
     for cid, draft in drafts.items():
         clip = clips[cid]
-        ref = norm(clip.get("intended") or extra[cid])
+        ref = norm(clip["spoken"] if args.spoken else clip.get("intended") or extra[cid])
         by[clip["stratum"]][0].append(ref)
         by[clip["stratum"]][1].append(norm(draft))
     total_e = total_n = 0
