@@ -881,9 +881,15 @@ public enum ValidationGate {
     /// if they do", nor "Did we get it?" "We did.".
     private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
         let all = Set(line.filter { !writerAdds.contains($0) })
-        guard all.count >= 3 else { return false }
+        // Fewer than three words besides those: only the line's very words, all
+        // four or more of them, reordered ("Tomorrow is the delivery").
+        let exact = all.count < 3 && line.count >= 4
+        guard all.count >= 3 || exact else { return false }
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
+            if exact {
+                return heard.count >= line.count && (0...(heard.count - line.count)).contains { heard[$0..<($0 + line.count)].sorted() == line.sorted() }
+            }
             return heard.indices.contains { Set(heard[$0..<min($0 + all.count + 2, heard.count)]).isSuperset(of: all) }
         }
     }
@@ -967,6 +973,10 @@ public enum ValidationGate {
             let rest = (group ?? 0) % 100
             if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
+            } else if word == "and", next == "a", words.dropFirst(i + 2).first == "half", let units = group, (1..<1000).contains(units),
+                      let size = scales[words.dropFirst(i + 3).first ?? ""], size < scale, !numberLike(words.dropFirst(i + 4).first ?? "") {
+                // "one and a half million".
+                return (total + units * size + size / 2, i + 4)
             } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
             } else if word == "point", count > 0, let units = group, (0..<1000).contains(units) {
