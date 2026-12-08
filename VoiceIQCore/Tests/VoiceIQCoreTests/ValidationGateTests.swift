@@ -476,6 +476,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Send invoice tomorrow. Then call me.", before: "1. Send invoice tomorrow.\n2. ",
                                                    transcript: "Tomorrow, send invoice. Then call me."),
                        "Send invoice tomorrow. Then call me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Send the invoice tomorrow. Then call me.", before: "1. Send the invoice tomorrow.\n2. ",
+                                                   transcript: "Tomorrow, send invoice. Then call me."),
+                       "Send the invoice tomorrow. Then call me.")
         // After a line break, the writer's marks attached to the echo all go.
         XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25%. Ask Priya to approve it.",
                                                    before: "The discount remains at 25%\n", transcript: "Ask Priya to approve it."),

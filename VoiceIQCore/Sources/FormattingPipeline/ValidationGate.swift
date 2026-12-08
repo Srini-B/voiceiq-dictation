@@ -719,7 +719,7 @@ public enum ValidationGate {
     /// longer words, in any order, all but one, when it has four or more;
     /// or, when it has two or three, when one sentence has them in order and
     /// close together (`saidInOrder`); or when one sentence has every word of
-    /// it three letters or longer, in any order. The writer adds the small words speech
+    /// it three letters or longer but "the" and "and", in any order. The writer adds the small words speech
     /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
     /// puts a long sentence in written order, and joins two sentences into
     /// one or one line. A number the line has in digits may be heard as
@@ -737,8 +737,9 @@ public enum ValidationGate {
             return true
         }
         // A short line said whole in another order ("Tomorrow, send invoice."):
-        // one sentence has every word of it three letters or longer.
-        let content = kept.filter { $0.count >= 3 }
+        // one sentence has every word of it three letters or longer, but for
+        // the articles the writer adds ("Send the invoice tomorrow.").
+        let content = kept.filter { $0.count >= 3 && !["the", "and"].contains($0) }
         if content.count >= 2, sentences(in: transcript).contains(where: { Set(spokenWords(String($0))).isSuperset(of: content) }) {
             return true
         }
