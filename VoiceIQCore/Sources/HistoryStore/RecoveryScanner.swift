@@ -86,6 +86,15 @@ public final class RecoveryScanner {
                     store.upsert(meta: meta, folder: folder)
                     onRecovered?(result.cleanedTranscript)
                     Log.history.info("RecoveryScanner: recovered \(record.id, privacy: .public)")
+                } catch TranscriptionError.emptyTranscript {
+                    // The model ran and heard no words. Queuing it would let a
+                    // later drain, finding the model busy, upload the audio;
+                    // it stays a failure the user can still Retry by hand.
+                    meta.status = .failed
+                    meta.errorCode = "empty"
+                    meta.write(to: folder)
+                    store.upsert(meta: meta, folder: folder)
+                    Log.history.info("RecoveryScanner: \(record.id, privacy: .public) has no words — not queued")
                 } catch {
                     meta.status = .queuedForRetry
                     meta.write(to: folder)

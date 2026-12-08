@@ -69,6 +69,38 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertLessThan(lookedAt.lowerBound, target.lowerBound)
     }
 
+    /// No words decoded is an empty transcript, not "no transcript": in
+    /// English, another language and Detect alike.
+    func testEmptyDecodeIsAnEmptyOutput() {
+        let empty = LocalSpeechOutput(original: "", normalized: "")
+        XCTAssertEqual(EnglishText.output(" \n", options: LocalSpeechOptions(language: "en-US")), empty)
+        XCTAssertEqual(EnglishText.output("", options: LocalSpeechOptions(language: "de-DE")), empty)
+        XCTAssertEqual(EnglishText.output("", options: LocalSpeechOptions(language: LocalSpeechLanguage.detect.code)), empty)
+        XCTAssertEqual(EnglishText.output(" nine to five ", options: LocalSpeechOptions(language: "en-US")).original, "nine to five")
+    }
+
+    /// History's Retry and launch recovery: an empty decode fails as an empty
+    /// dictation and sends no audio; a failed decode still goes to AssemblyAI.
+    @MainActor func testRetryOfAnEmptyDecodeSendsNoAudio() async throws {
+        let cloud = DictationCoordinatorTests.FakeTranscription()
+        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _ in NoSession() })
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("retry-\(UUID()).caf")
+        let empty = DictationCoordinatorTests.decoding(EnglishText.output("", options: LocalSpeechOptions()))
+        do {
+            _ = try await retry.transcribe(audioURL: audio, durationSeconds: 1, frames: 16_000,
+                                           context: DictationContext(), start: .started(empty))
+            XCTFail("expected emptyTranscript")
+        } catch {
+            XCTAssertEqual(error as? TranscriptionError, .emptyTranscript)
+        }
+        XCTAssertEqual(cloud.audioCalls.value, 0, "an empty decode must not upload the recording")
+
+        let failed = DictationCoordinatorTests.decoding(nil)
+        _ = try await retry.transcribe(audioURL: audio, durationSeconds: 1, frames: 16_000,
+                                       context: DictationContext(), start: .started(failed))
+        XCTAssertEqual(cloud.audioCalls.value, 1)
+    }
+
     /// A decode with no words is an empty dictation, judged by the
     /// coordinator like an empty AssemblyAI transcript, not an empty insert.
     func testEmptyTranscriptIsAnEmptyDictation() async {

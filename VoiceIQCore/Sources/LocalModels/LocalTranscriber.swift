@@ -111,7 +111,7 @@ public final class LocalTranscriber: Sendable {
 
     /// `cloudOnColdLoad`: AssemblyAI can transcribe, so a dictation whose model
     /// is still loading after the recording can go there.
-    @MainActor public init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
+    @MainActor public convenience init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
                            cloudOnColdLoad: Bool, makeSession: LocalSpeechSessionFactory) {
         let id = UUID()
         let options = Self.sessionOptions(language: language)
@@ -124,6 +124,11 @@ public final class LocalTranscriber: Sendable {
         }
         guard let directory = LocalModelStore.store(for: model)
             .acquireSession(id: id, replacing: LocalModelWarmup.claimIDs, cancel: cancel) else { return nil }
+        self.init(id: id, model: model, worker: worker, directory: directory, cloudOnColdLoad: cloudOnColdLoad)
+    }
+
+    /// A transcriber whose session already holds `directory`.
+    @MainActor init(id: UUID, model: LocalSpeechModel, worker: any LocalSpeechSession, directory: URL, cloudOnColdLoad: Bool) {
         self.id = id
         self.model = model
         self.worker = worker
@@ -140,8 +145,10 @@ public final class LocalTranscriber: Sendable {
     }
 
     /// The transcript of the saved recording, or nil when AssemblyAI should
-    /// transcribe it instead: the load failed, or ran past its time.
-    public func finish(framesWritten: Int64) async -> TranscriptionResult? {
+    /// transcribe it instead: the load or decode failed, or ran past its time.
+    /// A decode that heard no words throws `TranscriptionError.emptyTranscript`:
+    /// the dictation is empty, and its audio never goes to AssemblyAI.
+    public func finish(framesWritten: Int64) async throws -> TranscriptionResult? {
         if cloudOnColdLoad,
            case .timedOut = await Self.bounded(seconds: TimeoutPolicy.localColdLoad, { [load] in await load.value }),
            !Task.isCancelled {
@@ -183,6 +190,7 @@ public final class LocalTranscriber: Sendable {
         guard !Task.isCancelled, case .finished(let text?) = outcome else { return nil }
         UsageMeter.record(stage: .transcribe, model: model.modelID,
                           usage: TokenUsage(reportedCostUSD: 0, audioSeconds: Double(framesWritten) / 16_000))
+        guard !text.original.isEmpty else { throw TranscriptionError.emptyTranscript }
         return TranscriptionResult(rawTranscript: text.original, cleanedTranscript: text.normalized, modelID: model.modelID)
     }
 

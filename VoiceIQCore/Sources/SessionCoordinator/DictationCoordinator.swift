@@ -657,7 +657,7 @@ public final class DictationCoordinator: ObservableObject {
                 let audioURL = FileLayout.audioCAF(in: session.folder)
                 let outcome: TranscriptionResult
                 var stages: DictationSteps
-                if let local, let decoded = await local.finish(framesWritten: result.framesWritten) {
+                if let local, let decoded = try await local.finish(framesWritten: result.framesWritten) {
                     try Task.checkCancellation()
                     let decodedAt = self.now()
                     outcome = try await self.transcription.write(decoded, context: session.context)
