@@ -713,7 +713,7 @@ public enum ValidationGate {
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
         guard let said = openingNumber(all) ?? afterFiller else { return false }
-        return repeated.contains { Int($0) == said }
+        return repeated.count == 1 && Int(repeated[0]) == said
     }
 
     /// Whether the speaker said `line`. A line that is dropped loses what
@@ -745,14 +745,22 @@ public enum ValidationGate {
     }
 
     /// Whether one sentence of the transcript has every word of `line` three
-    /// letters or longer, at least two, in any order, but for the articles the
-    /// writer adds: "Tomorrow, send invoice." says "Send the invoice tomorrow."
-    /// and "tomorrow, invoice due" says "the invoice is due tomorrow", while
-    /// "They said we should" doesn't say "should ask if they".
+    /// letters or longer, at least three, in any order and close together,
+    /// but for the articles the writer adds: "Tomorrow, send invoice." says
+    /// "Send the invoice tomorrow." and "tomorrow, invoice due" says "the
+    /// invoice is due tomorrow". Two such words, or words spread over the
+    /// sentence, are chance: "We should also book the hotel, I think" says
+    /// neither "I think we should" nor "We should go if they do".
     private static func saidInAnyOrder(_ line: [String], in transcript: String) -> Bool {
         let content = Set(line.filter { $0.count >= 3 && !["the", "and"].contains($0) })
-        guard content.count >= 2 else { return false }
-        return sentences(in: transcript).contains { Set(spokenWords(String($0))).isSuperset(of: content) }
+        guard content.count >= 3 else { return false }
+        let window = content.count + 2
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            return heard.indices.contains { i in
+                Set(heard[i..<min(i + window, heard.count)]).isSuperset(of: content)
+            }
+        }
     }
 
     /// `line` without its numbers in digits when the transcript says a number
@@ -764,7 +772,7 @@ public enum ValidationGate {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
         guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
               unnumbered.count < line.count,
-              spokenWords(transcript).contains(where: { spokenNumbers.contains($0) || numberWords[$0] != nil })
+              spokenWords(transcript).contains(where: { $0 != "point" && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
         else { return (line, false) }
         return (unnumbered, true)
     }
@@ -774,8 +782,8 @@ public enum ValidationGate {
     /// differently: "Kalivani", "five" for "5") when it has four or more.
     /// The transcript's number words don't count against the reach.
     private static func opensASentence(_ line: [String], in transcript: String) -> Bool {
-        let reach = line.count + 2
         let (kept, numbered) = withoutDigits(line, in: transcript)
+        let reach = kept.count + (numbered && kept.count >= 2 ? 4 : 2)
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
             return found(kept, in: heard) >= kept.count - (kept.count < 4 ? 0 : 1)

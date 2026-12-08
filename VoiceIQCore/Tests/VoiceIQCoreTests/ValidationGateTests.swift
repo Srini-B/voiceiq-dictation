@@ -483,6 +483,29 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(finance + "Then call me.", before: finance,
                                                    transcript: "Remember, tomorrow, invoice due. Then call me."),
                        finance + "Then call me.")
+        // Neon's re-review of #335: chance pairs in any order, a spoken number
+        // that isn't the field's, "point" as a number, and a numbered line's reach.
+        let think = "I think we should ask if they have a plan for this. "
+        XCTAssertEqual(ValidationGate.droppingEcho(think + "We should also book the hotel, I think.", before: think,
+                                                   transcript: "We should also book the hotel, I think."),
+                       "We should also book the hotel, I think.")
+        let go = "We should go if they do. "
+        XCTAssertEqual(ValidationGate.droppingEcho(go + "They said we should also book the hotel.", before: go,
+                                                   transcript: "They said we should also book the hotel."),
+                       "They said we should also book the hotel.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Option 1: One more thing to check.", before: "Option 1: ",
+                                                   transcript: "One more thing to check."),
+                       "One more thing to check.")
+        let room = "The team booked room 10 today. "
+        XCTAssertEqual(ValidationGate.droppingEcho(room + "Ten people confirmed.", before: room, transcript: "Ten people confirmed."),
+                       "Ten people confirmed.")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call 555-123-4567. Good point, call Priya later.", before: "1. Call 555-123-4567.\n2. ",
+                                                   transcript: "Good point, call Priya later."),
+                       "Good point, call Priya later.")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call 555-123-4567. Please tell Priya to call Arun at five.",
+                                                   before: "1. Call 555-123-4567.\n2. ",
+                                                   transcript: "Please tell Priya to call Arun at five."),
+                       "Please tell Priya to call Arun at five.")
         let process = "The new process is for this project. "
         XCTAssertEqual(ValidationGate.droppingEcho(process + "Thanks for this. I will send feedback later.", before: process,
                                                    transcript: "Thanks for this. I will send feedback later."),
