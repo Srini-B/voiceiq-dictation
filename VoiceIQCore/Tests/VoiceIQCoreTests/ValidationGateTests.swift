@@ -352,6 +352,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Ask Priya to approve it.",
                                                    before: "The vendor confirmed Friday", transcript: "ask priya to approve it", start: .newLine),
                        "Ask Priya to approve it.", "on a new line the writer's joining period goes too")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday (tentatively). Ask Priya to approve it.",
+                                                   before: "The vendor confirmed Friday (tentatively)", transcript: "Ask Priya to approve it."),
+                       ". Ask Priya to approve it.", "after a closing bracket on a word, the joining period stays")
         let quoted = "Did we confirm the venue can host forty people? And did we check the ‘moved folder’? "
         XCTAssertEqual(ValidationGate.droppingEcho(quoted + "Parking covers only the first floor.", before: quoted,
                                                    transcript: "Parking covers only the first floor."),

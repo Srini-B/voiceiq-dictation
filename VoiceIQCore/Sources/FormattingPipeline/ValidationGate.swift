@@ -544,9 +544,15 @@ public enum ValidationGate {
             // on a word on the cursor's line: then they join the dictation to it
             // (". Next sentence"). A line marker after the field's marks ("\n- ")
             // is the field's own.
+            // Closing brackets and quotes don't end a sentence: "Friday (tentatively)"
+            // stops on a word, and only its ")" is the field's.
             let gap = before.reversed().prefix(while: \.isWhitespace)
-            if start != .sameLine || gap.contains(where: \.isNewline)
-                || before.last(where: { !$0.isWhitespace }).map({ !$0.isLetter && !$0.isNumber }) == true {
+            let ending = before.reversed().drop(while: \.isWhitespace)
+            let closing = String(ending.prefix { ")]}\"'’”»".contains($0) }.reversed())
+            let onWord = ending.drop { ")]}\"'’”»".contains($0) }.first.map { $0.isLetter || $0.isNumber } ?? false
+            if !closing.isEmpty, onWord, start == .sameLine, !gap.contains(where: \.isNewline), rest.hasPrefix(closing) {
+                rest = rest.dropFirst(closing.count)
+            } else if start != .sameLine || gap.contains(where: \.isNewline) || !onWord {
                 rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
                 // Closing marks set off by a space ("vendredi ! »") go too.
                 while true {
