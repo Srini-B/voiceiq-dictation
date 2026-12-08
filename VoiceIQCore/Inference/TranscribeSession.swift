@@ -78,7 +78,7 @@ actor TranscribeSession: LocalSpeechSession {
         do {
             let output = try await task.value
             recognition = nil
-            guard !stopped, let output else { return nil }
+            guard !stopped else { return nil }
             Log.transcription.notice("\(self.model.displayName, privacy: .public) complete: \(framesWritten) frames, \(output.original.count) characters in \(Date().timeIntervalSince(started), format: .fixed(precision: 2))s")
             return output
         } catch {
