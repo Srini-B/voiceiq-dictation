@@ -54,7 +54,7 @@ struct AssignSpeakersView: View {
                 SpeakerNamePicker(speaker: speaker, name: meeting.displayName(speaker, notes: notes),
                                   typed: !(meeting.speakerNames[speaker] ?? "").isEmpty,
                                   known: meeting.knownNames(notes), color: color,
-                                  open: Binding(get: { naming == speaker }, set: { naming = $0 ? speaker : nil })) { rename(speaker, $0) }
+                                  open: Binding(get: { naming == speaker }, set: { if $0 { naming = speaker } else if naming == speaker { naming = nil } })) { rename(speaker, $0) }
                 Spacer()
                 Button { sample[speaker] = (sample[speaker] ?? 0) + 1; player.stop() } label: {
                     Label("Another line", systemImage: "shuffle")
