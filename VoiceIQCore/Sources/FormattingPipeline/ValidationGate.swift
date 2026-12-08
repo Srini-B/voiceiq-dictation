@@ -630,10 +630,13 @@ public enum ValidationGate {
             let end = Array(echo[start...])
             return (end.count >= 4 || end.contains { $0.contains(where: \.isNumber) }) && opensASentence(end, in: transcript)
         }) { return true }
-        // Part of a field sentence said with words left out ("invoice due tomorrow"):
-        // any three to six words of it.
+        // Part of a field sentence said with words left out ("invoice due tomorrow"),
+        // in its order or another: any three to six words of it.
         return (0...(echo.count - 3)).contains { start in
-            (3...min(6, echo.count - start)).contains { saidInOrder(Array(echo[start..<(start + $0)]), in: transcript) }
+            (3...min(6, echo.count - start)).contains { length in
+                let span = Array(echo[start..<(start + length)])
+                return saidInOrder(span, in: transcript) || saidInAnyOrder(span, in: transcript)
+            }
         }
     }
 
@@ -736,14 +739,18 @@ public enum ValidationGate {
         } else if long.count >= 2, saidInOrder(kept, in: transcript) {
             return true
         }
-        // A short line said whole in another order ("Tomorrow, send invoice."):
-        // one sentence has every word of it three letters or longer, but for
-        // the articles the writer adds ("Send the invoice tomorrow.").
-        let content = kept.filter { $0.count >= 3 && !["the", "and"].contains($0) }
-        if content.count >= 2, sentences(in: transcript).contains(where: { Set(spokenWords(String($0))).isSuperset(of: content) }) {
-            return true
-        }
-        return opensASentence(line, in: transcript)
+        return saidInAnyOrder(kept, in: transcript) || opensASentence(line, in: transcript)
+    }
+
+    /// Whether one sentence of the transcript has every word of `line` three
+    /// letters or longer, at least two, in any order, but for the articles the
+    /// writer adds: "Tomorrow, send invoice." says "Send the invoice tomorrow."
+    /// and "tomorrow, invoice due" says "the invoice is due tomorrow", while
+    /// "They said we should" doesn't say "should ask if they".
+    private static func saidInAnyOrder(_ line: [String], in transcript: String) -> Bool {
+        let content = Set(line.filter { $0.count >= 3 && !["the", "and"].contains($0) })
+        guard content.count >= 2 else { return false }
+        return sentences(in: transcript).contains { Set(spokenWords(String($0))).isSuperset(of: content) }
     }
 
     /// `line` without its numbers in digits when the transcript says a number
