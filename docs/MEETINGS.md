@@ -721,9 +721,10 @@ learning, against 322 right and 134 unnamed with voices frozen; no update
 reached the wrong person, and no two people came within 0.3.
 - **Suggested until confirmed.** Every name the user didn't type (screen,
   calendar, voice, or the notes model) shows as a suggestion with its
-  reason: on the Mac in Assign speakers, with a Confirm button; on the
+  reason: on the Mac in Assign speakers, with Confirm and "Other name…"
+  (the speaker's name list, whose field takes any typed name); on the
   iPhone above the speaker's name list, where choosing the name confirms
-  it. Confirming types the name. The transcript and notes use the
+  it and the search field above takes any other name ("Use “…”"). Confirming types the name. The transcript and notes use the
   suggested name, so nobody needs to confirm anything for names to appear.
 - **Naming.** After the screen match and `byAddress`, `SpeakerVoices.named`
   gives an unnamed speaker with at least 5 s of speech the known name whose

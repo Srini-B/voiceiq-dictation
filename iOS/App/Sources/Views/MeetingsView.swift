@@ -826,7 +826,7 @@ private struct MeetingDetail: View {
         let pick: (String) -> Void = { rename(speaker, $0); naming = nil }
         // A guess until confirmed: choosing it types it, which also teaches the voice.
         let note = meta.unconfirmed(speaker, notes: notes).map { suggested in
-            "Suggested" + (suggested.evidence.map { ": \($0)" } ?? "") + ". Choose \(suggested.name ?? "it") to confirm it."
+            "Suggested" + (suggested.evidence.map { ": \($0)" } ?? "") + ". Choose \(suggested.name ?? "it") to confirm it, or type another name above."
         }
         // Only a typed name is ticked: a suggestion waits to be chosen.
         return SearchableListSheet(title: "Speaker name", options: meta.knownNames(notes).map { SearchOption(value: $0, name: $0) },
