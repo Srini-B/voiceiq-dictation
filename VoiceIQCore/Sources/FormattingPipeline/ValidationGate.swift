@@ -624,10 +624,13 @@ public enum ValidationGate {
         // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
         // Not when the answer already has that number right after the copy ("5. Five needs…"),
         // unless the speaker said it twice ("Five. Five needs…").
-        let openings = sentences(in: transcript).map { Array(spokenWords(String($0)).drop { fillers.contains($0) }) }.filter { !$0.isEmpty }
-        if let last = echo.last, let number = Int(last), openingNumber(openingSentence(transcript))?.value == number,
-           afterOpening.first != last && openingNumber(openingSentence(after))?.value != number
-            || openings.count >= 2 && openingNumber(openings[1])?.value == number { return true }
+        if let last = echo.last, let number = Int(last) {
+            let openings = Array(sentences(in: transcript).lazy.map { Array(spokenWords(String($0)).drop { fillers.contains($0) }) }
+                .filter { !$0.isEmpty }.prefix(2))
+            if let first = openings.first, openingNumber(first)?.value == number,
+               afterOpening.first != last && openingNumber(openingSentence(after))?.value != number
+                || openings.count >= 2 && openingNumber(openings[1])?.value == number { return true }
+        }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
         guard echo.count >= 4 else { return false }
@@ -705,8 +708,9 @@ public enum ValidationGate {
         return field
     }
 
-    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "inc", "ltd", "co", "corp",
-                                              "etc", "vs"]
+    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
+    /// Abbreviations whose period ends a sentence only before a capital.
+    private static let abbreviations: Set<String> = ["jr", "sr", "inc", "ltd", "co", "corp", "etc", "vs"]
 
     private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
     /// The hesitations `PromptV1.rules` deletes, read the same way in the
@@ -790,12 +794,13 @@ public enum ValidationGate {
     /// after, and a line that leads with its number must open the sentence,
     /// so a label ("Option 1:") isn't said by a number elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
-        // A lone token ("A4.") must open the sentence too.
-        let single = line.count == 1
+        // A lone token with letters on its number ("A4.", "5mg.") counts, and must
+        // open the sentence; a lone list number ("1.") is the list's, not said.
+        let single = line.count == 1 && line[0].contains(where: \.isLetter)
         // Letters before the number are a word of their own ("B12" is "B twelve");
         // a unit or ordinal suffix is part of the number ("5mg", "5th").
         let line = line.flatMap { token -> [String] in
-            if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
+            if let match = token.wholeMatch(of: #/(\p{L}+)(\d+)/#) { return [String(match.1), String(match.2)] }
             if let match = token.wholeMatch(of: #/(\d+)\p{L}+/#) { return [String(match.1)] }
             return [token]
         }
@@ -821,10 +826,11 @@ public enum ValidationGate {
     }
 
     /// Whether `word` starts a number said in words or digits: "five",
-    /// "twenty", "12", "oh", "fifth", "fiftieth", "half" or "a" of "a hundred".
+    /// "twenty", "12", "oh", "fifth", "fiftieth", "half", "quarter", or "a" of
+    /// "a hundred".
     private static func saysANumber(_ word: String, then next: String) -> Bool {
-        numberLike(word) || ["oh", "half"].contains(word) || ordinals.contains(word) || dayOrdinals[word] != nil
-            || word == "a" && (numberLike(next) || next == "half")
+        numberLike(word) || ["oh", "half", "quarter"].contains(word) || ordinals.contains(word) || dayOrdinals[word] != nil
+            || word == "a" && (numberLike(next) || ["half", "quarter"].contains(next))
     }
 
     /// Whether one sentence of the transcript has every word of `line` three
@@ -903,8 +909,10 @@ public enum ValidationGate {
     }
 
     /// The transcript's sentences. A mark inside a word ("2.31.0"), a
-    /// title's or abbreviation's period ("Dr. Patel", "Acme Inc. at noon") or
-    /// an initial's ("J. Smith") ends none.
+    /// title's period ("Dr. Patel"), or an abbreviation's or initial's before
+    /// a word in lower case ("Acme Inc. at noon", "the U.S. embassy") ends
+    /// none. Before a capital those may end a sentence ("Plan A. Five
+    /// minutes."), so they do.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
@@ -912,9 +920,10 @@ public enum ValidationGate {
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
             if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last {
                 let word = title.drop { !$0.isLetter && !$0.isNumber }
-                // A title ("Dr."), a name's initial ("J. Smith") or a dotted acronym ("U.S.") ends no sentence.
-                if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true
-                    || word.contains(".") && word.split(separator: ".").allSatisfy({ $0.count == 1 }) { continue }
+                if titles.contains(word.lowercased()) { continue }
+                let abbreviation = abbreviations.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true
+                    || word.contains(".") && word.split(separator: ".").allSatisfy { $0.count == 1 && $0.first?.isUppercase == true }
+                if abbreviation, transcript[next...].drop(while: \.isWhitespace).first?.isLowercase == true { continue }
             }
             sentences.append(transcript[start..<index])
             start = next

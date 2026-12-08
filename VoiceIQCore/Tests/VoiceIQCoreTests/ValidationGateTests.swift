@@ -614,7 +614,7 @@ final class ValidationGateTests: XCTestCase {
                              // Neon's sixth review of #335.
                              ("In twenty twenty four.", "In 2024. "), ("Room two twenty five.", "Room 225. "),
                              ("Five milligrams.", "5mg. "), ("Fiftieth Street.", "50th Street. "),
-                             ("Take five micrograms.", "Take 5µg. ")] {
+                             ("Take five micrograms.", "Take 5µg. "), ("Pay a quarter million dollars.", "Pay $250000. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -630,15 +630,19 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Dr. Patel tomorrow. Then email me.", before: "1. Call Dr. Patel tomorrow.\n2. ",
                                                    transcript: "I agree with that plan. \"Call Dr. Patel tomorrow.\" Then email me."),
                        "Call Dr. Patel tomorrow. Then email me.", "a title after a quote mark")
-        XCTAssertEqual(ValidationGate.droppingEcho("1. Call J. Smith tomorrow. Then email me.", before: "1. Call J. Smith tomorrow.\n2. ",
-                                                   transcript: "I agree with that plan. Call J. Smith tomorrow. Then email me."),
-                       "Call J. Smith tomorrow. Then email me.", "a name's initial ends no sentence")
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Acme Inc. at noon. Then email me.", before: "1. Call Acme Inc. at noon.\n2. ",
                                                    transcript: "I agree with that plan. Call Acme Inc. at noon. Then email me."),
                        "Call Acme Inc. at noon. Then email me.", "an abbreviation's period ends no sentence")
-        XCTAssertEqual(ValidationGate.droppingEcho("1. Call U.S. Embassy tomorrow. Then email me.", before: "1. Call U.S. Embassy tomorrow.\n2. ",
-                                                   transcript: "I agree with that plan. Call U.S. Embassy tomorrow. Then email me."),
-                       "Call U.S. Embassy tomorrow. Then email me.", "a dotted acronym's period ends no sentence")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call the U.S. embassy tomorrow. Then email me.", before: "1. Call the U.S. embassy tomorrow.\n2. ",
+                                                   transcript: "I agree with that plan. Call the U.S. embassy tomorrow. Then email me."),
+                       "Call the U.S. embassy tomorrow. Then email me.", "a dotted acronym before a lower-case word ends no sentence")
+        // Neon's seventh review of #335: before a capital, "a.m." ends its sentence.
+        let met = "The meeting has been confirmed. 5 minutes. "
+        XCTAssertEqual(ValidationGate.droppingEcho(met + "Then call me.", before: met, transcript: "We met at 10:30 a.m. Five minutes. Then call me."),
+                       met + "Then call me.", "a.m. before a capital ends its sentence")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call Priya.\n2. Email Sam.\nFirst, call Arun.", before: "1. Call Priya.\n2. Email Sam.\n",
+                                                   transcript: "First, call Arun."),
+                       "First, call Arun.", "a lone list number is not said by a spoken number")
         let fiveRoom = "We reserved meeting room 5. "
         XCTAssertEqual(ValidationGate.droppingEcho(fiveRoom + "Twenty people signed up.", before: fiveRoom, transcript: "Five. twenty people signed up."),
                        fiveRoom + "Twenty people signed up.", "a number's period ends its sentence before a lower-case word")
