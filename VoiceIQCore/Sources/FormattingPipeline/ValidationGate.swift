@@ -538,10 +538,10 @@ public enum ValidationGate {
             else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
-            // The field's own closing mark ("'all done'") is not part of a word.
+            // The field's own closing quote ("'all done'") is not part of a word.
             if let next = rest.first, "'’-_:./".contains(next),
                rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true,
-               before.reversed().drop(while: \.isWhitespace).first != next { return nil }
+               !"'’".contains(next) || before.reversed().drop(while: \.isWhitespace).first != next { return nil }
             // On the cursor's line, the field's marks after its last word ("25%",
             // "“Friday”", "right?", "vendredi ! »") are in the field already: the
             // writer's marks that stand for them go, and a joining mark it added
