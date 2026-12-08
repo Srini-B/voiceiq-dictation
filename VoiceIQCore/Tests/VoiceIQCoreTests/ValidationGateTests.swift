@@ -519,6 +519,12 @@ final class ValidationGateTests: XCTestCase {
                                                        transcript: "\(spoken) needs a projector."),
                            room + "Needs a projector.", spoken)
         }
+        for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100")] {
+            let room = "We reserved meeting room \(number). "
+            XCTAssertEqual(ValidationGate.droppingEcho(room + "\(digits) needs a projector.", before: room,
+                                                       transcript: "\(spoken) needs a projector."),
+                           "\(digits) needs a projector.", "only the whole spoken number counts")
+        }
         for spoken in ["Five", "Twenty five"] {
             let room = "We reserved meeting room \(spoken == "Five" ? "5" : "25"). "
             XCTAssertEqual(ValidationGate.droppingEcho(room + "\(spoken) needs a projector.", before: room,

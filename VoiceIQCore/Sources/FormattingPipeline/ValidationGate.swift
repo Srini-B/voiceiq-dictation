@@ -610,12 +610,11 @@ public enum ValidationGate {
         let afterOpening = after.drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
             let overlap = opening.prefix(k)
-            return echo.suffix(k).elementsEqual(overlap, by: sameWord)
-                && (!afterOpening.starts(with: overlap, by: sameWord)
-                    || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
+            return echo.suffix(k).elementsEqual(overlap)
+                && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
-        // The field's last number said to open the dictation, in any number of
-        // words ("Thirty needs a projector." after "room 30.", "twenty five").
+        // The field's last number said to open the dictation, read whole ("Five",
+        // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
         // Not when the answer already has that number right after the copy ("5. Five needs…").
         if let last = echo.last, let number = Int(last), openingNumber(Array(opening)) == number,
            afterOpening.first != last, openingNumber(Array(afterOpening)) != number { return true }
@@ -665,12 +664,6 @@ public enum ValidationGate {
                 heard[i] == long[0] && found(long, in: heard[i..<min(i + window, heard.count)]) == long.count
             }
         }
-    }
-
-    /// Whether a written word is a heard one, a number in digits counting as
-    /// that number spoken ("5" and "five").
-    private static func sameWord(_ written: String, _ heard: String) -> Bool {
-        written == heard || Int(written).map { $0 == numberWords[heard] } ?? false
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
