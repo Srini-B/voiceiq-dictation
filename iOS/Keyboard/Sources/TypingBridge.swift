@@ -131,6 +131,11 @@ final class TypingBridge: ObservableObject {
         guard controller?.hasFullAccess == true, TypingLMHardwareGate.isEligible(),
               FullKeyboardSettings().smartContextAutocorrect else { return }
         let model = KeyboardNeuralLM.shared
+        // Removed in the app while this process holds it: let it go rather than keep using it.
+        if TypingLMModelStore.installed() == nil {
+            if model.status == .ready || model.status == .loading { model.unload() }
+            return
+        }
         model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
         model.warmUp()
     }

@@ -112,7 +112,7 @@ private struct SmartContextRow: View {
     }
 
     private var status: String {
-        guard download.isEligible else { return "Needs an iPhone with 6 GB of memory." }
+        guard download.isEligible else { return "Needs an \(UIDevice.current.localizedModel) with 6 GB of memory." }
         switch download.state {
         case .downloading: return "Downloading the model\u{2026}"
         case .preparing: return "Preparing the model\u{2026}"
@@ -140,7 +140,8 @@ private struct SmartContextRow: View {
             }
             let title = download.state == .failed ? "Try again" : "Download"
             return Action(title: title) {
-                if download.network == .wifi { download.start() } else { confirmCellular = true }
+                // Offline it starts and fails with the connection message; only cellular asks.
+                if download.network == .wifi || download.network == .offline { download.start() } else { confirmCellular = true }
             }
         }
     }

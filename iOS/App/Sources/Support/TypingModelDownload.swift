@@ -186,6 +186,8 @@ private nonisolated final class TypingLMArchiveWriter: NSObject, URLSessionDataD
     private var reported = 0.0
     private var failure: Error?
     private var continuation: CheckedContinuation<Void, Error>?
+    /// How the task ended, kept when it ended before `run` was waiting for it (a cancel at once).
+    private var ended: Result<Void, Error>?
 
     init(url: URL, offset: Int64, expected: Int64, progress: @escaping @Sendable (Double) -> Void) {
         self.url = url
@@ -202,7 +204,11 @@ private nonisolated final class TypingLMArchiveWriter: NSObject, URLSessionDataD
         task.delegate = self
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                lock.withLock { self.continuation = continuation }
+                let ended: Result<Void, Error>? = lock.withLock {
+                    if self.ended == nil { self.continuation = continuation }
+                    return self.ended
+                }
+                if let ended { return continuation.resume(with: ended) }
                 task.resume()
             }
         } onCancel: {
@@ -260,7 +266,9 @@ private nonisolated final class TypingLMArchiveWriter: NSObject, URLSessionDataD
             try? handle?.close()
             handle = nil
             defer { self.continuation = nil }
-            return (self.continuation, failure ?? error)
+            let result = failure ?? error
+            if self.continuation == nil { ended = result.map { .failure($0) } ?? .success(()) }
+            return (self.continuation, result)
         }
         if let result { continuation?.resume(throwing: result) } else { continuation?.resume() }
     }
@@ -363,8 +371,9 @@ final class TypingModelDownload {
         self.constrained = constrained
         if network == .wifi, !constrained {
             startAutomaticallyIfNeeded()
-        } else if task != nil, automatic {
+        } else if task != nil, automatic, state != .preparing {
             // Off Wi-Fi an automatic download waits; the `.partial` stays to resume from.
+            // Unpacking and compiling use no network, so they finish.
             stop()
         }
     }
