@@ -107,6 +107,15 @@ public final class LocalModelStore: ObservableObject {
         sessions[id] = nil
     }
 
+    /// The cellular data alert for this model is up, waiting for the user.
+    public var awaitsCellularAnswer: Bool {
+        #if os(iOS)
+        CellularModelDownloads.shared.pending === self
+        #else
+        false
+        #endif
+    }
+
     /// On an iPhone on cellular data, a download that has not started yet
     /// waits for the user to confirm it (`CellularModelDownloads`).
     public func download() {

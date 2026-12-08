@@ -66,31 +66,29 @@ public enum SpeakerVoices {
     /// Each speaker's voice in a finished transcript, from any transcription
     /// model, saved beside the audio for naming: the far side's from the
     /// speaker model's run over the far track (the one that split it, when it
-    /// ran), the owner's from a run over the mic when it heard only them, and
-    /// a room's speakers from a run over the whole recording. Turns without
-    /// times give no voice. Nothing here changes who said what. A missing
-    /// model leaves no voices; one that fails leaves the voices saved before.
+    /// ran), the owner's from a run over the mic when it heard only them and
+    /// they spoke long enough to name, and a room's speakers from a run over
+    /// the whole recording. Turns without times give no voice. Nothing here
+    /// changes who said what. A missing model leaves no voices; one that
+    /// fails leaves the voices saved before (the owner's alone, when only
+    /// the mic's run fails). True for a room: a recording with no call, whose
+    /// owner only their voice can find (`findingOwner`).
+    @discardableResult
     public static func keep(_ transcript: [TranscriptSegment], folder: URL,
-                            model: MeetingTranscriber.FarSideDiarizer?) async throws {
+                            model: MeetingTranscriber.FarSideDiarizer?) async throws -> Bool {
         var voices: [String: SpeakerVoice] = [:]
         let spans = transcript.compactMap { segment -> Span? in
             guard let start = segment.start else { return nil }
             return Span(speaker: segment.speaker, start: start, end: max(start, segment.end ?? start))
         }
+        let audio: CallAudio
         do {
-            let audio = try MeetingTranscriber.callAudio(folder: folder)
+            audio = try MeetingTranscriber.callAudio(folder: folder)
             if audio.isOnline {
                 if !MeetingTranscriber.farSideFailed(folder: folder),
                    let far = try await speakerModel(model, cache: MeetingTranscriber.farSpeakersCacheName, folder: folder,
                                                     duration: audio.system.duration, samples: audio.system.samples) {
                     voices = perSpeaker(spans.filter { $0.speaker != MeetingSpeaker.you }, heard: far)
-                }
-                if audio.micIsEchoFree,
-                   let mic = try await speakerModel(model, cache: micCacheName, folder: folder,
-                                                    duration: audio.mic.duration, samples: audio.mic.samples),
-                   let owner = dominant(mic) {
-                    let talk = spans.filter { $0.speaker == MeetingSpeaker.you }.reduce(0) { $0 + $1.end - $1.start }
-                    voices[MeetingSpeaker.you] = SpeakerVoice(embedding: owner, seconds: talk)
                 }
             } else if let room = try await speakerModel(model, cache: roomCacheName, folder: folder,
                                                         duration: audio.duration, samples: audio.samples) {
@@ -100,9 +98,25 @@ public enum SpeakerVoices {
             throw CancellationError()
         } catch {
             Log.meeting.error("speaker voices not kept: \(String(describing: error), privacy: .public)")
-            return
+            return false
+        }
+        let talk = spans.filter { $0.speaker == MeetingSpeaker.you }.reduce(0) { $0 + $1.end - $1.start }
+        if audio.isOnline, audio.micIsEchoFree, talk >= minimumSeconds {
+            do {
+                if let mic = try await speakerModel(model, cache: micCacheName, folder: folder,
+                                                    duration: audio.mic.duration, samples: audio.mic.samples),
+                   let owner = dominant(mic) {
+                    voices[MeetingSpeaker.you] = SpeakerVoice(embedding: owner, seconds: talk)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Log.meeting.error("owner's voice not kept: \(String(describing: error), privacy: .public)")
+                voices[MeetingSpeaker.you] = load(folder: folder)[MeetingSpeaker.you]
+            }
         }
         save(voices, folder: folder)
+        return !audio.isOnline
     }
 
     /// Cached beside the audio; a fresh redo removes them with the transcription.
@@ -194,16 +208,16 @@ public enum SpeakerVoices {
         return given.isEmpty ? screen : out
     }
 
-    /// In a recording with no owner (a room, or a call too short to tell the
-    /// tracks apart), the speaker whose voice is the owner's becomes "you",
-    /// and the others keep their IDs, so names already typed for them on a
-    /// retried meeting stay on the right person. The owner's saved voice
-    /// follows.
+    /// In a room recording (`keep` returned true), the speaker whose voice is
+    /// the owner's becomes "you", and the others keep their IDs, so names
+    /// already typed for them on a retried meeting stay on the right person.
+    /// That speaker's saved voice is dropped: the owner's known voice comes
+    /// from call mics alone, so a wrong match here never teaches it.
     public static func findingOwner(_ transcript: [TranscriptSegment], folder: URL, known: KnownVoices) -> [TranscriptSegment] {
         guard !transcript.contains(where: { $0.speaker == MeetingSpeaker.you }) else { return transcript }
         var voices = load(folder: folder)
         guard let owner = owner(voices, known: known.owner) else { return transcript }
-        voices[MeetingSpeaker.you] = voices.removeValue(forKey: owner)
+        voices[owner] = nil
         save(voices, folder: folder)
         Log.meeting.info("owner found by voice in a recording with no call")
         return transcript.map { segment in

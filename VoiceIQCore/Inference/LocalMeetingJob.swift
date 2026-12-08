@@ -149,6 +149,7 @@ enum LocalMeetingJob {
         var out: [String: (embedding: [Float], chunks: Int)] = [:]
         for (id, sum) in sums {
             let norm = sum.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            guard norm.isFinite, norm > 0 else { continue }
             out[id] = (sum.map { $0 / norm }, counts[id] ?? 0)
         }
         return out

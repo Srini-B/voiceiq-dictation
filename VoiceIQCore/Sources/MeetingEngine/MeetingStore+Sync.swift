@@ -154,9 +154,11 @@ extension MeetingStore {
         let folderIDs = try? load([UUID].self, from: folder.appendingPathComponent(Self.folderIDsFile))
         if notes == nil && exists("notes.json") || transcript == nil && exists("transcript.json")
             || folderIDs == nil && exists(Self.folderIDsFile) { return nil }
-        let voices = SpeakerVoices.load(folder: folder)
+        let voicesFile = folder.appendingPathComponent(SpeakerVoices.fileName)
+        let voices = try? load([String: SpeakerVoice].self, from: voicesFile)
+        if voices == nil && exists(SpeakerVoices.fileName) { return nil }
         return SyncedMeeting(meta: meta, notes: notes, transcript: transcript ?? [], chat: loadChat(id: id),
-                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices.isEmpty ? nil : voices)
+                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// Finished, and changed since it was last sent or received.
@@ -205,7 +207,7 @@ extension MeetingStore {
         let local = synced(id: id)
         let retrying = failedImports.contains(id.uuid.uuidString)
         let changedHere = !retrying && (local == nil || local?.digest != state?.digest)
-        let stored = MeetingCloudState(digest: remote.digest, systemFields: systemFields, arrived: state?.arrived ?? false)
+        var stored = MeetingCloudState(digest: remote.digest, systemFields: systemFields, arrived: state?.arrived ?? false)
         guard local != remote else {
             try? saveCloudState(stored, id: id)
             failedImports.remove(id.uuid.uuidString)
@@ -218,6 +220,11 @@ extension MeetingStore {
                 if merged != chat { try save(merged, id: id, name: "chat.json", fromSync: true) }
             } else {
                 try write(remote)
+                // A copy without voices leaves this device's in place
+                // (`write`); its digest then counts them, or the next fetch
+                // would read them as an edit made here and send this copy
+                // over the other device's newer one.
+                if let kept = synced(id: id)?.digest { stored.digest = kept }
             }
             // Without its digest the import would read as an edit made here.
             try saveCloudState(stored, id: id)

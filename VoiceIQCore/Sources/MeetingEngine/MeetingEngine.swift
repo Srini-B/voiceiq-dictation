@@ -488,9 +488,10 @@ import VoiceIQSpeech
             let speakerModel = localMeeting.map(Self.farSideDiarizer)
             let heard = try await MeetingTranscriber(client: client, diarizeFarSide: speakerModel).transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
-            try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
+            let room = try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
             let known = KnownVoices(store: store, excluding: id)
-            let transcript = Self.corrected(SpeakerVoices.findingOwner(heard, folder: folder, known: known), rules: DictionaryStore().replacementRules())
+            let owned = room ? SpeakerVoices.findingOwner(heard, folder: folder, known: known) : heard
+            let transcript = Self.corrected(owned, rules: DictionaryStore().replacementRules())
             let words = transcript.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
             guard words >= Self.minimumSummarizableWords else {
                 Log.meeting.info("transcript too short to summarize (\(words, privacy: .public) words)")
@@ -525,8 +526,13 @@ import VoiceIQSpeech
     /// nothing it hears leaves the device
     /// (activities/2026-11-26-meeting-speakers-hybrid.md).
     /// Nil when the model cannot be had, or stays busy, within two minutes.
+    /// Each meeting makes its own: once it gives nil, it gives nil at once
+    /// for the rest of that meeting, so a declined cellular alert is not
+    /// shown again and the meeting does not wait again.
     nonisolated static func farSideDiarizer(_ runner: @escaping LocalMeetingRunner) -> MeetingTranscriber.FarSideDiarizer {
-        { audio in
+        let unavailable = SpeakerModelUnavailable()
+        return { audio in
+            guard await !unavailable.isSet else { return nil }
             let id = UUID(), job = FarSideJob()
             var directory: URL?
             for attempt in 0..<60 {
@@ -536,9 +542,12 @@ import VoiceIQSpeech
                     // Deleting the model stops the pass and waits for it before the files go.
                     case .ready: return (store.acquireSession(id: id, cancel: { await job.cancel() }), true)
                     // Asked once: on an iPhone on cellular data each ask is an alert.
+                    // Waits while that alert is up; declined, or a download
+                    // cancelled back to nothing, the meeting goes on without it.
                     case .notDownloaded:
                         if attempt == 0 { store.download() }
-                        return (nil, true)
+                        if case .downloading = store.state { return (nil, true) }
+                        return (nil, store.awaitsCellularAnswer)
                     case .downloading: return (nil, true)
                     case .unsupported, .deleting, .failed: return (nil, false)
                     }
@@ -547,7 +556,10 @@ import VoiceIQSpeech
                 if directory != nil || !waiting { break }
                 try await Task.sleep(for: .seconds(2))
             }
-            guard let directory else { return nil }
+            guard let directory else {
+                await unavailable.set()
+                return nil
+            }
             defer { Task { @MainActor in LocalModelStore.speakerDiarizer.releaseSession(id: id) } }
             return try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
                 try await job.run {
@@ -741,6 +753,12 @@ public enum MeetingFailure: Error, Equatable {
             return "\(failed): \(error.localizedDescription). \(fixHint)"
         }
     }
+}
+
+/// Set once the speaker model could not be had for a meeting.
+private actor SpeakerModelUnavailable {
+    private(set) var isSet = false
+    func set() { isSet = true }
 }
 
 /// The far-side speaker pass, so deleting the speaker model can stop it and

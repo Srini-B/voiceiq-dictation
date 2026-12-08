@@ -80,8 +80,12 @@ actor CohereSession: LocalSpeechSession {
                 texts.append(result.text.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             try Task.checkCancellation()
-            let separator = language?.writesWithoutSpaces == true ? "" : " "
-            return Self.output(texts.filter { !$0.isEmpty }.joined(separator: separator), options: options)
+            let pieces = texts.filter { !$0.isEmpty }
+            // Detect names no language, so the pieces' own decides how they join.
+            let written = language ?? LocalSpeechLanguage.detected(in: pieces.joined(separator: " "))
+                .flatMap { CohereAsrConfig.Language(rawValue: $0) }
+            let separator = written?.writesWithoutSpaces == true ? "" : " "
+            return Self.output(pieces.joined(separator: separator), options: options)
         }
         recognition = task
         let started = Date()

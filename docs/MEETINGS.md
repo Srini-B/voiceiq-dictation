@@ -698,14 +698,27 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   speaker. It is stored with the screen matches (reason "Sounds like
   <name> from an earlier meeting"), so the notes request, `byElimination`
   and the transcript use it like a name read off the screen.
-- **The owner in a room.** A recording with no owner (no call) whose
-  speaker is within 0.3 of the owner's voice, and 0.1 nearer than any other
-  speaker, gets that speaker as "you"; the others keep their numbers, so a
-  name typed for Speaker 2 before a retry stays on that person, even when
-  the list then starts at Speaker 2 (`SpeakerVoices.findingOwner`).
+- **The owner in a room.** In a room recording (no call), a speaker within
+  0.3 of the owner's voice, and 0.1 nearer than any other speaker, becomes
+  "you"; the others keep their numbers, so a name typed for Speaker 2
+  before a retry stays on that person, even when the list then starts at
+  Speaker 2 (`SpeakerVoices.findingOwner`). That speaker's voice is not
+  saved, so only call mics ever teach the owner's voice. A call never goes
+  through this, even when the owner said nothing: the far side holds only
+  other people.
+- **The owner on a call.** The mic's run happens only when the mic is
+  echo-free and the owner spoke at least 5 s. If it fails, the far side's
+  voices are still kept, with the owner's voice saved before.
+- **No model.** When the model can't be had for a meeting (the cellular
+  alert declined, a download cancelled), that meeting stops waiting and
+  asking for it at once and goes on without voices.
 - **Sync.** The voices travel with the meeting (`SyncedMeeting.voices`), so a
   speaker named on the iPhone is known on the Mac and the other way round.
-  A copy sent by a build without voices leaves the device's own in place.
+  A copy sent by a build without voices leaves the device's own in place,
+  and they don't count as an edit made here: the next copy from that
+  device is taken too, and this device's voices go up with its own next
+  change. A voices file that can't be read holds the meeting back from
+  upload, as any other unreadable file does.
 
 MEASURED 2026-12-08 (`eval/meetings/voices.py` over DiarizeProbe's clusters
 of AMI ES2004a-d, the same four people in four meetings, each as a far side

@@ -168,9 +168,9 @@ exit(failures == 0 ? 0 : 2)
         }
     }
     // As MeetingEngine.process does: voices, the owner by voice, then names.
-    try await SpeakerVoices.keep(transcript, folder: folder, model: diarizeFarSide)
+    let room = try await SpeakerVoices.keep(transcript, folder: folder, model: diarizeFarSide)
     let known = KnownVoices(store: store, excluding: meta.id)
-    transcript = SpeakerVoices.findingOwner(transcript, folder: folder, known: known)
+    if room { transcript = SpeakerVoices.findingOwner(transcript, folder: folder, known: known) }
     seconds["transcribe"] = Date().timeIntervalSince(clock)
     meta.screenNames = ScreenSpeakerNames.byAddress(ScreenSpeakerNames.match(samples: samples, transcript: transcript),
                                                     transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])

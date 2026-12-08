@@ -60,6 +60,19 @@ final class SpeakerVoicesTests: XCTestCase {
         let other = MeetingStore(root: root.appendingPathComponent("other-device", isDirectory: true))
         other.applyFromCloud(sent, systemFields: Data())
         XCTAssertEqual(KnownVoices(store: other).people.map(\.name), ["Priya Raman"])
+
+        // Two edits in a row from a build without voices both land here, and
+        // the voices kept here are not sent over them.
+        store.markSent(sent, systemFields: Data())
+        var edit = sent
+        edit.voices = nil
+        for title in ["Budget review", "Budget review, final"] {
+            edit.meta.title = title
+            XCTAssertFalse(store.applyFromCloud(edit, systemFields: Data()), title)
+            XCTAssertEqual(store.list().first { $0.id == id }?.title, title)
+            XCTAssertFalse(store.needsUpload(id: id), title)
+        }
+        XCTAssertEqual(SpeakerVoices.load(folder: try XCTUnwrap(store.folder(for: id))).keys.sorted(), ["s1"])
     }
 
     /// With no call to say whose the mic is, the owner's voice from earlier
@@ -80,7 +93,8 @@ final class SpeakerVoicesTests: XCTestCase {
         let found = SpeakerVoices.findingOwner(room, folder: folder, known: known)
         XCTAssertEqual(found.map(\.speaker), [MeetingSpeaker.you, "s2"])
         XCTAssertEqual(SpeakerVoices.load(folder: folder)["s2"]?.embedding, voice([1, 0, 0, 0]).embedding)
-        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s2", MeetingSpeaker.you])
+        // A voice matched in a room never becomes the owner's known voice.
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s2"])
 
         // A call already says who the owner is.
         let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[1]]
