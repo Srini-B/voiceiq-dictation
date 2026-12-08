@@ -100,6 +100,31 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().localSpeechLanguage.cohereCode, "ja")
     }
 
+    /// Every device uses Nano, whatever its memory: the full model is not
+    /// offered, a stored choice of it reads as Nano, and a downloaded copy is
+    /// deleted at launch with Nano owed in its place.
+    func testNanoOnEveryDevice() throws {
+        XCTAssertEqual(LocalSpeechModel.available, [.cohereTranscribe2Nano])
+        XCTAssertEqual(LocalSpeechModel.suggested, .cohereTranscribe2Nano)
+        UserDefaults.standard.set("cohereTranscribe2", forKey: "onDeviceSpeechModel")
+        XCTAssertEqual(SettingsStore().localSpeechModel, .cohereTranscribe2Nano)
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        FileLayout.overrideRoot = root
+        LocalModelStore.replacementDue = false
+        defer {
+            FileLayout.overrideRoot = nil
+            LocalModelStore.replacementDue = false
+            try? FileManager.default.removeItem(at: root)
+        }
+        let full = root.appendingPathComponent("Models/cohere-transcribe-2/rev", isDirectory: true)
+        try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: full.appendingPathComponent(".verified").path, contents: Data())
+        XCTAssertTrue(FileLayout.removeRetiredModels())
+        XCTAssertTrue(LocalModelStore.replacementDue)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: full.deletingLastPathComponent().path))
+    }
+
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
     /// and diarizer folders, and asks for a replacement download only when a
     /// downloaded (verified) retired speech model was there.
