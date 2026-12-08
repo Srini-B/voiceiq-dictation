@@ -298,19 +298,23 @@ struct PrivacyView: View {
 }
 
 /// A model download started on cellular data asks once, then runs on any network.
-/// Only the buttons clear `pending`: an alert that can't present (its view is
-/// covered by a sheet) also reports a dismissal, which must not drop the
-/// question, so it waits for the sheet's own alert or for the sheet to close.
+/// One alert owns the question at a time: the root's, unless a sheet that
+/// carries its own is open (`inSheet`), which the root's can't present over.
+/// When that sheet closes the root's takes the question back. An alert that
+/// can't present (covered by a sheet without one) drops the question like a
+/// Cancel, so the next Download tap asks again rather than staying stuck.
 private struct CellularDownloadAlert: ViewModifier {
+    let inSheet: Bool
     @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
 
     func body(content: Content) -> some View {
+        let active = inSheet || cellularDownloads.sheetAlerts == 0
         content.alert("Download on cellular data?", isPresented: Binding(
-            get: { cellularDownloads.pending != nil },
-            set: { _ in }
-        ), presenting: cellularDownloads.pending) { store in
+            get: { active && cellularDownloads.pending != nil },
+            set: { if !$0, active { cellularDownloads.pending = nil } }
+        ), presenting: active ? cellularDownloads.pending : nil) { store in
             Button("Download") { cellularDownloads.confirm(store) }
-            Button("Cancel", role: .cancel) { cellularDownloads.pending = nil }
+            Button("Cancel", role: .cancel) {}
         } message: { store in
             Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
         }
@@ -318,7 +322,12 @@ private struct CellularDownloadAlert: ViewModifier {
 }
 
 extension View {
-    func cellularDownloadAlert() -> some View { modifier(CellularDownloadAlert()) }
+    /// `inSheet` for a sheet's content, which covers the root's alert.
+    func cellularDownloadAlert(inSheet: Bool = false) -> some View {
+        modifier(CellularDownloadAlert(inSheet: inSheet))
+            .onAppear { if inSheet { CellularModelDownloads.shared.sheetAlerts += 1 } }
+            .onDisappear { if inSheet { CellularModelDownloads.shared.sheetAlerts -= 1 } }
+    }
 }
 
 /// Session log and the writing model, as in the Mac's Advanced pane. The

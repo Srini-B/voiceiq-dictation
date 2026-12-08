@@ -133,7 +133,7 @@ struct MeetingsView: View {
                     }
                 }
                 // The root's alert can't show over this sheet.
-                .cellularDownloadAlert()
+                .cellularDownloadAlert(inSheet: true)
             }
         } placeholder: {
             DetailPlaceholder(systemImage: "doc.text", title: "No note selected")
