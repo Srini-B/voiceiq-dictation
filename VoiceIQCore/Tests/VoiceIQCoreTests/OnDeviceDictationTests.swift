@@ -134,10 +134,6 @@ final class OnDeviceDictationTests: XCTestCase {
     /// and diarizer folders, and asks for a replacement download only when a
     /// downloaded (verified) retired speech model was there.
     func testRetiredModelsAreRemoved() throws {
-        // The store's first access schedules cleanup of its real folder; make
-        // that happen before the empty root stands in, so the cleanup never
-        // outlives the override and reads the real folder by mistake.
-        _ = LocalModelStore.store(for: SettingsStore().localSpeechModel)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         FileLayout.overrideRoot = root
         LocalModelStore.replacementDue = false
