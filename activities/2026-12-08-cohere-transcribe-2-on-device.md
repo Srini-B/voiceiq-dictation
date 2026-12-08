@@ -23,7 +23,7 @@ Launch deletes `Models/parakeet-v3`, `Models/fluid-speech-pro`, `Models/english-
 
 ## iPhone memory check
 
-Nano loads in the iPhone app's own process, and iOS ends the app when a load passes its memory limit. Following Hex (anomalyco/hex, MIT; the idea and its 1,000 MiB line, code written here), a dictation, Retry or warm-up loads Nano only when `os_proc_available_memory` reports at least 1,000 MiB free. A phone short of memory sends the dictation to AssemblyAI, or without a key fails with "Not enough free memory. Close some apps and Retry from History." `testTooLittleMemorySkipsTheModel` covers it. The Mac model choice is left alone here: the Mac moves to GGUF models in the same release (cyron, 2026-12-08).
+Nano loads in the iPhone app's own process, and iOS ends the app when a load passes its memory limit. Following Hex (anomalyco/hex, MIT; the idea and its 1,000 MiB line, code written here), a dictation, Retry or warm-up loads Nano only when `os_proc_available_memory` reports at least 1,000 MiB free. A phone short of memory sends the dictation to AssemblyAI, or without a key fails with "Not enough free memory. Close some apps and Retry from History." History's Retry says the same through `TranscriptionError.notEnoughMemory`. Neon's first review (76) found the reason was kept in one shared flag that a background retry could overwrite; it is now carried per dictation and per Retry, and a device reporting 0 free bytes no longer counts as unlimited. `testTooLittleMemorySkipsTheModel` covers it. The Mac model choice is left alone here: the Mac moves to GGUF models in the same release (cyron, 2026-12-08).
 
 ## Verification
 

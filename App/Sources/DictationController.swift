@@ -104,7 +104,7 @@ final class DictationController {
             },
             localFactory: {
                 LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                  makeSession: LocalSpeechHelper.makeSession)
+                                                  makeSession: LocalSpeechHelper.makeSession).transcriber
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)

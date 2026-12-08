@@ -37,7 +37,7 @@ public enum LocalModelWarmup {
         }
         let settings = SettingsStore()
         guard settings.localTranscriptionEnabled,
-              LocalTranscriber.hasRoomToLoad(available: LocalTranscriber.availableMemory) else { return nil }
+              LocalTranscriber.hasRoomToLoad(available: LocalTranscriber.freeMemory) else { return nil }
         let model = settings.localSpeechModel
         let language = settings.localSpeechLanguage
         let options = LocalTranscriber.sessionOptions(language: language)

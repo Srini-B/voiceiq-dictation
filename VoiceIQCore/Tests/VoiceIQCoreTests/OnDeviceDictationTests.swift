@@ -1,4 +1,3 @@
-import os
 import XCTest
 import VoiceIQSpeech
 @testable import VoiceIQCore
@@ -101,28 +100,30 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().localSpeechLanguage.cohereCode, "ja")
     }
 
-    /// iPhone's check before a load, as in Hex: under 1,000 MiB free the model
-    /// is never created, the app hears why, and the dictation goes on without
-    /// it. 0 is the Mac and the Simulator, where no limit applies.
+    /// iPhone's check before a load, as in Hex: 1,000 MiB free or more loads,
+    /// less (0 included) does not, and nil (the Mac and the Simulator, no
+    /// limit) always loads. A model that isn't downloaded is reported as
+    /// unavailable, never as a memory problem, however little is free.
     @MainActor func testTooLittleMemorySkipsTheModel() {
-        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: 0))
+        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: nil))
+        XCTAssertFalse(LocalTranscriber.hasRoomToLoad(available: 0))
         XCTAssertFalse(LocalTranscriber.hasRoomToLoad(available: 999 << 20))
         XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: 1_000 << 20))
 
-        var skipped: UInt64?
-        LocalTranscriber.onLoadEvent = { if case .notEnoughMemory(_, let available) = $0 { skipped = available } }
+        SettingsStore().setDictationSource(.onDevice)
+        defer { UserDefaults.standard.removeObject(forKey: "transcriptionSource") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        FileLayout.overrideRoot = root
+        defer { FileLayout.overrideRoot = nil }
+        var memoryEvents = 0
+        LocalTranscriber.onLoadEvent = { if case .notEnoughMemory = $0 { memoryEvents += 1 } }
         defer { LocalTranscriber.onLoadEvent = nil }
-        let made = OSAllocatedUnfairLock(initialState: 0)
-        let transcriber = LocalTranscriber(
-            audioURL: FileManager.default.temporaryDirectory, model: .cohereTranscribe2Nano,
-            language: LocalSpeechModel.cohereTranscribe2Nano.languages[0], cloudOnColdLoad: true,
-            availableMemory: 700 << 20,
-            makeSession: { _, _, _ in made.withLock { $0 += 1 }; return NoSession() }
+        let start = LocalTranscriber.makeFromSettings(
+            audioURL: FileManager.default.temporaryDirectory, cloudOnColdLoad: true, freeMemory: 700 << 20,
+            makeSession: { _, _, _ in NoSession() }
         )
-        XCTAssertNil(transcriber)
-        XCTAssertEqual(made.withLock { $0 }, 0)
-        XCTAssertEqual(skipped, 700 << 20)
-        XCTAssertTrue(LocalTranscriber.lastSkippedForMemory)
+        guard case .unavailable = start else { return XCTFail("expected unavailable, got \(start)") }
+        XCTAssertEqual(memoryEvents, 0)
     }
 
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
