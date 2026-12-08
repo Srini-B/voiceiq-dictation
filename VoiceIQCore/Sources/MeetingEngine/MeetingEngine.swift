@@ -492,13 +492,7 @@ import VoiceIQSpeech
             let known = KnownVoices(store: store, excluding: id)
             let owned = room ? SpeakerVoices.findingOwner(heard, folder: folder, known: known) : heard
             let transcript = Self.corrected(owned, rules: DictionaryStore().replacementRules())
-            let words = transcript.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
-            guard words >= Self.minimumSummarizableWords else {
-                Log.meeting.info("transcript too short to summarize (\(words, privacy: .public) words)")
-                try finish(id: id, meta: &meta, transcript: transcript, notes: Self.emptyNotes(reason: "Not enough speech to summarize."))
-                return
-            }
-            try store.save(transcript: transcript, id: id)
+            // Named before the length check, so a short meeting's speakers are named too.
             let earlier = meta.screenNames
             meta.screenNames = ScreenSpeakerNames.byAddress(
                 ScreenSpeakerNames.match(samples: store.loadScreenSamples(id: id) ?? [], transcript: transcript),
@@ -506,6 +500,13 @@ import VoiceIQSpeech
             meta.screenNames = SpeakerVoices.named(meta.screenNames, voices: SpeakerVoices.load(folder: folder),
                                                    known: known.people, typed: meta.speakerNames)
             meta.screenNames = SpeakerVoices.keepingCorrections(meta.screenNames, earlier: earlier, typed: meta.speakerNames)
+            let words = transcript.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+            guard words >= Self.minimumSummarizableWords else {
+                Log.meeting.info("transcript too short to summarize (\(words, privacy: .public) words)")
+                try finish(id: id, meta: &meta, transcript: transcript, notes: Self.emptyNotes(reason: "Not enough speech to summarize."))
+                return
+            }
+            try store.save(transcript: transcript, id: id)
             if let screen = meta.screenNames {
                 Log.meeting.info("screen names: \(screen.speakers.count, privacy: .public) speakers named, \(screen.seen.count, privacy: .public) names seen")
                 if screen.probablyMerged == true {
