@@ -75,3 +75,19 @@ typing slower than a thumb misses it. Kept as Hex has it.
 Revert the PR; the keyboard then loads nothing (no model code path runs
 without the download), and an installed model stays on disk until the app
 is deleted.
+
+## Review
+
+- Codex (PR #333): a stopped download could overlap the next run on the same
+  `.partial` and staging folder. Fixed in `66d936db` (`draining`).
+- Neon r1 at `1e734611`: 68. Six findings: High, `TypingLMArchiveWriter.run`
+  could hang when cancelled before its continuation was stored; High, the
+  same overlap Codex found; Medium, leaving Wi-Fi cancelled an install while
+  it unpacked and compiled; Medium, a running keyboard kept a removed model;
+  Medium, Download offline asked about cellular data; Low, "Needs an iPhone"
+  on iPad. All fixed in `987427f0`. Mac mini: builds pass, KeyboardTests
+  106/106, Remove then Download reached Ready again.
+  Cost: 294,436 tokens (input 264,287, output 30,149); Gemini weekly 35% to 34%.
+- Neon r2 at `987427f0` (BASE `1e734611`): 96, all six closed, no new
+  findings. Cost: 85,438 tokens (input 67,854, output 17,584); Gemini weekly
+  33% to 32%. Telemetry off, checked 2026-12-08 08:41 IST.
