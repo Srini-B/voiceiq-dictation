@@ -764,11 +764,13 @@ public enum ValidationGate {
     /// elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
         // Letters that lead a number ("B12", "A4") are said as a word before it
-        // ("B twelve"); a line of that token alone must open the sentence.
+        // ("B twelve"); a line of such a token alone must open the sentence.
         let single = line.count == 1
         let line = line.flatMap { token -> [String] in
-            guard let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) else { return [token] }
-            return [String(match.1), String(match.2)]
+            if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
+            // A unit written onto the number ("5mg") is said as a word ("five milligrams"); the number is what counts.
+            if let match = token.wholeMatch(of: #/(\d+)([a-z]+)/#), !["st", "nd", "rd", "th"].contains(String(match.2)) { return [String(match.1)] }
+            return [token]
         }
         // An ordinal written with its suffix ("5th Avenue") is said only as an ordinal.
         let value = { (token: String) -> (number: Int, ordinal: Bool)? in

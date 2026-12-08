@@ -616,7 +616,8 @@ final class ValidationGateTests: XCTestCase {
                              ("Pay the fifty dollars.", "Pay $50. "), ("Pay 1 million dollars.", "Pay $1000000. "),
                              ("Take B twelve.", "Take B12. "),
                              // Neon's fifth review of #335.
-                             ("One second.", "1 second. "), ("Forty second Street.", "42nd Street. ")] {
+                             ("One second.", "1 second. "), ("Forty second Street.", "42nd Street. "),
+                             ("Take five milligrams.", "Take 5mg. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
