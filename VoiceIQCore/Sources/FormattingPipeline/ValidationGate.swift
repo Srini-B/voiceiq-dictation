@@ -530,10 +530,15 @@ public enum ValidationGate {
             where written.prefix(count).elementsEqual(field.suffix(count)) {
             // The speaker may have said the last of those sentences again: they
             // stay, and only the sentences before them go, when four words or more.
-            let starts = wordStarts(text)
-            if let kept = (0..<count).first(where: { ($0 == 0 || starts[$0].sentence)
+            // A sentence starts where the field or the written text starts one
+            // (the writer may join the field's sentences with a comma).
+            let starts = wordStarts(text), fieldStarts = wordStarts(before), offset = field.count - count
+            if let kept = (0..<count).first(where: { ($0 == 0 || starts[$0].sentence || fieldStarts[offset + $0].sentence)
                 && said(Array(written[$0..<count]), in: transcript) }) {
-                return kept >= 4 ? String(text[starts[kept].index...]) : nil
+                guard kept >= 4 else { return nil }
+                // From after the sentence before it, so an opening quote stays.
+                let rest = text[end(ofWords: kept, in: text)...].drop { $0.isWhitespace || ".!?…,;:".contains($0) }
+                return starts[kept].sentence ? String(rest) : rest.prefix(1).uppercased() + rest.dropFirst()
             }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
