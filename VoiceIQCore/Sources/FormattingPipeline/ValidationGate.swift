@@ -922,7 +922,7 @@ public enum ValidationGate {
                 let word = title.drop { !$0.isLetter && !$0.isNumber }
                 if titles.contains(word.lowercased()) { continue }
                 let abbreviation = abbreviations.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true
-                    || word.contains(".") && word.split(separator: ".").allSatisfy { $0.count == 1 && $0.first?.isUppercase == true }
+                    || word.contains(".") && word.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { $0.count == 1 && $0.first?.isLetter == true }
                 if abbreviation, transcript[next...].drop(while: \.isWhitespace).first?.isLowercase == true { continue }
             }
             sentences.append(transcript[start..<index])
@@ -965,8 +965,8 @@ public enum ValidationGate {
             let rest = (group ?? 0) % 100
             if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
-            } else if word == "and", next == "a", words.dropFirst(i + 2).first == "half" {
-                // "one and a half": a fraction isn't a whole number.
+            } else if word == "and", next == "a", ["half", "quarter"].contains(words.dropFirst(i + 2).first ?? "") {
+                // "one and a half", "one and a quarter": a fraction isn't a whole number.
                 return nil
             } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
