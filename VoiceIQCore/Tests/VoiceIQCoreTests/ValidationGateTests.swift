@@ -574,6 +574,17 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(hundred + "Then call me.", before: hundred,
                                                    transcript: "Pay a hundred dollars. Then call me."),
                        hundred + "Then call me.", "an amount said with \"a\"")
+        let callMe = "Call me if you can. "
+        XCTAssertEqual(ValidationGate.droppingEcho(callMe + "Please respond soon.", before: callMe,
+                                                   transcript: "Call you if I can. Please respond soon."),
+                       "Please respond soon.", "a short word that changes the line counts")
+        XCTAssertEqual(ValidationGate.droppingEcho("The quote has been approved. Pay $1000. Then call me.",
+                                                   before: "The quote has been approved. Pay $1000. ",
+                                                   transcript: "Pay two thousand dollars. Then call me."),
+                       "Then call me.", "another large amount is not the field's")
+        let trip = "The trip is confirmed. On May 5. "
+        XCTAssertEqual(ValidationGate.droppingEcho(trip + "Then call me.", before: trip, transcript: "On May fifth. Then call me."),
+                       trip + "Then call me.", "a date's day said as an ordinal")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),

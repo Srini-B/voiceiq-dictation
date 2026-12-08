@@ -732,7 +732,9 @@ public enum ValidationGate {
     /// longer words, in any order, all but one, when it has four or more;
     /// or, when it has two or three, when one sentence has them in order and
     /// close together (`saidInOrder`); or when one sentence has every word of
-    /// it three letters or longer but "the" and "and", in any order. The writer adds the small words speech
+    /// it but "the" and "and", short ones too, in any order
+    /// (`saidWholeInAnyOrder`: "Call you if I can" doesn't say "Call me if
+    /// you can"). The writer adds the small words speech
     /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
     /// puts a long sentence in written order, and joins two sentences into
     /// one or one line. A number the line has in digits may be heard as
@@ -749,7 +751,7 @@ public enum ValidationGate {
         } else if long.count >= 2, saidInOrder(kept, in: transcript) {
             return true
         }
-        return saidInAnyOrder(kept, in: transcript) || saidWholeInAnyOrder(kept, in: transcript)
+        return saidWholeInAnyOrder(kept, in: transcript)
             || opensASentence(line, in: transcript) || saidWithNumber(line, in: transcript)
     }
 
@@ -773,8 +775,12 @@ public enum ValidationGate {
                 if after.first == "a", ["hundred", "thousand", "million"].contains(after.dropFirst().first ?? "") { after[0] = "one" }
                 // openingNumber reads up to 999; a larger amount ("one thousand",
                 // "two million") said in the number's place counts as it.
-                let large = number >= 1000 && numberWords[after.first ?? ""] != nil && !ordinals.contains(after.first ?? "")
-                    && after.prefix(6).contains { ["thousand", "million", "billion"].contains($0) }
+                let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
+                let large: Bool = {
+                    guard number >= 1000, let j = after.prefix(6).firstIndex(where: { scales[$0] != nil }), j > 0,
+                          let head = openingNumber(Array(after[..<j]), whole: true), let scale = scales[after[j]] else { return false }
+                    return head * scale + (openingNumber(Array(after[(j + 1)...])) ?? 0) == number
+                }()
                 // The line's words after the number come right after the spoken number.
                 let used = after.prefix { numberWords[$0] != nil && !ordinals.contains($0) || tens[$0] != nil || $0 == "oh"
                     || ["hundred", "thousand", "million", "billion", "and"].contains($0) || Int($0) != nil }.count
@@ -783,7 +789,10 @@ public enum ValidationGate {
                 let digits = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
                     .map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
                 let read = digits.count >= 2 && digits == line[position]
-                return (openingNumber(after) == number || large || read)
+                // A date's day said as an ordinal ("May fifth" for "May 5").
+                let dated = months.contains(lead.last ?? "") && ordinals.contains(after.first ?? "")
+                    && numberWords[after.first ?? ""] == number
+                return (openingNumber(after) == number || large || read || dated)
                     && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
             }
         }
@@ -910,6 +919,10 @@ public enum ValidationGate {
     /// ("First, let's check" is not "1", "Fifth Avenue" not "5").
     private static let ordinals: Set<String> = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh",
                                                  "eighth", "ninth", "tenth"]
+
+    private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august",
+                                              "september", "october", "november", "december", "jan", "feb", "mar", "apr",
+                                              "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"]
 
     private static let numberWords: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
