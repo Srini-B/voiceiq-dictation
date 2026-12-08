@@ -5,8 +5,9 @@ sending audio to AssemblyAI. With an AssemblyAI key stored, AssemblyAI is the
 default; without one, on device is, so VoiceiQ dictates with no key or account
 (see [No key](#no-key)). The models are Cohere
 Transcribe 2 and Transcribe 2 Nano (Cohere, open weights, Apache 2.0),
-converted to Core ML by Fluid Inference and run through FluidAudio's
-`CoherePipeline`. Meetings are always
+run on the Mac through transcribe.cpp from Handy's Q8_0 GGUFs, and on iPhone
+and iPad (Nano only) as Fluid Inference's Core ML conversion through
+FluidAudio's `CoherePipeline`. Meetings are always
 transcribed by AssemblyAI; on the Mac, pyannote community-1 tells the far side's
 speakers apart ([Meetings](#meetings)). With writing Off, an on-device
 dictation is tidied by rules on the device, with no model, so no model
@@ -77,8 +78,9 @@ Meetings get no language setting: AssemblyAI detects each track's language.
 
 | Model | Size | Languages | Offered on |
 | --- | --- | --- | --- |
-| Cohere Transcribe 2 (2B, FP16 Core ML, `FluidInference/cohere-transcribe-2.0-coreml@04c8409`, `f16/`) | 4,255.2 MB | 14 | Mac; suggested from 32 GB of RAM |
-| Cohere Transcribe 2 Nano (450M, INT8 encoder, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | Mac below 32 GB; every iPhone and iPad |
+| Cohere Transcribe 2 (2B, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-gguf@c5ee570`) | 2,352.4 MB | 14 | Mac; suggested from 16 GB of RAM |
+| Cohere Transcribe 2 Nano (450M, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`) | 527.8 MB | 14 | Mac; suggested below 16 GB |
+| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
@@ -90,15 +92,40 @@ Neither model takes a vocabulary list, so the Dictionary reaches an on-device
 transcript only through the writing step, the Dictionary's replacements and
 sound-alike spellings.
 
-`LocalSpeechModel.available` gives the Mac both models and iOS only Nano: the
-full model keeps about 4.2 GB resident, past what an iOS app can count on.
-Until the user picks one, `LocalSpeechModel.suggested` is the full model on a
-Mac with 32 GB or more (`suggested(physicalMemory:)`, 31 GiB line) and Nano
-everywhere else. The choice is stored as `onDeviceSpeechModel`. The full
-model's encoder runs on the Neural Engine (`DictationCompute`): on the CPU its
-FP16 encoder swapped a 16 GB M2 for minutes on one clip. Its first load after
-an OS update compiles for the Neural Engine (about 25 s on an M2); Nano's runs
-on the CPU and loads in a fraction of a second.
+`LocalSpeechModel.available` gives the Mac both models and iOS only Nano: no
+Core ML build of the full model is smaller than FP16's 4.2 GB resident, past
+what an iOS app can count on. Until the user picks one,
+`LocalSpeechModel.suggested` is the full model on a Mac with 16 GB or more
+(`suggested(physicalMemory:)`, 15 GiB line) and Nano everywhere else. The
+choice is stored as `onDeviceSpeechModel`, only when the user picks a model.
+
+On the Mac the VoiceiQLocalSpeech helper runs the GGUF through transcribe.cpp
+v0.6.0 (`TranscribeSession`; MIT, the release's prebuilt static library with
+Metal). The weights are memory-mapped, so a loaded model's pages count as the
+file's, not the helper's own memory, and the OS can drop them under
+pressure. transcribe.cpp cuts long audio at pauses into pieces of at most
+35 s; a piece whose decode reaches the 512-token cap is a loop, and the
+dictation goes to AssemblyAI (or fails without a key) instead of using it.
+The full model's first load takes about 8 s on an M2 while Metal compiles
+its shaders, past the 5 s a stopped dictation waits (`localColdLoad`), so
+with a key the first dictation after the download can go to AssemblyAI while
+the load finishes as a warm-up; later loads take about 0.1 s. The helper
+frees a loaded model before it exits: ggml's Metal teardown aborts at exit
+while a model's buffers are alive. On iOS, Nano's INT8 encoder runs on the CPU (`DictationCompute`) and loads
+in a fraction of a second.
+
+### Moving to the GGUF models on the Mac
+
+Builds after 0.12 on the Mac replace both Core ML folders: the 4.26 GB FP16
+full model (`Models/cohere-transcribe-2`) and Core ML Nano
+(`Models/cohere-transcribe-2-nano`). They are retired folders like Fluid
+Speech's below: launch records the owed download, deletes them and Core ML's
+prepared copies, and downloads the selected model's GGUF
+(`Models/cohere-transcribe-2-gguf` or `-nano-gguf`) when Dictation is On
+device. A stored `cohereTranscribe2` or `cohereTranscribe2Nano` choice stays
+as it was; a Mac with no stored choice follows the 16 GB line, so a 16 GB Mac
+that used Core ML Nano downloads the 2.35 GB full model. On iPhone and iPad
+only `Models/cohere-transcribe-2` is retired, which was never offered there.
 
 ### Moving from Fluid Speech
 
@@ -150,8 +177,10 @@ button (`9e41970e`, MIT); VoiceiQ asks instead. The Mac never asks.
 
 On a model's first load Core ML writes a prepared copy of it for this device
 into the loading process's caches, `com.apple.e5rt.e5bundlecache/<OS build>/`.
-Copies of the speech models can reach about 1 GB. On the Mac the models load in the
-`VoiceiQLocalSpeech` helper, so the copies sit in `~/Library/Caches/io.blue.voiceiq.localspeech`; on iOS they sit
+Copies of the speech models can reach about 1 GB. On the Mac only the
+speaker separation model is Core ML (the speech models are GGUFs, which need
+no prepared copy); it loads in the `VoiceiQLocalSpeech` helper, so its copy
+sits in `~/Library/Caches/io.blue.voiceiq.localspeech`; on iOS the copies sit
 in the app's `Library/Caches/<bundle id>/com.apple.e5rt.e5bundlecache`. The
 cache has no per-model index, so deleting any model removes all of it
 (`LocalModelInstaller.removeAll`) and the models still downloaded are prepared
@@ -383,16 +412,26 @@ invoice".
 
 80 clips of the hard-audio set (`eval/hard-audio`, first 10 per stratum,
 822 s), raw transcripts scored with `wer.py --ondevice --spoken` (WER; CER for
-Tamil):
+Tamil). The GGUF columns are what the Mac runs; the Core ML columns are what
+0.12 ran, and Core ML Nano is what iPhone and iPad run.
 
-| | Fluid Speech Mini | Fluid Speech Pro | Transcribe 2 Nano | Transcribe 2 (ANE) |
-| --- | --- | --- | --- | --- |
-| English pooled | 8.9% | 8.1% | 7.6% | 7.5% |
-| Tamil-accented English (monsoon_ta) | 3.7% | 4.8% | 4.5% | 4.3% |
-| Other Indian English (monsoon_in) | 7.3% | 6.5% | 4.1% | 4.1% |
-| Far-field (chime6) | 25.5% | 19.9% | 19.9% | 20.9% |
-| Tamil (indicvoices_ta, CER) | 94.7% | 94.9% | 96.7% | 95.3% |
-| Resident memory | 1.47 GB | 1.49 GB | 0.94 GB | 4.17 GB |
+| | Transcribe 2 (GGUF Q8_0, Metal) | Transcribe 2 Nano (GGUF Q8_0, Metal) | Transcribe 2 Nano (Core ML, CPU) | Transcribe 2 (FP16 Core ML, ANE) | Fluid Speech Pro | Fluid Speech Mini |
+| --- | --- | --- | --- | --- | --- | --- |
+| English pooled | 7.6% | 7.9% | 7.6% | 7.5% | 8.1% | 8.9% |
+| Tamil-accented English (monsoon_ta) | 4.3% | 4.5% | 4.5% | 4.3% | 4.8% | 3.7% |
+| Other Indian English (monsoon_in) | 4.1% | 4.1% | 4.1% | 4.1% | 6.5% | 7.3% |
+| Far-field (chime6) | 20.9% | 19.9% | 19.9% | 20.9% | 19.9% | 25.5% |
+| Tamil (indicvoices_ta, CER) | 95.3% | 96.4% | 96.7% | 95.3% | 94.9% | 94.7% |
+| Size on disk | 2.35 GB | 0.53 GB | 0.53 GB | 4.26 GB | | |
+| Memory | 2.2 GB mapped weights + 0.24 GB | 0.5 GB mapped weights + 0.19 GB | 1.11 GB | 4.17 GB | 1.49 GB | 1.47 GB |
+| First load / next load | 7.8 s / 0.11 s | 0.23 s / 0.08 s | 3.9 s | about 25 s once per OS update | | |
+| Time for the 80 clips | 33 s | 12 s | 33 s | | | |
+
+GGUF Nano's 0.3-point gap to Core ML Nano is formatting in two dictation
+clips ("$62,000" for "sixty-two thousand", one sentence split), not
+recognition. The full GGUF's first load is mostly Metal compiling its
+shaders once; the weights are memory-mapped, so they count as file pages the
+OS can drop, not as the helper's own memory. The Mac did not swap.
 
 On 382 clips, Nano's English pooled WER was 6.2% against Pro's 7.2%. No model
 writes Tamil: the earlier ones transliterate it, Nano does too, and the full

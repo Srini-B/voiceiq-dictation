@@ -1,4 +1,5 @@
 import AVFoundation
+import CTranscribe
 import CoreML
 import Darwin
 import FluidAudio
@@ -11,8 +12,10 @@ import Foundation
 // Usage: OnDeviceEval <model> <model dir> <clips dir> <ids file> <out.json> [cpu|ane]
 //   model: parakeet (the retired Fluid Speech Mini or Pro folders, loaded as
 //          .v3 with no language hint, without the English tools' rescoring),
-//          nano or full (Cohere Transcribe 2 Nano or 2, told English, as the
-//          app is by default).
+//          nano or full (Cohere Transcribe 2 Nano or 2 Core ML folders, told
+//          English, as the app is by default), or gguf (a Cohere Transcribe 2
+//          GGUF file as <model dir>, run through transcribe.cpp the way the
+//          Mac's `TranscribeSession` runs it: Metal, English, verbatim).
 //   cpu (default) runs the encoder on the CPU, as dictation does
 //   (`DictationCompute`); ane puts it on the Neural Engine.
 let args = CommandLine.arguments
@@ -31,7 +34,15 @@ func footprint() -> UInt64 {
             task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
         }
     }
-    return result == KERN_SUCCESS ? info.ledger_phys_footprint_peak : 0
+    return result == KERN_SUCCESS ? UInt64(info.ledger_phys_footprint_peak) : 0
+}
+
+/// Peak resident set, which counts the memory-mapped GGUF pages the
+/// footprint leaves out.
+func peakResident() -> UInt64 {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return UInt64(usage.ru_maxrss)
 }
 
 func samples(_ url: URL) throws -> [Float] {
@@ -40,6 +51,9 @@ func samples(_ url: URL) throws -> [Float] {
 
 var peak = footprint()
 var transcribe: (URL) async throws -> String
+// Frees a GGUF model before exit: ggml's Metal teardown aborts while a
+// model's buffers are alive, as the app's helper would.
+var release: () -> Void = {}
 let started = Date()
 switch kind {
 case "parakeet":
@@ -57,8 +71,36 @@ case "nano", "full":
     transcribe = { url in
         try await pipeline.transcribeLong(audio: samples(url), models: models, language: .english, transcriptMode: .verbatim).text
     }
+case "gguf":
+    var model: OpaquePointer?
+    var session: OpaquePointer?
+    guard transcribe_model_load_file(modelDir.path, nil, &model) == TRANSCRIBE_OK, let model,
+          transcribe_session_init(model, nil, &session) == TRANSCRIBE_OK, let session else {
+        fatalError("could not load \(modelDir.path)")
+    }
+    print("backend \(String(cString: transcribe_model_backend(model)))")
+    transcribe = { url in
+        var params = transcribe_run_params()
+        transcribe_run_params_init(&params)
+        params.timestamps = TRANSCRIBE_TIMESTAMPS_NONE
+        params.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM
+        let pcm = try samples(url)
+        let status = "en".withCString { code in
+            params.language = code
+            return transcribe_run(session, pcm, Int32(pcm.count), &params)
+        }
+        guard status == TRANSCRIBE_OK else {
+            print("\(url.lastPathComponent): \(String(cString: transcribe_status_string(Int32(status.rawValue))))")
+            return ""
+        }
+        return String(cString: transcribe_full_text(session))
+    }
+    release = {
+        transcribe_session_free(session)
+        transcribe_model_free(model)
+    }
 default:
-    fatalError("model must be parakeet, nano or full")
+    fatalError("model must be parakeet, nano, full or gguf")
 }
 let loadSeconds = Date().timeIntervalSince(started)
 peak = max(peak, footprint())
@@ -77,10 +119,13 @@ let json: [String: Any] = [
     "texts": texts, "timing": timing,
     "model": kind, "encoder": units == .cpuOnly ? "cpu" : "ane",
     "load_seconds": loadSeconds, "peak_footprint_mb": Double(peak) / 1_048_576,
+    "peak_resident_mb": Double(peakResident()) / 1_048_576,
 ]
 try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
     .write(to: URL(fileURLWithPath: args[5]))
-print("wrote \(ids.count), peak footprint \(peak >> 20) MB")
+print("wrote \(ids.count), peak footprint \(peak >> 20) MB, peak resident \(peakResident() >> 20) MB")
+
+release()
 
 func AVAudioFileLength(_ url: URL) throws -> Double {
     let file = try AVAudioFile(forReading: url)

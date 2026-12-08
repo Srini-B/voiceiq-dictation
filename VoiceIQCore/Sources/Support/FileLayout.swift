@@ -100,10 +100,19 @@ public enum FileLayout {
 
     /// `Models` subfolders of retired models: Fluid Speech Mini (`parakeet-v3`)
     /// and Pro, replaced by Cohere Transcribe 2 after 0.12; the English tools
-    /// pack, whose dictionary correction needed Parakeet; and the on-device
-    /// writer (LFM3-Omni-2B, 1.1 GB, 0.7.15 and earlier).
-    static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b"]
-    static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro"]
+    /// pack, whose dictionary correction needed Parakeet; the on-device
+    /// writer (LFM3-Omni-2B, 1.1 GB, 0.7.15 and earlier); and Cohere
+    /// Transcribe 2's 4.26 GB FP16 Core ML build (0.12). On the Mac also
+    /// Core ML Nano (0.12 and 0.13), replaced by the GGUF builds.
+    #if os(macOS)
+    static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b",
+                                      "cohere-transcribe-2", "cohere-transcribe-2-nano"]
+    static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro",
+                                                         "cohere-transcribe-2", "cohere-transcribe-2-nano"]
+    #else
+    static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b", "cohere-transcribe-2"]
+    static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro", "cohere-transcribe-2"]
+    #endif
 
     /// Deletes `retiredModelFolders`. True when a downloaded retired speech
     /// model was there (a revision folder with its `.verified` marker), so its
