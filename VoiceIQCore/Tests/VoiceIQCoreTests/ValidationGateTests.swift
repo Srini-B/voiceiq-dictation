@@ -364,6 +364,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. \"Ask Priya to approve it.\"",
                                                    before: "The vendor confirmed Friday?! ", transcript: "Ask Priya to approve it."),
                        "\"Ask Priya to approve it.\"", "a quote that opens the dictation stays")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor said Friday. Ask Priya to approve it.",
+                                                   before: "The vendor said “Friday”", transcript: "Ask Priya to approve it."),
+                       ". Ask Priya to approve it.", "a quote the writer left out doesn't take the joining period")
         XCTAssertEqual(ValidationGate.droppingEcho("Le vendeur confirme pour vendredi ! Demandez une validation.",
                                                    before: "Le vendeur confirme pour vendredi !\n", transcript: "Demandez une validation."),
                        "Demandez une validation.", "a mark set off by a space goes after a line break too")
@@ -395,6 +398,8 @@ final class ValidationGateTests: XCTestCase {
             ("The plan requires approval.", "Requires approval. Ask Priya to review it."),
             ("The plan requires approval.", "Requires, um, approval. Ask Priya to review it."),
             ("\"The vendor confirmed Friday.\"\nSend the invoice today.", "Send the invoice today. Ask Priya to review it."),
+            ("The vendor confirmed during our planning meeting on Friday that the invoice is due tomorrow.",
+             "Invoice due tomorrow. Ask Priya to review it."),
         ]
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed during our planning meeting on Friday. The invoice is due tomorrow. Ask Priya to approve it.",
                                                    before: "The vendor confirmed during our planning meeting on Friday.\nThe invoice is due tomorrow.\n",

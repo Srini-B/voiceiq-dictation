@@ -540,34 +540,52 @@ public enum ValidationGate {
             if let next = rest.first, "'’-_:./".contains(next),
                rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return nil }
             // On the cursor's line, the field's marks after its last word ("25%",
-            // "“Friday”", "right?", "vendredi ! »") are in the field already: as
-            // many of the writer's marks go, whatever it wrote for them, and a
-            // joining mark it added (". Next sentence") stays. After a line break,
-            // or on a new line, the writer's marks all go: they only join a line.
+            // "“Friday”", "right?", "vendredi ! »") are in the field already: the
+            // writer's marks that stand for them go, and a joining mark it added
+            // (". Next sentence") stays. After a line break, or on a new line,
+            // the writer's marks all go: they only join a line.
             let gap = before.reversed().prefix(while: \.isWhitespace)
-            let fieldMarks = before.reversed().prefix { !$0.isLetter && !$0.isNumber }.filter { !$0.isWhitespace }.count
-            rest = droppingMarks(rest, upTo: start != .sameLine || gap.contains(where: \.isNewline) ? .max : fieldMarks)
+            let fieldMarks = Array(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed().filter { !$0.isWhitespace })
+            rest = droppingMarks(rest, matching: start != .sameLine || gap.contains(where: \.isNewline) ? nil : fieldMarks)
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
     }
 
-    /// `text` without up to `limit` marks at its start: those right after the
-    /// echo's last word, then any that stand alone after a space ("! »"). A
-    /// mark that opens the next word (an opening quote) is the dictation's and stays.
-    private static func droppingMarks(_ text: Substring, upTo limit: Int) -> Substring {
+    /// `text` without the marks at its start that stand for `fieldMarks`,
+    /// in order, or without all of them when nil. The writer's marks are
+    /// those right after the echo's last word, then any that stand alone
+    /// after a space ("! »"); a mark that opens the next word (an opening
+    /// quote) is the dictation's. A writer's mark stands for a field mark of
+    /// the same kind: a closing quote or bracket, a sentence end, or the
+    /// same symbol ("%"). A field mark the writer left out is skipped, so
+    /// "Friday." after the field's “Friday” keeps its joining period.
+    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character]?) -> Substring {
         let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
-        var rest = text, left = limit
-        while left > 0, let c = rest.first, isMark(c) { rest = rest.dropFirst(); left -= 1 }
-        while left > 0 {
-            let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
-            let run = spaced.prefix(while: isMark)
-            guard !run.isEmpty, run.count <= left, spaced[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
-            rest = spaced[run.endIndex...]
-            left -= run.count
+        var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
+        while index < text.endIndex, isMark(text[index]) {
+            let mark = text[index]
+            index = text.index(after: index)
+            written.append((mark, index))
         }
-        return rest
+        while true {
+            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: isMark)
+            guard !run.isEmpty, text[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
+            for i in run.indices { written.append((run[i], run.index(after: i))) }
+            index = run.endIndex
+        }
+        guard let fieldMarks else { return text[(written.last?.end ?? text.startIndex)...] }
+        let closers = ")]}\"'’”»", ends = ".!?…"
+        var taken = 0, cut = text.startIndex
+        for mark in fieldMarks where taken < written.count {
+            let other = written[taken].mark
+            guard mark == other || closers.contains(mark) && closers.contains(other) || ends.contains(mark) && ends.contains(other)
+            else { continue }
+            cut = written[taken].end
+            taken += 1
+        }
+        return text[cut...]
     }
 
     /// Whether the speaker said the field's `echo` again, so the field text
@@ -576,8 +594,8 @@ public enum ValidationGate {
     /// fillers, opens with the echo's last word or words ("No approval
     /// today." after "...there is no approval."), unless the answer already
     /// has them right after the echo; or, for four words or more, the
-    /// transcript has the whole echo or one of the field's sentences in it
-    /// (`said`, which allows for words the writer adds, such as "the" and
+    /// transcript has the whole echo, one of the field's sentences in it, or
+    /// an end of it three words or longer (`said`, which allows for words the writer adds, such as "the" and
     /// "is"), or three of its words in a row (two, such as "it is", are
     /// shared by chance too often). `echo` is the end of `field`.
     private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
@@ -599,7 +617,8 @@ public enum ValidationGate {
             covered += line.count
             if !line.isEmpty, said(line, in: transcript) { return true }
         }
-        return false
+        // The end of a field sentence said with words left out ("invoice due tomorrow").
+        return (1...(echo.count - 3)).contains { said(Array(echo[$0...]), in: transcript) }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
