@@ -574,6 +574,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(hundred + "Then call me.", before: hundred,
                                                    transcript: "Pay a hundred dollars. Then call me."),
                        hundred + "Then call me.", "an amount said with \"a\"")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. The invoice is due tomorrow. Then call me.",
+                                                   before: "1. The invoice is due tomorrow.\n2. ",
+                                                   transcript: "Tomorrow, invoice due. Then call me."),
+                       "The invoice is due tomorrow. Then call me.", "a line said in another order without its linking verb")
         let callMe = "Call me if you can. "
         XCTAssertEqual(ValidationGate.droppingEcho(callMe + "Please respond soon.", before: callMe,
                                                    transcript: "Call you if I can. Please respond soon."),

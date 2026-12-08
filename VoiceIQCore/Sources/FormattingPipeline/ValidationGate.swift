@@ -732,7 +732,7 @@ public enum ValidationGate {
     /// longer words, in any order, all but one, when it has four or more;
     /// or, when it has two or three, when one sentence has them in order and
     /// close together (`saidInOrder`); or when one sentence has every word of
-    /// it but "the" and "and", short ones too, in any order
+    /// it but the small words the writer adds, short ones too, in any order
     /// (`saidWholeInAnyOrder`: "Call you if I can" doesn't say "Call me if
     /// you can"). The writer adds the small words speech
     /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
@@ -818,12 +818,14 @@ public enum ValidationGate {
     }
 
     /// Whether one sentence of the transcript has every word of `line`, short
-    /// ones too, but for the articles the writer adds, close together in any
-    /// order: "Tomorrow, call me." says "Call me tomorrow.". The whole line, of
+    /// ones too, but for the articles and linking verbs the writer adds
+    /// (`writerAdds`), close together in any order: "Tomorrow, call me." says
+    /// "Call me tomorrow." and "Tomorrow, invoice due." says "The invoice is
+    /// due tomorrow.", while "Call you if I can" doesn't say "Call me if you can". The whole line, of
     /// three words or more, so "They said we should" doesn't say "We should go
     /// if they do", nor "Did we get it?" "We did.".
     private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
-        let all = Set(line.filter { !["the", "and"].contains($0) })
+        let all = Set(line.filter { !writerAdds.contains($0) })
         guard all.count >= 3 else { return false }
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
@@ -919,6 +921,10 @@ public enum ValidationGate {
     /// ("First, let's check" is not "1", "Fifth Avenue" not "5").
     private static let ordinals: Set<String> = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh",
                                                  "eighth", "ninth", "tenth"]
+
+    /// The small words the writer adds to speech that left them out: articles,
+    /// "and", and linking verbs ("Invoice due" is "The invoice is due").
+    private static let writerAdds: Set<String> = ["the", "a", "an", "and", "is", "are", "was", "were"]
 
     private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august",
                                               "september", "october", "november", "december", "jan", "feb", "mar", "apr",
