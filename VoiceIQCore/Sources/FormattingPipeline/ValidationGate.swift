@@ -778,7 +778,7 @@ public enum ValidationGate {
                     || ["hundred", "thousand", "million", "billion", "and"].contains($0) || Int($0) != nil }.count
                 let tail = after.dropFirst(used)
                 // A number read digit by digit ("nine one one" for "911").
-                let digits = after.prefix { $0 == "oh" || (numberWords[$0] ?? 10) < 10 }
+                let digits = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
                     .map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
                 let read = digits.count >= 2 && digits == line[position]
                 return (openingNumber(after) == number || large || read)
