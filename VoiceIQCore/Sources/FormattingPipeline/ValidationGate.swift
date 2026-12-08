@@ -532,10 +532,10 @@ public enum ValidationGate {
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
-            // The field's closing marks ("right?") were written again with it.
-            let marks = String(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed())
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            rest = rest.drop(while: \.isWhitespace)
+            // The marks right after the field's last word ("right?") were written
+            // again with it; a line marker after them ("\n- ") is the field's own.
+            let marks = String(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed()
+                .prefix { !$0.isWhitespace })
             if !marks.isEmpty, rest.hasPrefix(marks) { rest = rest.dropFirst(marks.count) }
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
