@@ -102,6 +102,8 @@ let earlierTranscripts = ProcessInfo.processInfo.environment["EVAL_TRANSCRIPTS"]
 // (`MeetingNotesPrompt.missingActions`) already appended, as if the first draft
 // had no actions, to test the retry text on meetings whose drafts never trigger it.
 let forceRetry = ProcessInfo.processInfo.environment["EVAL_FORCE_RETRY"] != nil
+// EVAL_LEARN_NAMES=1: see the end of `evaluate`.
+let learnNames = ProcessInfo.processInfo.environment["EVAL_LEARN_NAMES"] != nil
 let useSpeakerModel = ProcessInfo.processInfo.environment["EVAL_NO_SPEAKER_MODEL"] == nil && earlierTranscripts == nil
 let diarizer = useSpeakerModel ? await diarizerDirectory() : nil
 var diarizeFarSide: MeetingTranscriber.FarSideDiarizer?
@@ -245,8 +247,6 @@ exit(failures == 0 ? 0 : 2)
         print("\(input.id): named by hand \(meta.speakerNames.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
     }
 }
-
-let learnNames = ProcessInfo.processInfo.environment["EVAL_LEARN_NAMES"] != nil
 
 func taughtNames(_ transcript: [TranscriptSegment], reference: URL) -> [String: String] {
     struct Reference: Decodable { struct Segment: Decodable { var start: Double; var end: Double; var speaker: String }; var segments: [Segment] }

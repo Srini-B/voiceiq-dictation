@@ -196,19 +196,19 @@ public enum SpeakerVoices {
 
     /// In a recording with no owner (a room, or a call too short to tell the
     /// tracks apart), the speaker whose voice is the owner's becomes "you",
-    /// and the others are numbered from Speaker 1 again. Their saved voices
-    /// follow.
+    /// and the others keep their IDs, so names already typed for them on a
+    /// retried meeting stay on the right person. The owner's saved voice
+    /// follows.
     public static func findingOwner(_ transcript: [TranscriptSegment], folder: URL, known: KnownVoices) -> [TranscriptSegment] {
         guard !transcript.contains(where: { $0.speaker == MeetingSpeaker.you }) else { return transcript }
-        let voices = load(folder: folder)
+        var voices = load(folder: folder)
         guard let owner = owner(voices, known: known.owner) else { return transcript }
-        var mapping = [owner: MeetingSpeaker.you]
-        for segment in transcript where mapping[segment.speaker] == nil { mapping[segment.speaker] = "s\(mapping.count)" }
-        save(Dictionary(uniqueKeysWithValues: voices.compactMap { id, voice in mapping[id].map { ($0, voice) } }), folder: folder)
+        voices[MeetingSpeaker.you] = voices.removeValue(forKey: owner)
+        save(voices, folder: folder)
         Log.meeting.info("owner found by voice in a recording with no call")
         return transcript.map { segment in
             var segment = segment
-            segment.speaker = mapping[segment.speaker] ?? segment.speaker
+            if segment.speaker == owner { segment.speaker = MeetingSpeaker.you }
             return segment
         }
     }

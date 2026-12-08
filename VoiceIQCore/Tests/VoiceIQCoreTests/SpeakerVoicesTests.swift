@@ -63,7 +63,8 @@ final class SpeakerVoicesTests: XCTestCase {
     }
 
     /// With no call to say whose the mic is, the owner's voice from earlier
-    /// calls finds them, and the rest are numbered from Speaker 1.
+    /// calls finds them, and the others keep their IDs, so a name typed for
+    /// Speaker 2 before a retry still labels the same person.
     func testTheOwnersVoiceFromCallsFindsThemInARoom() throws {
         try meeting([MeetingSpeaker.you: voice([0, 0, 1, 0.1]), "s1": voice([1, 0, 0, 0])], names: [:])
         try meeting([MeetingSpeaker.you: voice([0, 0, 1, -0.1])], names: [:], daysAgo: 2)
@@ -71,17 +72,18 @@ final class SpeakerVoicesTests: XCTestCase {
 
         let folder = root.appendingPathComponent("room", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        SpeakerVoices.save(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 0.1, 1, 0])], folder: folder)
+        SpeakerVoices.save(["s1": voice([0, 0.1, 1, 0]), "s2": voice([1, 0, 0, 0])], folder: folder)
         let room = [
             TranscriptSegment(speaker: "s1", text: "Shall we start?", chunkIndex: 0, start: 0),
             TranscriptSegment(speaker: "s2", text: "Yes, I have the numbers.", chunkIndex: 0, start: 3),
         ]
         let found = SpeakerVoices.findingOwner(room, folder: folder, known: known)
-        XCTAssertEqual(found.map(\.speaker), ["s1", MeetingSpeaker.you])
-        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s1", MeetingSpeaker.you])
+        XCTAssertEqual(found.map(\.speaker), [MeetingSpeaker.you, "s2"])
+        XCTAssertEqual(SpeakerVoices.load(folder: folder)["s2"]?.embedding, voice([1, 0, 0, 0]).embedding)
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s2", MeetingSpeaker.you])
 
         // A call already says who the owner is.
-        let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[0]]
-        XCTAssertEqual(SpeakerVoices.findingOwner(call, folder: folder, known: known).map(\.speaker), [MeetingSpeaker.you, "s1"])
+        let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[1]]
+        XCTAssertEqual(SpeakerVoices.findingOwner(call, folder: folder, known: known).map(\.speaker), [MeetingSpeaker.you, "s2"])
     }
 }

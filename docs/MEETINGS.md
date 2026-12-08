@@ -700,8 +700,9 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   and the transcript use it like a name read off the screen.
 - **The owner in a room.** A recording with no owner (no call) whose
   speaker is within 0.3 of the owner's voice, and 0.1 nearer than any other
-  speaker, gets that speaker as "you"; the others are numbered from Speaker
-  1 again (`SpeakerVoices.findingOwner`).
+  speaker, gets that speaker as "you"; the others keep their numbers, so a
+  name typed for Speaker 2 before a retry stays on that person, even when
+  the list then starts at Speaker 2 (`SpeakerVoices.findingOwner`).
 - **Sync.** The voices travel with the meeting (`SyncedMeeting.voices`), so a
   speaker named on the iPhone is known on the Mac and the other way round.
   A copy sent by a build without voices leaves the device's own in place.
