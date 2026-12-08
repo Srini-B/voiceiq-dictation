@@ -626,6 +626,8 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .failed(.notEnoughMemory))
         XCTAssertEqual(updates.last?.status, .failed)
         XCTAssertEqual(updates.last?.errorCode, "memory")
+        XCTAssertEqual(updates.last?.errorMessage, "Not enough free memory for the on-device model. Close some apps, then Retry.",
+                       "History shows the message, not the bare code")
     }
 
     // Production pass 2 P0: Esc during transcription must honor the keep rule
