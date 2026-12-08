@@ -769,13 +769,14 @@ public enum ValidationGate {
         // Letters that lead a number ("B12", "A4") are said as a word before it
         // ("B twelve"); a line of such a token alone must open the sentence.
         let single = line.count == 1
-        var unit: Character?
+        var unit: String?
         let line = line.flatMap { token -> [String] in
             if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
-            // A unit written onto the number ("5mg") is said as a word that starts
-            // with its first letter ("five milligrams", not "five grams").
+            // A unit written onto the number ("5mg") is said as itself or its
+            // name ("five milligrams", not "five micrograms"); a unit this doesn't
+            // know, as a word starting with its first letter.
             if let match = token.wholeMatch(of: #/(\d+)([a-z]+)/#), !["st", "nd", "rd", "th"].contains(String(match.2)) {
-                unit = match.2.first
+                unit = String(match.2)
                 return [String(match.1)]
             }
             return [token]
@@ -818,7 +819,7 @@ public enum ValidationGate {
                 } else {
                     used = nil
                 }
-                guard let used, unit.map({ after.dropFirst(used).first?.first == $0 }) ?? true else { return false }
+                guard let used, unit.map({ unit in after.dropFirst(used).first.map { saysUnit(unit, $0) } ?? false }) ?? true else { return false }
                 return found(Array(rest), in: after.dropFirst(used).prefix(rest.count + 2)) == rest.count
             }
         }
@@ -985,6 +986,19 @@ public enum ValidationGate {
         }
         return count == 0 ? nil : (total + (group ?? 0), count)
     }
+
+    /// Whether `word` says the unit written as `unit` ("mg" as "mg",
+    /// "milligram" or "milligrams").
+    private static func saysUnit(_ unit: String, _ word: String) -> Bool {
+        guard word != unit else { return true }
+        guard let name = unitNames[unit] else { return word.first == unit.first }
+        return word == name || word == name + "s"
+    }
+
+    private static let unitNames = ["mg": "milligram", "mcg": "microgram", "g": "gram", "kg": "kilogram", "ml": "milliliter",
+                                    "l": "liter", "mm": "millimeter", "cm": "centimeter", "m": "meter", "km": "kilometer",
+                                    "lb": "pound", "lbs": "pound", "oz": "ounce", "kb": "kilobyte", "mb": "megabyte",
+                                    "gb": "gigabyte", "tb": "terabyte", "mph": "mile", "min": "minute", "hr": "hour", "s": "second"]
 
     /// Whether `word` would carry a number on ("thousand", "five", "12").
     private static func numberLike(_ word: String) -> Bool {

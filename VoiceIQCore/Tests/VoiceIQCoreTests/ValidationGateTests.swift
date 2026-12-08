@@ -643,6 +643,8 @@ final class ValidationGateTests: XCTestCase {
         let dose = "The plan has been approved. Take 5mg. "
         XCTAssertEqual(ValidationGate.droppingEcho(dose + "Then call me.", before: dose, transcript: "Take five grams. Then call me."),
                        "Then call me.", "another unit is not the field's")
+        XCTAssertEqual(ValidationGate.droppingEcho(dose + "Then call me.", before: dose, transcript: "Take five micrograms. Then call me."),
+                       "Then call me.", "a unit with the same first letter is not the field's")
         let million = "The plan has been approved. Pay $1500000. "
         XCTAssertEqual(ValidationGate.droppingEcho(million + "Then call me.", before: million,
                                                    transcript: "Pay one point five million thousand dollars. Then call me."),
