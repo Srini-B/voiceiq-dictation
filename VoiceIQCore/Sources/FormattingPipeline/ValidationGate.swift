@@ -773,7 +773,7 @@ public enum ValidationGate {
                 var after = Array(heard[(i + lead.count)...])
                 // "a hundred", "a thousand": the "a" is "one".
                 if after.first == "a", ["hundred", "thousand", "million"].contains(after.dropFirst().first ?? "") { after[0] = "one" }
-                // openingNumber reads up to 999; a larger amount ("one thousand",
+                // openingNumber reads up to 9999; a thousands amount ("one thousand",
                 // "two million") said in the number's place counts as it.
                 let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
                 let large: Bool = {
@@ -789,9 +789,12 @@ public enum ValidationGate {
                 let digits = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
                     .map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
                 let read = digits.count >= 2 && digits == line[position]
-                // A date's day said as an ordinal ("May fifth" for "May 5").
-                let dated = months.contains(lead.last ?? "") && ordinals.contains(after.first ?? "")
-                    && numberWords[after.first ?? ""] == number
+                // A date's day said as an ordinal ("May fifth" for "May 5",
+                // "May twenty first" for "May 21").
+                let ordinal = { (word: String) in ordinals.contains(word) ? numberWords[word] : dayOrdinals[word] }
+                let day = after.count >= 2 && [20, 30].contains(tens[after[0]] ?? 0)
+                    ? ordinal(after[1]).map { tens[after[0]]! + $0 } : ordinal(after.first ?? "")
+                let dated = months.contains(lead.last ?? "") && day == number
                 return (openingNumber(after) == number || large || read || dated)
                     && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
             }
@@ -891,13 +894,14 @@ public enum ValidationGate {
         return numbers.count > 1 && numbers[1] == numbers[0] + 1
     }
 
-    /// The number the words open with, to 999: "five", "twenty five", "one
-    /// hundred and four", "12". With `whole`, only when they are nothing else.
+    /// The number the words open with, to 9999 in hundreds: "five", "twenty
+    /// five", "one hundred and four", "fifteen hundred", "12". With `whole`,
+    /// only when they are nothing else.
     private static func openingNumber(_ words: [String], whole: Bool = false) -> Int? {
         var total: Int?
         for word in words.prefix(5) {
             if total == nil, let digits = Int(word) { return !whole || words.count == 1 ? digits : nil }
-            if word == "hundred", let units = total, units < 10 {
+            if word == "hundred", let units = total, units < 100 {
                 total = units * 100
             } else if word == "and", let sum = total, sum % 100 == 0 {
                 continue
@@ -921,6 +925,11 @@ public enum ValidationGate {
     /// ("First, let's check" is not "1", "Fifth Avenue" not "5").
     private static let ordinals: Set<String> = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh",
                                                  "eighth", "ninth", "tenth"]
+
+    /// The ordinal days past "tenth", for dates ("May twelfth", "May twentieth").
+    private static let dayOrdinals = ["eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
+                                      "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
+                                      "twentieth": 20, "thirtieth": 30]
 
     /// The small words the writer adds to speech that left them out: articles,
     /// "and", and linking verbs ("Invoice due" is "The invoice is due").
