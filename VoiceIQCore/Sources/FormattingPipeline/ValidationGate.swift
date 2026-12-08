@@ -777,7 +777,8 @@ public enum ValidationGate {
             let start = heard.firstIndex { !fillers.contains($0) } ?? heard.count
             return heard.indices.contains { i in
                 guard lead.isEmpty ? i == start : heard[i...].starts(with: lead) else { return false }
-                let after = Array(heard[(i + lead.count)...])
+                // The speaker may say an article the writer leaves out ("Pay the fifty dollars").
+                let after = Array(heard[(i + lead.count)...].drop { $0 == "the" })
                 // A number read digit by digit ("nine one one" for "911").
                 let digitWords = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
                 let digits = digitWords.map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
