@@ -840,7 +840,9 @@ public enum ValidationGate {
                 let used: Int?
                 if !written, let said = openingNumber(after), said.value == number {
                     used = said.count
-                } else if !written, digits.count >= 2, digits == line[position] {
+                } else if !written, digits.count >= 2, digits == line[position],
+                          // Not part of a larger number ("fifteen hundred" isn't "15").
+                          !numberLike(after.dropFirst(digitWords).first ?? ""), after.dropFirst(digitWords).first != "point" {
                     used = digitWords
                 } else if written || months.contains(lead.last ?? ""), let day, day.value == number {
                     used = day.count
@@ -1064,11 +1066,11 @@ public enum ValidationGate {
     /// Whether the transcript is English, or too short to tell.
     private static func inEnglish(_ transcript: String) -> Bool {
         let recognizer = NLLanguageRecognizer()
-        // Most dictation is English, and a short English sentence ("First, call
-        // Priya later.") reads as another language too easily.
-        recognizer.languageHints = [.english: 0.8]
         recognizer.processString(transcript)
-        return recognizer.dominantLanguage.map { $0 == .english } ?? true
+        // A short English sentence ("First, call Priya later.") can lean to
+        // another language, so only a clear call for one counts against English.
+        let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
+        return (hypotheses[.english] ?? 0) >= 0.1 || (hypotheses.values.max() ?? 0) < 0.6
     }
 
     /// The small words the writer adds to speech that left them out: articles,
