@@ -568,7 +568,8 @@ public enum ValidationGate {
         let closers = ")]}\"'’”»", ends = ".!?…,;:"
         let closing = { (c: Character) in closers.contains(c) || ends.contains(c) || fieldMarks.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
-        while index < text.endIndex, isMark(text[index]) {
+        // An opening mark ("(Passport)") is the dictation's, not the echo's.
+        while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
@@ -609,8 +610,9 @@ public enum ValidationGate {
         let afterOpening = after.drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
             let overlap = opening.prefix(k)
-            return echo.suffix(k).elementsEqual(overlap)
-                && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
+            return echo.suffix(k).elementsEqual(overlap, by: sameWord)
+                && (!afterOpening.starts(with: overlap, by: sameWord)
+                    || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
@@ -658,6 +660,12 @@ public enum ValidationGate {
                 heard[i] == long[0] && found(long, in: heard[i..<min(i + window, heard.count)]) == long.count
             }
         }
+    }
+
+    /// Whether a written word is a heard one, a number in digits counting as
+    /// that number spoken ("5" and "five").
+    private static func sameWord(_ written: String, _ heard: String) -> Bool {
+        written == heard || Int(written).map { $0 == numberWords[heard] } ?? false
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
