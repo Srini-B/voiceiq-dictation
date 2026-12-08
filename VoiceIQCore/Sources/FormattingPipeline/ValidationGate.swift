@@ -545,8 +545,8 @@ public enum ValidationGate {
             // (". Next sentence") stays. After a line break, or on a new line,
             // the writer's marks all go: they only join a line.
             let tail = before.reversed().prefix { !$0.isLetter && !$0.isNumber }
-            let fieldMarks = Array(tail.reversed().filter { !$0.isWhitespace })
-            rest = droppingMarks(rest, matching: start != .sameLine || tail.contains(where: \.isNewline) ? nil : fieldMarks)
+            let fieldMarks = Array(tail.reversed().prefix { !$0.isNewline }.filter { !$0.isWhitespace })
+            rest = droppingMarks(rest, matching: fieldMarks, afterBreak: start != .sameLine || tail.contains(where: \.isNewline))
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
@@ -554,18 +554,19 @@ public enum ValidationGate {
     }
 
     /// `text` without the marks at its start that stand for `fieldMarks`,
-    /// in order, or without all of them when nil. The writer's marks are
-    /// those right after the echo's last word, then any closing or sentence
-    /// marks that stand alone after a space ("! »"); a mark that opens the
-    /// next word (an opening quote) or a line ("- ", "• ", "« ") is the
-    /// dictation's. A writer's mark stands for a field mark of
-    /// the same kind: a closing quote or bracket, a sentence end, or the
-    /// same symbol ("%"). A field mark the writer left out is skipped, so
-    /// "Friday." after the field's “Friday” keeps its joining period.
-    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character]?) -> Substring {
+    /// in order, or without all of them `afterBreak`. The writer's marks are
+    /// those right after the echo's last word, then any that stand alone
+    /// after a space ("! »", "25 %") and are closing or sentence marks or
+    /// ones the field has after its last word; a mark that opens the next
+    /// word (an opening quote) or a line ("- ", "• ", "« ") is the
+    /// dictation's. A writer's mark stands for a field mark of the same
+    /// kind: a closing quote or bracket, a sentence end, or the same symbol
+    /// ("%"). A field mark the writer left out is skipped, so "Friday."
+    /// after the field's “Friday” keeps its joining period.
+    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character], afterBreak: Bool) -> Substring {
         let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
         let closers = ")]}\"'’”»", ends = ".!?…,;:"
-        let closing = { (c: Character) in closers.contains(c) || ends.contains(c) }
+        let closing = { (c: Character) in closers.contains(c) || ends.contains(c) || fieldMarks.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
         while index < text.endIndex, isMark(text[index]) {
             let mark = text[index]
@@ -578,7 +579,7 @@ public enum ValidationGate {
             for i in run.indices { written.append((run[i], run.index(after: i))) }
             index = run.endIndex
         }
-        guard let fieldMarks else { return text[(written.last?.end ?? text.startIndex)...] }
+        if afterBreak { return text[(written.last?.end ?? text.startIndex)...] }
         let sentenceEnds = ".!?…"
         var taken = 0, cut = text.startIndex
         for mark in fieldMarks where taken < written.count {
@@ -737,11 +738,13 @@ public enum ValidationGate {
         return opensASentence(line, in: transcript)
     }
 
-    /// `line` without its numbers in digits when it has two other words and
-    /// the transcript says a number in words; `numbered` tells which.
+    /// `line` without its numbers in digits when it has other words and the
+    /// transcript says a number in words ("Call 555-123-4567" read out digit
+    /// by digit); `numbered` tells which. A number nobody said in words stays,
+    /// so "Option 1:" is not said by "That option works".
     private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
-        guard unnumbered.count >= 2, unnumbered.count < line.count,
+        guard !unnumbered.isEmpty, unnumbered.count < line.count,
               spokenWords(transcript).contains(where: { spokenNumbers.contains($0) || numberWords[$0] != nil })
         else { return (line, false) }
         return (unnumbered, true)

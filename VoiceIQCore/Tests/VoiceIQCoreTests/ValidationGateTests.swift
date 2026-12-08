@@ -462,6 +462,13 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for the trip. - Passport", before: "Things to pack for the trip.\n",
                                                    transcript: "passport"),
                        "- Passport")
+        // A phone number read out digit by digit; a spaced symbol the field ends with.
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call 555-123-4567. Then email me.", before: "1. Call 555-123-4567.\n2. ",
+                                                   transcript: "Call five five five one two three four five six seven. Then email me."),
+                       "Call 555-123-4567. Then email me.")
+        XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25 %. Ask Priya to approve it.",
+                                                   before: "The discount remains at 25 %\n", transcript: "Ask Priya to approve it."),
+                       "Ask Priya to approve it.")
         // After a line break, the writer's marks attached to the echo all go.
         XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25%. Ask Priya to approve it.",
                                                    before: "The discount remains at 25%\n", transcript: "Ask Priya to approve it."),
