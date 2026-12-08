@@ -622,6 +622,13 @@ public enum ValidationGate {
             covered += line.count
             if !line.isEmpty, said(line, in: transcript) { return true }
         }
+        // The end of a field sentence said again to open a sentence, with a number
+        // in words ("it costs fifty dollars" for "it costs $50"), when it has a
+        // number or four words or more.
+        if (1...(echo.count - 3)).contains(where: { start in
+            let end = Array(echo[start...])
+            return (end.count >= 4 || end.contains { $0.contains(where: \.isNumber) }) && opensASentence(end, in: transcript)
+        }) { return true }
         // Part of a field sentence said with words left out ("invoice due tomorrow"):
         // any three to six words of it.
         return (0...(echo.count - 3)).contains { start in
@@ -636,12 +643,13 @@ public enum ValidationGate {
     /// or far apart: "should ... they" in "They said we should" is not "should
     /// ask if they", and "it is still a" alone is too common to count.
     private static func saidInOrder(_ span: [String], in transcript: String) -> Bool {
-        let long = span.filter { $0.count >= 4 }
-        guard long.count >= 2 else { return false }
+        let at = span.indices.filter { span[$0].count >= 4 }
+        guard at.count >= 2, let first = at.first, let last = at.last else { return false }
+        let long = at.map { span[$0] }, window = last - first + 3
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
             return heard.indices.contains { i in
-                heard[i] == long[0] && found(long, in: heard[i..<min(i + span.count + 2, heard.count)]) == long.count
+                heard[i] == long[0] && found(long, in: heard[i..<min(i + window, heard.count)]) == long.count
             }
         }
     }
@@ -691,8 +699,8 @@ public enum ValidationGate {
     /// one more thing" after "[1] " does not.
     private static func spoken(_ repeated: [String], in transcript: String) -> Bool {
         guard !repeated.isEmpty else { return false }
-        let all = spokenWords(transcript)
-        let heard = all.prefix(repeated.count + 4)
+        let all = words(transcript)
+        let heard = spokenWords(transcript).prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
@@ -706,32 +714,49 @@ public enum ValidationGate {
     /// the speaker said, and one kept only repeats a line of the field, so
     /// a line counts as said unless the transcript plainly does not have
     /// it. It was said when its words open the transcript (`spoken`) or one
-    /// of its sentences, in order, where a line of four words or more may
-    /// have one the speech model heard differently ("Kalivani", "five" for
-    /// "5"). It was said, too, when the transcript has the line's longer
-    /// words, in any order and in any of its sentences: all of them when
-    /// the line has two or three, all but one when it has four or more. The
-    /// writer adds the small words speech leaves out ("Invoice due Friday"
-    /// is "The invoice is due Friday."), puts a sentence in written order,
-    /// and joins two sentences into one or one line. A number the line has
-    /// in digits may be heard as many words ("$125.50" as "one hundred
-    /// twenty five dollars and fifty cents"), so it is not looked for, and
-    /// the transcript's number words do not count against the reach of the
-    /// line's other words.
+    /// of its sentences (`opensASentence`); when the transcript has its
+    /// longer words, in any order, all but one, when it has four or more;
+    /// or, when it has two or three, when one sentence has them in order and
+    /// close together (`saidInOrder`). The writer adds the small words speech
+    /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
+    /// puts a long sentence in written order, and joins two sentences into
+    /// one or one line. A number the line has in digits may be heard as
+    /// many words ("$125.50" as "one hundred twenty five dollars and fifty
+    /// cents"), so it is not looked for when the transcript says one
+    /// (`withoutDigits`).
     private static func said(_ line: [String], in transcript: String) -> Bool {
         if spoken(line, in: transcript) { return true }
-        let reach = line.count + 2
-        let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
-        let numbered = !unnumbered.isEmpty && unnumbered.count < line.count
-        let line = numbered ? unnumbered : line
-        let long = line.filter { $0.count >= 4 }
-        if long.count >= 2 {
+        let kept = withoutDigits(line, in: transcript).words
+        let long = kept.filter { $0.count >= 4 }
+        if long.count >= 4 {
             let heard = Set(words(transcript))
-            if long.filter({ !heard.contains($0) }).count <= (long.count >= 4 ? 1 : 0) { return true }
+            if long.filter({ !heard.contains($0) }).count <= 1 { return true }
+        } else if long.count >= 2, saidInOrder(kept, in: transcript) {
+            return true
         }
+        return opensASentence(line, in: transcript)
+    }
+
+    /// `line` without its numbers in digits when it has two other words and
+    /// the transcript says a number in words; `numbered` tells which.
+    private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
+        let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
+        guard unnumbered.count >= 2, unnumbered.count < line.count,
+              spokenWords(transcript).contains(where: { spokenNumbers.contains($0) || numberWords[$0] != nil })
+        else { return (line, false) }
+        return (unnumbered, true)
+    }
+
+    /// Whether a sentence of the transcript opens with `line`'s words in
+    /// order, hesitations aside: all of them, or all but one (heard
+    /// differently: "Kalivani", "five" for "5") when it has four or more.
+    /// The transcript's number words don't count against the reach.
+    private static func opensASentence(_ line: [String], in transcript: String) -> Bool {
+        let reach = line.count + 2
+        let (kept, numbered) = withoutDigits(line, in: transcript)
         return sentences(in: transcript).contains { sentence in
-            let heard = words(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
-            return found(line, in: heard) >= line.count - (line.count < 4 ? 0 : 1)
+            let heard = spokenWords(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
+            return found(kept, in: heard) >= kept.count - (kept.count < 4 ? 0 : 1)
         }
     }
 

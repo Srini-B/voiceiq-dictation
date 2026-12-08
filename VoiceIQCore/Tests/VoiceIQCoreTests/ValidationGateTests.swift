@@ -439,6 +439,25 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("It costs $50. Pay it today.", before: "It costs $50. ",
                                                    transcript: "It costs fifty dollars. Pay it today."),
                        "It costs $50. Pay it today.")
+        // Neon on #335: two longer words of a short field sentence heard in another order.
+        let ask = "We should ask if they can. "
+        XCTAssertEqual(ValidationGate.droppingEcho(ask + "They said we should also book the hotel.", before: ask,
+                                                   transcript: "They said we should also book the hotel."),
+                       "They said we should also book the hotel.")
+        // A list number the speaker didn't say, after a hesitation; a label's number nobody said.
+        XCTAssertEqual(ValidationGate.droppingEcho("[1] One more thing.", before: "[1] ", transcript: "Um, one more thing."),
+                       "One more thing.")
+        XCTAssertEqual(ValidationGate.droppingEcho("Option 1: That option works best for us.", before: "Option 1: ",
+                                                   transcript: "That option works best for us."),
+                       "That option works best for us.")
+        // A short sentence said again after hesitations, and a sentence's end said again with its number in words.
+        XCTAssertEqual(ValidationGate.droppingEcho("Ask him. Then call me.", before: "Ask him. ",
+                                                   transcript: "Then call me. Um, uh, er, ask him."),
+                       "Ask him. Then call me.")
+        let quote = "We checked the quote and it costs $50. "
+        XCTAssertEqual(ValidationGate.droppingEcho(quote + "Pay it today.", before: quote,
+                                                   transcript: "It costs fifty dollars. Pay it today."),
+                       quote + "Pay it today.")
         // After a line break, a bullet that opens the dictation stays.
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for the trip. - Passport", before: "Things to pack for the trip.\n",
                                                    transcript: "passport"),
