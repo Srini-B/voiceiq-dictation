@@ -592,10 +592,10 @@ final class ValidationGateTests: XCTestCase {
         let late = "The trip is confirmed. May 21. "
         XCTAssertEqual(ValidationGate.droppingEcho(late + "Then call me.", before: late, transcript: "May twenty first. Then call me."),
                        late + "Then call me.", "a compound ordinal day")
-        let quote = "The quote has been approved. Pay $1500. "
-        XCTAssertEqual(ValidationGate.droppingEcho(quote + "Then call me.", before: quote,
+        let hundreds = "The quote has been approved. Pay $1500. "
+        XCTAssertEqual(ValidationGate.droppingEcho(hundreds + "Then call me.", before: hundreds,
                                                    transcript: "Pay fifteen hundred dollars. Then call me."),
-                       quote + "Then call me.", "an amount said in hundreds")
+                       hundreds + "Then call me.", "an amount said in hundreds")
         XCTAssertEqual(ValidationGate.droppingEcho("The quote has been approved. Pay $15. Then call me.",
                                                    before: "The quote has been approved. Pay $15. ",
                                                    transcript: "Pay fifteen hundred dollars. Then call me."),
