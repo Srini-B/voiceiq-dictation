@@ -61,7 +61,7 @@ public enum ValidationGate {
             let repeated = words(String(start))
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
-                  !spoken(repeated, in: transcript) else { return text }
+                  !spoken(repeated, in: transcript), !opensWithEnd(of: repeated, transcript) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -531,15 +531,12 @@ public enum ValidationGate {
     /// again before the one new sentence, and both went in.
     private static func droppingFieldText(_ text: String, before: String, transcript: String) -> String? {
         let field = words(before), written = words(text), heard = words(transcript)
-        let opening = heard.drop { fillers.contains($0) }
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
             let echo = Array(field.suffix(count))
             guard !said(echo, in: transcript),
                   !(0...(count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }),
-                  // The transcript opens with the field's last words: the speaker said them again.
-                  !(1..<(min(count, opening.count) + 1)).contains(where: { echo.suffix($0).elementsEqual(opening.prefix($0)) })
-            else { return nil }
+                  !opensWithEnd(of: echo, transcript) else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
@@ -553,6 +550,14 @@ public enum ValidationGate {
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
+    }
+
+    /// Whether the transcript, after any fillers, opens with the last word
+    /// or words of `echo`: the speaker said the end of the field again
+    /// ("No approval today." after "...there is no approval.").
+    private static func opensWithEnd(of echo: [String], _ transcript: String) -> Bool {
+        let opening = words(transcript).drop { fillers.contains($0) }
+        return (1..<(min(echo.count, opening.count) + 1)).contains { echo.suffix($0).elementsEqual(opening.prefix($0)) }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.

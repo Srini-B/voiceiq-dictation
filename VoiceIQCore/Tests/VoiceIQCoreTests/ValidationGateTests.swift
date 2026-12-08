@@ -351,6 +351,9 @@ final class ValidationGateTests: XCTestCase {
         let none = "The vendor confirmed during our detailed planning meeting on Friday that there is no approval."
         XCTAssertEqual(ValidationGate.droppingEcho(none + " Today.", before: none, transcript: "No approval today."),
                        none + " Today.", "a dictation that opens with the field's last words keeps them")
+        XCTAssertEqual(ValidationGate.droppingEcho("The plan requires approval. Today.", before: "The plan requires approval.",
+                                                   transcript: "Requires approval today."),
+                       "The plan requires approval. Today.", "a short field too")
         XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
                                                    transcript: "It is still a file, right? Please check it."),
                        "It is still a file, right? Please check it.")
