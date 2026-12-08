@@ -103,9 +103,10 @@ case "gguf":
         }
         guard status == TRANSCRIBE_OK else {
             print("\(url.lastPathComponent): \(String(cString: transcribe_status_string(Int32(status.rawValue))))")
-            return ""
+            return ("", false)
         }
-        return String(cString: transcribe_full_text(session))
+        // transcribe.cpp has no decoder-slot cap, so nothing is redone.
+        return (String(cString: transcribe_full_text(session)), false)
     }
     release = {
         transcribe_session_free(session)
