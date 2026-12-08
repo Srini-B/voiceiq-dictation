@@ -56,7 +56,7 @@ actor TranscribeSession: LocalSpeechSession {
         // The picker offers only Cohere's languages; a code it lacks falls
         // back to detection rather than to a wrong language.
         let code = String(options.language.prefix(2))
-        let language = options.language != LocalSpeechLanguage.detect.code && model.languages.contains { $0.cohereCode == code } ? code : nil
+        let language = model.languages.contains { $0 != .detect && $0.cohereCode == code } ? code : nil
         let task = Task.detached(priority: .userInitiated) { () throws -> LocalSpeechOutput? in
             // Verbatim, as on iOS: the writing step or the tidy-up decides
             // what to drop. Five-minute pieces bound memory; a word spoken

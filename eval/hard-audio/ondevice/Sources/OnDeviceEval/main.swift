@@ -84,6 +84,8 @@ case "nano", "full":
             chunking: .pauseAligned(maxSeconds: 20)).text, true)
     }
 case "gguf":
+    // The Mac's runner is verbatim only, as `TranscribeSession` runs it.
+    guard mode == .verbatim else { fatalError("gguf runs verbatim only") }
     var model: OpaquePointer?
     var session: OpaquePointer?
     guard transcribe_model_load_file(modelDir.path, nil, &model) == TRANSCRIBE_OK, let model,
@@ -97,10 +99,12 @@ case "gguf":
         params.timestamps = TRANSCRIBE_TIMESTAMPS_NONE
         params.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM
         let pcm = try samples(url)
-        let status = "en".withCString { code in
+        // English, or none for auto (the model detects it), as the app sends it.
+        let run = { (code: UnsafePointer<CChar>?) in
             params.language = code
             return transcribe_run(session, pcm, Int32(pcm.count), &params)
         }
+        let status = language.map { $0.rawValue.withCString { run($0) } } ?? run(nil)
         guard status == TRANSCRIBE_OK else {
             print("\(url.lastPathComponent): \(String(cString: transcribe_status_string(Int32(status.rawValue))))")
             return ("", false)
