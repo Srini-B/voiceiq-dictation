@@ -111,7 +111,7 @@ public final class LocalTranscriber: Sendable {
 
     /// `cloudOnColdLoad`: AssemblyAI can transcribe, so a dictation whose model
     /// is still loading after the recording can go there.
-    @MainActor public init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
+    @MainActor public convenience init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
                            cloudOnColdLoad: Bool, makeSession: LocalSpeechSessionFactory) {
         let id = UUID()
         let options = Self.sessionOptions(language: language)
