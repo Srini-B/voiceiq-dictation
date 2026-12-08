@@ -348,6 +348,8 @@ public struct KnownVoices: Sendable {
                 guard let name = typed[speaker] else { continue }
                 let key = name.lowercased()
                 claimed.insert(key)
+                // Corrected in this very meeting: on probation, so it learns nothing here.
+                if probatedNow.contains(key) { continue }
                 guard people[key] != nil else {
                     people[key] = Person(name: name, average: voice.embedding, prints: [voice.embedding])
                     order.append(key)
@@ -357,9 +359,14 @@ public struct KnownVoices: Sendable {
                 let guessed = people[key]!.prints.isEmpty && SpeakerVoices.distance(people[key]!.average, voice.embedding) > SpeakerVoices.sameVoice
                 // Back from probation, or learned only from a clue the user's
                 // name now contradicts: start again from this voice.
-                if lifted || guessed { people[key]!.average = voice.embedding } else { nudge(key, toward: voice.embedding, by: 0.15) }
+                if lifted || guessed {
+                    people[key]!.average = voice.embedding
+                    people[key]!.prints = [voice.embedding]
+                } else {
+                    nudge(key, toward: voice.embedding, by: 0.15)
+                    people[key]!.prints = Array(([voice.embedding] + people[key]!.prints).prefix(Self.printsPerPerson))
+                }
                 people[key]!.name = name
-                people[key]!.prints = Array(([voice.embedding] + people[key]!.prints).prefix(Self.printsPerPerson))
             }
             var candidates: [(key: String, distance: Float, weight: Float, voice: [Float])] = []
             for (speaker, voice) in heard where typed[speaker] == nil {

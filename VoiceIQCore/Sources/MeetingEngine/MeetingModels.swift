@@ -171,7 +171,8 @@ public enum MeetingSpeaker {
     /// A name the user typed wins over one the notes model found in the conversation.
     public static func displayName(_ id: String, names: [String: String], suggested: [SpeakerSuggestion]?) -> String {
         if let name = names[id], !name.isEmpty { return name }
-        if let name = suggested?.first(where: { $0.label == defaultName(id) && !($0.name ?? "").isEmpty })?.name { return name }
+        if let name = suggested?.lazy.filter({ $0.label == defaultName(id) })
+            .compactMap({ $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) { return name }
         return defaultName(id)
     }
 }

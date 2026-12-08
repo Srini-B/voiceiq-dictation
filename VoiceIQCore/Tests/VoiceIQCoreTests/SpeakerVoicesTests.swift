@@ -102,14 +102,26 @@ final class SpeakerVoicesTests: XCTestCase {
     /// and a second voice in that meeting can't pull the person toward itself.
     func testATypedNameReplacesAWrongClueAndClaimsThePersonForItsMeeting() throws {
         typealias Heard = KnownVoices.Meeting
-        let arun = voice([0, 1, 0, 0]), priya = voice([1, 0, 0, 0]), nearPriya = voice([0.75, 0.66, 0, 0])
+        // nearArun sounds like the clue's voice for Priya: without one person per
+        // meeting it would pull her restarted voice back toward Arun.
+        let arun = voice([0, 1, 0, 0]), priya = voice([1, 0, 0, 0]), nearArun = voice([0.2, 0.98, 0, 0])
         let wrongClue = Heard(voices: ["s1": arun], typed: [:], clues: ["s1": "PRIYA "], byVoice: [:])
-        let typed = Heard(voices: ["s1": priya, "s2": nearPriya], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let typed = Heard(voices: ["s1": priya, "s2": nearArun], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
         let known = KnownVoices(newestFirst: [typed, wrongClue])
         let person = try XCTUnwrap(known.people.first)
         XCTAssertEqual(known.people.map(\.name), ["Priya"])
         XCTAssertEqual(person.average, priya.embedding)
         XCTAssertGreaterThan(person.distance(to: arun.embedding), SpeakerVoices.sameVoice, "Arun's voice no longer sounds like Priya")
+
+        // Typed as Priya by mistake, corrected, then Priya typed on her own
+        // voice: none of Arun's voice is left in hers.
+        let mistyped = Heard(voices: ["s1": arun], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let corrected = Heard(voices: ["s1": arun, "s2": priya], typed: ["s1": "Arun", "s2": "Priya"], clues: [:], byVoice: ["s1": "Priya"])
+        let again = Heard(voices: ["s1": priya], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let restarted = KnownVoices(newestFirst: [again, corrected, mistyped])
+        let back = try XCTUnwrap(restarted.people.first { $0.name == "Priya" })
+        XCTAssertEqual(back.prints, [priya.embedding])
+        XCTAssertGreaterThan(back.distance(to: arun.embedding), SpeakerVoices.sameVoice)
     }
 
     /// A speaker named on one device is known by voice on the other.
