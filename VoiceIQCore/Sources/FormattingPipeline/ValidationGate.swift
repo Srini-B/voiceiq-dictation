@@ -539,27 +539,21 @@ public enum ValidationGate {
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
             if let next = rest.first, "'’-_:./".contains(next),
                rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return nil }
-            // The writer's marks right after the echo go with it, even when it
-            // changed them ("right?" written "right."), unless the field stops
-            // on a word on the cursor's line: then they join the dictation to it
-            // (". Next sentence"). A line marker after the field's marks ("\n- ")
-            // is the field's own.
-            // Closing brackets and quotes don't end a sentence: "Friday (tentatively)"
-            // stops on a word, and only its ")" is the field's.
+            // On the cursor's line, the field's marks after its last word ("25%",
+            // "“Friday”", "right?", "vendredi ! »") are in the field already: as
+            // many of the writer's marks go, whatever it wrote for them, and a
+            // joining mark it added (". Next sentence") stays. After a line break,
+            // or on a new line, the writer's marks all go: they only join a line.
             let gap = before.reversed().prefix(while: \.isWhitespace)
-            let ending = before.reversed().drop(while: \.isWhitespace)
-            let closing = String(ending.prefix { ")]}\"'’”»".contains($0) }.reversed())
-            let onWord = ending.drop { ")]}\"'’”»".contains($0) }.first.map { $0.isLetter || $0.isNumber } ?? false
-            if !closing.isEmpty, onWord, start == .sameLine, !gap.contains(where: \.isNewline), rest.hasPrefix(closing) {
-                rest = rest.dropFirst(closing.count)
-            } else if start != .sameLine || gap.contains(where: \.isNewline) || !onWord {
+            let spaces: Set<Character> = [" ", "\u{00A0}", "\u{202F}"]
+            if start != .sameLine || gap.contains(where: \.isNewline) {
                 rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
-                // Closing marks set off by a space ("vendredi ! »") go too.
-                while true {
-                    let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
-                    let mark = spaced.prefix { "!?;:»)\"”’…".contains($0) }
-                    guard !mark.isEmpty, spaced[mark.endIndex...].first.map(\.isWhitespace) ?? true else { break }
-                    rest = spaced[mark.endIndex...]
+            } else {
+                var marks = before.reversed().prefix { !$0.isLetter && !$0.isNumber }.filter { !$0.isWhitespace }.count
+                while marks > 0, let next = rest.drop(while: spaces.contains).first,
+                      !next.isWhitespace, !next.isLetter, !next.isNumber {
+                    rest = rest.drop(while: spaces.contains).dropFirst()
+                    marks -= 1
                 }
             }
             rest = rest.drop(while: \.isWhitespace)

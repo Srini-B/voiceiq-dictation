@@ -355,6 +355,12 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday (tentatively). Ask Priya to approve it.",
                                                    before: "The vendor confirmed Friday (tentatively)", transcript: "Ask Priya to approve it."),
                        ". Ask Priya to approve it.", "after a closing bracket on a word, the joining period stays")
+        XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25%. Ask Priya to approve it.",
+                                                   before: "The discount remains at 25%", transcript: "Ask Priya to approve it."),
+                       ". Ask Priya to approve it.", "after a symbol, the joining period stays")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor said \"Friday\". Ask Priya to approve it.",
+                                                   before: "The vendor said “Friday”", transcript: "Ask Priya to approve it."),
+                       ". Ask Priya to approve it.", "the writer's straight quote stands for the field's curly one")
         let quoted = "Did we confirm the venue can host forty people? And did we check the ‘moved folder’? "
         XCTAssertEqual(ValidationGate.droppingEcho(quoted + "Parking covers only the first floor.", before: quoted,
                                                    transcript: "Parking covers only the first floor."),
