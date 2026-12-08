@@ -904,17 +904,22 @@ public enum ValidationGate {
 
     /// The number the words open with, and how many words say it: "five",
     /// "twenty five", "one hundred and four", "fifteen hundred", "a thousand",
-    /// "one thousand and fifty", "two million three hundred thousand", "12".
+    /// "one thousand and fifty", "two million three hundred thousand", "12",
+    /// "1 million".
     /// Nil when a number word follows that doesn't fit the number ("nine one
     /// one", "twenty first"), so part of a number isn't read as the whole.
     private static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
-        if let first = words.first, let digits = Int(first) { return (digits, 1) }
+        // Digits stand alone, or lead a scale word ("1 million").
+        if let first = words.first, let digits = Int(first),
+           words.count < 2 || scales[words[1]] == nil || !(1..<1000).contains(digits) { return (digits, 1) }
         let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {
             let next = i + 1 < words.count ? words[i + 1] : ""
             if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
+            } else if i == 0, let digits = Int(word) {
+                group = digits
             } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
             } else if word == "hundred", let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) {
