@@ -32,10 +32,10 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
         try Task.checkCancellation()
         do {
             return try await cloud.transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
-        } catch TranscriptionError.auth where !KeychainStore.hasModelKey {
-            // No key to fall back on: say it was memory, not a missing key.
-            if case .notEnoughMemory = start { throw TranscriptionError.notEnoughMemory }
-            throw TranscriptionError.auth
+        } catch {
+            var skipped = false
+            if case .notEnoughMemory = start { skipped = true }
+            throw LocalTranscriber.fallbackError(error, skippedForMemory: skipped)
         }
     }
 

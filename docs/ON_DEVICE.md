@@ -156,9 +156,11 @@ only when `os_proc_available_memory` reports at least 1,000 MiB free
 runs only once the model is downloaded and free, so a missing model never
 reads as a memory problem. With too little memory the model is not loaded
 (`LocalTranscriber.Start.notEnoughMemory`, noted in the session log): with an
-AssemblyAI key the dictation goes to AssemblyAI. Without one, a dictation fails
-with "Not enough free memory. Close some apps and Retry from History." and
-stays in History, and a Retry fails with `TranscriptionError.notEnoughMemory`
+AssemblyAI key the dictation goes to AssemblyAI. Without one, AssemblyAI's
+`.auth` refusal is reported as `TranscriptionError.notEnoughMemory`
+(`LocalTranscriber.fallbackError`): a dictation fails with "Not enough free
+memory. Close some apps and Retry from History." and stays in History with
+error code `memory`, and a Retry fails with `TranscriptionError.notEnoughMemory`
 ("Not enough free memory. Close some apps and try again."). The reason is kept
 per dictation and per Retry, so a background retry never changes what a live
 dictation reports. The Mac, whose model runs in a helper, and the Simulator

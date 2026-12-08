@@ -104,7 +104,7 @@ final class DictationController {
             },
             localFactory: {
                 LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                  makeSession: LocalSpeechHelper.makeSession).transcriber
+                                                  makeSession: LocalSpeechHelper.makeSession)
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
@@ -1318,6 +1318,7 @@ final class DictationController {
         case .noAudio: return "Mic didn't start in time — try again"
         case .audio: return "Mic didn't start — try again"
         case .storage: return "Disk problem — couldn't save the audio"
+        case .notEnoughMemory: return "Not enough free memory for the speech model — saved to History"
         }
     }
 }

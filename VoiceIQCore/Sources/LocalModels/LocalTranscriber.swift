@@ -66,6 +66,15 @@ public final class LocalTranscriber: Sendable {
         }
     }
 
+    /// The failure to record when AssemblyAI refused a recording the model was
+    /// skipped for: after a low-memory skip, `.auth` means no key (or a
+    /// rejected one) could take it, and a Retry with memory free transcribes
+    /// it on the device, so it is reported as `.notEnoughMemory`.
+    public static func fallbackError(_ error: Error, skippedForMemory: Bool) -> Error {
+        guard skippedForMemory, case .auth? = error as? TranscriptionError else { return error }
+        return TranscriptionError.notEnoughMemory
+    }
+
     /// Called for each dictation's model load, so the app can put it in its
     /// session log next to the dictation.
     @MainActor public static var onLoadEvent: ((LoadEvent) -> Void)?

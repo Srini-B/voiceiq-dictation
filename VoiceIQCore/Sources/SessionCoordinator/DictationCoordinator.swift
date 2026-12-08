@@ -59,6 +59,8 @@ public final class DictationCoordinator: ObservableObject {
         public var peakLevel: Float = 1.0
         /// Its place in the insert order, taken once its audio is final.
         var turn: InsertTurns.Ticket?
+        /// The on-device model was skipped for lack of free memory.
+        var skippedModelForMemory = false
     }
 
     /// How a job that no longer owns the pill ended. The pill belongs to the
@@ -184,8 +186,9 @@ public final class DictationCoordinator: ObservableObject {
     private let transcription: TranscriptionServicing
     private let insertion: TextInserting
     private let contextProvider: @MainActor () -> DictationContext
-    /// The on-device transcriber for a recording, or nil when AssemblyAI transcribes it.
-    private let localFactory: @MainActor (URL) -> LocalTranscriber?
+    /// The on-device transcriber for a recording, or why there is none and
+    /// AssemblyAI transcribes it.
+    private let localFactory: @MainActor (URL) -> LocalTranscriber.Start
     /// Injectable clock, so hold-duration classification and each
     /// dictation's step times are testable.
     private let now: () -> Date
@@ -198,7 +201,7 @@ public final class DictationCoordinator: ObservableObject {
         transcription: TranscriptionServicing,
         insertion: TextInserting,
         contextProvider: @escaping @MainActor () -> DictationContext = { DictationContext() },
-        localFactory: @escaping @MainActor (URL) -> LocalTranscriber? = { _ in nil },
+        localFactory: @escaping @MainActor (URL) -> LocalTranscriber.Start = { _ in .unavailable },
         now: @escaping () -> Date = Date.init,
         passwordFieldFocused: @escaping @MainActor () -> Bool = { PasswordField.isFocused }
     ) {
@@ -302,9 +305,11 @@ public final class DictationCoordinator: ObservableObject {
             let capture = audioFactory()
             self.capture = capture
             // The model loads while the user speaks. Its usage is booked against this dictation.
-            localTranscriber = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: id.uuidString)) {
+            let start = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: id.uuidString)) {
                 localFactory(FileLayout.audioCAF(in: folder))
             }
+            localTranscriber = start.transcriber
+            if case .notEnoughMemory = start { session?.skippedModelForMemory = true }
             capture.onRMS = { [weak self] rms in
                 Task { @MainActor [weak self] in
                     self?.ingest(rms: rms)
@@ -666,10 +671,14 @@ public final class DictationCoordinator: ObservableObject {
                     // With On device chosen and the model busy, missing or
                     // failed, the audio goes to AssemblyAI whatever the writing choice.
                     try Task.checkCancellation()
-                    outcome = try await self.transcription.transcribe(
-                        audioURL: audioURL, durationSeconds: result.durationSeconds, context: session.context,
-                        live: stream, onHeard: heard
-                    )
+                    do {
+                        outcome = try await self.transcription.transcribe(
+                            audioURL: audioURL, durationSeconds: result.durationSeconds, context: session.context,
+                            live: stream, onHeard: heard
+                        )
+                    } catch {
+                        throw LocalTranscriber.fallbackError(error, skippedForMemory: session.skippedModelForMemory)
+                    }
                     stages = DictationSteps(finishRecording: finalizeSeconds,
                                             transcription: self.now().timeIntervalSince(finalizeStartedAt))
                 }
@@ -919,7 +928,7 @@ public final class DictationCoordinator: ObservableObject {
         case .timeout: failure = .timeout; code = "timeout"
         case .emptyTranscript: failure = .validation; code = "empty"
         case .safetyBlocked: failure = .safetyBlocked; code = "safety"
-        case .notEnoughMemory: failure = .validation; code = "memory"
+        case .notEnoughMemory: failure = .notEnoughMemory; code = "memory"
         case nil: failure = .network; code = "unknown"
         }
         return (failure, code, detail)

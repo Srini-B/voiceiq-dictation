@@ -85,11 +85,9 @@ final class AppModel: ObservableObject {
                     focusedField: target.fields.text
                 )
             },
-            localFactory: { [target] in
-                let start = LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                              makeSession: LocalSpeechInference.makeSession)
-                if case .notEnoughMemory = start { target.skippedModelForMemory = true } else { target.skippedModelForMemory = false }
-                return start.transcriber
+            localFactory: {
+                LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
+                                                  makeSession: LocalSpeechInference.makeSession)
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
@@ -665,7 +663,7 @@ final class AppModel: ObservableObject {
                 SessionDiagnostics.note("background microphone start refused (\(failure)) with mic open \(self.session.canRecordInBackground); next dictation goes through the app")
                 needsForeground = true
                 session.post(notice: "Tap the mic again")
-            } else if state != previousState, let message = Self.notice(for: state, coordinator: coordinator, skippedModelForMemory: target.skippedModelForMemory) {
+            } else if state != previousState, let message = Self.notice(for: state, coordinator: coordinator) {
                 session.post(notice: message)
             }
         }
@@ -774,15 +772,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    static func notice(for state: DictationState, coordinator: DictationCoordinator, skippedModelForMemory: Bool) -> String? {
+    static func notice(for state: DictationState, coordinator: DictationCoordinator) -> String? {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth:
-                if KeychainStore.hasModelKey { return "AssemblyAI key rejected. Check it in VoiceiQ." }
-                return skippedModelForMemory
-                    ? "Not enough free memory. Close some apps and Retry from History."
-                    : "The speech model couldn't run. It's saved in History."
+            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
+            case .notEnoughMemory: return "Not enough free memory. Close some apps and Retry from History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."
