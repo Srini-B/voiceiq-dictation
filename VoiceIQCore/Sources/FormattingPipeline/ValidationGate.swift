@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import VoiceIQBridge
 
 /// Strips the wrappers a model sometimes puts around its answer.
@@ -62,7 +63,7 @@ public enum ValidationGate {
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
                   !spoken(repeated, in: transcript),
-                  !saidAgain(repeated, of: tail, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
+                  !saidAgain(repeated, of: tail, in: transcript, after: String(text[start.endIndex...])) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -533,20 +534,22 @@ public enum ValidationGate {
         let field = words(before), written = words(text)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: Array(written.dropFirst(count)))
+            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: String(text[end(ofWords: count, in: text)...]))
             else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
+            // The field's own closing quote ("'all done'") is not part of a word.
             if let next = rest.first, "'’-_:./".contains(next),
-               rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return nil }
+               rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true,
+               !"'’".contains(next) || !(before.reversed().drop(while: \.isWhitespace).first.map({ sameQuote($0, next) }) ?? false) { return nil }
             // On the cursor's line, the field's marks after its last word ("25%",
             // "“Friday”", "right?", "vendredi ! »") are in the field already: the
             // writer's marks that stand for them go, and a joining mark it added
             // (". Next sentence") stays. After a line break, or on a new line,
             // the writer's marks all go: they only join a line.
-            let gap = before.reversed().prefix(while: \.isWhitespace)
-            let fieldMarks = Array(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed().filter { !$0.isWhitespace })
-            rest = droppingMarks(rest, matching: start != .sameLine || gap.contains(where: \.isNewline) ? nil : fieldMarks)
+            let tail = before.reversed().prefix { !$0.isLetter && !$0.isNumber }
+            let fieldMarks = Array(tail.reversed().prefix { !$0.isNewline }.filter { !$0.isWhitespace })
+            rest = droppingMarks(rest, matching: fieldMarks, afterBreak: start != .sameLine || tail.contains(where: \.isNewline))
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
@@ -554,33 +557,42 @@ public enum ValidationGate {
     }
 
     /// `text` without the marks at its start that stand for `fieldMarks`,
-    /// in order, or without all of them when nil. The writer's marks are
+    /// in order, or without all of them `afterBreak`. The writer's marks are
     /// those right after the echo's last word, then any that stand alone
-    /// after a space ("! »"); a mark that opens the next word (an opening
-    /// quote) is the dictation's. A writer's mark stands for a field mark of
-    /// the same kind: a closing quote or bracket, a sentence end, or the
-    /// same symbol ("%"). A field mark the writer left out is skipped, so
-    /// "Friday." after the field's “Friday” keeps its joining period.
-    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character]?) -> Substring {
+    /// after a space ("! »", "25 %") and are closing or sentence marks or
+    /// ones the field has after its last word; a mark that opens the next
+    /// word (an opening quote) or a line ("- ", "• ", "« ") is the
+    /// dictation's. A writer's mark stands for a field mark of the same
+    /// kind: a closing quote or bracket, a sentence end, or the same symbol
+    /// ("%"). A field mark the writer left out is skipped, so "Friday."
+    /// after the field's “Friday” keeps its joining period.
+    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character], afterBreak: Bool) -> Substring {
         let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
+        let closers = ")]}\"'’”»", ends = ".!?…,;:"
+        let closing = { (c: Character) in closers.contains(c) || ends.contains(c) || fieldMarks.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
-        while index < text.endIndex, isMark(text[index]) {
+        // An opening mark ("(Passport)") is the dictation's, not the echo's.
+        while index < text.endIndex, isMark(text[index]), !"([{“‘«¿¡".contains(text[index]),
+              // A straight quote on the next word ("Passport") opens it, unless
+              // it stands for a field quote not yet matched ("all done").
+              !("\"'".contains(text[index]) && text[text.index(after: index)...].first.map { $0.isLetter || $0.isNumber } == true
+                && fieldMarks.filter { sameQuote($0, text[index]) }.count <= written.filter { sameQuote($0.mark, text[index]) }.count) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
         }
         while true {
-            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: isMark)
+            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: closing)
             guard !run.isEmpty, text[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
             for i in run.indices { written.append((run[i], run.index(after: i))) }
             index = run.endIndex
         }
-        guard let fieldMarks else { return text[(written.last?.end ?? text.startIndex)...] }
-        let closers = ")]}\"'’”»", ends = ".!?…"
+        if afterBreak { return text[(written.last?.end ?? text.startIndex)...] }
+        let sentenceEnds = ".!?…"
         var taken = 0, cut = text.startIndex
         for mark in fieldMarks where taken < written.count {
             let other = written[taken].mark
-            guard mark == other || closers.contains(mark) && closers.contains(other) || ends.contains(mark) && ends.contains(other)
+            guard mark == other || closers.contains(mark) && closers.contains(other) || sentenceEnds.contains(mark) && sentenceEnds.contains(other)
             else { continue }
             cut = written[taken].end
             taken += 1
@@ -593,24 +605,36 @@ public enum ValidationGate {
     /// don't count (`spokenWords`). Said again: the transcript, after any
     /// fillers, opens with the echo's last word or words ("No approval
     /// today." after "...there is no approval."), unless the answer already
-    /// has them right after the echo; or, for four words or more, the
-    /// transcript has the whole echo, one of the field's sentences in it,
-    /// an end of it three words or longer, or any three to six words of it
-    /// with two of four letters or more (`said`, which allows for words the writer adds, such as "the" and
-    /// "is"), or three of its words in a row (two, such as "it is", are
-    /// shared by chance too often). `echo` is the end of `field`.
-    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
+    /// has them right after the echo; or the transcript has the whole echo of
+    /// two words or more (`said`, which allows for words the writer adds,
+    /// such as "the" and "is", and numbers it writes in digits); or, for four
+    /// words or more, one of the field's sentences in it (`said`), three of
+    /// its words in a row (two, such as "it is", are shared by chance too
+    /// often), or three to six of its words said as a phrase (`saidInOrder`).
+    /// `echo` is the end of `field`.
+    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: String) -> Bool {
         let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
-        let afterOpening = after.drop { fillers.contains($0) }
+        let afterOpening = spokenWords(after).drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
             let overlap = opening.prefix(k)
             return echo.suffix(k).elementsEqual(overlap)
                 && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
-        guard echo.count >= 4 else { return false }
-        if said(echo, in: transcript) || (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) {
-            return true
+        // The field's last number said to open the dictation, read whole ("Five",
+        // "Thirty", "twenty five"; not "twenty" of "twenty five" after "room 20.").
+        // Not when the answer already has that number right after the copy ("5. Five needs…"),
+        // unless the speaker said it twice ("Five. Five needs…").
+        if let last = echo.last, let number = Int(last) {
+            let openings = Array(sentences(in: transcript).lazy.map { Array(spokenWords(String($0)).drop { fillers.contains($0) }) }
+                .filter { !$0.isEmpty }.prefix(2))
+            if let first = openings.first, openingNumber(first)?.value == number,
+               afterOpening.first != last && openingNumber(openingSentence(after))?.value != number
+                || openings.count >= 2 && openingNumber(openings[1])?.value == number { return true }
         }
+        guard echo.count >= 2 else { return false }
+        if said(echo, in: transcript) { return true }
+        guard echo.count >= 4 else { return false }
+        if (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) { return true }
         var covered = 0
         for sentence in sentences(in: field).reversed() {
             let line = words(String(sentence))
@@ -618,16 +642,41 @@ public enum ValidationGate {
             covered += line.count
             if !line.isEmpty, said(line, in: transcript) { return true }
         }
-        // Part of a field sentence said with words left out ("invoice due tomorrow"):
-        // its end, or any three to six words of it with two longer words in them
-        // ("it is still a" alone is too common to count).
-        return (1...(echo.count - 3)).contains { said(Array(echo[$0...]), in: transcript) }
-            || (0...(echo.count - 3)).contains { start in
-                (3...min(6, echo.count - start)).contains { length in
-                    let span = Array(echo[start..<(start + length)])
-                    return span.filter { $0.count >= 4 }.count >= 2 && said(span, in: transcript)
-                }
+        // The end of a field sentence said again to open a sentence, with a number
+        // in words ("it costs fifty dollars" for "it costs $50"), when it has a
+        // number or four words or more.
+        if (1...(echo.count - 3)).contains(where: { start in
+            let end = Array(echo[start...])
+            return (end.count >= 4 || end.contains { $0.contains(where: \.isNumber) }) && opensASentence(end, in: transcript)
+        }) { return true }
+        // Part of a field sentence said with words left out ("invoice due tomorrow"),
+        // in its order or another: any three to six words of it with two longer
+        // words ("is for this" in "Thanks for this" is chance).
+        return (0...(echo.count - 3)).contains { start in
+            (3...min(6, echo.count - start)).contains { length in
+                let span = Array(echo[start..<(start + length)])
+                return saidInOrder(span, in: transcript)
+                    || span.filter({ $0.count >= 4 }).count >= 2 && saidInAnyOrder(span, in: transcript)
             }
+        }
+    }
+
+    /// Whether one sentence of the transcript has the longer words of `span`
+    /// (four letters or more, at least two) in its order and close together,
+    /// as a phrase said with the small words left out ("invoice due
+    /// tomorrow" for "the invoice is due tomorrow"). Not in another order
+    /// or far apart: "should ... they" in "They said we should" is not "should
+    /// ask if they", and "it is still a" alone is too common to count.
+    private static func saidInOrder(_ span: [String], in transcript: String) -> Bool {
+        let at = span.indices.filter { span[$0].count >= 4 }
+        guard at.count >= 2, let first = at.first, let last = at.last else { return false }
+        let long = at.map { span[$0] }, window = last - first + 3
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            return heard.indices.contains { i in
+                heard[i] == long[0] && found(long, in: heard[i..<min(i + window, heard.count)]) == long.count
+            }
+        }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
@@ -652,14 +701,16 @@ public enum ValidationGate {
             let c = field[mark]
             if c.isNewline { return String(field[index...]) }
             guard ".!?…:;".contains(c), index == field.endIndex || field[index].isWhitespace else { continue }
-            if c == ".", let title = field[..<mark].split(separator: " ").last,
-               titles.contains(title.lowercased()) { continue }
+            if c == ".", let title = field[..<mark].split(whereSeparator: \.isWhitespace).last,
+               titles.contains(title.drop { !$0.isLetter && !$0.isNumber }.lowercased()) { continue }
             return String(field[index...])
         }
         return field
     }
 
     private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
+    /// Abbreviations whose period ends a sentence only before a capital.
+    private static let abbreviations: Set<String> = ["jr", "sr", "inc", "ltd", "co", "corp", "etc", "vs"]
 
     private static let fillers: Set<String> = hesitations.union(["so", "okay", "ok"])
     /// The hesitations `PromptV1.rules` deletes, read the same way in the
@@ -669,62 +720,211 @@ public enum ValidationGate {
     /// (", no, scratch that,"), so that correction reaches past them.
     private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]
 
+    /// The words of the text's first sentence that has a spoken word, after
+    /// its fillers: a copy's own ". " before "Five." doesn't hide it.
+    private static func openingSentence(_ text: String) -> [String] {
+        sentences(in: text).lazy.map { Array(spokenWords(String($0)).drop { fillers.contains($0) }) }.first { !$0.isEmpty } ?? []
+    }
+
     /// The words open the transcript, after any fillers ("so um hi Priya").
     /// A number also counts when the transcript opens with that number
     /// spoken ("three" written "3.", "one hundred" written "100."); "okay,
     /// one more thing" after "[1] " does not.
     private static func spoken(_ repeated: [String], in transcript: String) -> Bool {
         guard !repeated.isEmpty else { return false }
-        let all = words(transcript)
-        let heard = all.prefix(repeated.count + 4)
+        let first = sentences(in: transcript).lazy.map { words(String($0)) }.first { !$0.isEmpty } ?? []
+        let heard = spokenWords(transcript).prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
-            .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
-        guard let said = openingNumber(all) ?? afterFiller else { return false }
-        return repeated.contains { Int($0) == said }
+            .map { words(String($0.1)) }.flatMap { said in openingNumber(said).flatMap { $0.count == said.count ? $0.value : nil } }
+        // A number of several parts ("10:30", "10:30 a.m.", "$9.50") when the
+        // dictation opens with a number, its value not compared: a time is said
+        // too many ways ("ten thirty", "half past ten", "ten oh five").
+        let parts = repeated.prefix { Int($0) != nil }
+        if parts.count >= 2, repeated.dropFirst(parts.count).allSatisfy(["a", "p", "m", "am", "pm"].contains),
+           let opening = openingSentence(transcript).first,
+           saysANumber(opening, then: openingSentence(transcript).dropFirst().first ?? "") { return true }
+        guard let said = openingNumber(first)?.value ?? afterFiller else { return false }
+        // Only a number alone, whole or in parts ("3", "$125.50", "10:30"): a
+        // label's number ("Option 1") is not said by another phrase's number.
+        return repeated.allSatisfy { Int($0) != nil } && Int(repeated[0]) == said
     }
 
     /// Whether the speaker said `line`. A line that is dropped loses what
     /// the speaker said, and one kept only repeats a line of the field, so
     /// a line counts as said unless the transcript plainly does not have
     /// it. It was said when its words open the transcript (`spoken`) or one
-    /// of its sentences, in order, where a line of four words or more may
-    /// have one the speech model heard differently ("Kalivani", "five" for
-    /// "5"). It was said, too, when the transcript has the line's longer
-    /// words, in any order and in any of its sentences: all of them when
-    /// the line has two or three, all but one when it has four or more. The
-    /// writer adds the small words speech leaves out ("Invoice due Friday"
-    /// is "The invoice is due Friday."), puts a sentence in written order,
-    /// and joins two sentences into one or one line. A number the line has
-    /// in digits may be heard as many words ("$125.50" as "one hundred
-    /// twenty five dollars and fifty cents"), so it is not looked for, and
-    /// the transcript's number words do not count against the reach of the
-    /// line's other words.
+    /// of its sentences (`opensASentence`); when the transcript has its
+    /// longer words, in any order, all but one, when it has four or more;
+    /// or, when it has two or three, when one sentence has them in order and
+    /// close together (`saidInOrder`); or when one sentence has every word of
+    /// it but the small words the writer adds, short ones too, in any order
+    /// (`saidWholeInAnyOrder`: "Call you if I can" doesn't say "Call me if
+    /// you can"). The writer adds the small words speech
+    /// leaves out ("Invoice due Friday" is "The invoice is due Friday."),
+    /// puts a long sentence in written order, and joins two sentences into
+    /// one or one line. A number the line has in digits may be heard as
+    /// many words ("$125.50" as "one hundred twenty five dollars and fifty
+    /// cents"), so it is not looked for when the transcript says one
+    /// (`withoutDigits`).
     private static func said(_ line: [String], in transcript: String) -> Bool {
         if spoken(line, in: transcript) { return true }
-        let reach = line.count + 2
-        let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
-        let numbered = !unnumbered.isEmpty && unnumbered.count < line.count
-        let line = numbered ? unnumbered : line
-        let long = line.filter { $0.count >= 4 }
-        if long.count >= 2 {
+        let kept = withoutDigits(line, in: transcript).words
+        let long = kept.filter { $0.count >= 4 }
+        if long.count >= 4 {
             let heard = Set(words(transcript))
-            if long.filter({ !heard.contains($0) }).count <= (long.count >= 4 ? 1 : 0) { return true }
+            if long.filter({ !heard.contains($0) }).count <= 1 { return true }
+        } else if long.count >= 2, saidInOrder(kept, in: transcript) {
+            return true
         }
+        return saidWholeInAnyOrder(kept, in: transcript)
+            || opensASentence(line, in: transcript) || saidWithNumber(line, in: transcript)
+    }
+
+    /// Whether a sentence of the transcript says `line`, which has one number
+    /// ("$50", "5th", "5mg"), with a number said in its place: "Pay fifty
+    /// dollars." says "Pay $50.", and "Five minutes." says "5 minutes.". The
+    /// number's value isn't compared. Speech reads numbers too many ways
+    /// ("nine eleven", "half a million", "May twenty first", "five
+    /// millilitres"), and a line kept with another number only repeats a
+    /// line, where one dropped loses what was said. The words before the
+    /// number must come right before it, the line's words after it soon
+    /// after, and a line that leads with its number must open the sentence,
+    /// so a label ("Option 1:") isn't said by a number elsewhere.
+    private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
+        // A lone token with letters on its number ("A4.", "5mg.") counts, and must
+        // open the sentence; a lone list number ("1.") is the list's, not said.
+        let single = line.count == 1 && line[0].contains(where: \.isLetter)
+        // Letters before the number are a word of their own ("B12" is "B twelve");
+        // a unit or ordinal suffix is part of the number ("5mg", "5th").
+        let line = line.flatMap { token -> [String] in
+            if let match = token.wholeMatch(of: #/(\p{L}+)(\d+)/#) { return [String(match.1), String(match.2)] }
+            if let match = token.wholeMatch(of: #/(\d+)\p{L}+/#) { return [String(match.1)] }
+            return [token]
+        }
+        let at = line.indices.filter { Int(line[$0]) != nil }
+        guard at.count == 1, let position = at.first, line.count >= 2 || single else { return false }
+        let lead = Array(line[..<position]), rest = Array(line[(position + 1)...])
+        // Another language's number words aren't known, so any word counts there.
+        let english = inEnglish(transcript)
         return sentences(in: transcript).contains { sentence in
-            let heard = words(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
-            return found(line, in: heard) >= line.count - (line.count < 4 ? 0 : 1)
+            let heard = spokenWords(String(sentence))
+            let start = heard.firstIndex { !fillers.contains($0) } ?? heard.count
+            return heard.indices.contains { i in
+                guard heard[i...].starts(with: lead), !(lead.isEmpty || single) || i == start else { return false }
+                // An article or a sign said before the number ("Pay the fifty", "minus five").
+                let after = heard[(i + lead.count)...].drop { ["the", "minus", "negative"].contains($0) }
+                guard let first = after.first, !english || saysANumber(first, then: after.dropFirst().first ?? "") else { return false }
+                // The line's next words come after the whole spoken number ("one million
+                // two hundred thousand dollars"), or soon after one it can't read.
+                let used = openingNumber(Array(after))?.count ?? 1
+                return found(rest, in: after.dropFirst(used).prefix(rest.count + 5)) == rest.count
+            }
         }
     }
 
-    /// The transcript's sentences. A mark inside a word ("2.31.0") ends none.
+    /// Whether `word` starts a number said in words or digits: "five",
+    /// "twenty", "12", "oh", "fifth", "fiftieth", "half", "quarter", or "a" of
+    /// "a hundred".
+    private static func saysANumber(_ word: String, then next: String) -> Bool {
+        numberLike(word) || ["oh", "half", "quarter"].contains(word) || ordinals.contains(word) || dayOrdinals[word] != nil
+            || word == "a" && (numberLike(next) || ["half", "quarter"].contains(next))
+    }
+
+    /// Whether one sentence of the transcript has every word of `line` three
+    /// letters or longer, at least three, in any order and close together,
+    /// but for the articles the writer adds: "Tomorrow, send invoice." says
+    /// "Send the invoice tomorrow." and "tomorrow, invoice due" says "the
+    /// invoice is due tomorrow". Two such words, or words spread over the
+    /// sentence, are chance: "We should also book the hotel, I think" says
+    /// neither "I think we should" nor "We should go if they do".
+    private static func saidInAnyOrder(_ line: [String], in transcript: String) -> Bool {
+        let content = Set(line.filter { $0.count >= 3 && !["the", "and"].contains($0) })
+        guard content.count >= 3 else { return false }
+        let window = content.count + 2
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            return heard.indices.contains { i in
+                Set(heard[i..<min(i + window, heard.count)]).isSuperset(of: content)
+            }
+        }
+    }
+
+    /// Whether one sentence of the transcript has every word of `line`, short
+    /// ones too, but for the articles and linking verbs the writer adds
+    /// (`writerAdds`), close together in any order: "Tomorrow, call me." says
+    /// "Call me tomorrow." and "Tomorrow, invoice due." says "The invoice is
+    /// due tomorrow.", while "Call you if I can" doesn't say "Call me if you can". The whole line, of
+    /// three words or more, so "They said we should" doesn't say "We should go
+    /// if they do", nor "Did we get it?" "We did.".
+    private static func saidWholeInAnyOrder(_ line: [String], in transcript: String) -> Bool {
+        let all = Set(line.filter { !writerAdds.contains($0) })
+        // Fewer than three words besides those: only the line's words, all
+        // three or more of them, reordered and side by side, but for the ones
+        // the writer adds ("Tomorrow is the delivery", "Invoice, send").
+        let content = line.filter { !writerAdds.contains($0) }
+        let exact = all.count < 3 && line.count >= 3 && content.count >= 2
+        guard all.count >= 3 || exact else { return false }
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            if exact {
+                let spoken = heard.filter { !writerAdds.contains($0) }
+                return spoken.count >= content.count
+                    && (0...(spoken.count - content.count)).contains { spoken[$0..<($0 + content.count)].sorted() == content.sorted() }
+            }
+            return heard.indices.contains { Set(heard[$0..<min($0 + all.count + 2, heard.count)]).isSuperset(of: all) }
+        }
+    }
+
+    /// `line` without its numbers in digits when the transcript says a number
+    /// in words and the line has two other words ("it costs $50") or a
+    /// number of several parts ("Call 555-123-4567", "$125.50"); `numbered`
+    /// tells which. A label's lone number stays, so "Option 1:" is not said
+    /// by "That option saves fifty dollars". A transcript in another language
+    /// ("Llama nueve uno uno") reads numbers in words this doesn't know,
+    /// so there the digits are set aside without them, a label's too.
+    private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
+        let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
+        guard !unnumbered.isEmpty, unnumbered.count < line.count else { return (line, false) }
+        let heard = spokenWords(transcript), english = inEnglish(transcript)
+        guard unnumbered.count >= 2 || line.count - unnumbered.count >= 2 || !english,
+              !english || heard.contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
+        else { return (line, false) }
+        return (unnumbered, true)
+    }
+
+    /// Whether a sentence of the transcript opens with `line`'s words in
+    /// order, hesitations aside: all of them, or all but one (heard
+    /// differently: "Kalivani", "five" for "5") when it has four or more.
+    /// The transcript's number words don't count against the reach.
+    private static func opensASentence(_ line: [String], in transcript: String) -> Bool {
+        let (kept, numbered) = withoutDigits(line, in: transcript)
+        let reach = kept.count + (numbered && kept.count >= 2 ? 4 : 2)
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence)).filter { !numbered || !spokenNumbers.contains($0) }.prefix(reach)
+            return found(kept, in: heard) >= kept.count - (kept.count < 4 ? 0 : 1)
+        }
+    }
+
+    /// The transcript's sentences. A mark inside a word ("2.31.0"), a
+    /// title's period ("Dr. Patel"), or an abbreviation's or initial's before
+    /// a word in lower case ("Acme Inc. at noon", "the U.S. embassy") ends
+    /// none. Before a capital those may end a sentence ("Plan A. Five
+    /// minutes."), so they do.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
             let next = transcript.index(after: index)
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
+            if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last {
+                let word = title.drop { !$0.isLetter && !$0.isNumber }
+                if titles.contains(word.lowercased()) { continue }
+                let abbreviation = abbreviations.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true
+                    || word.contains(".") && word.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { $0.count == 1 && $0.first?.isLetter == true }
+                if abbreviation, transcript[next...].drop(while: \.isWhitespace).first?.isLowercase == true { continue }
+            }
             sentences.append(transcript[start..<index])
             start = next
         }
@@ -750,31 +950,100 @@ public enum ValidationGate {
         return numbers.count > 1 && numbers[1] == numbers[0] + 1
     }
 
-    /// The number the words open with, to 999: "five", "twenty five", "one
-    /// hundred and four", "12". With `whole`, only when they are nothing else.
-    private static func openingNumber(_ words: [String], whole: Bool = false) -> Int? {
-        var total: Int?
-        for word in words.prefix(5) {
-            if total == nil, let digits = Int(word) { return !whole || words.count == 1 ? digits : nil }
-            if word == "hundred", let units = total, units < 10 {
-                total = units * 100
-            } else if word == "and", let sum = total, sum % 100 == 0 {
-                continue
-            } else if let value = numberWords[word] ?? tens[word], total.map({ $0 % (value < 10 ? 10 : 100) == 0 }) ?? true {
-                total = (total ?? 0) + value
-            } else if whole {
+    /// The number the words open with, and how many words say it: "five",
+    /// "twenty five", "one hundred and four", "fifteen hundred", "a thousand",
+    /// "one thousand and fifty", "two million three hundred thousand", "12",
+    /// "1 million". Nil when a number word or digits follow that don't fit
+    /// the number ("nine one one", "twenty first", "15 hundred thousand",
+    /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
+    /// ordinal that can't join it ends it ("one second").
+    private static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
+        let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
+        var total = 0, group: Int?, scale = Int.max, count = 0
+        for (i, word) in words.enumerated() {
+            let next = i + 1 < words.count ? words[i + 1] : ""
+            let rest = (group ?? 0) % 100
+            if word == "a", i == 0, next == "hundred" || scales[next] != nil {
+                group = 1
+            } else if word == "and", next == "a", ["half", "quarter"].contains(words.dropFirst(i + 2).first ?? "") {
+                // "one and a half", "one and a quarter": a fraction isn't a whole number.
                 return nil
+            } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
+                // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
+            } else if word == "point", count > 0, !ordinals.contains(next), (numberWords[next] ?? 10) < 10 {
+                // "one point five": a decimal isn't a whole number. "Five, point taken" is five.
+                return nil
+            } else if word == "hundred", count > 0 {
+                guard let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) else { return nil }
+                group = units * 100
+            } else if let size = scales[word], count > 0 {
+                guard let units = group, (1..<1000).contains(units), size < scale else { return nil }
+                total += units * size
+                group = nil
+                scale = size
+            } else if let value = cardinal(word) {
+                // Digits only open the number, and "zero" stands alone.
+                guard count == 0 || Int(word) == nil && group != 0 && word != "zero"
+                        && (group == nil || rest == 0 || value < 10 && rest >= 20 && rest % 10 == 0) else { return nil }
+                let (sum, overflow) = (group ?? 0).addingReportingOverflow(value)
+                guard !overflow else { return nil }
+                group = sum
+            } else if count > 0, ordinals.contains(word) || dayOrdinals[word] != nil {
+                // "twenty first", "one hundred first" are ordinals, not this number.
+                let unit = numberWords[word] ?? 10
+                if group == nil || rest == 0 || rest >= 20 && rest % 10 == 0 && unit < 10 { return nil }
+                break
             } else {
                 break
             }
+            count = i + 1
         }
-        return total
+        return count == 0 ? nil : (total + (group ?? 0), count)
     }
 
-    private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "point"])
+    /// Whether two quote marks are of one kind, straight or curly: double
+    /// ("\"", "“", "”") or single ("'", "‘", "’").
+    private static func sameQuote(_ a: Character, _ b: Character) -> Bool {
+        let double = "\"“”", single = "'‘’"
+        return double.contains(a) && double.contains(b) || single.contains(a) && single.contains(b)
+    }
+
+    /// Whether `word` would carry a number on ("thousand", "five", "12").
+    private static func numberLike(_ word: String) -> Bool {
+        scales[word] != nil || word == "hundred" || numberWords[word] != nil || tens[word] != nil || Int(word) != nil
+    }
+
+    private static let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
+
+    private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "billion", "point"])
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
 
     private static let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
+
+    /// "first" to "tenth": a place in a list, not a number said in its place
+    /// ("First, let's check" is not "1", "Fifth Avenue" not "5").
+    private static let ordinals: Set<String> = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh",
+                                                 "eighth", "ninth", "tenth"]
+
+    /// The ordinal days past "tenth", for dates ("May twelfth", "May twentieth").
+    private static let dayOrdinals = ["eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
+                                      "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
+                                      "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60,
+                                      "seventieth": 70, "eightieth": 80, "ninetieth": 90]
+
+    /// Whether the transcript is English, or too short to tell.
+    private static func inEnglish(_ transcript: String) -> Bool {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(transcript)
+        // A short English sentence ("First, call Priya later.") can lean to
+        // another language, so only a clear call for one counts against English.
+        let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
+        return (hypotheses[.english] ?? 0) >= 0.1 || (hypotheses.values.max() ?? 0) < 0.6
+    }
+
+    /// The small words the writer adds to speech that left them out: articles,
+    /// "and", and linking verbs ("Invoice due" is "The invoice is due").
+    private static let writerAdds: Set<String> = ["the", "a", "an", "and", "is", "are", "was", "were"]
 
     private static let numberWords: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
