@@ -19,7 +19,8 @@ to Off, nothing transcribed on device goes to AssemblyAI for writing, but a reco
 to AssemblyAI as audio when a key is stored. Finished text still syncs to your own iCloud like any dictation
 (see iCloud below). Models download from Hugging Face only when you ask for
 them, except the 21.6 MB meeting speaker model, which downloads for the first
-meeting; it runs on the Mac and sends nothing.
+meeting; it runs on the Mac and sends nothing. On the iPhone, the keyboard's
+typing model downloads from GitHub by itself on Wi-Fi (below).
 There is no VoiceiQ server, no account, no analytics, no telemetry.
 Everything else stays on your Mac. The code is open — verify all of this.
 
@@ -247,10 +248,19 @@ provider's terms. It is off by default; details in
   its support can find a request; no one can fetch a transcript with an ID
   alone, without your key.
 - On the iPhone, the keyboard learns how you type, as Hex's keyboard does:
-  where your finger lands on each key and word-level fixes (a word you
-  erased and retyped, auto-corrections you undid, suggestions you picked),
-  never a keystroke log. It stays in the App Group and the keyboard's own
-  container and is never sent anywhere.
+  where your finger lands on each key, words of your own you type, and
+  word-level fixes (a word you erased and retyped, auto-corrections you
+  undid, suggestions you picked), never a keystroke log. It is always on
+  (Erase what it learned removes it) and never learns in password fields.
+  It stays in the App Group and the keyboard's own container and is never
+  sent anywhere.
+- Smart context autocorrect's typing model (70 MB) downloads from Hex's
+  GitHub Releases (`github.com`, which redirects to GitHub's download host)
+  by itself on Wi-Fi on iPhones with 6 GB of memory or more; GitHub sees
+  your IP address, as with any download. Nothing is uploaded. The model runs
+  in the keyboard on the iPhone and reads only the text before the cursor in
+  fields the keyboard autocorrects. Remove in Settings › Keyboard &
+  Permissions deletes it.
 - Local files are protected by FileVault if enabled; they are not separately
   encrypted (stated honestly).
 - On-device models you download live in

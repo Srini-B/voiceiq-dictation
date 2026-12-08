@@ -333,7 +333,12 @@ SOFTWARE.
   `en.spellings` and its names list `en.names`), copied unchanged by
   `scripts/sync-hex-keyboard.sh` except for the patches in
   `iOS/Keyboard/Hex/patches`. The commit is in `iOS/Keyboard/Hex/UPSTREAM`
-  (`7b1d4281`, 2026-12-06).
+  (`0866310d`, 2026-12-08). `iOS/Keyboard/Hex/App/CleanupV3Archive.swift`
+  (`ios/HEXMobile/CleanupV3/CleanupV3Archive.swift`, the safe unzip) is
+  compiled into the app only.
+- Also `iOS/App/Sources/Support/TypingModelDownload.swift`, adapted from Hex's
+  `ios/HEXMobile/TypingLMDownload.swift` (`a70b93f1`): the typing model's
+  pinned download, checks, unpacking, compiling and completion marker.
 - Source: [anomalyco/hex](https://github.com/anomalyco/hex)
   (`ios/HEXShared/FullKeyboard`, `ios/HEXKeyboard`), MIT, the licence above;
   its text is also in `iOS/Keyboard/Hex/LICENSE`.
@@ -357,6 +362,16 @@ SOFTWARE.
   `iOS/Keyboard/Hex/FullKeyboard/Emoji/LICENSE-Unicode.txt`).
 - No GPL code. Hex's other languages' word models and emoji indexes are not
   included (the Spanish model is MPL 1.1).
+- Not in the app: Smart context autocorrect's typing model, HexTypingLM-38M v1
+  (`HexTypingLM-38M-v1-fp16.zip`, release `ios-typing-lm-v1` of
+  anomalyco/hex), which the app downloads from GitHub onto the iPhone. Trained
+  from scratch by Hex on FineWeb, FineWeb-Edu and FineWeb-2 (Hugging Face,
+  ODC-By 1.0), OpenAssistant oasst1 and oasst2 and Cohere's Aya dataset
+  (Apache-2.0); no base or teacher model. Its `metadata.json` gives its licence
+  as "ODC-By-1.0 / Apache-2.0 clean-room (see LICENSES.md)", and
+  `LICENSES.md` in the zip lists every source. The weights carry no licence
+  text of their own beyond that; the release is part of Hex's MIT
+  repository.
 
 ### FluidVoice (on-device meetings design)
 

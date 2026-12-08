@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 import VoiceIQBridge
@@ -117,7 +118,25 @@ final class TypingBridge: ObservableObject {
         keyboard?.keyboardDidAppear()
         keyboard?.warmUpTextCheckerAsync()
         keyboard?.textDidChange()
+        loadTypingModel()
     }
+
+    /// Smart context autocorrect, as Hex's `KeyboardViewController.syncTypingLM` does it: once
+    /// the keys are up, with Full Access (the model is in the App Group, where the app put it),
+    /// on an iPhone that runs it. `KeyboardNeuralLM` loads it off the main thread only if memory
+    /// allows (`TypingLMBudget`), and is a no-op when it is loaded or was set aside; the keys
+    /// type as before until it answers. VoiceiQ's keyboard never records, so it never has to
+    /// step aside for a dictation.
+    private func loadTypingModel() {
+        guard controller?.hasFullAccess == true, TypingLMHardwareGate.isEligible(),
+              FullKeyboardSettings().smartContextAutocorrect else { return }
+        let model = KeyboardNeuralLM.shared
+        model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
+        model.warmUp()
+    }
+
+    /// The model's load and memory notes (no text), for the memory check and a device's Console.
+    private nonisolated static let typingModelLog = Logger(subsystem: "io.blue.voiceiq.ios.keyboard", category: "typing-model")
 
     func refreshHostTraits() {
         dictation.needsGlobeKey = controller?.needsInputModeSwitchKey ?? true
@@ -227,12 +246,15 @@ final class TypingBridge: ObservableObject {
     /// while the panel is up), and what Learn how I type and Adaptive touch hold is
     /// written out, since iOS may end the extension before it is shown again.
     func disappeared() {
+        KeyboardNeuralLM.shared.clearPrefetch()
         keyboard?.closeEmojiPanel()
         keyboard?.handleMemoryWarning()
         saveLearning()
     }
 
     func handleMemoryWarning() {
+        // First, as in Hex: it is the cheapest of the keyboard's memory to load again.
+        KeyboardNeuralLM.shared.handleMemoryWarning()
         keyboard?.handleMemoryWarning()
         saveLearning()
     }

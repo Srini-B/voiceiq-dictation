@@ -16,6 +16,13 @@
 # over it, 2 when no usable run was made. The simulator, build products and
 # logs are deleted at the end; KBM_KEEP=<dir> keeps the logs there.
 #
+# KBM_TYPING_LM=1 measures with Smart context autocorrect's typing model: the
+# app is launched first and downloads it itself (70 MB from GitHub, its own
+# automatic download), then the run goes as above and the keyboard's notes on
+# loading it are printed. The simulator has no Neural Engine, so the model
+# runs on the CPU and its weights count in the footprint, which an iPhone
+# keeps on the Neural Engine: this run is a measurement, not the budget gate.
+#
 # On the shared Mac mini it is a heavy job: take a queue slot first
 # (scripts/mac-queue.sh wait <thread> release "keyboard memory").
 set -euo pipefail
@@ -109,6 +116,17 @@ xcrun simctl spawn "$D" defaults write .GlobalPreferences AppleKeyboardsExpanded
 xcrun simctl install "$D" "$app"
 xcrun simctl install "$D" "$zoo_app"
 
+if [[ "${KBM_TYPING_LM:-}" == 1 ]]; then
+  echo "▸ Typing model: the app downloads it"
+  xcrun simctl launch "$D" io.blue.voiceiq.ios >/dev/null
+  group=$(xcrun simctl get_app_container "$D" io.blue.voiceiq.ios group.io.blue.voiceiq)
+  marker="$group/Library/Application Support/models/typing-lm-v1/.complete"
+  for _ in $(seq 1 120); do [[ -f "$marker" ]] && break; sleep 5; done
+  [[ -f "$marker" ]] || { echo "UNUSABLE: the app did not install the typing model in 10 minutes"; exit 2; }
+  du -sk "$(dirname "$marker")" | awk '{printf "typing model on disk: %.1f MB\n", $1 / 1024}'
+  xcrun simctl terminate "$D" io.blue.voiceiq.ios
+fi
+
 echo "▸ Full Access"
 xcrun simctl launch "$D" com.apple.Preferences >/dev/null
 sleep 4
@@ -196,6 +214,13 @@ trap - ERR
 echo "▸ Measuring VoiceiQ $version"
 status=0
 measure 1 || status=$?
+if [[ "${KBM_TYPING_LM:-}" == 1 ]]; then
+  echo "▸ The keyboard's typing model notes"
+  xcrun simctl spawn "$D" log show --last 15m --style compact \
+    --predicate 'subsystem == "io.blue.voiceiq.ios.keyboard" AND category == "typing-model"' | grep "typing model" || true
+  echo "MEASURED with the typing model on the simulator's CPU (not the budget gate)"
+  exit "$status"
+fi
 if (( status == 1 )); then
   echo "▸ Over budget: once more"
   status=0

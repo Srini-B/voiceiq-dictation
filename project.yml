@@ -191,6 +191,11 @@ targets:
     sources:
       - path: iOS/App/Sources
       - path: iOS/App/Resources
+      # From Hex's keyboard, for the typing model's download (TypingModelDownload.swift):
+      # where it goes, its tokenizer table and the unzip.
+      - path: iOS/Keyboard/Hex/FullKeyboard/TypingLMModelStore.swift
+      - path: iOS/Keyboard/Hex/FullKeyboard/NeuralLM/TypingLMTokenizer.swift
+      - path: iOS/Keyboard/Hex/App/CleanupV3Archive.swift
     entitlements:
       path: iOS/App/VoiceIQiOS.entitlements
       properties:
@@ -279,7 +284,7 @@ targets:
       - path: VoiceIQCore/Sources/DesignSystem
       # Hex's keyboard (MIT), synced by scripts/sync-hex-keyboard.sh.
       - path: iOS/Keyboard/Hex
-        excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*"]
+        excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "App/**"]
     entitlements:
       path: iOS/Keyboard/VoiceIQKeyboard.entitlements
       properties:
@@ -323,7 +328,7 @@ targets:
       - path: iOS/Keyboard/Sources
       - path: VoiceIQCore/Sources/DesignSystem
       - path: iOS/Keyboard/Hex
-        excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "TypingModel/**"]
+        excludes: [MANIFEST, UPSTREAM, LICENSE, "patches/**", "**/LICENSE-*", "TypingModel/**", "App/**"]
     dependencies:
       - target: VoiceIQiOS
       # Built for its module only: the app already holds VoiceIQBridge, and a

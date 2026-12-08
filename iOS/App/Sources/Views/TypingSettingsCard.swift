@@ -12,8 +12,8 @@ struct TypingSettingsCard: View {
     @AppStorage("experiments.swipeTyping", store: defaults) private var slideToType = true
     @AppStorage("settings.keyboardHaptics", store: defaults) private var haptics = true
     @AppStorage("settings.keyboardNumberRow", store: defaults) private var numberRow = false
-    @AppStorage("experiments.typingJournal", store: defaults) private var learns = true
     @State private var confirmErase = false
+    @State private var confirmCellular = false
     @State private var erased = false
 
     var body: some View {
@@ -24,8 +24,10 @@ struct TypingSettingsCard: View {
             Toggle("Key haptics", isOn: $haptics)
             Toggle("Number row", isOn: $numberRow)
             Divider().overlay(Theme.Colors.hairline)
-            Toggle("Learn how I type", isOn: $learns)
-            Text("The keyboard learns the words you keep, words of your own you type on three separate occasions, and the fixes you undo, so it corrects you less. It also learns where you tap each key, even with this off. What it learns stays on this \(UIDevice.current.localizedModel) and is never sent anywhere.")
+            SmartContextRow(download: .shared, confirmCellular: $confirmCellular)
+            Divider().overlay(Theme.Colors.hairline)
+            Text("Learning")
+            Text("The keyboard learns where your thumbs land on each key, the words you keep, words of your own you type on three separate occasions, and the fixes you undo, so it corrects you less. It never learns in password fields. What it learns stays on this \(UIDevice.current.localizedModel) and is never sent anywhere.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
             Button(erased ? "Erased" : "Erase what it learned", role: .destructive) { confirmErase = true }
@@ -34,6 +36,9 @@ struct TypingSettingsCard: View {
         }
         .font(Theme.Fonts.body())
         .tint(Theme.Colors.accent)
+        .confirmationDialog("Download 70 MB over cellular data?", isPresented: $confirmCellular, titleVisibility: .visible) {
+            Button("Download") { TypingModelDownload.shared.start() }
+        }
         .confirmationDialog("Erase what the keyboard learned?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase", role: .destructive) {
                 Self.eraseLearning()
@@ -74,6 +79,69 @@ struct TypingSettingsCard: View {
         // Since Hex `e1f334b4` the keyboard keeps them in the App Group, where the app can remove them.
         if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupID) {
             try? FileManager.default.removeItem(at: group.appendingPathComponent("adaptive-touch-v2.bin"))
+        }
+    }
+}
+
+/// Smart context autocorrect: Hex's on-device typing model, which reads the sentence so far to
+/// catch typos that are real words and can fix the word before the one being typed. Where its
+/// download stands, and the one thing to do about it.
+private struct SmartContextRow: View {
+    let download: TypingModelDownload
+    @Binding var confirmCellular: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Smart context autocorrect")
+            Text("Reads the whole sentence to catch typos that are real words, such as \u{201C}how can we fix thus?\u{201D}, and can fix the word behind the one you\u{2019}re typing. Delete or the suggestion strip undoes a fix in one tap. It runs only on this \(UIDevice.current.localizedModel).")
+                .font(Theme.Fonts.footnote())
+                .foregroundStyle(Theme.Colors.muted)
+            Text(status)
+                .font(Theme.Fonts.footnote())
+                .foregroundStyle(Theme.Colors.muted)
+                .accessibilityIdentifier("smart-context-status")
+            if case .downloading(let share) = download.state {
+                ProgressView(value: share)
+            }
+            if download.isEligible, let action {
+                Button(action.title, role: action.role, action: action.run)
+                    .buttonStyle(.compactSecondary)
+                    .accessibilityIdentifier("smart-context-action")
+            }
+        }
+    }
+
+    private var status: String {
+        guard download.isEligible else { return "Needs an iPhone with 6 GB of memory." }
+        switch download.state {
+        case .downloading: return "Downloading the model\u{2026}"
+        case .preparing: return "Preparing the model\u{2026}"
+        case .failed: return "The model didn\u{2019}t download. Check your connection and free space, then try again."
+        case .idle:
+            if download.isInstalled { return "On. The model is on this \(UIDevice.current.localizedModel)." }
+            return "The model (70 MB) downloads from GitHub on Wi-Fi."
+        }
+    }
+
+    private struct Action {
+        let title: String
+        var role: ButtonRole?
+        let run: () -> Void
+    }
+
+    private var action: Action? {
+        switch download.state {
+        case .downloading: return Action(title: "Cancel", run: download.cancel)
+        case .preparing: return nil
+        case .failed, .idle:
+            if download.isInstalled {
+                let size = ByteCountFormatter.string(fromByteCount: download.installedBytes, countStyle: .file)
+                return Action(title: "Remove (\(size))", role: .destructive, run: download.remove)
+            }
+            let title = download.state == .failed ? "Try again" : "Download"
+            return Action(title: title) {
+                if download.network == .wifi { download.start() } else { confirmCellular = true }
+            }
         }
     }
 }
