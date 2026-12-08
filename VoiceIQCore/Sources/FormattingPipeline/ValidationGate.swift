@@ -863,12 +863,15 @@ public enum ValidationGate {
         }
     }
 
-    /// The transcript's sentences. A mark inside a word ("2.31.0") ends none.
+    /// The transcript's sentences. A mark inside a word ("2.31.0") or a
+    /// title's period ("Dr. Patel") ends none.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
             let next = transcript.index(after: index)
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
+            if transcript[index] == ".", let title = transcript[start..<index].split(separator: " ").last,
+               titles.contains(title.lowercased()) { continue }
             sentences.append(transcript[start..<index])
             start = next
         }
