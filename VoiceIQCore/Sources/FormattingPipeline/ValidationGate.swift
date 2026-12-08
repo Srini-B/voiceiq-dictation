@@ -774,10 +774,15 @@ public enum ValidationGate {
                 let large = number >= 1000 && numberWords[after.first ?? ""] != nil && !ordinals.contains(after.first ?? "")
                     && after.prefix(6).contains { ["thousand", "million", "billion"].contains($0) }
                 // The line's words after the number come right after the spoken number.
-                let used = after.prefix { numberWords[$0] != nil && !ordinals.contains($0) || tens[$0] != nil
+                let used = after.prefix { numberWords[$0] != nil && !ordinals.contains($0) || tens[$0] != nil || $0 == "oh"
                     || ["hundred", "thousand", "million", "billion", "and"].contains($0) || Int($0) != nil }.count
                 let tail = after.dropFirst(used)
-                return (openingNumber(after) == number || large) && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
+                // A number read digit by digit ("nine one one" for "911").
+                let digits = after.prefix { $0 == "oh" || (numberWords[$0] ?? 10) < 10 }
+                    .map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
+                let read = digits.count >= 2 && digits == line[position]
+                return (openingNumber(after) == number || large || read)
+                    && found(Array(rest), in: tail.prefix(rest.count + 2)) == rest.count
             }
         }
     }
