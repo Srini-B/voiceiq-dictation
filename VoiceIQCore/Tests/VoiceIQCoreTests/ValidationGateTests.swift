@@ -519,7 +519,7 @@ final class ValidationGateTests: XCTestCase {
                                                        transcript: "\(spoken) needs a projector."),
                            room + "Needs a projector.", spoken)
         }
-        for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100")] {
+        for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100"), ("15", "Fifteen thousand", "15000"), ("9", "Nine one one", "911")] {
             let room = "We reserved meeting room \(number). "
             XCTAssertEqual(ValidationGate.droppingEcho(room + "\(digits) needs a projector.", before: room,
                                                        transcript: "\(spoken) needs a projector."),
@@ -608,6 +608,22 @@ final class ValidationGateTests: XCTestCase {
                        avenue + "Then call me.", "an ordinal written with its suffix")
         XCTAssertEqual(ValidationGate.droppingEcho(avenue + "Then call me.", before: avenue, transcript: "Sixth Avenue. Then call me."),
                        "Then call me.", "another ordinal is not the field's")
+        // Neon's fourth review of #335.
+        for (said, line) in [("Pay one thousand and fifty dollars.", "Pay $1050. "), ("Pay one million two hundred thousand dollars.", "Pay $1200000. "),
+                             ("On May fifth.", "On May 5th. "), ("May twenty first.", "May 21st. "),
+                             ("Pay fifty dollars and leave.", "Pay $50 and leave. ")] {
+            let field = "The plan has been approved. " + line
+            XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
+                           field + "Then call me.", said)
+        }
+        for said in ["Pay one thousand and fifty dollars.", "Pay 10000000000 billion dollars."] {
+            let field = "The plan has been approved. Pay $1000. "
+            XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
+                           "Then call me.", said)
+        }
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call Dr. Patel tomorrow. Then email me.", before: "1. Call Dr. Patel tomorrow.\n2. ",
+                                                   transcript: "I agree with that plan. \"Call Dr. Patel tomorrow.\" Then email me."),
+                       "Call Dr. Patel tomorrow. Then email me.", "a title after a quote mark")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),
@@ -636,6 +652,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("100. That is how many signed up.", before: "[3] Renew the domain.\n[4] ",
                                                    transcript: "Hmm, one hundred. That is how many signed up."),
                        "100. That is how many signed up.")
+        XCTAssertEqual(ValidationGate.droppingEcho("100. That is how many signed up.", before: "[3] Renew the domain.\n[4] ",
+                                                   transcript: "A hundred. That is how many signed up."),
+                       "100. That is how many signed up.", "a hundred")
         XCTAssertEqual(ValidationGate.droppingEcho("I'll sign in to the dashboard with my work email. Please call me.",
                                                    before: "I'll sign in to the dashboard with my work email.\nNext: ", transcript: "Please call me."),
                        "Please call me.")
