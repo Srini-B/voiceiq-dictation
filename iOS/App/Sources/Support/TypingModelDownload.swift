@@ -136,11 +136,17 @@ nonisolated enum TypingLMInstaller {
     static func fetchArchive(
         release: TypingLMModelStore.Release = TypingLMModelStore.release,
         to partial: URL,
+        overCellular: Bool,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let offset = fileSize(partial) ?? 0
         guard offset < release.bytes else { return }
         var request = URLRequest(url: release.downloadURL)
+        // Without the user's yes to cellular data, the request itself can't use cellular, a
+        // hotspot or Low Data Mode: a route change before or during it fails it instead.
+        request.allowsCellularAccess = overCellular
+        request.allowsExpensiveNetworkAccess = overCellular
+        request.allowsConstrainedNetworkAccess = overCellular
         if offset > 0 { request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range") }
         let writer = TypingLMArchiveWriter(url: partial, offset: offset, expected: release.bytes, progress: progress)
         try await writer.run(request, session: .shared)
@@ -276,9 +282,10 @@ private nonisolated final class TypingLMArchiveWriter: NSObject, URLSessionDataD
 
 /// The typing model's download as Settings › Keyboard & Permissions shows it. It starts by
 /// itself, on launch and each time the app comes forward, on Wi-Fi (not cellular, a personal
-/// hotspot or Low Data Mode) on iPhones that run the model, with room on disk; it stops if the
-/// iPhone leaves Wi-Fi and goes on from where it was when it is back. Download starts it on any
-/// connection; Remove deletes it and keeps the automatic download off until Download.
+/// hotspot or Low Data Mode) on iPhones that run the model, with room on disk; its request
+/// can't use anything else, so leaving Wi-Fi fails it, and it goes on from where it was when
+/// Wi-Fi is back. Download uses Wi-Fi, or cellular once the user says yes; Remove deletes it
+/// and keeps the automatic download off until Download.
 @MainActor
 @Observable
 final class TypingModelDownload {
@@ -305,7 +312,6 @@ final class TypingModelDownload {
     /// two never share the `.partial` and the staging folder.
     @ObservationIgnored private var draining: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var automatic = false
     /// Cancel was tapped: no automatic start again until the app is launched anew.
     @ObservationIgnored private var cancelledThisLaunch = false
     @ObservationIgnored private let monitor = NWPathMonitor()
@@ -339,15 +345,20 @@ final class TypingModelDownload {
         guard network == .wifi, !constrained, state == .idle, !isInstalled, !cancelledThisLaunch,
               defaults?.bool(forKey: Self.removedByUserKey) != true,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        begin(automatic: true)
+        begin(automatic: true, overCellular: false)
     }
 
-    /// Download, tapped: any connection (the view asks first on cellular).
-    func start() {
+    /// Download, tapped. `overCellular`: the user said yes to cellular data; otherwise the
+    /// request uses Wi-Fi only. Offline it shows the connection message and starts nothing.
+    func start(overCellular: Bool = false) {
         defaults?.removeObject(forKey: Self.removedByUserKey)
         cancelledThisLaunch = false
+        guard network != .offline else {
+            state = .failed
+            return
+        }
         if state == .failed { state = .idle }
-        begin(automatic: false)
+        begin(automatic: false, overCellular: overCellular)
     }
 
     func cancel() {
@@ -369,22 +380,17 @@ final class TypingModelDownload {
     private func networkChanged(_ network: CellularDownloadConsent.Network, constrained: Bool) {
         self.network = network
         self.constrained = constrained
-        if network == .wifi, !constrained {
-            startAutomaticallyIfNeeded()
-        } else if task != nil, automatic, state != .preparing {
-            // Off Wi-Fi an automatic download waits; the `.partial` stays to resume from.
-            // Unpacking and compiling use no network, so they finish.
-            stop()
-        }
+        // Off Wi-Fi a Wi-Fi-only request fails by itself, keeping its `.partial` to resume
+        // from; checking and preparing a complete download need no network and finish.
+        if network == .wifi, !constrained { startAutomaticallyIfNeeded() }
     }
 
-    private func begin(automatic: Bool) {
+    private func begin(automatic: Bool, overCellular: Bool) {
         guard task == nil, isEligible, !isInstalled else { return }
         if let free = TypingLMInstaller.freeBytes(), free < TypingLMInstaller.freeSpaceNeeded {
             if !automatic { state = .failed }
             return
         }
-        self.automatic = automatic
         generation += 1
         let run = generation
         state = .downloading(0)
@@ -401,7 +407,7 @@ final class TypingModelDownload {
             var next = State.idle
             do {
                 try await TypingLMInstaller.install(
-                    fetch: { try await TypingLMInstaller.fetchArchive(to: $0, progress: onProgress) },
+                    fetch: { try await TypingLMInstaller.fetchArchive(to: $0, overCellular: overCellular, progress: onProgress) },
                     preparing: onPreparing
                 )
             } catch {

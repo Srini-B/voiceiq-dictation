@@ -37,7 +37,7 @@ struct TypingSettingsCard: View {
         .font(Theme.Fonts.body())
         .tint(Theme.Colors.accent)
         .confirmationDialog("Download 70 MB over cellular data?", isPresented: $confirmCellular, titleVisibility: .visible) {
-            Button("Download") { TypingModelDownload.shared.start() }
+            Button("Download") { TypingModelDownload.shared.start(overCellular: true) }
         }
         .confirmationDialog("Erase what the keyboard learned?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase", role: .destructive) {
@@ -140,7 +140,8 @@ private struct SmartContextRow: View {
             }
             let title = download.state == .failed ? "Try again" : "Download"
             return Action(title: title) {
-                // Offline it starts and fails with the connection message; only cellular asks.
+                // Wi-Fi starts a Wi-Fi-only request; offline shows the connection message;
+                // cellular (or not known yet) asks first.
                 if download.network == .wifi || download.network == .offline { download.start() } else { confirmCellular = true }
             }
         }
