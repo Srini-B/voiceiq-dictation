@@ -240,65 +240,130 @@ public enum SpeakerVoices {
     }
 }
 
-/// The voices this device knows, read from its meetings each time: every
-/// speaker the user named (`MeetingMeta.speakerNames`, on either device)
-/// whose meeting has that speaker's voice, and the owner's own voice from
-/// every call. Nothing is kept apart from the meetings, so renaming a
-/// speaker, clearing a name or deleting the meeting changes what is known.
+/// The voices this device knows, read from its meetings each time, oldest
+/// first, so they learn as the meetings did. Nothing is kept apart from the
+/// meetings: renaming a speaker, clearing a name or deleting the meeting
+/// changes what is known.
 ///
-/// Prints change only when the user names someone, never from a match, so a
-/// wrong guess can't drift a voice toward someone else (Transcripted nudges
-/// one averaged print after strong matches instead). A person whose voice
-/// name the user typed over with another name is on probation: their voice
-/// names nobody until the user names them again in a later meeting.
+/// After Transcripted (r3dbars/transcripted): a person starts from a name
+/// the user typed, or from the call window or calendar in their first
+/// meeting (a clue); after that, their voice learns from every rock-solid
+/// match, typed or not, and freezes whenever anything is unsure.
+/// - A typed name keeps that meeting's voice as a print (up to 8 per person,
+///   newest first) and moves the person's average 15 % toward it.
+/// - A clue names a voice nobody known sounds like: a new person. A clue
+///   for a known person only counts as a match, below.
+/// - Any other speaker whose voice is rock-solid one person's (`weight`)
+///   moves that person's average 15 % or 5 % toward it. A voice that is the
+///   owner's (leaked into the call), close to two people, or not close
+///   enough moves nothing.
+/// - A voice name the user typed over with another name puts that person on
+///   probation: they name nobody and learn nothing until the user names them
+///   in a later meeting.
+/// Matching takes the nearest of the average and the prints, so a headset
+/// and a laptop mic both match.
 public struct KnownVoices: Sendable {
     public struct Person: Equatable, Sendable {
         public var name: String
-        /// One voice per meeting the person was named in, newest first, so a
-        /// headset and a room mic both match.
+        /// The voice learned so far.
+        public var average: [Float]
+        /// Voices the user named, newest first.
         public var prints: [[Float]]
         func distance(to embedding: [Float]) -> Float {
-            prints.map { SpeakerVoices.distance($0, embedding) }.min() ?? 2
+            ([average] + prints).map { SpeakerVoices.distance($0, embedding) }.min() ?? 2
         }
+    }
+
+    /// One meeting as the voices learn from it.
+    struct Meeting {
+        var voices: [String: SpeakerVoice]
+        /// Speaker id → a name the user typed.
+        var typed: [String: String]
+        /// Speaker id → a name from the call window or the calendar.
+        var clues: [String: String]
+        /// Speaker id → a name given by voice (`SpeakerVoices.named`).
+        var byVoice: [String: String]
     }
 
     /// Prints kept per person, and owner prints averaged: the newest win.
     static let printsPerPerson = 8
+    /// How far a rock-solid match moves a person's average: 15 % for a
+    /// strong one, 5 % for a weaker one. Anything less moves nothing.
+    /// MEASURED 2026-12-08: see docs/MEETINGS.md, Names from voices.
+    static let strongVoice: Float = 0.2, strongGap: Float = 0.3
+    static let solidVoice: Float = 0.3, solidGap: Float = 0.2
 
     public var people: [Person]
     /// The mean of the owner's voice on their latest calls.
     public var owner: [Float]?
 
-    /// From `store`'s meetings, newest first, leaving out `excluding` (the
-    /// meeting being named, whose voices are not yet anyone's).
+    /// From `store`'s meetings, leaving out `excluding` (the meeting being
+    /// named, whose voices are not yet anyone's).
     public init(store: MeetingStore, excluding: MeetingID? = nil) {
-        var people: [String: Person] = [:], order: [String] = [], owner: [[Float]] = []
-        // Names the user typed in meetings newer than the one being read, and
-        // names whose voice guess was corrected with none of those after it.
-        var namedSince = Set<String>(), probation = Set<String>()
+        var meetings: [Meeting] = []
         for meta in store.list() where meta.id != excluding {
-            let typed = meta.speakerNames.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            for (speaker, guess) in meta.screenNames?.speakers ?? [:] where guess.byVoice == true {
-                let key = guess.name.lowercased()
-                if let name = typed[speaker], !name.isEmpty, name != key, !namedSince.contains(key) { probation.insert(key) }
-            }
-            namedSince.formUnion(typed.values.filter { !$0.isEmpty })
             guard let folder = store.folder(for: meta.id) else { continue }
-            let voices = SpeakerVoices.load(folder: folder)
-            guard !voices.isEmpty else { continue }
-            if let mine = voices[MeetingSpeaker.you], mine.seconds >= SpeakerVoices.minimumSeconds,
-               owner.count < Self.printsPerPerson {
-                owner.append(mine.embedding)
+            let guesses = meta.screenNames?.speakers ?? [:]
+            meetings.append(Meeting(voices: SpeakerVoices.load(folder: folder), typed: meta.speakerNames,
+                                    clues: guesses.filter { $0.value.byVoice != true }.mapValues(\.name),
+                                    byVoice: guesses.filter { $0.value.byVoice == true }.mapValues(\.name)))
+        }
+        self.init(newestFirst: meetings)
+    }
+
+    init(newestFirst meetings: [Meeting]) {
+        let mine = meetings.compactMap { $0.voices[MeetingSpeaker.you] }.filter { $0.seconds >= SpeakerVoices.minimumSeconds }
+            .prefix(Self.printsPerPerson).map(\.embedding)
+        owner = mine.first.flatMap { first in SpeakerVoices.unit(mine.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
+        var people: [String: Person] = [:], order: [String] = [], probation = Set<String>()
+        func ranked(_ voice: [Float]) -> [(key: String, distance: Float)] {
+            order.filter { !probation.contains($0) }.map { ($0, people[$0]!.distance(to: voice)) }.sorted { $0.distance < $1.distance }
+        }
+        func nudge(_ key: String, toward voice: [Float], by weight: Float) {
+            let moved = zip(people[key]!.average, voice).map { $0 * (1 - weight) + $1 * weight }
+            if let unit = SpeakerVoices.unit(moved) { people[key]!.average = unit }
+        }
+        for meeting in meetings.reversed() {
+            let typed = meeting.typed.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+            for name in typed.values { probation.remove(name.lowercased()) }
+            for (speaker, guess) in meeting.byVoice where typed[speaker].map({ $0.lowercased() != guess.lowercased() }) == true {
+                probation.insert(guess.lowercased())
             }
-            for (speaker, name) in meta.speakerNames where speaker != MeetingSpeaker.you {
-                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty, let voice = voices[speaker], voice.seconds >= SpeakerVoices.minimumSeconds else { continue }
-                let key = name.lowercased()
-                if people[key] == nil { people[key] = Person(name: name, prints: []); order.append(key) }
-                if people[key]!.prints.count < Self.printsPerPerson { people[key]!.prints.append(voice.embedding) }
+            for (speaker, voice) in meeting.voices.sorted(by: { $0.key < $1.key })
+            where speaker != MeetingSpeaker.you && voice.seconds >= SpeakerVoices.minimumSeconds {
+                if let owner, SpeakerVoices.distance(owner, voice.embedding) <= SpeakerVoices.sameVoice { continue }
+                if let name = typed[speaker] {
+                    let key = name.lowercased()
+                    if people[key] == nil {
+                        people[key] = Person(name: name, average: voice.embedding, prints: [])
+                        order.append(key)
+                    } else {
+                        nudge(key, toward: voice.embedding, by: 0.15)
+                    }
+                    people[key]!.prints = Array(([voice.embedding] + people[key]!.prints).prefix(Self.printsPerPerson))
+                    continue
+                }
+                let near = ranked(voice.embedding)
+                if let clue = meeting.clues[speaker], people[clue.lowercased()] == nil, !probation.contains(clue.lowercased()),
+                   (near.first?.distance ?? 2) > SpeakerVoices.sameVoice {
+                    people[clue.lowercased()] = Person(name: clue, average: voice.embedding, prints: [])
+                    order.append(clue.lowercased())
+                    continue
+                }
+                guard let best = near.first,
+                      let weight = Self.weight(best: best.distance, runnerUp: near.dropFirst().first?.distance ?? 2) else { continue }
+                // A clue or a voice name for someone else: unsure, so nothing moves.
+                if let other = meeting.clues[speaker] ?? meeting.byVoice[speaker], other.lowercased() != best.key { continue }
+                nudge(best.key, toward: voice.embedding, by: weight)
             }
         }
         self.people = order.filter { !probation.contains($0) }.compactMap { people[$0] }
-        self.owner = owner.first.flatMap { first in SpeakerVoices.unit(owner.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
+    }
+
+    /// How far a match moves the person's average, or nil to leave it.
+    static func weight(best: Float, runnerUp: Float) -> Float? {
+        if best <= strongVoice, runnerUp - best >= strongGap { return 0.15 }
+        if best <= solidVoice, runnerUp - best >= solidGap { return 0.05 }
+        return nil
     }
 }

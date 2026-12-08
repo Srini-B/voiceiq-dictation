@@ -70,7 +70,31 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
 
         try meeting(["s2": voice([1, 0, 0.05, 0])], names: ["s2": "priya raman"], daysAgo: 2)
-        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "priya raman"])
+        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "Priya Raman"])
+    }
+
+    /// The call window names someone once; after that their voice learns
+    /// from rock-solid matches alone, and nothing unsure moves it.
+    func testAVoiceLearnsFromStrongMatchesAndFreezesWhenUnsure() throws {
+        typealias Heard = KnownVoices.Meeting
+        let dana = voice([1, 0, 0, 0]), drifted = voice([0.97, 0.24, 0, 0])
+        let first = Heard(voices: ["s1": dana], typed: [:], clues: ["s1": "Dana"], byVoice: [:])
+        let strong = Heard(voices: ["s1": drifted], typed: [:], clues: [:], byVoice: ["s1": "Dana"])
+        let learned = KnownVoices(newestFirst: [strong, first])
+        let average = try XCTUnwrap(learned.people.first { $0.name == "Dana" }?.average)
+        // 15 % of the way from Dana's first voice toward the new one.
+        let expected = SpeakerVoices.unit(zip(dana.embedding, drifted.embedding).map { $0 * 0.85 + $1 * 0.15 })!
+        zip(average, expected).forEach { XCTAssertEqual($0, $1, accuracy: 1e-5) }
+
+        // Unsure: as close to Dana as to Omar, or a clue for someone else.
+        // Neither moves Dana.
+        let omar = Heard(voices: ["s1": voice([0, 1, 0, 0])], typed: ["s1": "Omar"], clues: [:], byVoice: [:])
+        let between = Heard(voices: ["s2": voice([0.75, 0.66, 0, 0])], typed: [:], clues: [:], byVoice: [:])
+        let otherClue = Heard(voices: ["s1": voice([0.99, 0.1, 0, 0])], typed: [:], clues: ["s1": "Lena"], byVoice: [:])
+        let unsure = KnownVoices(newestFirst: [otherClue, between, omar, strong, first])
+        XCTAssertEqual(unsure.people.first { $0.name == "Dana" }?.average, average)
+        // A clue for a voice that is already someone else's makes no one new.
+        XCTAssertEqual(Set(unsure.people.map(\.name)), ["Dana", "Omar"])
     }
 
     /// A speaker named on one device is known by voice on the other.
