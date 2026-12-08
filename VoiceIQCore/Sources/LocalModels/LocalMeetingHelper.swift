@@ -32,7 +32,7 @@ public enum LocalMeetingHelper {
         switch reply {
         case .meeting(let result): return result
         case .meetingFailed(let reason): throw Failure.helper(reason)
-        case .ready, .loadFailed, .accepted, .transcript: throw Failure.disconnected
+        case .ready, .loadFailed, .transcript: throw Failure.disconnected
         }
     }
 
