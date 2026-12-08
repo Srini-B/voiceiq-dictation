@@ -522,7 +522,8 @@ public enum ValidationGate {
     /// its earlier-line check skips the line the cursor is on. Four words
     /// or more, dropped only when the transcript shares nothing with them:
     /// not the whole (`said`) and no three words in a row (two, such as
-    /// "it is", are shared by chance too often). Anything partly
+    /// "it is", are shared by chance too often), and not when the transcript
+    /// opens with the field's last words. Anything partly
     /// said is left to the checks after this one, since a cut through it
     /// could lose words the speaker said. Kept, too, when nothing else is
     /// written; nil when there is no such echo. Seen 2026-12-08 (cyron):
@@ -530,11 +531,15 @@ public enum ValidationGate {
     /// again before the one new sentence, and both went in.
     private static func droppingFieldText(_ text: String, before: String, transcript: String) -> String? {
         let field = words(before), written = words(text), heard = words(transcript)
+        let opening = heard.drop { fillers.contains($0) }
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
             let echo = Array(field.suffix(count))
             guard !said(echo, in: transcript),
-                  !(0...(count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) else { return nil }
+                  !(0...(count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }),
+                  // The transcript opens with the field's last words: the speaker said them again.
+                  !(1..<(min(count, opening.count) + 1)).contains(where: { echo.suffix($0).elementsEqual(opening.prefix($0)) })
+            else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
