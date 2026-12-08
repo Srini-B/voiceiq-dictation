@@ -541,7 +541,7 @@ import VoiceIQSpeech
                     // Asked once: on an iPhone on cellular data each ask is an alert.
                     // Waits while that alert is up; declined, or a download
                     // cancelled back to nothing, the meeting goes on without it.
-                    func download() -> (URL?, Bool) {
+                    @MainActor func download() -> (URL?, Bool) {
                         if attempt == 0 { store.download() }
                         if case .downloading = store.state { return (nil, true) }
                         return (nil, store.awaitsCellularAnswer)
