@@ -118,7 +118,7 @@ private struct SmartContextRow: View {
         case .preparing: return "Preparing the model\u{2026}"
         case .failed: return "The model didn\u{2019}t download. Check your connection and free space, then try again."
         case .idle:
-            if download.isInstalled { return "On. The model is on this \(UIDevice.current.localizedModel)." }
+            if download.isInstalled { return "Ready. The model is on this \(UIDevice.current.localizedModel)." }
             return "The model (70 MB) downloads from GitHub on Wi-Fi."
         }
     }
