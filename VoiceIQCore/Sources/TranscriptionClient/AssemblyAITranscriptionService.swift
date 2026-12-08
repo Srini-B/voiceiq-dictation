@@ -173,29 +173,24 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
             languageCode: language.code)
         let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
-        if let upload {
-            let uploaded: String
-            do {
-                uploaded = try await upload.finish()
-            } catch {
-                try Task.checkCancellation()
-                Log.transcription.notice("upload while recording failed (\(String(describing: error), privacy: .public)), uploading the recording")
-                return try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: nil)
-            }
-            let transcript = try await withTransientRetry {
-                try await client.transcribe(uploaded: uploaded, request: request, deadline: deadline, stage: .transcribe)
-            }
-            return (transcript.text, transcript.model)
+        // The recording without its leading and trailing silence, as FLAC:
+        // uploaded when there's no streamed upload, or when that one stalls
+        // or fails.
+        let flac: @Sendable () throws -> Data = {
+            let file = try AVAudioFile(forReading: audioURL, commonFormat: .pcmFormatInt16, interleaved: true)
+            let range = SpeechRange.speechRange(in: file)
+            let flacURL = audioURL.deletingLastPathComponent().appendingPathComponent("audio.flac")
+            let encoded = try FLACEncoder.encode(cafURL: audioURL, flacURL: flacURL, frameRange: range)
+            // Derived data, re-encoded from the CAF on any retry.
+            defer { try? FileManager.default.removeItem(at: encoded.url) }
+            return try Data(contentsOf: encoded.url)
         }
-        let file = try AVAudioFile(forReading: audioURL, commonFormat: .pcmFormatInt16, interleaved: true)
-        let range = SpeechRange.speechRange(in: file)
-        let flacURL = audioURL.deletingLastPathComponent().appendingPathComponent("audio.flac")
-        let encoded = try FLACEncoder.encode(cafURL: audioURL, flacURL: flacURL, frameRange: range)
-        // Derived data, re-encoded from the CAF on any retry.
-        defer { try? FileManager.default.removeItem(at: encoded.url) }
-        let flac = try Data(contentsOf: encoded.url)
-        let transcript = try await withTransientRetry {
-            try await client.transcribe(audio: flac, request: request, deadline: deadline, stage: .transcribe)
+        let transcript = try await withTransientRetry { [client] in
+            if let upload {
+                return try await client.transcribe(streamed: upload, flac: flac, request: request, deadline: deadline,
+                                                   stage: .transcribe)
+            }
+            return try await client.transcribe(audio: try flac(), request: request, deadline: deadline, stage: .transcribe)
         }
         return (transcript.text, transcript.model)
     }

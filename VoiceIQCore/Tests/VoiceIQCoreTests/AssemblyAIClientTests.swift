@@ -108,6 +108,49 @@ final class AssemblyAIClientTests: XCTestCase {
         XCTAssertNil(abandoned)
     }
 
+    /// A stalled or failed streamed upload doesn't hold the dictation up: the
+    /// recording goes up too, and the first answer wins.
+    func testAStalledStreamedUploadIsOvertakenByTheRecording() async throws {
+        struct Refused: Error {}
+        final class Calls: @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            func add() { lock.withLock { count += 1 } }
+            var total: Int { lock.withLock { count } }
+        }
+        @Sendable func pause(_ ms: UInt64) async throws { try await Task.sleep(nanoseconds: ms * 1_000_000) }
+        let flacCalls = Calls()
+        // Answers in time: the recording never goes up.
+        var url = try await AssemblyAIClient.firstUploadURL(
+            streamed: { try await pause(50); return "streamed" }, flac: { flacCalls.add(); return "flac" }, after: 0.5)
+        XCTAssertEqual(url, "streamed")
+        XCTAssertEqual(flacCalls.total, 0)
+        // Stalls: the recording overtakes it.
+        url = try await AssemblyAIClient.firstUploadURL(
+            streamed: { try await pause(5_000); return "streamed" }, flac: { "flac" }, after: 0.2)
+        XCTAssertEqual(url, "flac")
+        // Fails at once: the recording goes up without waiting.
+        let started = Date()
+        url = try await AssemblyAIClient.firstUploadURL(streamed: { throw Refused() }, flac: { "flac" }, after: 5)
+        XCTAssertEqual(url, "flac")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        // The recording's upload fails: a late streamed answer still counts.
+        url = try await AssemblyAIClient.firstUploadURL(
+            streamed: { try await pause(400); return "streamed" }, flac: { throw Refused() }, after: 0.1)
+        XCTAssertEqual(url, "streamed")
+        // Both fail, in either order: the recording's (mapped) error is thrown.
+        for streamedFirst in [true, false] {
+            do {
+                _ = try await AssemblyAIClient.firstUploadURL(
+                    streamed: { try await pause(streamedFirst ? 0 : 400); throw Refused() },
+                    flac: { throw TranscriptionError.offline }, after: 0.1)
+                XCTFail("expected a failure")
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .offline, "streamed failed first: \(streamedFirst)")
+            }
+        }
+    }
+
     /// A cancelled request (Esc) is a cancel, not a network failure to retry.
     func testACancelledRequestIsACancel() {
         XCTAssertTrue(AssemblyAIClient.error(for: URLError(.cancelled)) is CancellationError)
