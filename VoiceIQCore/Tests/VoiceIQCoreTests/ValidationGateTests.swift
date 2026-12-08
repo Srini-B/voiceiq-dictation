@@ -483,6 +483,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(finance + "Then call me.", before: finance,
                                                    transcript: "Remember, tomorrow, invoice due. Then call me."),
                        finance + "Then call me.")
+        let process = "The new process is for this project. "
+        XCTAssertEqual(ValidationGate.droppingEcho(process + "Thanks for this. I will send feedback later.", before: process,
+                                                   transcript: "Thanks for this. I will send feedback later."),
+                       "Thanks for this. I will send feedback later.")
         // After a line break, the writer's marks attached to the echo all go.
         XCTAssertEqual(ValidationGate.droppingEcho("The discount remains at 25%. Ask Priya to approve it.",
                                                    before: "The discount remains at 25%\n", transcript: "Ask Priya to approve it."),

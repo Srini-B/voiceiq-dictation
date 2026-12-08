@@ -631,11 +631,13 @@ public enum ValidationGate {
             return (end.count >= 4 || end.contains { $0.contains(where: \.isNumber) }) && opensASentence(end, in: transcript)
         }) { return true }
         // Part of a field sentence said with words left out ("invoice due tomorrow"),
-        // in its order or another: any three to six words of it.
+        // in its order or another: any three to six words of it with two longer
+        // words ("is for this" in "Thanks for this" is chance).
         return (0...(echo.count - 3)).contains { start in
             (3...min(6, echo.count - start)).contains { length in
                 let span = Array(echo[start..<(start + length)])
-                return saidInOrder(span, in: transcript) || saidInAnyOrder(span, in: transcript)
+                return saidInOrder(span, in: transcript)
+                    || span.filter({ $0.count >= 4 }).count >= 2 && saidInAnyOrder(span, in: transcript)
             }
         }
     }
