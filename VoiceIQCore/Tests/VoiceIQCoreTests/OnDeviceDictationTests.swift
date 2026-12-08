@@ -106,8 +106,10 @@ final class OnDeviceDictationTests: XCTestCase {
     func testRetiredModelsAreRemoved() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         FileLayout.overrideRoot = root
+        LocalModelStore.replacementDue = false
         defer {
             FileLayout.overrideRoot = nil
+            LocalModelStore.replacementDue = false
             try? FileManager.default.removeItem(at: root)
         }
         let models = root.appendingPathComponent("Models", isDirectory: true)
@@ -119,9 +121,13 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertFalse(FileLayout.removeRetiredModels(), "the English tools alone need no replacement")
         try make("parakeet-v3")
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a cancelled download left no model to replace")
+        XCTAssertFalse(LocalModelStore.replacementDue)
         try ["parakeet-v3", "fluid-speech-pro"].forEach(make)
         FileManager.default.createFile(atPath: models.appendingPathComponent("fluid-speech-pro/rev/.verified").path, contents: Data())
         XCTAssertTrue(FileLayout.removeRetiredModels())
+        // Recorded by the deletion itself, so a launch killed right after it
+        // still downloads the replacement next time.
+        XCTAssertTrue(LocalModelStore.replacementDue)
         let left = try FileManager.default.contentsOfDirectory(atPath: models.path).sorted()
         XCTAssertEqual(left, ["cohere-transcribe-2-nano", "speaker-diarization-community-1"])
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a second launch finds nothing to replace")
