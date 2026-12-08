@@ -45,8 +45,14 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.showSwipeBack)
         .animation(.easeInOut(duration: 0.2), value: model.banner)
+        // For every screen: a download asked for anywhere, such as the
+        // launch's replacement for a retired model, asks here on cellular
+        // data. Sheets that offer a download, or open at launch, carry their own.
+        .cellularDownloadAlert()
         .sheet(isPresented: $showKeyboardSetup) {
             NavigationStack { KeyboardSetupView() }
+                // The root's alert can't show over this sheet.
+                .cellularDownloadAlert(inSheet: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShowKeyboardSetup)) { _ in
             if onboarded { showKeyboardSetup = true }

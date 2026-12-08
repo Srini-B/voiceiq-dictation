@@ -357,7 +357,6 @@ private struct SpeechPage: View {
                       detail: Text("One download and VoiceiQ works on this \(UIDevice.current.localizedModel), with no account."))
             OnDeviceCard()
         }
-        .cellularDownloadAlert()
     }
 }
 

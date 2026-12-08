@@ -209,7 +209,6 @@ struct DictationSettingsView: View {
             }
         }
         .settingsPage(title: "Dictation")
-        .cellularDownloadAlert()
         // A change made elsewhere (another screen, a migration) must not
         // leave a stale toggle here.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
@@ -299,24 +298,40 @@ struct PrivacyView: View {
 }
 
 /// A model download started on cellular data asks once, then runs on any network.
+/// One alert owns the question at a time: the root's, unless a sheet that
+/// carries its own is open (`inSheet`), which the root's can't present over.
+/// When that sheet closes the root's takes the question back. An alert that
+/// can't present (covered by a sheet without one) drops the question like a
+/// Cancel, so the next Download tap asks again rather than staying stuck.
 private struct CellularDownloadAlert: ViewModifier {
+    let inSheet: Bool
     @ObservedObject private var cellularDownloads = CellularModelDownloads.shared
+    @State private var id = UUID()
+
+    /// Read live, so a dismissal reported after a sheet opened sees it.
+    private var active: Bool { inSheet || cellularDownloads.sheetAlerts.isEmpty }
 
     func body(content: Content) -> some View {
         content.alert("Download on cellular data?", isPresented: Binding(
-            get: { cellularDownloads.pending != nil },
-            set: { if !$0 { cellularDownloads.pending = nil } }
-        ), presenting: cellularDownloads.pending) { store in
+            get: { active && cellularDownloads.pending != nil },
+            set: { if !$0, active { cellularDownloads.pending = nil } }
+        ), presenting: active ? cellularDownloads.pending : nil) { store in
             Button("Download") { cellularDownloads.confirm(store) }
             Button("Cancel", role: .cancel) {}
         } message: { store in
             Text("\(store.displayName) is a \(ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file)) download, and you're on cellular data.")
         }
+        // A set, so an unmatched appear or disappear can't leave the root's alert silenced.
+        .onAppear { if inSheet { cellularDownloads.sheetAlerts.insert(id) } }
+        .onDisappear { if inSheet { cellularDownloads.sheetAlerts.remove(id) } }
     }
 }
 
 extension View {
-    func cellularDownloadAlert() -> some View { modifier(CellularDownloadAlert()) }
+    /// `inSheet` for a sheet's content, which covers the root's alert.
+    func cellularDownloadAlert(inSheet: Bool = false) -> some View {
+        modifier(CellularDownloadAlert(inSheet: inSheet))
+    }
 }
 
 /// Session log and the writing model, as in the Mac's Advanced pane. The
