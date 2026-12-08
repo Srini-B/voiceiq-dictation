@@ -137,16 +137,18 @@ nonisolated enum TypingLMInstaller {
         release: TypingLMModelStore.Release = TypingLMModelStore.release,
         to partial: URL,
         overCellular: Bool,
+        allowsLowData: Bool,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let offset = fileSize(partial) ?? 0
         guard offset < release.bytes else { return }
         var request = URLRequest(url: release.downloadURL)
-        // Without the user's yes to cellular data, the request itself can't use cellular, a
-        // hotspot or Low Data Mode: a route change before or during it fails it instead.
+        // Without the user's yes to cellular data, the request itself can't use cellular or a
+        // hotspot: a route change before or during it fails it instead. Low Data Mode only
+        // stops the automatic download; a Download the user taps may use it.
         request.allowsCellularAccess = overCellular
         request.allowsExpensiveNetworkAccess = overCellular
-        request.allowsConstrainedNetworkAccess = overCellular
+        request.allowsConstrainedNetworkAccess = allowsLowData
         if offset > 0 { request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range") }
         let writer = TypingLMArchiveWriter(url: partial, offset: offset, expected: release.bytes, progress: progress)
         try await writer.run(request, session: .shared)
@@ -353,6 +355,7 @@ final class TypingModelDownload {
     func start(overCellular: Bool = false) {
         defaults?.removeObject(forKey: Self.removedByUserKey)
         cancelledThisLaunch = false
+        guard task == nil, isEligible, !isInstalled else { return }
         guard network != .offline else {
             state = .failed
             return
@@ -407,7 +410,9 @@ final class TypingModelDownload {
             var next = State.idle
             do {
                 try await TypingLMInstaller.install(
-                    fetch: { try await TypingLMInstaller.fetchArchive(to: $0, overCellular: overCellular, progress: onProgress) },
+                    fetch: { try await TypingLMInstaller.fetchArchive(
+                        to: $0, overCellular: overCellular, allowsLowData: !automatic, progress: onProgress
+                    ) },
                     preparing: onPreparing
                 )
             } catch {

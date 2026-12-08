@@ -131,15 +131,26 @@ final class TypingBridge: ObservableObject {
         guard controller?.hasFullAccess == true, TypingLMHardwareGate.isEligible(),
               FullKeyboardSettings().smartContextAutocorrect else { return }
         let model = KeyboardNeuralLM.shared
-        // Removed in the app: let it go, and forget a load this process set aside, so a
-        // reinstall loads in the same process.
+        // Removed in the app: let it go.
         if TypingLMModelStore.installed() == nil {
             if model.status != .unloaded { model.unload() }
+            Self.seenInstall = nil
             return
+        }
+        // Installed again since this process last looked (Remove, then Download): a load it
+        // set aside was for the old copy, so it is forgotten. The same copy stays set aside.
+        let marker = TypingLMModelStore.directory.appendingPathComponent(TypingLMModelStore.completeMarker)
+        let installedAt = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date
+        if installedAt != Self.seenInstall {
+            if case .unavailable = model.status { model.unload() }
+            Self.seenInstall = installedAt
         }
         model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
         model.warmUp()
     }
+
+    /// When the installed model's folder was marked complete, as this process last saw it.
+    private static var seenInstall: Date?
 
     /// The model's load and memory notes (no text), for the memory check and a device's Console.
     private nonisolated static let typingModelLog = Logger(subsystem: "io.blue.voiceiq.ios.keyboard", category: "typing-model")
