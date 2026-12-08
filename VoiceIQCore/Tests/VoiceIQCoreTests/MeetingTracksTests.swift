@@ -47,6 +47,36 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertTrue(talking.isOnline)
     }
 
+    /// Assign speakers plays a far-side speaker from the system track on a
+    /// call even when the owner never spoke (a listen-only call), with or
+    /// without the far side's echo in the mic, and everyone from the mic in
+    /// a room.
+    func testLinesPlayFromTheTrackTheyWereHeardOn() throws {
+        let listening = [TranscriptSegment(speaker: "s1", text: "Welcome, everyone.", chunkIndex: 0, start: 5, end: 20),
+                         TranscriptSegment(speaker: "s2", text: "Thanks, here are the numbers.", chunkIndex: 0, start: 20, end: 35)]
+        let mic = root.appendingPathComponent("mic.caf"), system = root.appendingPathComponent("system.caf")
+        func tracks() -> [String: URL] { MeetingTranscriber.playbackTracks(for: listening, folder: root) }
+
+        // Headphones: the mic heard only the room. Transcription takes this
+        // for a room (`CallAudio.isOnline` is false), but the voices are on the system track.
+        _ = try track("mic.caf", duration: 40, loud: [])
+        _ = try track("system.caf", duration: 40, loud: [5...35])
+        XCTAssertEqual(tracks(), ["s1": system, "s2": system])
+
+        // Speakers: the mic has the far side's echo.
+        _ = try track("mic.caf", duration: 40, loud: [5...35], amplitude: 2_000)
+        XCTAssertEqual(tracks(), ["s1": system, "s2": system])
+
+        // The owner always plays from the mic.
+        let owner = listening + [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Thanks.", chunkIndex: 0, start: 36, end: 37)]
+        XCTAssertEqual(MeetingTranscriber.playbackTracks(for: owner, folder: root)[MeetingSpeaker.you], mic)
+
+        // A room: nothing played on the Mac.
+        _ = try track("mic.caf", duration: 40, loud: [5...35])
+        _ = try track("system.caf", duration: 40, loud: [])
+        XCTAssertEqual(tracks(), ["s1": mic, "s2": mic])
+    }
+
     private func word(_ text: String, _ speaker: String, _ at: Double) -> TimedWord {
         TimedWord(text: text, speaker: speaker, start: at, end: at + 0.5)
     }

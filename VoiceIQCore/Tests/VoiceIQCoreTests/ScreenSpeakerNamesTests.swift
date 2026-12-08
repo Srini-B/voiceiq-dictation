@@ -50,6 +50,16 @@ final class ScreenSpeakerNamesTests: XCTestCase {
         XCTAssertEqual(dan?.seen, ["Dan", "Daniel Okafor"])
     }
 
+    /// A Chrome web app's own window and menu labels are never seen as people.
+    func testAWebAppsWindowLabelsAreNotNames() {
+        XCTAssertEqual(ScreenSpeakerNames.singleNames(in: ["Uninstall", "Cast", "Print", "Nihal"]), ["Nihal"])
+
+        let names = ScreenSpeakerNames.match(samples: samples(["Maya Patel", "Open in Chrome", "Copy URL", "App info", "Uninstall Google Meet"],
+                                                              single: ["Uninstall", "Translate"]), transcript: twoPeople)
+        XCTAssertEqual(names?.seen, ["Maya Patel"])
+        XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
+    }
+
     func testTheParticipantCountIsReadFromItsButton() {
         XCTAssertEqual(ScreenSpeakerNames.participantCount(in: ["Participants (3)"]), 3)
         XCTAssertEqual(ScreenSpeakerNames.participantCount(in: ["Show everyone", "People 4"]), 4)

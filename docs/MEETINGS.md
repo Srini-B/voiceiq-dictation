@@ -1115,7 +1115,7 @@ mirrored or AirPlay display, still shows the pill.
 | `MeetingsView.swift` | Record button (with Mute my mic and Discard under it while recording) and folder menu above the list, the list with a heading row per day (Today, Yesterday, then the date; rows, not Sections, because macOS pins the top Section's header with a rule under it) with each row's start time, length and call app (or the app it was imported from), the empty pane's Record button, each row's folders, the detail header (the folder menu ([Folders](#folders)), or the title while the transcript fills the pane, since the notes open with it; progress while transcribing or making notes, Update notes after a speaker is renamed, Download audio (`RecordingAudioButtons.swift`), Export menu with Copy prompt for an AI agent, `…` menu with Rename / Redo notes / Redo transcript and notes / Retry / Delete, transcript toggle), a failed meeting's banner with its reason and Retry, the playback bar under it ([Meeting waveforms](#meeting-waveforms)), the warning on a call whose other side was not heard, the export message |
 | `MeetingNotesColumn.swift` | Title, then the day, start time and length (`MeetingMeta.whenText`; the iPhone shows the same line), and everyone heard (the note owner first, each with a dot in their transcript colour), the live waveform card while it records (`MeetingRecordingStatus.swift`), Summary, the meeting type's sections, Decisions, Action items as open circles ("Owner: task"), Notes, then the meeting's questions and answers (`MeetingChatView.swift`, which also has the question box `MeetingsView.swift` puts under both columns) |
 | `MeetingTranscriptColumn.swift` | The transcript in one `NSTextView`: one heading per turn (`MeetingSpeaker.turns`: lines in a row by the same speaker) with the name in its own colour (`SpeakerPalette`) and the turn's start time beside it, search that filters and highlights, Edit and Delete… on each line's right-click menu and the edit field above the transcript ([Editing the transcript](#editing-the-transcript)) |
-| `AssignSpeakersView.swift` | One card per speaker: name, a sample line, shuffle (next line), play (that line's audio) |
+| `AssignSpeakersView.swift` | One card per speaker: name, a suggested name's reason with Other name… and Confirm, a sample line, shuffle (next line), play (that line's audio) |
 
 In Assign speakers, clicking a name lists `knownNames`, a field for another
 name, and Reset when the user typed one. The notes keep the names they were
@@ -1123,8 +1123,15 @@ written with (`MeetingMeta.notesSpeakerNames`). When a name is set, changed
 or cleared after that (`namesChangedSinceNotes`), the header shows **Update
 notes**, which runs `MeetingEngine.regenerateNotes` with the typed names. A
 name typed while the notes are written is kept and shows the button again. Play uses `mic-aec.caf` (else
-`mic.caf`) for "you" and `system.caf` for everyone else, from the turn's start
-to its end, through `AVAudioPlayer`.
+`mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
+(above its room tone by 10 dB, and above -70 dBFS) in most of their timed
+lines, and otherwise from `mic.caf` (`MeetingTranscriber.playbackTracks`).
+So on any call the other people play from the system track, even when the
+owner never spoke or listened on headphones, and in a room everyone plays
+from the mic. This doesn't follow `CallAudio.isOnline`, which can read a
+short listen-only call with a silent, echo-free mic as a room. A line plays from the turn's start to
+its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
+its own lines, above Other name… and Confirm.
 
 ## Folders
 

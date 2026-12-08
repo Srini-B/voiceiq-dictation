@@ -159,6 +159,9 @@ public enum ScreenSpeakerNames {
         // vdo.ninja's label on a silent tile ("No Audio") and its list of guests
         // off stage in an active-speaker view ("Not Visible", 2026-11-28 probe).
         "infobar", "container", "relaunch", "install", "update", "no", "not", "visible",
+        // A Chrome web app's window and its app menu (0.13.0 release check: "Uninstall" was seen as a name).
+        "uninstall", "app", "in", "copy", "url", "print", "find", "cast", "translate", "extensions", "downloads",
+        "minimize", "maximize", "restore", "exit", "quit",
     ]
 
     /// Other people the call showed: the participants button less the owner.

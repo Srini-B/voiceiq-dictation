@@ -15,6 +15,8 @@ struct AssignSpeakersView: View {
     @State private var sample: [String: Int] = [:]
     /// The speaker whose name list is open.
     @State private var naming: String?
+    /// Each speaker's track to play from; empty until both tracks are read.
+    @State private var tracks: [String: URL] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -36,6 +38,13 @@ struct AssignSpeakersView: View {
             }
         }
         .onDisappear(perform: player.stop)
+        .task(id: folder) {
+            guard let folder else { return }
+            let transcript = transcript
+            tracks = await Task.detached(priority: .userInitiated) {
+                MeetingTranscriber.playbackTracks(for: transcript, folder: folder)
+            }.value
+        }
     }
 
     /// The note owner first, then everyone else in order of first turn.
@@ -68,24 +77,25 @@ struct AssignSpeakersView: View {
                 .disabled(turns.count < 2)
                 .help("Hear another line from this speaker")
                 Button {
-                    if let audio = audio(speaker), let start = turn.start, let end = turn.end {
+                    if let audio = tracks[speaker], let start = turn.start, let end = turn.end {
                         player.toggle(key, url: audio, from: start, to: end)
                     }
                 } label: {
                     Image(systemName: player.playing == key ? "stop.fill" : "play.fill")
                 }
                 .foregroundStyle(color)
-                .disabled(audio(speaker) == nil || turn.start == nil || turn.end == nil)
+                .disabled(tracks[speaker] == nil || turn.start == nil || turn.end == nil)
                 .help(player.playing == key ? "Stop" : "Play this line")
             }
             .buttonStyle(.borderless)
             if let suggested = meeting.unconfirmed(speaker, notes: notes), let name = suggested.name {
                 // A guess (screen, calendar, voice or the notes), shown until confirmed or changed.
-                HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
-                    Text("Suggested" + (suggested.evidence.map { ": \($0)" } ?? ""))
-                        .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(VQ.Colors.ink2)
-                        .lineLimit(2)
+                // The reason gets its own lines, in full, above its buttons.
+                Text("Suggested" + (suggested.evidence.map { ": \($0)" } ?? ""))
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VQ.Colors.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: VoiceIQUI.Spacing.xs) {
                     Spacer()
                     // None of the names is right: the same list, with its field to type any name.
                     Button { naming = speaker } label: { Label("Other name…", systemImage: "pencil") }
@@ -119,17 +129,6 @@ struct AssignSpeakersView: View {
         let words = { (turn: TranscriptSegment) in turn.text.split(whereSeparator: \.isWhitespace).count }
         let long = turns.filter { words($0) >= 6 }.sorted { words($0) > words($1) }
         return Array((long.isEmpty ? turns : long).prefix(12))
-    }
-
-    /// On a call the note owner is on the microphone track and everyone else on
-    /// the system track. A meeting with no owner turn was not a call, so
-    /// everyone is on the microphone; nor was a room recording whose owner
-    /// was found by voice.
-    private func audio(_ speaker: String) -> URL? {
-        guard let folder else { return nil }
-        let call = transcript.contains { $0.speaker == MeetingSpeaker.you } && !SpeakerVoices.isRoom(folder: folder)
-        let names = speaker == MeetingSpeaker.you ? ["mic-aec.caf", "mic.caf"] : call ? ["system.caf", "mic.caf"] : ["mic.caf"]
-        return names.map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 }
 

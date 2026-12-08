@@ -249,6 +249,41 @@ public struct MeetingTranscriber: Sendable {
         #endif
     }
 
+    /// The track each speaker's lines are played from in Assign speakers:
+    /// the owner's from the mic; anyone else's from the system track when it
+    /// has sound in most of their timed lines (the far side, on any call,
+    /// whatever the owner did and whatever the mic picked up), else from the
+    /// mic (a room). Reads both tracks, so call it off the main thread.
+    public static func playbackTracks(for transcript: [TranscriptSegment], folder: URL) -> [String: URL] {
+        let mic = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
+        let ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { FileManager.default.fileExists(atPath: $0.path) }
+        let system = try? TrackAudio(url: systemURL)
+        // Sound as `TrackAudio.activeRegions` counts it; a stray click can't
+        // make up most of a speaker's lines.
+        let threshold = system.map { max($0.floor + 10, -70) } ?? 0
+        var heard: [String: (sound: Int, windows: Int)] = [:]
+        for turn in transcript where turn.speaker != MeetingSpeaker.you {
+            guard let system, let start = turn.start, let end = turn.end else { continue }
+            let windows = Int(start * 10)..<max(Int(start * 10), Int(end * 10))
+            var entry = heard[turn.speaker] ?? (0, 0)
+            entry.windows += windows.count
+            entry.sound += windows.filter { $0 < system.levels.count && system.levels[$0] > threshold }.count
+            heard[turn.speaker] = entry
+        }
+        let hasMic = FileManager.default.fileExists(atPath: mic.path)
+        var out: [String: URL] = [:]
+        for speaker in Set(transcript.map(\.speaker)) {
+            if speaker == MeetingSpeaker.you {
+                out[speaker] = ownMic
+            } else if let entry = heard[speaker], entry.windows > 0, entry.sound * 2 >= entry.windows {
+                out[speaker] = systemURL
+            } else if hasMic {
+                out[speaker] = mic
+            }
+        }
+        return out
+    }
+
     /// Echo left above the mic's room tone, in dB, that still counts as
     /// echo-free. Measured residuals after cancellation were 0.5 and 0.7 dB;
     /// before it, 15.5 and 23.5.
