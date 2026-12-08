@@ -545,21 +545,29 @@ public enum ValidationGate {
             // joining mark it added (". Next sentence") stays. After a line break,
             // or on a new line, the writer's marks all go: they only join a line.
             let gap = before.reversed().prefix(while: \.isWhitespace)
-            let spaces: Set<Character> = [" ", "\u{00A0}", "\u{202F}"]
-            if start != .sameLine || gap.contains(where: \.isNewline) {
-                rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
-            } else {
-                var marks = before.reversed().prefix { !$0.isLetter && !$0.isNumber }.filter { !$0.isWhitespace }.count
-                while marks > 0, let next = rest.drop(while: spaces.contains).first,
-                      !next.isWhitespace, !next.isLetter, !next.isNumber {
-                    rest = rest.drop(while: spaces.contains).dropFirst()
-                    marks -= 1
-                }
-            }
+            let fieldMarks = before.reversed().prefix { !$0.isLetter && !$0.isNumber }.filter { !$0.isWhitespace }.count
+            rest = droppingMarks(rest, upTo: start != .sameLine || gap.contains(where: \.isNewline) ? .max : fieldMarks)
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
         return nil
+    }
+
+    /// `text` without up to `limit` marks at its start: those right after the
+    /// echo's last word, then any that stand alone after a space ("! »"). A
+    /// mark that opens the next word (an opening quote) is the dictation's and stays.
+    private static func droppingMarks(_ text: Substring, upTo limit: Int) -> Substring {
+        let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
+        var rest = text, left = limit
+        while left > 0, let c = rest.first, isMark(c) { rest = rest.dropFirst(); left -= 1 }
+        while left > 0 {
+            let spaced = rest.drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }
+            let run = spaced.prefix(while: isMark)
+            guard !run.isEmpty, run.count <= left, spaced[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
+            rest = spaced[run.endIndex...]
+            left -= run.count
+        }
+        return rest
     }
 
     /// Whether the speaker said the field's `echo` again, so the field text

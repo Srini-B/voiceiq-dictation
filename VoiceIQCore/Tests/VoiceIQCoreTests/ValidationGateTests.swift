@@ -361,6 +361,12 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The vendor said \"Friday\". Ask Priya to approve it.",
                                                    before: "The vendor said “Friday”", transcript: "Ask Priya to approve it."),
                        ". Ask Priya to approve it.", "the writer's straight quote stands for the field's curly one")
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. \"Ask Priya to approve it.\"",
+                                                   before: "The vendor confirmed Friday?! ", transcript: "Ask Priya to approve it."),
+                       "\"Ask Priya to approve it.\"", "a quote that opens the dictation stays")
+        XCTAssertEqual(ValidationGate.droppingEcho("Le vendeur confirme pour vendredi ! Demandez une validation.",
+                                                   before: "Le vendeur confirme pour vendredi !\n", transcript: "Demandez une validation."),
+                       "Demandez une validation.", "a mark set off by a space goes after a line break too")
         let quoted = "Did we confirm the venue can host forty people? And did we check the ‘moved folder’? "
         XCTAssertEqual(ValidationGate.droppingEcho(quoted + "Parking covers only the first floor.", before: quoted,
                                                    transcript: "Parking covers only the first floor."),
