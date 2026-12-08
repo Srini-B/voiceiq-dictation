@@ -3,9 +3,10 @@
 VoiceiQ can transcribe dictations on the Mac, iPhone or iPad instead of
 sending audio to AssemblyAI. With an AssemblyAI key stored, AssemblyAI is the
 default; without one, on device is, so VoiceiQ dictates with no key or account
-(see [No key](#no-key)). The models are Fluid
-Speech Pro and Fluid Speech Mini by FluidVoice (Parakeet TDT models converted
-to Core ML), run through the FluidAudio package. Meetings are always
+(see [No key](#no-key)). The models are Cohere
+Transcribe 2 and Transcribe 2 Nano (Cohere, open weights, Apache 2.0),
+converted to Core ML by Fluid Inference and run through FluidAudio's
+`CoherePipeline`. Meetings are always
 transcribed by AssemblyAI; on the Mac, pyannote community-1 tells the far side's
 speakers apart ([Meetings](#meetings)). With writing Off, an on-device
 dictation is tidied by rules on the device, with no model, so no model
@@ -56,9 +57,8 @@ iPad):
 
 | Group | Rows | Shown while |
 | --- | --- | --- |
-| On-device transcription | Fluid Speech Mini and Pro (the checked one is used, with its Language picker while Dictation is On device) | Dictation is On device |
+| On-device transcription | Cohere Transcribe 2 and 2 Nano on the Mac, Nano on iPhone and iPad (the checked one is used, with its Language picker while Dictation is On device) | Dictation is On device |
 | Meeting speakers | Speaker Separation | It is on disk or downloading (it downloads without asking for the first meeting) |
-| Add-on for English dictation | English tools | Dictation is On device |
 
 A group whose choice is not On device still shows while one of its models is
 on disk or downloading, with a note that it is not used, so the model can be
@@ -77,14 +77,39 @@ Meetings get no language setting: AssemblyAI detects each track's language.
 
 | Model | Size | Languages | Offered on |
 | --- | --- | --- | --- |
-| Fluid Speech Pro (8-bit Core ML, `FluidVoice-Labs/fluid-speech-pro-coreml@3b9d38a`) | 652.3 MB | 25 European languages | Mac; iPhone/iPad with 6 GB of RAM or more |
-| Fluid Speech Mini (`d81c316`) | 252.7 MB | English | Mac; iPhone/iPad with less than 6 GB |
-| English tools (Silero VAD, Parakeet CTC vocabulary) | 103.9 MB | English | optional, adds dictionary correction |
+| Cohere Transcribe 2 (2B, FP16 Core ML, `FluidInference/cohere-transcribe-2.0-coreml@04c8409`, `f16/`) | 4,255.2 MB | 14 | Mac; suggested from 16 GB of RAM |
+| Cohere Transcribe 2 Nano (450M, INT8 encoder, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | Mac below 16 GB; every iPhone and iPad |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac, for meeting speakers |
 
-`LocalSpeechModel.available` gives the Mac both models. iOS offers one:
-`suggested(physicalMemory:)` picks Pro at 5 GiB of `physicalMemory` or more.
-iOS reports a "6 GB" device as about 5.5 GiB, so the line sits below it.
+Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
+Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese, and
+the dictation is decoded in the language picked under the model (English by
+default). Tamil and the other languages AssemblyAI covers are dictated through
+AssemblyAI: an on-device model would write Tamil speech as English words.
+Neither model takes a vocabulary list, so the Dictionary reaches an on-device
+transcript only through the writing step, the Dictionary's replacements and
+sound-alike spellings.
+
+`LocalSpeechModel.available` gives the Mac both models and iOS only Nano: the
+full model keeps about 4.2 GB resident, past what an iOS app can count on.
+Until the user picks one, `LocalSpeechModel.suggested` is the full model on a
+Mac with 16 GB or more (`suggested(physicalMemory:)`, 15 GiB line) and Nano
+everywhere else. The choice is stored as `onDeviceSpeechModel`.
+
+### Moving from Fluid Speech
+
+Builds after 0.12 replace Fluid Speech Mini and Pro (Parakeet TDT 0.6B v3
+fine-tunes) and the English tools pack (Silero VAD and the Parakeet CTC model
+that corrected Dictionary terms in Parakeet's output). At launch,
+`FileLayout.removeRetiredModels` deletes their folders (`Models/parakeet-v3`,
+`Models/fluid-speech-pro`, `Models/english-tools`) and Core ML's prepared
+copies, which frees up to about 1.8 GB. A stored `parakeet`, `fluidSpeechPro`
+or `nemotron` choice no longer parses and reads as the suggested Cohere model;
+a stored language Cohere lacks reads as English. When a retired speech model
+was deleted and Dictation is On device, the suggested Cohere model starts
+downloading by itself (on an iPhone on cellular data it waits for the user's
+yes in Settings). Until it is ready, dictation goes to AssemblyAI when a key is
+stored; without one it fails and stays in History for Retry.
 
 Each manifest pins a Hugging Face revision and every file's size and SHA-256.
 `LocalModelInstaller` downloads into a staging folder, checks each file, then
@@ -133,7 +158,7 @@ after a delete, and deletes the retired on-device writer's folder
 
 Two fixes from Hex (MIT) apply to the on-device transcript:
 
-- **Numbers as digits** (English, Fluid Speech Mini and Pro, Mac and iPhone).
+- **Numbers as digits** (English, both Cohere models, Mac and iPhone).
   The model's `EnglishText` writes numbers with `SpokenNumbers`, for every
   dictation: the text inserted with writing Off and the transcript the
   AssemblyAI writing step receives. "Ten to fifteen percent" → "10 to

@@ -30,30 +30,27 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
 |---|---|
 | [Sauce](https://github.com/Clipy/Sauce) (Clipy) | MIT |
 | [GRDB.swift](https://github.com/groue/GRDB.swift) (Gwendal Roué) | MIT |
-| [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.2 (Fluid Inference), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
+| [FluidAudio](https://github.com/FluidInference/FluidAudio) at `5ce731476a5e815c42635ea79e58bf37642fcb5c` (Fluid Inference, after 0.18.5), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) (from M8) | Sparkle License (permissive, MIT-style) |
 
 ## Vendored libraries
 
-### Optional Fluid Speech Mini model
+### Optional Cohere Transcribe 2 and Transcribe 2 Nano models
 
-- Fluid Speech Mini by FluidVoice: https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-coreml, revision `d81c3160dfe5a5e1f8f7267164a07d30617a3a1a` (https://fluidvoice.com/labs/fluid-speech-mini).
-- Built on NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) and Moondream Parakeet Ultra, with the audio preprocessor from FluidInference's Parakeet v3 Core ML package.
-- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Fluid Speech Mini by FluidVoice".
-- VoiceiQ downloads the model files unmodified, on explicit request; the joint
-  network folder is saved as `JointDecisionv3.mlmodelc` instead of
-  `JointDecision.mlmodelc`. Weights are not bundled with the app. File hashes
-  are in `ParakeetManifest.swift`.
-
-### Optional Fluid Speech Pro model
-
-- Fluid Speech Pro by FluidVoice (Core ML): https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml, revision `3b9d38a93d606f84011e5a0a669b7ea146375a22` (https://huggingface.co/FluidVoice-Labs/fluid-speech-pro).
-- Built on NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) and Moondream Parakeet Ultra (https://huggingface.co/moondream/parakeet-ultra).
-- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: "Fluid Speech Pro by FluidVoice".
-- VoiceiQ downloads the model files unmodified, on explicit request; the joint
-  network folder is saved as `JointDecisionv3.mlmodelc` instead of
-  `JointDecision.mlmodelc`. Weights are not bundled with the app. File hashes
-  are in `FluidSpeechProManifest.swift`.
+- Original models: Cohere Transcribe 2 (https://huggingface.co/CohereLabs/cohere-transcribe-2.0)
+  and Cohere Transcribe 2 Nano (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+  by Cohere and Cohere Labs, released 2026-12-07.
+- Modified: Core ML conversions by Fluid Inference (weights unchanged except
+  for precision): https://huggingface.co/FluidInference/cohere-transcribe-2.0-coreml,
+  revision `04c840970e5e87a8060baddc36eb0162292df168`, folder `f16/`, and
+  https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml,
+  revision `dc066bf4cafdb54044d0584666a125deb5859087`, folder `q8/`.
+- License: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), for the
+  original models and the conversions. Neither model card adds terms beyond it.
+- VoiceiQ downloads the compiled models and `vocab.json` unmodified, on
+  explicit request or to replace a retired model the user had downloaded.
+  Weights are not bundled with the app. File hashes are in
+  `CohereTranscribeManifest.swift`.
 
 ### Optional speaker separation model (pyannote community-1)
 
@@ -76,24 +73,6 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
   (`.mlmodelc`) and `plda-parameters.json` unmodified on explicit request, for
   on-device meeting speakers. Weights are not bundled. File hashes are in
   `SpeakerDiarizerManifest.swift`.
-
-### Optional English tools pack
-
-VoiceiQ downloads these Core ML conversions unmodified, on explicit request, as
-one pack. No weights are bundled with the app. File hashes are in
-`EnglishToolsManifest.swift`.
-
-- **Silero VAD v6.2.1 (speech detection).** Original model:
-  https://github.com/snakers4/silero-vad (Copyright (c) 2020-present Silero Team),
-  via https://huggingface.co/onnx-community/silero-vad. Core ML conversion:
-  https://huggingface.co/FluidInference/silero-vad-coreml (Fluid Inference),
-  revision `b419383c55c110e2c9271fa6ee0ea83d03c70d96`. License: MIT.
-- **Parakeet TDT-CTC 110M, CTC branch (dictionary correction).** Original
-  model: https://huggingface.co/nvidia/parakeet-tdt_ctc-110m (NVIDIA). Core ML
-  conversion with tokenizer and vocabulary files:
-  https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml (Fluid
-  Inference), revision `accdafd8cf8a2ff1cabe3c11e54416b405d409aa`. License:
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### WebRTC audio processing (AEC3 echo canceller)
 - File: `VoiceIQCore/Vendor/WebRTCAEC/CVoiceIQAEC.xcframework` (static library, arm64 and x86_64)
@@ -412,6 +391,5 @@ countdown once the call ends (`MeetingEngine.watchForCallEnd`).
 trademarks of Google LLC, "OpenAI" of OpenAI, "ElevenLabs" of ElevenLabs,
 and "Claude" of Anthropic, PBC; Cost Analysis names the last four only to
 label spend from when they were providers. No endorsement is implied. The app icon and menu bar glyph are
-original works. "NVIDIA" and "Parakeet" are trademarks of NVIDIA Corporation, and
-"FluidVoice" and "Fluid Speech" are Altic's product names; the model credits above are
-attribution, not endorsement.
+original works. "Cohere" is a trademark of Cohere Inc., and "FluidVoice" is
+Altic's product name; the model credits above are attribution, not endorsement.
