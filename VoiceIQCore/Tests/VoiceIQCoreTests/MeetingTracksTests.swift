@@ -39,7 +39,9 @@ final class MeetingTracksTests: XCTestCase {
         let silent = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: []))
         XCTAssertFalse(silent.isOnline)
         // One faint click (about -72 dBFS over -84 hiss) is still nothing played.
-        let click = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [5...5.2], amplitude: 12))
+        // Echo-free, so the mic's level can't hide the hiss windows: only the threshold does.
+        let click = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [5...5.2], amplitude: 12),
+                              micIsEchoFree: true)
         XCTAssertFalse(click.isOnline)
         let talking = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [10...35]), micIsEchoFree: true)
         XCTAssertTrue(talking.isOnline)
