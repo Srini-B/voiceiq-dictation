@@ -136,15 +136,16 @@ public struct CallAudio: Sendable {
         self.mic = mic; self.system = system; self.micIsEchoFree = micIsEchoFree; self.detectedCall = detectedCall
         let micSpeech = mic.speechLevel, systemSpeech = system.speechLevel
         let count = max(mic.levels.count, system.levels.count)
-        // A system track with nothing above its own room tone (nothing played
-        // on the Mac) has no far side; at its floor every window would count.
-        let systemHasSpeech = system.speechLevel > system.floor
+        // Sound on the system track, as `TrackAudio.activeRegions` counts it:
+        // its room tone, digital silence, or one stray click above it is no
+        // far side (nothing played on the Mac), however quiet its "speech".
+        let systemThreshold = max(systemSpeech - 15, system.floor + 10, -70)
         let far = (0..<count).map { index -> Bool in
-            guard systemHasSpeech, index < system.levels.count else { return false }
+            guard index < system.levels.count else { return false }
             let level = system.levels[index]
             let micLevel = index < mic.levels.count ? mic.levels[index] : -120
             // An echo-free mic's level says nothing about the far side.
-            return level > systemSpeech - 15 && (micIsEchoFree || level - systemSpeech >= micLevel - micSpeech)
+            return level > systemThreshold && (micIsEchoFree || level - systemSpeech >= micLevel - micSpeech)
         }
         var held = far
         for (index, active) in far.enumerated() where active {

@@ -31,7 +31,7 @@ func levelled(_ url: URL) throws -> URL {
     // percentile of windows 10 dB above it.
     let levels = stride(from: 0, to: samples.count - 1_599, by: 1_600).map { start -> Double in
         let rms = (samples[start..<(start + 1_600)].reduce(0) { $0 + $1 * $1 } / 1_600).squareRoot()
-        return rms > 0 ? 20 * log10(Double(rms)) : -120
+        return 20 * log10(max(Double(rms), 1e-6))
     }.sorted()
     let floor = levels.isEmpty ? -120 : levels[levels.count / 10]
     let active = levels.filter { $0 > floor + 10 }

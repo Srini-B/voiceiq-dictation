@@ -14,14 +14,14 @@ final class MeetingTracksTests: XCTestCase {
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.
-    private func track(_ name: String, duration: Double, loud: [ClosedRange<Double>]) throws -> TrackAudio {
+    private func track(_ name: String, duration: Double, loud: [ClosedRange<Double>], amplitude: Double = 9_000) throws -> TrackAudio {
         let url = root.appendingPathComponent(name)
         try FarSideSpeakers.writeMix(duration: duration, samples: { range in
             let first = Int(range.lowerBound * TrackAudio.sampleRate), last = Int(range.upperBound * TrackAudio.sampleRate)
             return (first..<last).map { index in
                 let time = Double(index) / TrackAudio.sampleRate
                 guard loud.contains(where: { $0.contains(time) }) else { return Int16(index % 7 - 3) }
-                return Int16(9_000 * sin(2 * .pi * 300 * time))
+                return Int16(amplitude * sin(2 * .pi * 300 * time))
             }
         }, to: url)
         return try TrackAudio(url: url)
@@ -38,6 +38,9 @@ final class MeetingTracksTests: XCTestCase {
         let mic = try track("mic.caf", duration: 40, loud: [0...30])
         let silent = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: []))
         XCTAssertFalse(silent.isOnline)
+        // One faint click (about -72 dBFS over -84 hiss) is still nothing played.
+        let click = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [5...5.2], amplitude: 12))
+        XCTAssertFalse(click.isOnline)
         let talking = CallAudio(mic: mic, system: try track("system.caf", duration: 40, loud: [10...35]), micIsEchoFree: true)
         XCTAssertTrue(talking.isOnline)
     }
