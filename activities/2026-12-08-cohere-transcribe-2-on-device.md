@@ -21,6 +21,10 @@ Mac mini M2 16 GB, 80 hard-audio clips (docs/ON_DEVICE.md, Measured): English WE
 
 Launch deletes `Models/parakeet-v3`, `Models/fluid-speech-pro`, `Models/english-tools` and Core ML's prepared copies (up to about 1.8 GB) and, for installs that dictate on device, starts the suggested Cohere download (530 MB Nano, 4.26 GB full).
 
+## iPhone memory check
+
+Nano loads in the iPhone app's own process, and iOS ends the app when a load passes its memory limit. Following Hex (anomalyco/hex, MIT; the idea and its 1,000 MiB line, code written here), a dictation, Retry or warm-up loads Nano only when `os_proc_available_memory` reports at least 1,000 MiB free. A phone short of memory sends the dictation to AssemblyAI, or without a key fails with "Not enough free memory. Close some apps and Retry from History." `testTooLittleMemorySkipsTheModel` covers it. The Mac model choice is left alone here: the Mac moves to GGUF models in the same release (cyron, 2026-12-08).
+
 ## Verification
 
 GitHub CI (core tests, App build, iOS build) green; Mac mini `swift test` 612 tests, 0 failures; unsigned VoiceIQ and VoiceIQiOS builds; eval harness on Mac and iOS Simulator. Not checked yet: the signed app's migration and download in test mode, left to the release's Mac check.

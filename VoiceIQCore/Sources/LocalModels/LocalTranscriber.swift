@@ -27,7 +27,34 @@ public final class LocalTranscriber: Sendable {
         /// The model was still loading `waited` seconds after the recording
         /// ended; the dictation went to AssemblyAI and the load goes on.
         case stillLoading(LocalSpeechModel, waited: TimeInterval)
+        /// iOS had `available` bytes free, under `loadMemory`, so the model
+        /// was not loaded and the dictation went to AssemblyAI.
+        case notEnoughMemory(LocalSpeechModel, available: UInt64)
     }
+
+    /// iPhone and iPad load the model in the app's own process, which iOS
+    /// ends when it passes its memory limit. As in Hex, a load needs 1,000 MiB
+    /// free (`os_proc_available_memory`); with less, AssemblyAI transcribes
+    /// the dictation, or, with no key, it fails and stays in History for Retry.
+    static let loadMemory: UInt64 = 1_000 << 20
+
+    /// 0 means no limit applies: the Mac, whose model runs in a helper, and
+    /// the Simulator.
+    static func hasRoomToLoad(available: UInt64) -> Bool {
+        available == 0 || available >= loadMemory
+    }
+
+    static var availableMemory: UInt64 {
+        #if os(iOS)
+        return UInt64(max(0, os_proc_available_memory()))
+        #else
+        return 0
+        #endif
+    }
+
+    /// True when the latest dictation skipped the model for lack of memory,
+    /// so a failure without a key can say why.
+    @MainActor public private(set) static var lastSkippedForMemory = false
 
     /// Called for each dictation's model load, so the app can put it in its
     /// session log next to the dictation.
@@ -48,16 +75,24 @@ public final class LocalTranscriber: Sendable {
     @MainActor public static func makeFromSettings(audioURL: URL, cloudOnColdLoad: Bool,
                                                    makeSession: LocalSpeechSessionFactory) -> LocalTranscriber? {
         let settings = SettingsStore()
+        lastSkippedForMemory = false
         guard settings.localTranscriptionEnabled else { return nil }
         return LocalTranscriber(audioURL: audioURL, model: settings.localSpeechModel,
                                 language: settings.localSpeechLanguage,
-                                cloudOnColdLoad: cloudOnColdLoad, makeSession: makeSession)
+                                cloudOnColdLoad: cloudOnColdLoad, availableMemory: availableMemory,
+                                makeSession: makeSession)
     }
 
     /// `cloudOnColdLoad`: AssemblyAI can transcribe, so a dictation whose model
     /// is still loading after the recording can go there.
-    @MainActor public init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
-                           cloudOnColdLoad: Bool, makeSession: LocalSpeechSessionFactory) {
+    @MainActor init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
+                    cloudOnColdLoad: Bool, availableMemory: UInt64, makeSession: LocalSpeechSessionFactory) {
+        guard Self.hasRoomToLoad(available: availableMemory) else {
+            Log.transcription.notice("\(model.displayName, privacy: .public) not loaded: \(availableMemory >> 20) MiB free, \(Self.loadMemory >> 20) MiB needed")
+            Self.lastSkippedForMemory = true
+            Self.onLoadEvent?(.notEnoughMemory(model, available: availableMemory))
+            return nil
+        }
         let id = UUID()
         let options = Self.sessionOptions(language: language)
         let worker = makeSession(model, audioURL, options)

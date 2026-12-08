@@ -113,6 +113,9 @@ final class AppModel: ObservableObject {
             case .stillLoading(let model, let waited):
                 SessionDiagnostics.note(String(format: "%@ still loading %.0fs after the recording; sent to AssemblyAI, load goes on",
                                               model.displayName, waited))
+            case .notEnoughMemory(let model, let available):
+                SessionDiagnostics.note(String(format: "%@ not loaded: %llu MiB free, under 1,000 MiB",
+                                              model.displayName, available >> 20))
             }
         }
 
@@ -772,7 +775,11 @@ final class AppModel: ObservableObject {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
+            case .auth:
+                if KeychainStore.hasModelKey { return "AssemblyAI key rejected. Check it in VoiceiQ." }
+                return LocalTranscriber.lastSkippedForMemory
+                    ? "Not enough free memory. Close some apps and Retry from History."
+                    : "The speech model couldn't run. It's saved in History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."

@@ -1,3 +1,4 @@
+import os
 import XCTest
 import VoiceIQSpeech
 @testable import VoiceIQCore
@@ -98,6 +99,30 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().localSpeechLanguage.code, "en-US")
         UserDefaults.standard.set("ja-JP", forKey: "onDeviceSpeechLanguage")
         XCTAssertEqual(SettingsStore().localSpeechLanguage.cohereCode, "ja")
+    }
+
+    /// iPhone's check before a load, as in Hex: under 1,000 MiB free the model
+    /// is never created, the app hears why, and the dictation goes on without
+    /// it. 0 is the Mac and the Simulator, where no limit applies.
+    @MainActor func testTooLittleMemorySkipsTheModel() {
+        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: 0))
+        XCTAssertFalse(LocalTranscriber.hasRoomToLoad(available: 999 << 20))
+        XCTAssertTrue(LocalTranscriber.hasRoomToLoad(available: 1_000 << 20))
+
+        var skipped: UInt64?
+        LocalTranscriber.onLoadEvent = { if case .notEnoughMemory(_, let available) = $0 { skipped = available } }
+        defer { LocalTranscriber.onLoadEvent = nil }
+        let made = OSAllocatedUnfairLock(initialState: 0)
+        let transcriber = LocalTranscriber(
+            audioURL: FileManager.default.temporaryDirectory, model: .cohereTranscribe2Nano,
+            language: LocalSpeechModel.cohereTranscribe2Nano.languages[0], cloudOnColdLoad: true,
+            availableMemory: 700 << 20,
+            makeSession: { _, _, _ in made.withLock { $0 += 1 }; return NoSession() }
+        )
+        XCTAssertNil(transcriber)
+        XCTAssertEqual(made.withLock { $0 }, 0)
+        XCTAssertEqual(skipped, 700 << 20)
+        XCTAssertTrue(LocalTranscriber.lastSkippedForMemory)
     }
 
     /// Launch cleanup deletes the retired models' folders, keeps the Cohere
@@ -277,4 +302,10 @@ final class OnDeviceDictationTests: XCTestCase {
         LocalModelInstaller.removeUnusedPreparedModels()
         XCTAssertFalse(fileManager.fileExists(atPath: cache.path))
     }
+}
+
+private actor NoSession: LocalSpeechSession {
+    func load(from directory: URL) async -> Bool { false }
+    func transcribe(framesWritten: Int64) async -> LocalSpeechOutput? { nil }
+    func stop() async {}
 }
