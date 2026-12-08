@@ -34,6 +34,10 @@ public struct ScreenNames: Codable, Equatable, Sendable {
         /// Given by voice (`SpeakerVoices.named`), so a different name typed
         /// over it puts that voice on probation (`KnownVoices`).
         public var byVoice: Bool? = nil
+        /// Given by voice, also by a build that named by voice before `byVoice`.
+        var isByVoice: Bool {
+            byVoice == true || (seen == 0 && of == 0 && reason?.hasPrefix("Sounds like ") == true)
+        }
     }
     /// Name-like text seen on screen, most frequent first. Can hold titles or
     /// product names; the notes model picks out the people.

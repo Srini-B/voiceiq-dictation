@@ -305,8 +305,8 @@ public struct KnownVoices: Sendable {
             guard let folder = store.folder(for: meta.id) else { continue }
             let guesses = meta.screenNames?.speakers ?? [:]
             meetings.append(Meeting(voices: SpeakerVoices.load(folder: folder), typed: meta.speakerNames,
-                                    clues: guesses.filter { $0.value.byVoice != true }.mapValues(\.name),
-                                    byVoice: guesses.filter { $0.value.byVoice == true }.mapValues(\.name)))
+                                    clues: guesses.filter { !$0.value.isByVoice }.mapValues(\.name),
+                                    byVoice: guesses.filter { $0.value.isByVoice }.mapValues(\.name)))
         }
         self.init(newestFirst: meetings)
     }
@@ -316,45 +316,69 @@ public struct KnownVoices: Sendable {
             .prefix(Self.printsPerPerson).map(\.embedding)
         owner = mine.first.flatMap { first in SpeakerVoices.unit(mine.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
         var people: [String: Person] = [:], order: [String] = [], probation = Set<String>()
-        func ranked(_ voice: [Float]) -> [(key: String, distance: Float)] {
-            order.filter { !probation.contains($0) }.map { ($0, people[$0]!.distance(to: voice)) }.sorted { $0.distance < $1.distance }
-        }
         func nudge(_ key: String, toward voice: [Float], by weight: Float) {
             let moved = zip(people[key]!.average, voice).map { $0 * (1 - weight) + $1 * weight }
             if let unit = SpeakerVoices.unit(moved) { people[key]!.average = unit }
         }
+        func clean(_ names: [String: String]) -> [String: String] {
+            names.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+        }
         for meeting in meetings.reversed() {
-            let typed = meeting.typed.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
-            for name in typed.values { probation.remove(name.lowercased()) }
-            for (speaker, guess) in meeting.byVoice where typed[speaker].map({ $0.lowercased() != guess.lowercased() }) == true {
-                probation.insert(guess.lowercased())
+            let typed = clean(meeting.typed), clues = clean(meeting.clues), byVoice = clean(meeting.byVoice)
+            // A voice name typed over: on probation now, and not lifted by this meeting.
+            let probatedNow = Set(byVoice.compactMap { speaker, guess in
+                typed[speaker].flatMap { $0.lowercased() != guess.lowercased() ? guess.lowercased() : nil }
+            })
+            probation.formUnion(probatedNow)
+            // Matches are judged against the voices as they were before this
+            // meeting, so one speaker here can't change how another is read.
+            let before = people, known = order.filter { !probation.contains($0) }
+            func ranked(_ voice: [Float]) -> [(key: String, distance: Float)] {
+                known.map { ($0, before[$0]!.distance(to: voice)) }.sorted { $0.distance < $1.distance }
             }
-            for (speaker, voice) in meeting.voices.sorted(by: { $0.key < $1.key })
-            where speaker != MeetingSpeaker.you && voice.seconds >= SpeakerVoices.minimumSeconds {
-                if let owner, SpeakerVoices.distance(owner, voice.embedding) <= SpeakerVoices.sameVoice { continue }
-                if let name = typed[speaker] {
-                    let key = name.lowercased()
-                    if people[key] == nil {
-                        people[key] = Person(name: name, average: voice.embedding, prints: [])
-                        order.append(key)
-                    } else {
-                        nudge(key, toward: voice.embedding, by: 0.15)
-                    }
-                    people[key]!.prints = Array(([voice.embedding] + people[key]!.prints).prefix(Self.printsPerPerson))
+            let heard = meeting.voices.sorted { $0.key < $1.key }.filter { speaker, voice in
+                speaker != MeetingSpeaker.you && voice.seconds >= SpeakerVoices.minimumSeconds
+                    && owner.map { SpeakerVoices.distance($0, voice.embedding) > SpeakerVoices.sameVoice } ?? true
+            }
+            // Each person learns from one speaker per meeting: the typed one first.
+            var claimed = Set<String>()
+            for (speaker, voice) in heard {
+                guard let name = typed[speaker] else { continue }
+                let key = name.lowercased()
+                claimed.insert(key)
+                guard people[key] != nil else {
+                    people[key] = Person(name: name, average: voice.embedding, prints: [voice.embedding])
+                    order.append(key)
                     continue
                 }
+                let lifted = !probatedNow.contains(key) && probation.remove(key) != nil
+                let guessed = people[key]!.prints.isEmpty && SpeakerVoices.distance(people[key]!.average, voice.embedding) > SpeakerVoices.sameVoice
+                // Back from probation, or learned only from a clue the user's
+                // name now contradicts: start again from this voice.
+                if lifted || guessed { people[key]!.average = voice.embedding } else { nudge(key, toward: voice.embedding, by: 0.15) }
+                people[key]!.name = name
+                people[key]!.prints = Array(([voice.embedding] + people[key]!.prints).prefix(Self.printsPerPerson))
+            }
+            var candidates: [(key: String, distance: Float, weight: Float, voice: [Float])] = []
+            for (speaker, voice) in heard where typed[speaker] == nil {
                 let near = ranked(voice.embedding)
-                if let clue = meeting.clues[speaker], people[clue.lowercased()] == nil, !probation.contains(clue.lowercased()),
-                   (near.first?.distance ?? 2) > SpeakerVoices.sameVoice {
-                    people[clue.lowercased()] = Person(name: clue, average: voice.embedding, prints: [])
-                    order.append(clue.lowercased())
-                    continue
+                if let clue = clues[speaker] {
+                    let key = clue.lowercased()
+                    if people[key] == nil, !probation.contains(key), (near.first?.distance ?? 2) > SpeakerVoices.sameVoice {
+                        people[key] = Person(name: clue, average: voice.embedding, prints: [])
+                        order.append(key)
+                        claimed.insert(key)
+                        continue
+                    }
                 }
                 guard let best = near.first,
                       let weight = Self.weight(best: best.distance, runnerUp: near.dropFirst().first?.distance ?? 2) else { continue }
                 // A clue or a voice name for someone else: unsure, so nothing moves.
-                if let other = meeting.clues[speaker] ?? meeting.byVoice[speaker], other.lowercased() != best.key { continue }
-                nudge(best.key, toward: voice.embedding, by: weight)
+                if let other = clues[speaker] ?? byVoice[speaker], other.lowercased() != best.key { continue }
+                candidates.append((best.key, best.distance, weight, voice.embedding))
+            }
+            for candidate in candidates.sorted(by: { $0.distance < $1.distance }) where claimed.insert(candidate.key).inserted {
+                nudge(candidate.key, toward: candidate.voice, by: candidate.weight)
             }
         }
         self.people = order.filter { !probation.contains($0) }.compactMap { people[$0] }

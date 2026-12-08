@@ -52,8 +52,8 @@ first meeting, by voice after, never typed; six sequences rotate the audio.
 - No wrong name and no update to the wrong person in any audio. Two people
   never came within 0.3 (a merge); the closest was 0.342, on phone audio.
 - Learning names 22 more speakers than frozen voices. On clean audio the
-  learned voices end within 0.028 of each person's true voice (0.178
-  without learning). A voice first heard on a phone line starts up to 0.42
+  learned voices end within 0.017 of each person's true voice (0.138
+  without learning). A voice first heard on a phone line starts up to 0.40
   from the clean one with or without learning; learning doesn't make it
   worse.
 - Opus only ever adds a small cluster (about 20 s, mixed). G.711 drops one

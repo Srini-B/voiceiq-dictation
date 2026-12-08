@@ -171,7 +171,7 @@ public enum MeetingSpeaker {
     /// A name the user typed wins over one the notes model found in the conversation.
     public static func displayName(_ id: String, names: [String: String], suggested: [SpeakerSuggestion]?) -> String {
         if let name = names[id], !name.isEmpty { return name }
-        if let name = suggested?.first(where: { $0.label == defaultName(id) })?.name, !name.isEmpty { return name }
+        if let name = suggested?.first(where: { $0.label == defaultName(id) && !($0.name ?? "").isEmpty })?.name { return name }
         return defaultName(id)
     }
 }
@@ -467,7 +467,13 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
     /// that voice (`KnownVoices`).
     public func unconfirmed(_ speaker: String, notes: MeetingNotes?) -> SpeakerSuggestion? {
         guard (speakerNames[speaker] ?? "").isEmpty else { return nil }
-        return suggestions(notes).first { $0.label == MeetingSpeaker.defaultName(speaker) && !($0.name ?? "").isEmpty }
+        let trim = { (text: String?) in text?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let found = suggestions(notes).first(where: {
+            $0.label == MeetingSpeaker.defaultName(speaker) && !(trim($0.name) ?? "").isEmpty
+        }) else { return nil }
+        // The reason without a closing full stop, so callers can go on after it.
+        let evidence = trim(found.evidence).map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.flatMap { $0.isEmpty ? nil : $0 }
+        return SpeakerSuggestion(label: found.label, name: trim(found.name), evidence: evidence)
     }
 
     public func displayName(_ speaker: String, notes: MeetingNotes?) -> String {

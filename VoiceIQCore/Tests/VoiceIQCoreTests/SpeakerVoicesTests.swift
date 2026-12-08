@@ -70,7 +70,8 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
 
         try meeting(["s2": voice([1, 0, 0.05, 0])], names: ["s2": "priya raman"], daysAgo: 2)
-        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "Priya Raman"])
+        // The newest typed spelling wins.
+        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "priya raman"])
     }
 
     /// The call window names someone once; after that their voice learns
@@ -95,6 +96,20 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(unsure.people.first { $0.name == "Dana" }?.average, average)
         // A clue for a voice that is already someone else's makes no one new.
         XCTAssertEqual(Set(unsure.people.map(\.name)), ["Dana", "Omar"])
+    }
+
+    /// A clue that named the wrong voice is undone by the first typed name,
+    /// and a second voice in that meeting can't pull the person toward itself.
+    func testATypedNameReplacesAWrongClueAndClaimsThePersonForItsMeeting() throws {
+        typealias Heard = KnownVoices.Meeting
+        let arun = voice([0, 1, 0, 0]), priya = voice([1, 0, 0, 0]), nearPriya = voice([0.75, 0.66, 0, 0])
+        let wrongClue = Heard(voices: ["s1": arun], typed: [:], clues: ["s1": "PRIYA "], byVoice: [:])
+        let typed = Heard(voices: ["s1": priya, "s2": nearPriya], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let known = KnownVoices(newestFirst: [typed, wrongClue])
+        let person = try XCTUnwrap(known.people.first)
+        XCTAssertEqual(known.people.map(\.name), ["Priya"])
+        XCTAssertEqual(person.average, priya.embedding)
+        XCTAssertGreaterThan(person.distance(to: arun.embedding), SpeakerVoices.sameVoice, "Arun's voice no longer sounds like Priya")
     }
 
     /// A speaker named on one device is known by voice on the other.

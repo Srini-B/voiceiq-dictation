@@ -103,13 +103,21 @@ class Known:
         return None
 
     def learn(self, heard, clues, by_voice, log):
+        """KnownVoices for a meeting nobody typed in: clues start people,
+        rock-solid matches (judged against the voices before this meeting)
+        move them, one speaker per person, closest first."""
+        before = {n: {"avg": p["avg"], "prints": p["prints"]} for n, p in self.people.items()}
+        snapshot = Known()
+        snapshot.people = before
+        claimed, candidates = set(), []
         for cid, h in sorted(heard.items()):
             if h["sec"] < MIN_SECONDS:
                 continue
-            near = self.ranked(h["v"])
+            near = snapshot.ranked(h["v"])
             clue = clues.get(cid)
             if clue and clue not in self.people and (not near or near[0][1] > SAME):
                 self.people[clue] = {"avg": h["v"], "prints": []}
+                claimed.add(clue)
                 log.append(("new", clue, h["who"]))
                 continue
             if not near:
@@ -119,6 +127,11 @@ class Known:
             other = clue or by_voice.get(cid)
             if w is None or (other and other != best):
                 continue
+            candidates.append((d, best, w, h))
+        for d, best, w, h in sorted(candidates, key=lambda t: t[0]):
+            if best in claimed:
+                continue
+            claimed.add(best)
             avg = self.people[best]["avg"]
             self.people[best]["avg"] = unit([a * (1 - w) + b * w for a, b in zip(avg, h["v"])])
             log.append((f"{int(w * 100)}%", best, h["who"]))
@@ -142,7 +155,7 @@ class Known:
 
 # Each person's own voice: the mean of their clean clusters, both tracks.
 truth = defaultdict(list)
-for m in ORDER:
+for m in dict.fromkeys(ORDER):
     for t in ("far", "room"):
         if os.path.exists(f"{D}/clean/ami-{m}-{t}.json"):
             for h in voices("clean", m, t).values():
