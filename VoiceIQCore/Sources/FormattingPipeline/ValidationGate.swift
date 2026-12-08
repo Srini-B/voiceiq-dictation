@@ -912,8 +912,9 @@ public enum ValidationGate {
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
             if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last {
                 let word = title.drop { !$0.isLetter && !$0.isNumber }
-                // A title ("Dr.") or a name's initial ("J. Smith") ends no sentence.
-                if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true { continue }
+                // A title ("Dr."), a name's initial ("J. Smith") or a dotted acronym ("U.S.") ends no sentence.
+                if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true
+                    || word.contains(".") && word.split(separator: ".").allSatisfy({ $0.count == 1 }) { continue }
             }
             sentences.append(transcript[start..<index])
             start = next

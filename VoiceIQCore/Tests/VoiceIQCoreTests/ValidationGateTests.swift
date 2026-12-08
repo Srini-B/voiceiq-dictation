@@ -636,6 +636,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Acme Inc. at noon. Then email me.", before: "1. Call Acme Inc. at noon.\n2. ",
                                                    transcript: "I agree with that plan. Call Acme Inc. at noon. Then email me."),
                        "Call Acme Inc. at noon. Then email me.", "an abbreviation's period ends no sentence")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call U.S. Embassy tomorrow. Then email me.", before: "1. Call U.S. Embassy tomorrow.\n2. ",
+                                                   transcript: "I agree with that plan. Call U.S. Embassy tomorrow. Then email me."),
+                       "Call U.S. Embassy tomorrow. Then email me.", "a dotted acronym's period ends no sentence")
         let fiveRoom = "We reserved meeting room 5. "
         XCTAssertEqual(ValidationGate.droppingEcho(fiveRoom + "Twenty people signed up.", before: fiveRoom, transcript: "Five. twenty people signed up."),
                        fiveRoom + "Twenty people signed up.", "a number's period ends its sentence before a lower-case word")
