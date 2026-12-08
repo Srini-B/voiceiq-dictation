@@ -4,8 +4,13 @@ import VoiceIQSpeech
 public extension LocalSpeechModel {
     var manifest: LocalModelManifest {
         switch self {
-        case .cohereTranscribe2Nano: return .cohereTranscribe2Nano
-        case .cohereTranscribe2: return .cohereTranscribe2
+        #if os(macOS)
+        case .cohereTranscribe2Nano: return .cohereTranscribe2NanoGGUF
+        #else
+        case .cohereTranscribe2Nano: return .cohereTranscribe2NanoCoreML
+        #endif
+        // iPhone and iPad never offer it (`LocalSpeechModel.available`).
+        case .cohereTranscribe2: return .cohereTranscribe2GGUF
         }
     }
 }

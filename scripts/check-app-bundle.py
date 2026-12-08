@@ -43,10 +43,12 @@ def main():
         symbols = subprocess.run(["nm", str(helper)], check=True, capture_output=True, text=True).stdout
         if any(name in symbols for name in ["11VoiceIQCore", "GRDB"]):
             raise SystemExit("Speech helper still links app/database code")
-        if "10FluidAudio" not in symbols:
-            raise SystemExit("Speech helper lacks the expected inference runtime")
+        if "10FluidAudio" not in symbols or "_transcribe_run" not in symbols:
+            raise SystemExit("Speech helper lacks the expected inference runtime (FluidAudio and transcribe.cpp)")
     elif "10FluidAudio" not in symbols:
         raise SystemExit("iOS app lacks the expected inference runtime")
+    elif "_transcribe_run" in symbols:
+        raise SystemExit("iOS app links transcribe.cpp, which only the Mac uses")
     # SpokenNumbers replaced NeMo inverse normalization (docs/ON_DEVICE.md).
     if "_nemo_normalize" in symbols:
         raise SystemExit("Inference still links the retired NeMo normalizer")

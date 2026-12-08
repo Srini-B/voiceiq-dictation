@@ -13,6 +13,16 @@ enum EnglishText {
             .trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? original
         return LocalSpeechOutput(original: original, normalized: normalized)
     }
+
+    /// A finished on-device transcript in the dictation's language. English
+    /// number formatting would rewrite other languages as English.
+    static func output(_ text: String, options: LocalSpeechOptions) -> LocalSpeechOutput? {
+        guard options.language.hasPrefix("en") else {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : LocalSpeechOutput(original: text, normalized: text)
+        }
+        return output(original: text, protectedTerms: options.vocabulary.map(\.text))
+    }
 }
 
 private extension String {

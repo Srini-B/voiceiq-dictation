@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import VoiceIQSpeech
 
 enum LocalModelInstallError: LocalizedError {
     case insufficientSpace(required: Int64)
@@ -81,7 +82,7 @@ enum LocalModelInstaller {
     }
 
     /// Every model the app can download.
-    static let allManifests: [LocalModelManifest] = [.cohereTranscribe2Nano, .cohereTranscribe2, .speakerDiarizer]
+    static let allManifests: [LocalModelManifest] = LocalSpeechModel.allCases.map(\.manifest) + [.speakerDiarizer]
 
     /// Where the process that loads the models keeps its caches: Core ML's
     /// prepared copies (`com.apple.e5rt.e5bundlecache`, written on a model's

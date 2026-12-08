@@ -80,10 +80,10 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
-    /// A Mac with 32 GB gets the full model; 16 GB and 24 GB get Nano.
+    /// A Mac with 16 GB or more gets the full model; 8 GB gets Nano.
     func testMacMemoryPicksTheModel() {
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 16 << 30), .cohereTranscribe2Nano)
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 24 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 8 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 16 << 30), .cohereTranscribe2)
         XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 32 << 30), .cohereTranscribe2)
     }
 
@@ -117,7 +117,7 @@ final class OnDeviceDictationTests: XCTestCase {
             try FileManager.default.createDirectory(at: models.appendingPathComponent("\(name)/rev", isDirectory: true),
                                                     withIntermediateDirectories: true)
         }
-        try ["english-tools", "cohere-transcribe-2-nano", "speaker-diarization-community-1"].forEach(make)
+        try ["english-tools", "cohere-transcribe-2-nano-gguf", "cohere-transcribe-2-gguf", "speaker-diarization-community-1"].forEach(make)
         XCTAssertFalse(FileLayout.removeRetiredModels(), "the English tools alone need no replacement")
         try make("parakeet-v3")
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a cancelled download left no model to replace")
@@ -129,8 +129,31 @@ final class OnDeviceDictationTests: XCTestCase {
         // still downloads the replacement next time.
         XCTAssertTrue(LocalModelStore.replacementDue)
         let left = try FileManager.default.contentsOfDirectory(atPath: models.path).sorted()
-        XCTAssertEqual(left, ["cohere-transcribe-2-nano", "speaker-diarization-community-1"])
+        XCTAssertEqual(left, ["cohere-transcribe-2-gguf", "cohere-transcribe-2-nano-gguf", "speaker-diarization-community-1"])
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a second launch finds nothing to replace")
+
+        // 0.12's Core ML builds on the Mac: the 4.26 GB full model and Nano
+        // are both replaced by the GGUFs; one verified copy owes a download.
+        LocalModelStore.replacementDue = false
+        try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
+        FileManager.default.createFile(atPath: models.appendingPathComponent("cohere-transcribe-2/rev/.verified").path, contents: Data())
+        XCTAssertTrue(FileLayout.removeRetiredModels())
+        XCTAssertTrue(LocalModelStore.replacementDue)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), left)
+    }
+
+    /// The Mac downloads Handy's Q8_0 GGUFs, one file each, into folders of
+    /// their own; a stored choice of the full model still reads as it.
+    func testMacUsesHandyGGUFs() {
+        XCTAssertEqual(LocalSpeechModel.available, [.cohereTranscribe2Nano, .cohereTranscribe2])
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2.manifest.files.map(\.path), ["cohere-transcribe-2.0-Q8_0.gguf"])
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2.manifest.totalBytes, 2_352_361_856)
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2Nano.manifest.directoryName, "cohere-transcribe-2-nano-gguf")
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2Nano.manifest.remoteURL(for: LocalSpeechModel.cohereTranscribe2Nano.manifest.files[0]).absoluteString,
+                       "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf")
+        UserDefaults.standard.set("cohereTranscribe2", forKey: "onDeviceSpeechModel")
+        XCTAssertEqual(SettingsStore().localSpeechModel, .cohereTranscribe2)
+        UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
     }
 
     /// Writing Off tidies in the chosen style, after the spoken marks and
