@@ -141,8 +141,8 @@ VoiceiQ itself is free and has no account.
 
 The writing model never hears the audio: it gets the transcript, with any
 screen text, and writes the text.
-Dictation can also be transcribed on device with Fluid Speech
-Pro or Mini by FluidVoice. Their transcripts are then written by AssemblyAI, or,
+Dictation can also be transcribed on device with Cohere
+Transcribe 2 or Transcribe 2 Nano (open weights, Apache 2.0). Their transcripts are then written by AssemblyAI, or,
 with writing Off, tidied on the device by rules with no model; see
 [docs/ON_DEVICE.md](docs/ON_DEVICE.md).
 Settings → Advanced can pin another writing model ("Writing model").

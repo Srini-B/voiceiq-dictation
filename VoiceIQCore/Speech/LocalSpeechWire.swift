@@ -1,26 +1,24 @@
 #if os(macOS)
 import Foundation
 
-public enum ParakeetCommand: Codable, Sendable {
-    case load(model: LocalSpeechModel, directory: URL, audio: URL, streaming: Bool, options: LocalSpeechOptions)
-    case append(Data)
+public enum LocalSpeechCommand: Codable, Sendable {
+    case load(model: LocalSpeechModel, directory: URL, audio: URL, options: LocalSpeechOptions)
     case transcribe(frames: Int64)
     /// A whole saved meeting, sent once to a helper the client spawns for it
     /// and kills after the reply.
     case meeting(LocalMeetingRequest)
 }
 
-public enum ParakeetReply: Codable, Sendable {
+public enum LocalSpeechReply: Codable, Sendable {
     case ready
     /// The session reported a failed load; the helper has released it.
     case loadFailed
-    case accepted(String?)
     case transcript(LocalSpeechOutput?)
     case meeting(LocalMeetingResult)
     case meetingFailed(String)
 }
 
-public enum ParakeetWire {
+public enum LocalSpeechWire {
     public static func write<T: Encodable>(_ value: T, to handle: FileHandle) throws {
         let data = try JSONEncoder().encode(value)
         guard data.count <= 8_388_608 else { throw CocoaError(.fileReadTooLarge) }

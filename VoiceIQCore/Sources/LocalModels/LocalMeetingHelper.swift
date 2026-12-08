@@ -32,13 +32,13 @@ public enum LocalMeetingHelper {
         switch reply {
         case .meeting(let result): return result
         case .meetingFailed(let reason): throw Failure.helper(reason)
-        case .ready, .loadFailed, .accepted, .transcript: throw Failure.disconnected
+        case .ready, .loadFailed, .transcript: throw Failure.disconnected
         }
     }
 
     /// Sends one command to a helper started for it alone and kills the
     /// helper after the reply, so everything it loaded goes with it.
-    static func oneShot(_ command: ParakeetCommand, timeout: TimeInterval) async throws -> ParakeetReply {
+    static func oneShot(_ command: LocalSpeechCommand, timeout: TimeInterval) async throws -> LocalSpeechReply {
         let process = Process()
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent(
             "Contents/Helpers/VoiceiQLocalSpeech.app/Contents/MacOS/VoiceiQLocalSpeech")
@@ -69,8 +69,8 @@ public enum LocalMeetingHelper {
         do {
             return try await withTaskCancellationHandler {
                 try await Task.detached {
-                    try ParakeetWire.write(command, to: input)
-                    return try ParakeetWire.read(ParakeetReply.self, from: output)
+                    try LocalSpeechWire.write(command, to: input)
+                    return try LocalSpeechWire.read(LocalSpeechReply.self, from: output)
                 }.value
             } onCancel: { end() }
         } catch {

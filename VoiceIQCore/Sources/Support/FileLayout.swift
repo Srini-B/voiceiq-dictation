@@ -72,16 +72,18 @@ public enum FileLayout {
     /// renders cut short by the app quitting. With no on-device model
     /// downloaded, also deletes Core ML's prepared copies of models deleted
     /// earlier. On the Mac, removes files left behind by the retired Chrome
-    /// extension. Deletes the retired on-device writer (LFM3-Omni-2B, 1.1 GB,
-    /// 0.7.15 and earlier). Runs at every launch, off the main thread; a
-    /// missing folder or a failed delete is ignored. Downloaded on-device
-    /// models (`Models`) are kept; Settings deletes them.
+    /// extension. Deletes retired models (`retiredModelFolders`) and, once a
+    /// downloaded speech model is among them, downloads its Cohere
+    /// replacement at each launch until it is ready
+    /// (`LocalModelStore.downloadReplacementIfDue`). Runs at every launch, off the
+    /// main thread; a missing folder or a failed delete is ignored.
+    /// Downloaded on-device models (`Models`) are kept; Settings deletes them.
     public static func removeStaleFiles() {
         Task.detached(priority: .utility) {
+            if FileLayout.removeRetiredModels() { LocalModelStore.replacementDue = true }
             // Not in a test copy: the prepared-model cache is the real app's (Fable on #161).
             if FileLayout.testDataFolder == nil { LocalModelInstaller.removeUnusedPreparedModels() }
-            try? FileManager.default.removeItem(at: FileLayout.appSupportRoot
-                .appendingPathComponent("Models/lfm3-omni-2b", isDirectory: true))
+            await LocalModelStore.downloadReplacementIfDue()
             #if os(macOS)
             if FileLayout.overrideRoot == nil {
                 FileLayout.removeRetiredChromeExtensionFiles()
@@ -94,6 +96,40 @@ public enum FileLayout {
                 try? fileManager.removeItem(at: old)
             }
         }
+    }
+
+    /// `Models` subfolders of retired models: Fluid Speech Mini (`parakeet-v3`)
+    /// and Pro, replaced by Cohere Transcribe 2 after 0.12; the English tools
+    /// pack, whose dictionary correction needed Parakeet; and the on-device
+    /// writer (LFM3-Omni-2B, 1.1 GB, 0.7.15 and earlier).
+    static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b"]
+    static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro"]
+
+    /// Deletes `retiredModelFolders`. True when a downloaded retired speech
+    /// model was there (a revision folder with its `.verified` marker), so its
+    /// replacement should be downloaded; a folder left by a cancelled
+    /// download is deleted without one.
+    static func removeRetiredModels() -> Bool {
+        let fileManager = FileManager.default
+        let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
+        var removedSpeech = false
+        var removedAny = false
+        for name in retiredModelFolders {
+            let folder = models.appendingPathComponent(name, isDirectory: true)
+            let downloaded = retiredSpeechModelFolders.contains(name)
+                && ((try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []).contains {
+                    fileManager.fileExists(atPath: folder.appendingPathComponent($0)
+                        .appendingPathComponent(LocalModelManifest.markerName).path)
+                }
+            guard (try? fileManager.removeItem(at: folder)) != nil else { continue }
+            removedAny = true
+            removedSpeech = removedSpeech || downloaded
+        }
+        // Core ML's prepared copies of the retired models, up to 1 GB. The
+        // cache has no per-model index; a current model is prepared again on
+        // its next load. Not in a test copy: the cache is the real app's.
+        if removedAny, testDataFolder == nil { try? LocalModelInstaller.removePreparedModels() }
+        return removedSpeech
     }
 
     #if os(macOS)

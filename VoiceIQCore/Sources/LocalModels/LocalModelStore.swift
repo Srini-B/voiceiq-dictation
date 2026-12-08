@@ -36,22 +36,17 @@ public enum LocalModelState: Equatable, Sendable {
 /// state, so one download or delete never affects another.
 @MainActor
 public final class LocalModelStore: ObservableObject {
-    private static let parakeet = LocalModelStore(model: .parakeet)
-    private static let fluidSpeechPro = LocalModelStore(model: .fluidSpeechPro)
+    private static let cohereTranscribe2Nano = LocalModelStore(model: .cohereTranscribe2Nano)
+    private static let cohereTranscribe2 = LocalModelStore(model: .cohereTranscribe2)
 
-    /// Speech detection and Parakeet dictionary correction for English
-    /// dictation. The install folder holds one subfolder per
-    /// `EnglishToolsFolder` case.
-    public static let englishTools = LocalModelStore(manifest: .englishTools, displayName: "English tools")
-
-    /// Who spoke when, for meetings transcribed on device. Words come from
-    /// Fluid Speech Mini; this model only tells the speakers apart.
+    /// Who spoke when, for meetings: it tells the far side's speakers apart
+    /// in AssemblyAI's transcript.
     public static let speakerDiarizer = LocalModelStore(manifest: .speakerDiarizer, displayName: "Speaker Separation (pyannote community-1)")
 
     public static func store(for model: LocalSpeechModel) -> LocalModelStore {
         switch model {
-        case .parakeet: return parakeet
-        case .fluidSpeechPro: return fluidSpeechPro
+        case .cohereTranscribe2Nano: return cohereTranscribe2Nano
+        case .cohereTranscribe2: return cohereTranscribe2
         }
     }
 
@@ -97,9 +92,7 @@ public final class LocalModelStore: ObservableObject {
         return manifest.installDirectory
     }
 
-    /// `acquireSession` would succeed now. Nothing can change in between on
-    /// the main actor, so checking both stores first makes taking both atomic.
-    /// A ready model whose files have gone reads as not downloaded again, so
+    /// `acquireSession` would succeed now. A ready model whose files have gone reads as not downloaded again, so
     /// the user can download it anew.
     func canAcquire(replacing: Set<UUID> = []) -> Bool {
         guard state == .ready, deleteTask == nil else { return false }
@@ -174,20 +167,64 @@ public final class LocalModelStore: ObservableObject {
             // A delete in progress owns the state until it finishes.
             if self.deleteTask == nil { self.state = outcome }
             // Without a key, a model arriving is what makes dictation possible.
+            if outcome == .ready, self.isSpeechModel { Self.replacementDue = false }
             if outcome == .ready { NotificationCenter.default.post(name: .gtSettingDidChange, object: LocalModelStore.readyKey) }
         }
+    }
+
+    /// A retired speech model was deleted and its Cohere replacement is not
+    /// ready yet. Kept across launches, so a download that waited for the
+    /// network, the user's cellular yes, or a relaunch is tried again.
+    nonisolated static var replacementDue: Bool {
+        get { UserDefaults.standard.bool(forKey: "cohereReplacementDue") }
+        set { UserDefaults.standard.set(newValue, forKey: "cohereReplacementDue") }
+    }
+
+    /// A Cohere speech model, not the meeting diarizer: only these settle
+    /// `replacementDue`.
+    private var isSpeechModel: Bool {
+        LocalSpeechModel.allCases.contains { $0.manifest.directoryName == manifest.directoryName }
+    }
+
+    /// At launch: downloads the suggested model in place of a retired one,
+    /// for an install that dictates on device. Ends once the model is ready,
+    /// or once the user cancels or deletes a speech model's download.
+    static func downloadReplacementIfDue() async {
+        guard replacementStore() != nil else { return }
+        #if os(iOS)
+        // On cellular data this waits for the user's yes, like any download.
+        await CellularModelDownloads.shared.firstPath()
+        #endif
+        // Read again: Settings may have changed while the network was awaited.
+        replacementStore()?.download()
+    }
+
+    /// The store the replacement should download into, or nil once it is no
+    /// longer due: dictation is not On device (choosing it later downloads
+    /// from Settings), or the selected model is ready or unsupported.
+    private static func replacementStore() -> LocalModelStore? {
+        guard replacementDue else { return nil }
+        let settings = SettingsStore()
+        let store = Self.store(for: settings.localSpeechModel)
+        guard settings.localTranscriptionEnabled, store.state != .ready, store.state != .unsupported else {
+            replacementDue = false
+            return nil
+        }
+        return store
     }
 
     /// `object` of `.gtSettingDidChange` when a model finishes downloading.
     public static let readyKey = "localModelReady"
 
     public func cancelDownload() {
+        if isSpeechModel { Self.replacementDue = false }
         downloadTask?.cancel()
     }
 
     /// Stops any download, waits for every active session to cancel, then
     /// removes the model. The local transcription setting is left as it is.
     public func deleteModel() async {
+        if isSpeechModel { Self.replacementDue = false }
         if let deleteTask {
             await deleteTask.value
             return

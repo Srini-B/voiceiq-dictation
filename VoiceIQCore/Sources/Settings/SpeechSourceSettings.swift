@@ -2,7 +2,7 @@ import Foundation
 import VoiceIQSpeech
 
 /// Who turns dictation into text: AssemblyAI (the default with a key stored)
-/// or a Fluid Speech model on this device (the default without one). AssemblyAI's raw value is "gemini", the provider
+/// or a Cohere Transcribe model on this device (the default without one). AssemblyAI's raw value is "gemini", the provider
 /// builds before 0.8.0 stored, so the choice carries over.
 public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
     case assemblyAI = "gemini"
@@ -72,12 +72,12 @@ public extension SettingsStore {
         Self.set(style.rawValue, forKey: "tidyStyle")
     }
 
-    /// The on-device model to download and use. An unknown value, or one this
-    /// device does not offer (Pro on an iPhone under 6 GB), reads as the
-    /// first model it offers.
+    /// The on-device model to download and use. An unknown value (a model
+    /// earlier builds offered), or one this device does not offer (the full
+    /// model on an iPhone), reads as the model suggested for this device.
     var localSpeechModel: LocalSpeechModel {
-        let stored = Self.defaults.string(forKey: "onDeviceSpeechModel").flatMap(LocalSpeechModel.init(stored:))
-        guard let stored, LocalSpeechModel.available.contains(stored) else { return LocalSpeechModel.available[0] }
+        let stored = Self.defaults.string(forKey: "onDeviceSpeechModel").flatMap(LocalSpeechModel.init(rawValue:))
+        guard let stored, LocalSpeechModel.available.contains(stored) else { return LocalSpeechModel.suggested }
         return stored
     }
 
@@ -87,7 +87,7 @@ public extension SettingsStore {
     }
 
     /// The language the on-device model transcribes. A stored code the
-    /// selected model lacks (German, then Fluid Speech Mini) reads as English,
+    /// selected model lacks (Swedish, kept from an earlier model) reads as English,
     /// and comes back when that model is picked again.
     var localSpeechLanguage: LocalSpeechLanguage {
         localSpeechModel.language(code: localSpeechLanguageCode)

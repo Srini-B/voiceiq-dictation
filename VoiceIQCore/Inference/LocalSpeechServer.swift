@@ -4,7 +4,7 @@ import Foundation
 import VoiceIQSpeech
 
 /// Runs only in the embedded background application, never in the UI process.
-public enum ParakeetHelperServer {
+public enum LocalSpeechHelperServer {
     public static func run() async {
         signal(SIGPIPE, SIG_IGN)
         let output = FileHandle(fileDescriptor: dup(STDOUT_FILENO), closeOnDealloc: true)
@@ -14,14 +14,14 @@ public enum ParakeetHelperServer {
         while true {
             do {
                 let command = try await Task.detached {
-                    try ParakeetWire.read(ParakeetCommand.self, from: .standardInput)
+                    try LocalSpeechWire.read(LocalSpeechCommand.self, from: .standardInput)
                 }.value
                 let reply = await lifetime.handle(command)
                 do {
-                    try ParakeetWire.write(reply, to: output)
+                    try LocalSpeechWire.write(reply, to: output)
                 } catch let error as CocoaError where error.code == .fileReadTooLarge {
                     // A very long meeting: say why instead of exiting with no reply.
-                    try ParakeetWire.write(Self.tooLarge(reply), to: output)
+                    try LocalSpeechWire.write(Self.tooLarge(reply), to: output)
                 }
             } catch {
                 exit(0) // EOF also covers host termination.
@@ -29,7 +29,7 @@ public enum ParakeetHelperServer {
         }
     }
 
-    private static func tooLarge(_ reply: ParakeetReply) -> ParakeetReply {
+    private static func tooLarge(_ reply: LocalSpeechReply) -> LocalSpeechReply {
         .meetingFailed("The meeting's transcript is larger than the helper's 8 MB reply limit.")
     }
 }
@@ -38,13 +38,13 @@ private actor HelperLifetime {
     private var session: (any LocalSpeechSession)?
     private var idleExit: Task<Void, Never>?
 
-    func handle(_ command: ParakeetCommand) async -> ParakeetReply {
+    func handle(_ command: LocalSpeechCommand) async -> LocalSpeechReply {
         idleExit?.cancel()
         idleExit = nil
         switch command {
-        case .load(let model, let directory, let audio, let streaming, let options):
+        case .load(let model, let directory, let audio, let options):
             await session?.stop()
-            let next = LocalSpeechInference.makeSession(model, audio, streaming, options)
+            let next = LocalSpeechInference.makeSession(model, audio, options)
             session = next
             guard await next.load(from: directory) else {
                 await next.stop()
@@ -52,8 +52,6 @@ private actor HelperLifetime {
                 return .loadFailed
             }
             return .ready
-        case .append(let pcm):
-            return .accepted(await session?.append(pcm))
         case .transcribe(let frames):
             let output = await session?.transcribe(framesWritten: frames)
             await session?.stop()

@@ -9,13 +9,12 @@ public struct LocalSpeechOptions: Codable, Sendable {
             self.aliases = aliases
         }
     }
+    /// Dictionary terms. Number formatting leaves them as written.
     public var vocabulary: [Term]
-    public var toolsDirectory: URL?
     /// Locale code of the dictation language. English turns on number formatting.
     public var language: String
-    public init(vocabulary: [Term] = [], toolsDirectory: URL? = nil, language: String = "en-US") {
+    public init(vocabulary: [Term] = [], language: String = "en-US") {
         self.vocabulary = vocabulary
-        self.toolsDirectory = toolsDirectory
         self.language = language
     }
 }
@@ -23,11 +22,9 @@ public struct LocalSpeechOptions: Codable, Sendable {
 public struct LocalSpeechOutput: Codable, Sendable, Equatable {
     public let original: String
     public let normalized: String
-    public let confidence: Float?
-    public init(original: String, normalized: String, confidence: Float? = nil) {
+    public init(original: String, normalized: String) {
         self.original = original
         self.normalized = normalized
-        self.confidence = confidence
     }
 }
 
@@ -35,10 +32,8 @@ public protocol LocalSpeechSession: Actor {
     /// False when the model did not load; `transcribe` then returns nil.
     @discardableResult
     func load(from directory: URL) async -> Bool
-    /// Nil rejects the audio; otherwise the string is the display-only preview.
-    func append(_ pcm: Data) async -> String?
     func transcribe(framesWritten: Int64) async -> LocalSpeechOutput?
     func stop() async
 }
 
-public typealias LocalSpeechSessionFactory = @Sendable (LocalSpeechModel, URL, Bool, LocalSpeechOptions) -> any LocalSpeechSession
+public typealias LocalSpeechSessionFactory = @Sendable (LocalSpeechModel, URL, LocalSpeechOptions) -> any LocalSpeechSession

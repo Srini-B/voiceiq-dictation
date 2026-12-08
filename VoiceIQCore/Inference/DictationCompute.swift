@@ -1,4 +1,5 @@
 import CoreML
+import FluidAudio
 
 /// Compute units for the models a dictation loads while the user waits.
 ///
@@ -12,11 +13,17 @@ import CoreML
 /// 2026-10-26). Meetings (`LocalMeetingJob`) keep the ANE: they run for an
 /// hour, so the compile is paid once and the ANE saves power.
 enum DictationCompute {
-    static let encoderUnits: MLComputeUnits = .cpuOnly
+    /// Nano's INT8 encoder runs on the CPU, as Parakeet's did. The full
+    /// model's FP16 encoder does not: on the CPU a 16 GB M2 swapped for
+    /// minutes on one clip (2026-12-08), so it stays on the Neural Engine,
+    /// FluidAudio's default, and pays the compile once per OS build.
+    static func encoderUnits(for model: CohereAsrConfig.Model) -> MLComputeUnits {
+        model == .transcribe2 ? .cpuAndNeuralEngine : .cpuOnly
+    }
 
     /// For the load log.
-    static var encoderLabel: String {
-        switch encoderUnits {
+    static func label(_ units: MLComputeUnits) -> String {
+        switch units {
         case .cpuOnly: "cpu"
         case .cpuAndGPU: "cpu+gpu"
         case .cpuAndNeuralEngine: "cpu+ane"

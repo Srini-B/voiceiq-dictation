@@ -7,7 +7,7 @@ import VoiceIQSpeech
 /// app itself never links the inference runtime.
 public enum LocalSpeechHelper {
     public static let makeSession: LocalSpeechSessionFactory = {
-        LocalRemoteSession(audioURL: $1, model: $0, streaming: $2, options: $3)
+        LocalRemoteSession(audioURL: $1, model: $0, options: $2)
     }
 }
 
@@ -15,22 +15,20 @@ actor LocalRemoteSession: LocalSpeechSession {
     private let id = UUID()
     private let audioURL: URL
     private let model: LocalSpeechModel
-    private let streaming: Bool
     private let options: LocalSpeechOptions
     private var stopped = false
     private var loading: Task<Bool, Never>?
 
-    init(audioURL: URL, model: LocalSpeechModel, streaming: Bool, options: LocalSpeechOptions) {
+    init(audioURL: URL, model: LocalSpeechModel, options: LocalSpeechOptions) {
         self.audioURL = audioURL
         self.model = model
-        self.streaming = streaming
         self.options = options
     }
 
     func load(from directory: URL) async -> Bool {
         guard !stopped else { return false }
         let task = Task {
-            await ParakeetHelperClient.shared.load(id: id, model: model, directory: directory, audio: audioURL, streaming: streaming, options: options)
+            await LocalSpeechHelperClient.shared.load(id: id, model: model, directory: directory, audio: audioURL, options: options)
         }
         loading = task
         let loaded = await task.value
@@ -38,32 +36,27 @@ actor LocalRemoteSession: LocalSpeechSession {
         return loaded
     }
 
-    func append(_ pcm: Data) async -> String? {
-        guard !stopped else { return nil }
-        return await ParakeetHelperClient.shared.append(pcm, id: id)
-    }
-
     func transcribe(framesWritten: Int64) async -> LocalSpeechOutput? {
         guard !stopped else { return nil }
-        return await ParakeetHelperClient.shared.transcribe(id: id, frames: framesWritten)
+        return await LocalSpeechHelperClient.shared.transcribe(id: id, frames: framesWritten)
     }
 
     func stop() async {
         stopped = true
         loading?.cancel()
-        await ParakeetHelperClient.shared.cancel(id: id)
+        await LocalSpeechHelperClient.shared.cancel(id: id)
         _ = await loading?.value
     }
 }
 
-private actor ParakeetHelperClient {
-    static let shared = ParakeetHelperClient()
+private actor LocalSpeechHelperClient {
+    static let shared = LocalSpeechHelperClient()
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var owner: UUID?
 
-    func load(id: UUID, model: LocalSpeechModel, directory: URL, audio: URL, streaming: Bool, options: LocalSpeechOptions) async -> Bool {
+    func load(id: UUID, model: LocalSpeechModel, directory: URL, audio: URL, options: LocalSpeechOptions) async -> Bool {
         guard owner == nil, !Task.isCancelled else { return false }
         owner = id
         do {
@@ -86,7 +79,7 @@ private actor ParakeetHelperClient {
                 input = commands.fileHandleForWriting
                 output = replies.fileHandleForReading
             }
-            guard case .ready = await exchange(.load(model: model, directory: directory, audio: audio, streaming: streaming, options: options), id: id, timeout: TimeoutPolicy.localLoad) else {
+            guard case .ready = await exchange(.load(model: model, directory: directory, audio: audio, options: options), id: id, timeout: TimeoutPolicy.localLoad) else {
                 cancel(id: id)
                 return false
             }
@@ -96,14 +89,6 @@ private actor ParakeetHelperClient {
             cancel(id: id)
             return false
         }
-    }
-
-    func append(_ pcm: Data, id: UUID) async -> String? {
-        guard case .accepted(let preview?) = await exchange(.append(pcm), id: id, timeout: 30) else {
-            cancel(id: id)
-            return nil
-        }
-        return preview
     }
 
     func transcribe(id: UUID, frames: Int64) async -> LocalSpeechOutput? {
@@ -122,7 +107,7 @@ private actor ParakeetHelperClient {
         terminate()
     }
 
-    private func exchange(_ command: ParakeetCommand, id: UUID, timeout: Double) async -> ParakeetReply? {
+    private func exchange(_ command: LocalSpeechCommand, id: UUID, timeout: Double) async -> LocalSpeechReply? {
         guard owner == id, let input, let output else { return nil }
         let deadline = Task {
             do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
@@ -131,8 +116,8 @@ private actor ParakeetHelperClient {
         defer { deadline.cancel() }
         do {
             let reply = try await Task.detached {
-                try ParakeetWire.write(command, to: input)
-                return try ParakeetWire.read(ParakeetReply.self, from: output)
+                try LocalSpeechWire.write(command, to: input)
+                return try LocalSpeechWire.read(LocalSpeechReply.self, from: output)
             }.value
             return owner == id ? reply : nil
         } catch {

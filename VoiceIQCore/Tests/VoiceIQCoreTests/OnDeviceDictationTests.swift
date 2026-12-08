@@ -10,6 +10,7 @@ final class OnDeviceDictationTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "cleanupSource")
         UserDefaults.standard.removeObject(forKey: "tidyStyle")
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechLanguage")
+        UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
         UserDefaults.standard.removeObject(forKey: "screenContextEnabled")
     }
 
@@ -24,11 +25,11 @@ final class OnDeviceDictationTests: XCTestCase {
         _ = DictionaryStore().add(term: "Srini", misspelling: "Sreenie")
         _ = DictionaryStore().add(term: "Stacey", misspelling: nil)
         let transcript = TranscriptionResult(rawTranscript: "ping sreenie on Slack", cleanedTranscript: "Ping Sreenie and Stacy on Slack.",
-                                             modelID: "fluid-speech-pro-local")
+                                             modelID: "cohere-transcribe-2-local")
         let written = try await service.write(transcript, context: DictationContext())
         XCTAssertEqual(written.cleanedTranscript, "Ping Srini and Stacey on Slack.")
         XCTAssertEqual(written.rawTranscript, "ping sreenie on Slack")
-        XCTAssertEqual(written.modelID, "fluid-speech-pro-local")
+        XCTAssertEqual(written.modelID, "cohere-transcribe-2-local")
     }
 
     /// History's Retry with Dictation On device and the model unavailable:
@@ -38,7 +39,7 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setDictationSource(.onDevice)
         defer { UserDefaults.standard.removeObject(forKey: "transcriptionSource") }
         let cloud = DictationCoordinatorTests.FakeTranscription()
-        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _, _ in fatalError("no session expected") })
+        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _ in fatalError("no session expected") })
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID()).caf")
         var expected = 0
         for writing in CleanupSource.allCases {
@@ -70,7 +71,7 @@ final class OnDeviceDictationTests: XCTestCase {
     /// A decode with no words is an empty dictation, judged by the
     /// coordinator like an empty AssemblyAI transcript, not an empty insert.
     func testEmptyTranscriptIsAnEmptyDictation() async {
-        let transcript = TranscriptionResult(rawTranscript: "", cleanedTranscript: "  ", modelID: "fluid-speech-mini-local")
+        let transcript = TranscriptionResult(rawTranscript: "", cleanedTranscript: "  ", modelID: "cohere-transcribe-2-nano-local")
         do {
             _ = try await service.write(transcript, context: DictationContext())
             XCTFail("expected emptyTranscript")
@@ -79,12 +80,51 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
-    /// iPhone and iPad report less than their marketed memory: a 4 GB device
-    /// gets Fluid Speech Mini, a 6 GB one Fluid Speech Pro.
-    func testDeviceMemoryPicksTheModel() {
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 3_900_000_000), .parakeet)
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 5_700_000_000), .fluidSpeechPro)
-        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 8_000_000_000), .fluidSpeechPro)
+    /// A Mac with 32 GB gets the full model; 16 GB and 24 GB get Nano.
+    func testMacMemoryPicksTheModel() {
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 16 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 24 << 30), .cohereTranscribe2Nano)
+        XCTAssertEqual(LocalSpeechModel.suggested(physicalMemory: 32 << 30), .cohereTranscribe2)
+    }
+
+    /// A model chosen in an earlier build reads as this device's suggested
+    /// Cohere model, and a language Cohere lacks reads as English.
+    func testRetiredChoicesReadAsCohere() {
+        for retired in ["parakeet", "fluidSpeechPro", "nemotron"] {
+            UserDefaults.standard.set(retired, forKey: "onDeviceSpeechModel")
+            XCTAssertEqual(SettingsStore().localSpeechModel, LocalSpeechModel.suggested)
+        }
+        UserDefaults.standard.set("sv-SE", forKey: "onDeviceSpeechLanguage")
+        XCTAssertEqual(SettingsStore().localSpeechLanguage.code, "en-US")
+        UserDefaults.standard.set("ja-JP", forKey: "onDeviceSpeechLanguage")
+        XCTAssertEqual(SettingsStore().localSpeechLanguage.cohereCode, "ja")
+    }
+
+    /// Launch cleanup deletes the retired models' folders, keeps the Cohere
+    /// and diarizer folders, and asks for a replacement download only when a
+    /// downloaded (verified) retired speech model was there.
+    func testRetiredModelsAreRemoved() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        FileLayout.overrideRoot = root
+        defer {
+            FileLayout.overrideRoot = nil
+            try? FileManager.default.removeItem(at: root)
+        }
+        let models = root.appendingPathComponent("Models", isDirectory: true)
+        func make(_ name: String) throws {
+            try FileManager.default.createDirectory(at: models.appendingPathComponent("\(name)/rev", isDirectory: true),
+                                                    withIntermediateDirectories: true)
+        }
+        try ["english-tools", "cohere-transcribe-2-nano", "speaker-diarization-community-1"].forEach(make)
+        XCTAssertFalse(FileLayout.removeRetiredModels(), "the English tools alone need no replacement")
+        try make("parakeet-v3")
+        XCTAssertFalse(FileLayout.removeRetiredModels(), "a cancelled download left no model to replace")
+        try ["parakeet-v3", "fluid-speech-pro"].forEach(make)
+        FileManager.default.createFile(atPath: models.appendingPathComponent("fluid-speech-pro/rev/.verified").path, contents: Data())
+        XCTAssertTrue(FileLayout.removeRetiredModels())
+        let left = try FileManager.default.contentsOfDirectory(atPath: models.path).sorted()
+        XCTAssertEqual(left, ["cohere-transcribe-2-nano", "speaker-diarization-community-1"])
+        XCTAssertFalse(FileLayout.removeRetiredModels(), "a second launch finds nothing to replace")
     }
 
     /// Writing Off tidies in the chosen style, after the spoken marks and
@@ -97,7 +137,7 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setLocalSpeechLanguage("en-US")
         _ = DictionaryStore().add(term: "Srini", misspelling: "Sreenie")
         func written(_ text: String) async throws -> String {
-            try await service.write(TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "fluid-speech-mini-local"),
+            try await service.write(TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "cohere-transcribe-2-nano-local"),
                                     context: DictationContext()).cleanedTranscript
         }
         settings.setTidyStyle(.lists)

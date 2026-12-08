@@ -4,7 +4,7 @@ import VoiceIQSpeech
 /// AssemblyAI or this device for dictation (meetings always use AssemblyAI), then
 /// AssemblyAI or Off for the writing step of an on-device dictation, with how an
 /// unwritten dictation is tidied, then the on-device models grouped by their
-/// job: transcription, meeting speakers, and the English add-on. Shared by
+/// job: transcription and meeting speakers. Shared by
 /// the macOS and iOS settings.
 ///
 /// A group shows while its choice is On device. Otherwise it shows only while
@@ -20,10 +20,9 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var tidyStyle = SettingsStore().tidyStyle
     @State private var localModel = SettingsStore().localSpeechModel
     @State private var hasKey = KeychainStore.hasModelKey
-    @ObservedObject private var mini = LocalModelStore.store(for: .parakeet)
-    @ObservedObject private var pro = LocalModelStore.store(for: .fluidSpeechPro)
+    @ObservedObject private var nano = LocalModelStore.store(for: .cohereTranscribe2Nano)
+    @ObservedObject private var full = LocalModelStore.store(for: .cohereTranscribe2)
     @ObservedObject private var diarizer = LocalModelStore.speakerDiarizer
-    @ObservedObject private var englishTools = LocalModelStore.englishTools
 
     /// `device` names this device in the footer ("Mac", "iPhone"); `header`
     /// draws each section's title.
@@ -110,17 +109,6 @@ public struct SpeechSourceSection<Header: View>: View {
                     header("Meeting speakers")
                 } footer: {
                     Text("Tells the other people on a call apart, on this \(device). AssemblyAI transcribes every meeting; this model is downloaded for it without asking.")
-                        .foregroundStyle(VQ.Colors.muted)
-                }
-            }
-            if shows([englishTools], offered: dictationLocal) {
-                Section {
-                    LocalModelRow(store: englishTools, offered: dictationLocal, selection: nil)
-                } header: {
-                    header("Add-on for English dictation")
-                } footer: {
-                    Text(dictationLocal ? "Dictionary correction for English on-device dictation. Without it, on-device transcription still works."
-                                       : "Not used while Dictation is set to AssemblyAI.")
                         .foregroundStyle(VQ.Colors.muted)
                 }
             }
