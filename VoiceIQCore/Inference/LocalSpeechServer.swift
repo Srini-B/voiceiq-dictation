@@ -24,7 +24,11 @@ public enum LocalSpeechHelperServer {
                     try LocalSpeechWire.write(Self.tooLarge(reply), to: output)
                 }
             } catch {
-                exit(0) // EOF also covers host termination.
+                // EOF also covers host termination. A model still loaded
+                // must be freed first: ggml's Metal teardown at exit aborts
+                // while a model's buffers are alive.
+                await lifetime.shutdown()
+                exit(0)
             }
         }
     }
@@ -37,6 +41,11 @@ public enum LocalSpeechHelperServer {
 private actor HelperLifetime {
     private var session: (any LocalSpeechSession)?
     private var idleExit: Task<Void, Never>?
+
+    func shutdown() async {
+        await session?.stop()
+        session = nil
+    }
 
     func handle(_ command: LocalSpeechCommand) async -> LocalSpeechReply {
         idleExit?.cancel()

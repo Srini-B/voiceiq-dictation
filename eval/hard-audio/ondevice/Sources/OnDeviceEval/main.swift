@@ -51,6 +51,9 @@ func samples(_ url: URL) throws -> [Float] {
 
 var peak = footprint()
 var transcribe: (URL) async throws -> String
+// Frees a GGUF model before exit: ggml's Metal teardown aborts while a
+// model's buffers are alive, as the app's helper would.
+var release: () -> Void = {}
 let started = Date()
 switch kind {
 case "parakeet":
@@ -86,8 +89,15 @@ case "gguf":
             params.language = code
             return transcribe_run(session, pcm, Int32(pcm.count), &params)
         }
-        guard status == TRANSCRIBE_OK else { return "" }
+        guard status == TRANSCRIBE_OK else {
+            print("\(url.lastPathComponent): \(String(cString: transcribe_status_string(Int32(status.rawValue))))")
+            return ""
+        }
         return String(cString: transcribe_full_text(session))
+    }
+    release = {
+        transcribe_session_free(session)
+        transcribe_model_free(model)
     }
 default:
     fatalError("model must be parakeet, nano, full or gguf")
@@ -114,6 +124,8 @@ let json: [String: Any] = [
 try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
     .write(to: URL(fileURLWithPath: args[5]))
 print("wrote \(ids.count), peak footprint \(peak >> 20) MB, peak resident \(peakResident() >> 20) MB")
+
+release()
 
 func AVAudioFileLength(_ url: URL) throws -> Double {
     let file = try AVAudioFile(forReading: url)
