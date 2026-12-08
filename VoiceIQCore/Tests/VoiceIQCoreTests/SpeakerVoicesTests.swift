@@ -22,9 +22,11 @@ final class SpeakerVoicesTests: XCTestCase {
 
     /// A meeting on this Mac with saved voices and the names the user typed.
     @discardableResult
-    private func meeting(_ voices: [String: SpeakerVoice], names: [String: String], daysAgo: Double = 1) throws -> MeetingID {
+    private func meeting(_ voices: [String: SpeakerVoice], names: [String: String], daysAgo: Double = 1,
+                         screen: ScreenNames? = nil) throws -> MeetingID {
         var meta = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceNow: -daysAgo * 86_400), status: .done)
         meta.speakerNames = names
+        meta.screenNames = screen
         let folder = try store.create(meta: meta)
         SpeakerVoices.save(voices, folder: folder)
         return meta.id
@@ -51,6 +53,24 @@ final class SpeakerVoicesTests: XCTestCase {
         // A name typed in this meeting is not given again, and the voice
         // closest to it does not fall back to its second-closest name.
         XCTAssertNil(SpeakerVoices.named(nil, voices: heard, known: known.people, typed: ["s3": "Priya Raman"]))
+    }
+
+    /// A voice name the user typed over is not given again until the user
+    /// names that person in a later meeting; a confirmed one counts as named.
+    func testACorrectedVoiceNameWaitsUntilThePersonIsNamedAgain() throws {
+        try meeting(["s1": voice([1, 0, 0, 0])], names: ["s1": "Priya Raman"], daysAgo: 4)
+        let guess = { (name: String) in
+            ScreenNames(seen: [], speakers: ["s1": .init(name: name, seen: 0, of: 0, reason: "Sounds like \(name)", byVoice: true)])
+        }
+        try meeting(["s1": voice([0.9, 0.4, 0, 0])], names: ["s1": "Arun"], daysAgo: 3, screen: guess("Priya Raman"))
+        XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
+
+        // Confirmed, by voice, in the same week: still waiting, since it is older.
+        try meeting(["s1": voice([1, 0.05, 0, 0])], names: ["s1": "Priya Raman"], daysAgo: 5, screen: guess("Priya Raman"))
+        XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
+
+        try meeting(["s2": voice([1, 0, 0.05, 0])], names: ["s2": "priya raman"], daysAgo: 2)
+        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "priya raman"])
     }
 
     /// A speaker named on one device is known by voice on the other.

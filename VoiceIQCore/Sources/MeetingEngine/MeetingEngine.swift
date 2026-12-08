@@ -538,16 +538,22 @@ import VoiceIQSpeech
             for attempt in 0..<60 {
                 let (session, waiting) = await MainActor.run { () -> (URL?, Bool) in
                     let store = LocalModelStore.speakerDiarizer
-                    switch store.state {
-                    // Deleting the model stops the pass and waits for it before the files go.
-                    case .ready: return (store.acquireSession(id: id, cancel: { await job.cancel() }), true)
                     // Asked once: on an iPhone on cellular data each ask is an alert.
                     // Waits while that alert is up; declined, or a download
                     // cancelled back to nothing, the meeting goes on without it.
-                    case .notDownloaded:
+                    func download() -> (URL?, Bool) {
                         if attempt == 0 { store.download() }
                         if case .downloading = store.state { return (nil, true) }
                         return (nil, store.awaitsCellularAnswer)
+                    }
+                    switch store.state {
+                    // Deleting the model stops the pass and waits for it before the files go.
+                    case .ready:
+                        if let session = store.acquireSession(id: id, cancel: { await job.cancel() }) { return (session, true) }
+                        // Busy, or its files are gone and it reads as not downloaded now.
+                        guard case .notDownloaded = store.state else { return (nil, true) }
+                        return download()
+                    case .notDownloaded: return download()
                     case .downloading: return (nil, true)
                     case .unsupported, .deleting, .failed: return (nil, false)
                     }

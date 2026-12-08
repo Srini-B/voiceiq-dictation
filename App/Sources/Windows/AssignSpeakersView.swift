@@ -76,6 +76,23 @@ struct AssignSpeakersView: View {
                 .help(player.playing == key ? "Stop" : "Play this line")
             }
             .buttonStyle(.borderless)
+            if let suggested = meeting.unconfirmed(speaker, notes: notes), let name = suggested.name {
+                // A guess (screen, calendar, voice or the notes), shown until confirmed or changed.
+                HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
+                    Text("Suggested" + (suggested.evidence.map { ": \($0)" } ?? ""))
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .foregroundStyle(VQ.Colors.ink2)
+                        .lineLimit(2)
+                    Spacer()
+                    Button { rename(speaker, name) } label: { Label("Confirm", systemImage: "checkmark") }
+                        .labelStyle(.titleAndIcon)
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(color)
+                        .fixedSize()
+                        .help("Keep \(name) for this speaker; their voice is then known in later meetings")
+                }
+            }
             Text(turn.text)
                 .font(VoiceIQUI.TypeScale.body())
                 .lineLimit(4)

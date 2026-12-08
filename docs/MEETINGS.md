@@ -691,6 +691,21 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   name, newest first. The owner's voice is the mean of their mic voice on
   the last 8 calls. Nothing is kept apart from the meetings: renaming,
   clearing a name or deleting the meeting changes what is known.
+- **No drift.** A voice is learned only from a name the user typed or
+  confirmed, never from a match, so a wrong guess can't pull a known voice
+  toward someone else. Each meeting keeps its own print (up to 8 per
+  person, matched by the nearest), so a headset and a laptop mic both
+  match and one bad print affects only matches near it.
+- **Probation.** When the user types a different name over a voice name,
+  that person's voice names nobody until the user names them again in a
+  later meeting (`ScreenNames.Match.byVoice`, read by `KnownVoices`).
+- **Suggested until confirmed.** Every name the user didn't type (screen,
+  calendar, voice, or the notes model) shows as a suggestion with its
+  reason: on the Mac in Assign speakers, with a Confirm button; on the
+  iPhone above the speaker's name list, where choosing the name confirms
+  it. Confirming types the name, so it also teaches that voice. The
+  transcript and notes still use the suggested name, so a speaker is never
+  left unnamed only because nobody confirmed it.
 - **Naming.** After the screen match and `byAddress`, `SpeakerVoices.named`
   gives an unnamed speaker with at least 5 s of speech the known name whose
   voice is within 0.3 of theirs and at least 0.1 nearer than any other

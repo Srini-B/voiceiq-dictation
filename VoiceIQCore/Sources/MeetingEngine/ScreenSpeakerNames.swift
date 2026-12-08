@@ -31,6 +31,9 @@ public struct ScreenNames: Codable, Equatable, Sendable {
         public var of: Int
         /// Why the name was given, when it was not seen on screen while they talked.
         public var reason: String? = nil
+        /// Given by voice (`SpeakerVoices.named`), so a different name typed
+        /// over it puts that voice on probation (`KnownVoices`).
+        public var byVoice: Bool? = nil
     }
     /// Name-like text seen on screen, most frequent first. Can hold titles or
     /// product names; the notes model picks out the people.

@@ -203,7 +203,7 @@ public enum SpeakerVoices {
         var given = Set<String>()
         for pair in pairs.sorted(by: { $0.distance < $1.distance }) where out.speakers[pair.id] == nil && given.insert(pair.name.lowercased()).inserted {
             out.speakers[pair.id] = .init(name: pair.name, seen: 0, of: 0,
-                                          reason: "Sounds like \(pair.name) from an earlier meeting")
+                                          reason: "Sounds like \(pair.name) from an earlier meeting", byVoice: true)
         }
         return given.isEmpty ? screen : out
     }
@@ -245,6 +245,12 @@ public enum SpeakerVoices {
 /// whose meeting has that speaker's voice, and the owner's own voice from
 /// every call. Nothing is kept apart from the meetings, so renaming a
 /// speaker, clearing a name or deleting the meeting changes what is known.
+///
+/// Prints change only when the user names someone, never from a match, so a
+/// wrong guess can't drift a voice toward someone else (Transcripted nudges
+/// one averaged print after strong matches instead). A person whose voice
+/// name the user typed over with another name is on probation: their voice
+/// names nobody until the user names them again in a later meeting.
 public struct KnownVoices: Sendable {
     public struct Person: Equatable, Sendable {
         public var name: String
@@ -267,7 +273,16 @@ public struct KnownVoices: Sendable {
     /// meeting being named, whose voices are not yet anyone's).
     public init(store: MeetingStore, excluding: MeetingID? = nil) {
         var people: [String: Person] = [:], order: [String] = [], owner: [[Float]] = []
+        // Names the user typed in meetings newer than the one being read, and
+        // names whose voice guess was corrected with none of those after it.
+        var namedSince = Set<String>(), probation = Set<String>()
         for meta in store.list() where meta.id != excluding {
+            let typed = meta.speakerNames.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            for (speaker, guess) in meta.screenNames?.speakers ?? [:] where guess.byVoice == true {
+                let key = guess.name.lowercased()
+                if let name = typed[speaker], !name.isEmpty, name != key, !namedSince.contains(key) { probation.insert(key) }
+            }
+            namedSince.formUnion(typed.values.filter { !$0.isEmpty })
             guard let folder = store.folder(for: meta.id) else { continue }
             let voices = SpeakerVoices.load(folder: folder)
             guard !voices.isEmpty else { continue }
@@ -283,7 +298,7 @@ public struct KnownVoices: Sendable {
                 if people[key]!.prints.count < Self.printsPerPerson { people[key]!.prints.append(voice.embedding) }
             }
         }
-        self.people = order.compactMap { people[$0] }
+        self.people = order.filter { !probation.contains($0) }.compactMap { people[$0] }
         self.owner = owner.first.flatMap { first in SpeakerVoices.unit(owner.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
     }
 }

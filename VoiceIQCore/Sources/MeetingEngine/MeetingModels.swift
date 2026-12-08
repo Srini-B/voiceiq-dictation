@@ -462,6 +462,14 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 
+    /// The name shown for a speaker the user hasn't named, with why it was
+    /// given, to confirm or change. Confirming types it, which also teaches
+    /// that voice (`KnownVoices`).
+    public func unconfirmed(_ speaker: String, notes: MeetingNotes?) -> SpeakerSuggestion? {
+        guard (speakerNames[speaker] ?? "").isEmpty else { return nil }
+        return suggestions(notes).first { $0.label == MeetingSpeaker.defaultName(speaker) && !($0.name ?? "").isEmpty }
+    }
+
     public func displayName(_ speaker: String, notes: MeetingNotes?) -> String {
         MeetingSpeaker.displayName(speaker, names: speakerNames, suggested: suggestions(notes))
     }
