@@ -40,3 +40,11 @@ Neon review (agy, gemini-4-neon-high), first pass on b9c91c00: 72/100. It found 
 Neon re-review on 79955475 (BASE b9c91c00): 93/100, with every earlier finding closed. It found three new Lows: a closing quote after the copy read as a mark inside a word; a filler before the spoken opening word; and stacked marks set off by spaces ("! »"). It also suggested a `.newLine` test. All four are fixed. That review cost 91,979 tokens, and the Gemini weekly quota went from 35.71% to 35.13% left.
 
 After the re-review, five more Codex rounds found narrower cases, and all are fixed and tested. A mark after a closing bracket or symbol ("(tentatively).", "25%.") is now the writer's joining period. A writer's mark now stands for the field's mark of the same kind, so a straight quote replaces a curly one, and a field mark the writer left out is skipped. A quote that opens the dictation always stays. A field phrase the speaker said with words left out ("Invoice due tomorrow") keeps the copy when it is three to six words with two longer words. Without that last floor, cyron's own field matched his dictation on "it is still a". Neon reviews main before the release.
+
+## 0.13.0 release review
+
+Neon's release review (v0.12.1 → main 169b76bd, 74/100) found three Mediums in this guard. Each is reproduced by `testEchoGuardHoldsOnReleaseReviewCases`, which failed on main and is fixed in #335:
+
+- Three to six words of a copy counted as said when two of their longer words were anywhere in the transcript, in any order. "They said we should also book the hotel." kept a copied "…should ask if they have a plan…". `saidInOrder` now needs those words in one sentence, in order and close together.
+- A copy shorter than four words was never checked with `said`, so "Send invoice." written "Send the invoice." and "fifty dollars" written "$50" were dropped. `saidAgain` now checks `said` from two words, and `spoken` skips hesitations.
+- After a line break, a bullet that opens the dictation ("- Passport") was dropped. After "…Friday\n- " the line break went unseen, and the writer's joining period stayed. Only closing and sentence marks go now, and a line break anywhere after the field's last word counts.

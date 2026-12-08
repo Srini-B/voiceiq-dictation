@@ -544,9 +544,9 @@ public enum ValidationGate {
             // writer's marks that stand for them go, and a joining mark it added
             // (". Next sentence") stays. After a line break, or on a new line,
             // the writer's marks all go: they only join a line.
-            let gap = before.reversed().prefix(while: \.isWhitespace)
-            let fieldMarks = Array(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed().filter { !$0.isWhitespace })
-            rest = droppingMarks(rest, matching: start != .sameLine || gap.contains(where: \.isNewline) ? nil : fieldMarks)
+            let tail = before.reversed().prefix { !$0.isLetter && !$0.isNumber }
+            let fieldMarks = Array(tail.reversed().filter { !$0.isWhitespace })
+            rest = droppingMarks(rest, matching: start != .sameLine || tail.contains(where: \.isNewline) ? nil : fieldMarks)
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
@@ -555,32 +555,35 @@ public enum ValidationGate {
 
     /// `text` without the marks at its start that stand for `fieldMarks`,
     /// in order, or without all of them when nil. The writer's marks are
-    /// those right after the echo's last word, then any that stand alone
-    /// after a space ("! »"); a mark that opens the next word (an opening
-    /// quote) is the dictation's. A writer's mark stands for a field mark of
+    /// those right after the echo's last word, then any closing or sentence
+    /// marks that stand alone after a space ("! »"); a mark that opens the
+    /// next word (an opening quote) or a line ("- ", "• ", "« ") is the
+    /// dictation's, and so is any but a closing or sentence mark when nil. A writer's mark stands for a field mark of
     /// the same kind: a closing quote or bracket, a sentence end, or the
     /// same symbol ("%"). A field mark the writer left out is skipped, so
     /// "Friday." after the field's “Friday” keeps its joining period.
     private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character]?) -> Substring {
         let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
+        let closers = ")]}\"'’”»", ends = ".!?…,;:"
+        let closing = { (c: Character) in closers.contains(c) || ends.contains(c) }
         var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
-        while index < text.endIndex, isMark(text[index]) {
+        while index < text.endIndex, isMark(text[index]), fieldMarks != nil || closing(text[index]) {
             let mark = text[index]
             index = text.index(after: index)
             written.append((mark, index))
         }
         while true {
-            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: isMark)
+            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: closing)
             guard !run.isEmpty, text[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
             for i in run.indices { written.append((run[i], run.index(after: i))) }
             index = run.endIndex
         }
         guard let fieldMarks else { return text[(written.last?.end ?? text.startIndex)...] }
-        let closers = ")]}\"'’”»", ends = ".!?…"
+        let sentenceEnds = ".!?…"
         var taken = 0, cut = text.startIndex
         for mark in fieldMarks where taken < written.count {
             let other = written[taken].mark
-            guard mark == other || closers.contains(mark) && closers.contains(other) || ends.contains(mark) && ends.contains(other)
+            guard mark == other || closers.contains(mark) && closers.contains(other) || sentenceEnds.contains(mark) && sentenceEnds.contains(other)
             else { continue }
             cut = written[taken].end
             taken += 1
@@ -593,12 +596,13 @@ public enum ValidationGate {
     /// don't count (`spokenWords`). Said again: the transcript, after any
     /// fillers, opens with the echo's last word or words ("No approval
     /// today." after "...there is no approval."), unless the answer already
-    /// has them right after the echo; or, for four words or more, the
-    /// transcript has the whole echo, one of the field's sentences in it,
-    /// an end of it three words or longer, or any three to six words of it
-    /// with two of four letters or more (`said`, which allows for words the writer adds, such as "the" and
-    /// "is"), or three of its words in a row (two, such as "it is", are
-    /// shared by chance too often). `echo` is the end of `field`.
+    /// has them right after the echo; or the transcript has the whole echo of
+    /// two words or more (`said`, which allows for words the writer adds,
+    /// such as "the" and "is", and numbers it writes in digits); or, for four
+    /// words or more, one of the field's sentences in it (`said`), three of
+    /// its words in a row (two, such as "it is", are shared by chance too
+    /// often), or three to six of its words said as a phrase (`saidInOrder`).
+    /// `echo` is the end of `field`.
     private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
         let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
         let afterOpening = after.drop { fillers.contains($0) }
@@ -607,10 +611,10 @@ public enum ValidationGate {
             return echo.suffix(k).elementsEqual(overlap)
                 && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
+        guard echo.count >= 2 else { return false }
+        if said(echo, in: transcript) { return true }
         guard echo.count >= 4 else { return false }
-        if said(echo, in: transcript) || (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) {
-            return true
-        }
+        if (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) { return true }
         var covered = 0
         for sentence in sentences(in: field).reversed() {
             let line = words(String(sentence))
@@ -619,15 +623,27 @@ public enum ValidationGate {
             if !line.isEmpty, said(line, in: transcript) { return true }
         }
         // Part of a field sentence said with words left out ("invoice due tomorrow"):
-        // its end, or any three to six words of it with two longer words in them
-        // ("it is still a" alone is too common to count).
-        return (1...(echo.count - 3)).contains { said(Array(echo[$0...]), in: transcript) }
-            || (0...(echo.count - 3)).contains { start in
-                (3...min(6, echo.count - start)).contains { length in
-                    let span = Array(echo[start..<(start + length)])
-                    return span.filter { $0.count >= 4 }.count >= 2 && said(span, in: transcript)
-                }
+        // any three to six words of it.
+        return (0...(echo.count - 3)).contains { start in
+            (3...min(6, echo.count - start)).contains { saidInOrder(Array(echo[start..<(start + $0)]), in: transcript) }
+        }
+    }
+
+    /// Whether one sentence of the transcript has the longer words of `span`
+    /// (four letters or more, at least two) in its order and close together,
+    /// as a phrase said with the small words left out ("invoice due
+    /// tomorrow" for "the invoice is due tomorrow"). Not in another order
+    /// or far apart: "should ... they" in "They said we should" is not "should
+    /// ask if they", and "it is still a" alone is too common to count.
+    private static func saidInOrder(_ span: [String], in transcript: String) -> Bool {
+        let long = span.filter { $0.count >= 4 }
+        guard long.count >= 2 else { return false }
+        return sentences(in: transcript).contains { sentence in
+            let heard = spokenWords(String(sentence))
+            return heard.indices.contains { i in
+                heard[i] == long[0] && found(long, in: heard[i..<min(i + span.count + 2, heard.count)]) == long.count
             }
+        }
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.
@@ -675,7 +691,7 @@ public enum ValidationGate {
     /// one more thing" after "[1] " does not.
     private static func spoken(_ repeated: [String], in transcript: String) -> Bool {
         guard !repeated.isEmpty else { return false }
-        let all = words(transcript)
+        let all = spokenWords(transcript)
         let heard = all.prefix(repeated.count + 4)
         if heard.indices.contains(where: { heard[$0...].starts(with: repeated) }) { return true }
         // After a filler the number counts only as a sentence of its own
