@@ -132,6 +132,8 @@ struct MeetingsView: View {
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { addingKey = false } }
                     }
                 }
+                // The root's alert can't show over this sheet.
+                .cellularDownloadAlert()
             }
         } placeholder: {
             DetailPlaceholder(systemImage: "doc.text", title: "No note selected")

@@ -80,7 +80,7 @@ public enum FileLayout {
     /// Downloaded on-device models (`Models`) are kept; Settings deletes them.
     public static func removeStaleFiles() {
         Task.detached(priority: .utility) {
-            if FileLayout.removeRetiredModels() { LocalModelStore.replacementDue = true }
+            FileLayout.removeRetiredModels()
             // Not in a test copy: the prepared-model cache is the real app's (Fable on #161).
             if FileLayout.testDataFolder == nil { LocalModelInstaller.removeUnusedPreparedModels() }
             await LocalModelStore.downloadReplacementIfDue()
@@ -108,7 +108,10 @@ public enum FileLayout {
     /// Deletes `retiredModelFolders`. True when a downloaded retired speech
     /// model was there (a revision folder with its `.verified` marker), so its
     /// replacement should be downloaded; a folder left by a cancelled
-    /// download is deleted without one.
+    /// download is deleted without one. The owed replacement
+    /// (`LocalModelStore.replacementDue`) is saved before the folder goes,
+    /// so a launch killed in between still downloads it next time.
+    @discardableResult
     static func removeRetiredModels() -> Bool {
         let fileManager = FileManager.default
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
@@ -121,6 +124,7 @@ public enum FileLayout {
                     fileManager.fileExists(atPath: folder.appendingPathComponent($0)
                         .appendingPathComponent(LocalModelManifest.markerName).path)
                 }
+            if downloaded { LocalModelStore.replacementDue = true }
             guard (try? fileManager.removeItem(at: folder)) != nil else { continue }
             removedAny = true
             removedSpeech = removedSpeech || downloaded

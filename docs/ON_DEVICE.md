@@ -114,8 +114,10 @@ was downloaded and Dictation is On device, the suggested Cohere model starts
 downloading by itself, and each launch tries again until it is ready
 (`LocalModelStore.replacementDue`); cancelling or deleting it in Settings, or a
 launch with Dictation not On device, ends that. On an iPhone the launch first waits up to 3 s for the network monitor;
-on cellular data the download waits for the user's yes in Settings, and starts
-by itself once the phone is on Wi-Fi. A retired folder with no verified
+on cellular data it asks "Download on cellular data?" on whatever screen is
+open, and starts by itself once the phone is on Wi-Fi. The replacement is
+recorded as owed before the retired folder is deleted, so a launch cut short
+in between still downloads it. A retired folder with no verified
 download (a cancelled one) is deleted without a replacement. Until it is ready, dictation goes to AssemblyAI when a key is
 stored; without one it fails and stays in History for Retry.
 
@@ -138,7 +140,8 @@ cellular. A tap with no network starts nothing and shows "No internet
 connection", because the downloader retries a lost connection by itself and
 could otherwise come back on cellular unasked. Downloads are never held for Wi-Fi and there is no setting; the
 decision is `CellularDownloadConsent`, held by `CellularModelDownloads` in
-memory only. Hex holds its downloads for Wi-Fi behind a "Use mobile data"
+memory only. The alert is attached once, on `RootView`, so it shows on any
+screen, and again on the Notes tab's key sheet, which covers the root. Hex holds its downloads for Wi-Fi behind a "Use mobile data"
 button (`9e41970e`, MIT); VoiceiQ asks instead. The Mac never asks.
 
 On a model's first load Core ML writes a prepared copy of it for this device

@@ -30,7 +30,6 @@ struct ModelKeysForm: View {
             }
             KeyCard()
         }
-        .cellularDownloadAlert()
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
         }

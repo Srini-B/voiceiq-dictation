@@ -45,6 +45,9 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.showSwipeBack)
         .animation(.easeInOut(duration: 0.2), value: model.banner)
+        // Once for every screen: a download asked for anywhere, such as the
+        // launch's replacement for a retired model, asks here on cellular data.
+        .cellularDownloadAlert()
         .sheet(isPresented: $showKeyboardSetup) {
             NavigationStack { KeyboardSetupView() }
         }

@@ -209,7 +209,6 @@ struct DictationSettingsView: View {
             }
         }
         .settingsPage(title: "Dictation")
-        .cellularDownloadAlert()
         // A change made elsewhere (another screen, a migration) must not
         // leave a stale toggle here.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
