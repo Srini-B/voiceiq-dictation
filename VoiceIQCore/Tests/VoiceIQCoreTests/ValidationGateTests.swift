@@ -316,6 +316,24 @@ final class ValidationGateTests: XCTestCase {
                        "Rahul wants to move teams, per my notes.")
     }
 
+    /// The writer wrote the field's text again before the new dictation
+    /// (cyron, 2026-12-08): a line longer than 80 characters, and the
+    /// field's last lines joined onto one. Only what was said goes in,
+    /// unless the speaker said the field's text again.
+    func testDropsTheFieldsLongTextWrittenAgain() {
+        let field = "Are we sure we are unable to open the short SharePoint link? And what is the issue with the renamed file? It is still a file, right?"
+        let said = "App supports only PDF, right? Even if it is a document of other type, it won't open, right?"
+        XCTAssertEqual(ValidationGate.droppingEcho(field + " " + said, before: field + " ", transcript: said), said)
+        XCTAssertEqual(ValidationGate.droppingEcho(field + " " + said, before: field, transcript: said), said)
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed Friday. Send the invoice today. Ask Priya to approve it.",
+                                                   before: "Notes\nThe vendor confirmed Friday.\nSend the invoice today.\n",
+                                                   transcript: "ask priya to approve it"),
+                       "Ask Priya to approve it.")
+        XCTAssertEqual(ValidationGate.droppingEcho("It is still a file, right? Please check it.", before: field,
+                                                   transcript: "It is still a file, right? Please check it."),
+                       "It is still a file, right? Please check it.")
+    }
+
     /// After a line that holds only its number, another line's number is
     /// the field's too, and so is a whole earlier line written again.
     func testDropsAnotherLinesMarkerAndAnEarlierLine() {
