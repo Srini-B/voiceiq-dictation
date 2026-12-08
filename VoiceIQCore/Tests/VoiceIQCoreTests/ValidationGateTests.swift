@@ -520,7 +520,7 @@ final class ValidationGateTests: XCTestCase {
                            room + "Needs a projector.", spoken)
         }
         for (number, spoken, digits) in [("20", "Twenty five", "25"), ("1", "One hundred", "100"), ("15", "Fifteen thousand", "15000"), ("9", "Nine one one", "911"),
-                                        ("15", "15 hundred", "1500"), ("9", "9.50", "9.50"), ("1", "One thousand million", "1000000000")] {
+                                        ("15", "Fifteen hundred thousand", "1500000"), ("9", "9.50", "9.50"), ("1", "One thousand million", "1000000000")] {
             let room = "We reserved meeting room \(number). "
             XCTAssertEqual(ValidationGate.droppingEcho(room + "\(digits) needs a projector.", before: room,
                                                        transcript: "\(spoken) needs a projector."),
@@ -617,7 +617,7 @@ final class ValidationGateTests: XCTestCase {
                              ("Take B twelve.", "Take B12. "),
                              // Neon's fifth review of #335.
                              ("One second.", "1 second. "), ("Forty second Street.", "42nd Street. "),
-                             ("Take five milligrams.", "Take 5mg. ")] {
+                             ("Take five milligrams.", "Take 5mg. "), ("Pay one point five million dollars.", "Pay $1500000. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -633,6 +633,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")
+        let solicitud = "La solicitud está aprobada. Llama al 911. "
+        XCTAssertEqual(ValidationGate.droppingEcho(solicitud + "Luego sal del edificio.", before: solicitud,
+                                                   transcript: "Llama al nueve uno uno. Luego sal del edificio."),
+                       solicitud + "Luego sal del edificio.", "a number read in another language")
         let format = "The format is set. A4. "
         XCTAssertEqual(ValidationGate.droppingEcho(format + "Then call me.", before: format,
                                                    transcript: "We need a four page handout. Then call me."),

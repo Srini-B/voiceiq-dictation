@@ -855,12 +855,16 @@ public enum ValidationGate {
     /// in words and the line has two other words ("it costs $50") or a
     /// number of several parts ("Call 555-123-4567", "$125.50"); `numbered`
     /// tells which. A label's lone number stays, so "Option 1:" is not said
-    /// by "That option saves fifty dollars".
+    /// by "That option saves fifty dollars". A transcript in another language
+    /// ("Llama al nueve uno uno") reads numbers in words this doesn't know,
+    /// so there the digits are set aside without them.
     private static func withoutDigits(_ line: [String], in transcript: String) -> (words: [String], numbered: Bool) {
         let unnumbered = line.filter { !$0.contains(where: \.isNumber) }
+        let heard = spokenWords(transcript)
         guard !unnumbered.isEmpty, unnumbered.count >= 2 || line.count - unnumbered.count >= 2,
               unnumbered.count < line.count,
-              spokenWords(transcript).contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
+              heard.contains(where: { $0 != "point" && !ordinals.contains($0) && (spokenNumbers.contains($0) || numberWords[$0] != nil) })
+                || !heard.contains(where: englishWords.contains)
         else { return (line, false) }
         return (unnumbered, true)
     }
@@ -929,6 +933,15 @@ public enum ValidationGate {
                 group = 1
             } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
+            } else if word == "point", count > 0, let units = group, (0..<1000).contains(units) {
+                // "one point five million": a fraction of a scale; another decimal isn't read.
+                let fraction = words[(i + 1)...].prefix { !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }.prefix(3)
+                guard !fraction.isEmpty, let size = scales[words.dropFirst(i + 1 + fraction.count).first ?? ""], size < scale else { return nil }
+                let digits = fraction.reduce(units) { $0 * 10 + (numberWords[$1] ?? 0) }
+                var divisor = 1
+                for _ in fraction { divisor *= 10 }
+                guard (digits * size) % divisor == 0 else { return nil }
+                return (total + digits * size / divisor, i + 2 + fraction.count)
             } else if word == "hundred", count > 0 {
                 guard let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) else { return nil }
                 group = units * 100
@@ -971,6 +984,12 @@ public enum ValidationGate {
     private static let dayOrdinals = ["eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
                                       "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
                                       "twentieth": 20, "thirtieth": 30]
+
+    /// Common words only English has, to tell an English transcript from one
+    /// in another language.
+    private static let englishWords: Set<String> = ["the", "and", "to", "you", "of", "that", "for", "with", "this", "are",
+                                                    "was", "have", "will", "please", "can", "not", "your", "they", "it", "we",
+                                                    "my", "is"]
 
     /// The small words the writer adds to speech that left them out: articles,
     /// "and", and linking verbs ("Invoice due" is "The invoice is due").
