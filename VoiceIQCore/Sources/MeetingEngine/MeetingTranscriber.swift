@@ -218,11 +218,13 @@ public struct MeetingTranscriber: Sendable {
     /// The cancelled mic is kept only if it came out echo-free; otherwise the
     /// raw mic is ducked under the far side as before.
     static func callAudio(folder: URL) throws -> CallAudio {
-        let raw = try recordedAudio(folder: folder)
+        let micURL = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
+        let system = try TrackAudio(url: systemURL)
+        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
+        let detectedCall = meta?.source != nil
+        let raw = CallAudio(mic: try TrackAudio(url: micURL), system: system, detectedCall: detectedCall)
         guard raw.isOnline else { return raw }
         #if os(macOS)
-        let micURL = raw.mic.url, systemURL = raw.system.url
-        let system = raw.system, detectedCall = raw.detectedCall
         let cancelledURL = folder.appendingPathComponent("mic-aec.caf")
         do {
             if !FileManager.default.fileExists(atPath: cancelledURL.path) {
@@ -247,25 +249,37 @@ public struct MeetingTranscriber: Sendable {
         #endif
     }
 
-    /// Both tracks as recorded, before any echo cancellation.
-    private static func recordedAudio(folder: URL) throws -> CallAudio {
-        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
-        return CallAudio(mic: try TrackAudio(url: folder.appendingPathComponent("mic.caf")),
-                         system: try TrackAudio(url: folder.appendingPathComponent("system.caf")),
-                         detectedCall: meta?.source != nil)
-    }
-
-    /// The track each speaker's lines are played from, the way transcription
-    /// heard them: on a call (the far side talked, `CallAudio.isOnline`)
-    /// the owner is on the mic and everyone else on the system track, even
-    /// when the owner never spoke; in a room everyone is on the mic. Reads
-    /// both tracks, so call it off the main thread.
-    public static func playbackTracks(for speakers: [String], folder: URL) -> [String: URL] {
-        let call = !SpeakerVoices.isRoom(folder: folder) && ((try? recordedAudio(folder: folder))?.isOnline ?? false)
+    /// The track each speaker's lines are played from in Assign speakers:
+    /// the owner's from the mic; anyone else's from the system track when it
+    /// has sound in most of their timed lines (the far side, on any call,
+    /// whatever the owner did and whatever the mic picked up), else from the
+    /// mic (a room). Reads both tracks, so call it off the main thread.
+    public static func playbackTracks(for transcript: [TranscriptSegment], folder: URL) -> [String: URL] {
+        let mic = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
+        let ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { FileManager.default.fileExists(atPath: $0.path) }
+        let system = try? TrackAudio(url: systemURL)
+        // Sound as `TrackAudio.activeRegions` counts it; a stray click can't
+        // make up most of a speaker's lines.
+        let threshold = system.map { max($0.floor + 10, -70) } ?? 0
+        var heard: [String: (sound: Int, windows: Int)] = [:]
+        for turn in transcript where turn.speaker != MeetingSpeaker.you {
+            guard let system, let start = turn.start, let end = turn.end else { continue }
+            let windows = Int(start * 10)..<max(Int(start * 10), Int(end * 10))
+            var entry = heard[turn.speaker] ?? (0, 0)
+            entry.windows += windows.count
+            entry.sound += windows.filter { $0 < system.levels.count && system.levels[$0] > threshold }.count
+            heard[turn.speaker] = entry
+        }
+        let hasMic = FileManager.default.fileExists(atPath: mic.path)
         var out: [String: URL] = [:]
-        for speaker in speakers {
-            let names = speaker == MeetingSpeaker.you ? ["mic-aec.caf", "mic.caf"] : [call ? "system.caf" : "mic.caf"]
-            out[speaker] = names.map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+        for speaker in Set(transcript.map(\.speaker)) {
+            if speaker == MeetingSpeaker.you {
+                out[speaker] = ownMic
+            } else if let entry = heard[speaker], entry.windows > 0, entry.sound * 2 >= entry.windows {
+                out[speaker] = systemURL
+            } else if hasMic {
+                out[speaker] = mic
+            }
         }
         return out
     }

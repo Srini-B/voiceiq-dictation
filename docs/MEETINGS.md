@@ -1123,12 +1123,13 @@ written with (`MeetingMeta.notesSpeakerNames`). When a name is set, changed
 or cleared after that (`namesChangedSinceNotes`), the header shows **Update
 notes**, which runs `MeetingEngine.regenerateNotes` with the typed names. A
 name typed while the notes are written is kept and shows the button again. Play uses `mic-aec.caf` (else
-`mic.caf`) for "you". On a call, the other people play from `system.caf`,
-even when the owner never spoke (a listen-only call); in a room everyone
-plays from `mic.caf`. "Call" is the test transcription used
-(`CallAudio.isOnline` on the recorded tracks, no room speaker cache), so
-each line plays from the track it was heard on
-(`MeetingTranscriber.playbackTracks`). A line plays from the turn's start to
+`mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
+(above its room tone by 10 dB, and above -70 dBFS) in most of their timed
+lines, and otherwise from `mic.caf` (`MeetingTranscriber.playbackTracks`).
+So on any call the other people play from the system track, even when the
+owner never spoke or listened on headphones, and in a room everyone plays
+from the mic. This doesn't follow `CallAudio.isOnline`, which can read a
+short listen-only call with a silent, echo-free mic as a room. A line plays from the turn's start to
 its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
 its own lines, above Other name… and Confirm.
 

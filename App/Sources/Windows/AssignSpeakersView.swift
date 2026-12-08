@@ -40,9 +40,9 @@ struct AssignSpeakersView: View {
         .onDisappear(perform: player.stop)
         .task(id: folder) {
             guard let folder else { return }
-            let speakers = speakers
+            let transcript = transcript
             tracks = await Task.detached(priority: .userInitiated) {
-                MeetingTranscriber.playbackTracks(for: speakers, folder: folder)
+                MeetingTranscriber.playbackTracks(for: transcript, folder: folder)
             }.value
         }
     }
