@@ -942,6 +942,13 @@ public enum ValidationGate {
                 for _ in fraction { divisor *= 10 }
                 guard (digits * size) % divisor == 0 else { return nil }
                 return (total + digits * size / divisor, i + 2 + fraction.count)
+            } else if count == 1, let units = Int(words[0]), units < 1000, word.count <= 3, let fraction = Int(word),
+                      let size = scales[next] {
+                // "1.5 million": the speech model's digits for a fraction of a scale.
+                var divisor = 1
+                for _ in word { divisor *= 10 }
+                guard (units * divisor + fraction) * size % divisor == 0 else { return nil }
+                return ((units * divisor + fraction) * size / divisor, i + 2)
             } else if word == "hundred", count > 0 {
                 guard let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) else { return nil }
                 group = units * 100
