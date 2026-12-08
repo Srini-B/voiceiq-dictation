@@ -661,6 +661,9 @@ final class ValidationGateTests: XCTestCase {
         let message = "The message said \"all done\""
         XCTAssertEqual(ValidationGate.droppingEcho(message + "然后通知大家。", before: message, transcript: "然后通知大家。"),
                        "然后通知大家。", "the field's closing quote goes")
+        let single = "The message said 'all done'"
+        XCTAssertEqual(ValidationGate.droppingEcho(single + "然后通知大家。", before: single, transcript: "然后通知大家。"),
+                       "然后通知大家。", "the field's closing apostrophe goes")
         XCTAssertEqual(ValidationGate.droppingEcho("1. The delivery is tomorrow. Then email me.", before: "1. The delivery is tomorrow.\n2. ",
                                                    transcript: "Tomorrow is the delivery. Then email me."),
                        "The delivery is tomorrow. Then email me.", "a whole short line reordered")
