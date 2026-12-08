@@ -84,6 +84,12 @@ enum LocalMeetingJob {
     /// single-voice file split; one person recorded in two sessions split in
     /// two. See `activities/2026-11-06-offline-speaker-diarizer.md`.
     private static func diarize(_ audio: URL, models directory: URL, cpuOnly: Bool) async throws -> [LocalMeetingResult.Segment] {
+        guard let result = try await clustered(audio, models: directory, cpuOnly: cpuOnly) else { return [] }
+        return slots(result.segments)
+    }
+
+    /// The speaker model's chosen clustering, or nil when it heard nobody.
+    static func clustered(_ audio: URL, models directory: URL, cpuOnly: Bool) async throws -> DiarizationResult? {
         let models = try loadDiarizer(from: directory, cpuOnly: cpuOnly)
         func manager(speakers: Int?) -> OfflineDiarizerManager {
             var config = OfflineDiarizerConfig.default
@@ -106,9 +112,9 @@ enum LocalMeetingJob {
                 guard voicesApart(candidate.chunkEmbeddings ?? [], speakers: count) else { break }
                 best = candidate
             }
-            return slots(best.segments)
+            return best
         } catch OfflineDiarizationError.noSpeechDetected {
-            return []
+            return nil
         }
     }
 

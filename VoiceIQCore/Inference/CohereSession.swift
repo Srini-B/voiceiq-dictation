@@ -64,9 +64,19 @@ actor CohereSession: LocalSpeechSession {
             var texts: [String] = []
             try await SpeechAudio.forEachPiece(audioURL, frames: framesWritten) { samples in
                 try Task.checkCancellation()
-                let result = try await pipeline.transcribeLong(
+                var result = try await pipeline.transcribeLong(
                     audio: samples, models: models, language: language, transcriptMode: .verbatim
                 )
+                // A 35 s window holds at most 251 tokens; fast speech fills
+                // them and the rest of the window is lost. Such a piece is
+                // decoded again in chunks of at most 20 s cut at pauses.
+                if result.cappedWindows > 0 {
+                    try Task.checkCancellation()
+                    result = try await pipeline.transcribeLong(
+                        audio: samples, models: models, language: language, transcriptMode: .verbatim,
+                        chunking: .pauseAligned(maxSeconds: 20)
+                    )
+                }
                 texts.append(result.text.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             try Task.checkCancellation()

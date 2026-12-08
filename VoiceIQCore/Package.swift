@@ -21,7 +21,7 @@ let package = Package(
         // gates OfflineDiarizerManager (LocalMeetingJob). Pinned to the main
         // commit that added Cohere Transcribe 2 (#1234, after 0.18.5); move to
         // the first release that carries it.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "5ce731476a5e815c42635ea79e58bf37642fcb5c", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "c95fd7a2b744a70d6c58631093d5b6f8eabc81cd", traits: ["Diarizer"]),
     ],
     targets: [
         // WebRTC's AEC3 echo canceller and a small C bridge, built by

@@ -8,18 +8,25 @@ import Foundation
 // session loads it, and records load time, per-clip time and the process's
 // peak memory footprint (what iOS's memory limit counts).
 //
-// Usage: OnDeviceEval <model> <model dir> <clips dir> <ids file> <out.json> [cpu|ane]
+// Usage: OnDeviceEval <model> <model dir> <clips dir> <ids file> <out.json> [cpu|ane] [en|auto] [verbatim|clean]
 //   model: parakeet (the retired Fluid Speech Mini or Pro folders, loaded as
 //          .v3 with no language hint, without the English tools' rescoring),
 //          nano or full (Cohere Transcribe 2 Nano or 2, told English, as the
 //          app is by default).
 //   cpu (default) runs the encoder on the CPU, as dictation does
 //   (`DictationCompute`); ane puts it on the Neural Engine.
+//   en (default) tells Cohere English; auto lets it detect the language.
+//   verbatim (default) or clean is Cohere's transcript mode.
+//   A window that fills the decoder's 256 slots is decoded again in
+//   pause-aligned chunks of at most 20 s, as the app does; the output
+//   counts those clips under "capped".
 let args = CommandLine.arguments
 let kind = args[1]
 let modelDir = URL(fileURLWithPath: args[2]), clips = URL(fileURLWithPath: args[3])
 let ids = try String(contentsOfFile: args[4], encoding: .utf8).split(separator: "\n").map(String.init)
 let units: MLComputeUnits = args.count > 6 && args[6] == "ane" ? .cpuAndNeuralEngine : .cpuOnly
+let language: CohereAsrConfig.Language? = args.count > 7 && args[7] == "auto" ? nil : .english
+let mode: CohereAsrConfig.TranscriptMode = args.count > 8 && args[8] == "clean" ? .clean : .verbatim
 
 /// The process's peak memory footprint so far, kept by the kernel, the
 /// number iOS's per-app limit checks.
@@ -39,7 +46,7 @@ func samples(_ url: URL) throws -> [Float] {
 }
 
 var peak = footprint()
-var transcribe: (URL) async throws -> String
+var transcribe: (URL) async throws -> (text: String, capped: Bool)
 let started = Date()
 switch kind {
 case "parakeet":
@@ -47,7 +54,7 @@ case "parakeet":
     let manager = AsrManager(config: .default, models: models)
     transcribe = { url in
         var decoder = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        return try await manager.transcribe(samples(url), decoderState: &decoder).text
+        return (try await manager.transcribe(samples(url), decoderState: &decoder).text, false)
     }
 case "nano", "full":
     let models = try await CoherePipeline.loadModels(
@@ -55,7 +62,12 @@ case "nano", "full":
         model: kind == "full" ? .transcribe2 : .transcribe2Nano, encoderComputeUnits: units)
     let pipeline = CoherePipeline()
     transcribe = { url in
-        try await pipeline.transcribeLong(audio: samples(url), models: models, language: .english, transcriptMode: .verbatim).text
+        let audio = try samples(url)
+        let result = try await pipeline.transcribeLong(audio: audio, models: models, language: language, transcriptMode: mode)
+        guard result.cappedWindows > 0 else { return (result.text, false) }
+        return (try await pipeline.transcribeLong(
+            audio: audio, models: models, language: language, transcriptMode: mode,
+            chunking: .pauseAligned(maxSeconds: 20)).text, true)
     }
 default:
     fatalError("model must be parakeet, nano or full")
@@ -65,17 +77,21 @@ peak = max(peak, footprint())
 print("loaded in \(loadSeconds) s, footprint \(peak >> 20) MB")
 var timing: [String: [String: Double]] = [:]
 var texts: [String: String] = [:]
+var capped: [String] = []
 for id in ids {
     let url = clips.appendingPathComponent("\(id).flac")
     let audioSeconds = try Double(AVAudioFileLength(url))
     let t = Date()
-    texts[id] = try await transcribe(url)
+    let result = try await transcribe(url)
+    texts[id] = result.text
+    if result.capped { capped.append(id) }
     timing[id] = ["seconds": Date().timeIntervalSince(t), "audio": audioSeconds]
     peak = max(peak, footprint())
 }
 let json: [String: Any] = [
     "texts": texts, "timing": timing,
     "model": kind, "encoder": units == .cpuOnly ? "cpu" : "ane",
+    "language": language?.rawValue ?? "auto", "mode": mode == .clean ? "clean" : "verbatim", "capped": capped,
     "load_seconds": loadSeconds, "peak_footprint_mb": Double(peak) / 1_048_576,
 ]
 try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
