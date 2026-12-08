@@ -112,8 +112,8 @@ or `nemotron` choice no longer parses and reads as the suggested Cohere model;
 a stored language Cohere lacks reads as English. When a retired speech model
 was downloaded and Dictation is On device, the suggested Cohere model starts
 downloading by itself, and each launch tries again until it is ready
-(`LocalModelStore.replacementDue`); cancelling or deleting it in Settings ends
-that. On an iPhone the launch first waits up to 3 s for the network monitor;
+(`LocalModelStore.replacementDue`); cancelling or deleting it in Settings, or a
+launch with Dictation not On device, ends that. On an iPhone the launch first waits up to 3 s for the network monitor;
 on cellular data the download waits for the user's yes in Settings, and starts
 by itself once the phone is on Wi-Fi. A retired folder with no verified
 download (a cancelled one) is deleted without a replacement. Until it is ready, dictation goes to AssemblyAI when a key is
