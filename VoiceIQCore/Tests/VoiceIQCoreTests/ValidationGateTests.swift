@@ -658,6 +658,9 @@ final class ValidationGateTests: XCTestCase {
                        "Meet by the entrance.", "another time is not the field's")
         XCTAssertEqual(ValidationGate.droppingEcho("10:30. Meet by the entrance.", before: "10:30. ", transcript: "Ten thirty five. Meet by the entrance."),
                        "Meet by the entrance.", "a part read whole must be the part")
+        XCTAssertEqual(ValidationGate.droppingEcho("10:30 a.m. Meet by the entrance.", before: "10:30 a.m. ",
+                                                   transcript: "Ten thirty in the morning. Meet by the entrance."),
+                       "10:30 a.m. Meet by the entrance.", "a time with a.m. said part by part")
         let message = "The message said \"all done\""
         XCTAssertEqual(ValidationGate.droppingEcho(message + "然后通知大家。", before: message, transcript: "然后通知大家。"),
                        "然后通知大家。", "the field's closing quote goes")

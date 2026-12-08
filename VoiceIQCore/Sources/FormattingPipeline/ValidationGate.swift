@@ -728,8 +728,10 @@ public enum ValidationGate {
             .map { words(String($0.1)) }.flatMap { said in openingNumber(said).flatMap { $0.count == said.count ? $0.value : nil } }
         // A number of several parts said part by part ("ten thirty" for "10:30",
         // "ten oh five" for "10:05").
+        // A time's "a.m." or "p.m." may be said any way ("in the morning").
+        let parts = repeated.prefix { Int($0) != nil }
         var rest = ArraySlice(first)
-        if repeated.count >= 2, repeated.allSatisfy({ part in
+        if parts.count >= 2, repeated.dropFirst(parts.count).allSatisfy(["a", "p", "m", "am", "pm"].contains), parts.allSatisfy({ part in
             if part.hasPrefix("0"), part.count > 1, rest.first == "oh" { rest = rest.dropFirst() }
             // A part read whole must be the part ("thirty five" is not 30); only
             // when the words don't read as one number ("ten thirty") is a shorter
