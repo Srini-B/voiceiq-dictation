@@ -538,11 +538,12 @@ public enum ValidationGate {
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's".
             if let next = rest.first, "'’-".contains(next) { return nil }
-            // The marks right after the field's last word ("right?") were written
-            // again with it; a line marker after them ("\n- ") is the field's own.
-            let marks = String(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed()
-                .prefix { !$0.isWhitespace })
-            if !marks.isEmpty, rest.hasPrefix(marks) { rest = rest.dropFirst(marks.count) }
+            // When the field's last word has marks right after it ("right?"), the
+            // writer's marks there go with the echo, even when it changed them;
+            // a line marker after the field's marks ("\n- ") is the field's own.
+            if let last = before.last(where: { !$0.isWhitespace }), !last.isLetter, !last.isNumber {
+                rest = rest.drop { !$0.isWhitespace && !$0.isLetter && !$0.isNumber }
+            }
             rest = rest.drop(while: \.isWhitespace)
             return rest.isEmpty ? nil : String(rest)
         }
