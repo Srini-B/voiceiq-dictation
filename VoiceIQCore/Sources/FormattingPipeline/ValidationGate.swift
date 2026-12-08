@@ -810,9 +810,25 @@ public enum ValidationGate {
                 guard heard[i...].starts(with: lead), !(lead.isEmpty || single) || i == start else { return false }
                 // The speaker may say an article the writer leaves out ("Pay the fifty dollars").
                 let after = Array(heard[(i + lead.count)...].drop { $0 == "the" })
-                // A number read digit by digit ("nine one one" for "911").
-                let digitWords = after.prefix { $0 == "oh" || !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }
-                let digits = digitWords.map { $0 == "oh" ? "0" : String(numberWords[$0] ?? 0) }.joined()
+                // A number read digit by digit or in groups ("nine one one", "nine
+                // eleven" for "911"; "oh" is "0").
+                var digits = "", digitWords = 0
+                while digitWords < after.count {
+                    let word = after[digitWords]
+                    if word == "oh" {
+                        digits += "0"
+                    } else if !ordinals.contains(word), let value = numberWords[word] {
+                        digits += String(value)
+                    } else if let ten = tens[word] {
+                        let unit = digitWords + 1 < after.count && !ordinals.contains(after[digitWords + 1])
+                            ? numberWords[after[digitWords + 1]].flatMap { $0 < 10 && $0 > 0 ? $0 : nil } : nil
+                        digits += String(ten + (unit ?? 0))
+                        if unit != nil { digitWords += 1 }
+                    } else {
+                        break
+                    }
+                    digitWords += 1
+                }
                 // An ordinal, or a date's day said as one ("May fifth" for "May 5",
                 // "May twenty first" for "May 21").
                 let ordinal = { (word: String) in ordinals.contains(word) ? numberWords[word] : dayOrdinals[word] }
@@ -825,7 +841,7 @@ public enum ValidationGate {
                 if !written, let said = openingNumber(after), said.value == number {
                     used = said.count
                 } else if !written, digits.count >= 2, digits == line[position] {
-                    used = digitWords.count
+                    used = digitWords
                 } else if written || months.contains(lead.last ?? ""), let day, day.value == number {
                     used = day.count
                 } else {
@@ -1002,6 +1018,8 @@ public enum ValidationGate {
     /// "milligram" or "milligrams").
     private static func saysUnit(_ unit: String, _ word: String) -> Bool {
         guard word != unit else { return true }
+        // British spellings ("millilitres", "centimetre") name the same units.
+        let word = word.replacing("litre", with: "liter").replacing("metre", with: "meter")
         guard let name = unitNames[unit] else { return word.first == unit.first }
         return word == name || word == name + "s"
     }
