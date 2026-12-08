@@ -506,6 +506,9 @@ final class ValidationGateTests: XCTestCase {
                                                    before: "1. Call 555-123-4567.\n2. ",
                                                    transcript: "Please tell Priya to call Arun at five."),
                        "Please tell Priya to call Arun at five.")
+        XCTAssertEqual(ValidationGate.droppingEcho("$125.50. Pay it today.", before: "$125.50. ",
+                                                   transcript: "One hundred twenty five dollars and fifty cents. Pay it today."),
+                       "$125.50. Pay it today.")
         let process = "The new process is for this project. "
         XCTAssertEqual(ValidationGate.droppingEcho(process + "Thanks for this. I will send feedback later.", before: process,
                                                    transcript: "Thanks for this. I will send feedback later."),

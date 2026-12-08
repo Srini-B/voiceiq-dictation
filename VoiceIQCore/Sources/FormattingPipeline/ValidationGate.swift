@@ -713,7 +713,9 @@ public enum ValidationGate {
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { openingNumber($0, whole: true) }
         guard let said = openingNumber(all) ?? afterFiller else { return false }
-        return repeated.count == 1 && Int(repeated[0]) == said
+        // Only a number alone, whole or in parts ("3", "$125.50", "10:30"): a
+        // label's number ("Option 1") is not said by another phrase's number.
+        return repeated.allSatisfy { Int($0) != nil } && Int(repeated[0]) == said
     }
 
     /// Whether the speaker said `line`. A line that is dropped loses what
