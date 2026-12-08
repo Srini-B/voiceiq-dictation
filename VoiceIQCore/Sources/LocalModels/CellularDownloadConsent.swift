@@ -73,7 +73,7 @@ public final class CellularModelDownloads: ObservableObject {
     @Published public var pending: LocalModelStore?
     /// Open sheets that show the alert themselves; while any is, the root's
     /// alert stands aside.
-    @Published public var sheetAlerts = 0
+    @Published public var sheetAlerts: Set<UUID> = []
     private var consent = CellularDownloadConsent()
     private let monitor = NWPathMonitor()
     /// `.unknown` until the monitor's first update: `currentPath` before then reads
