@@ -731,28 +731,13 @@ public enum ValidationGate {
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { said in openingNumber(said).flatMap { $0.count == said.count ? $0.value : nil } }
-        // A number of several parts said part by part ("ten thirty" for "10:30",
-        // "ten oh five" for "10:05").
-        // A time's "a.m." or "p.m." may be said any way ("in the morning").
+        // A number of several parts ("10:30", "10:30 a.m.", "$9.50") when the
+        // dictation opens with a number, its value not compared: a time is said
+        // too many ways ("ten thirty", "half past ten", "ten oh five").
         let parts = repeated.prefix { Int($0) != nil }
-        var rest = ArraySlice(openingSentence(transcript))
-        if parts.count >= 2, repeated.dropFirst(parts.count).allSatisfy(["a", "p", "m", "am", "pm"].contains), parts.allSatisfy({ part in
-            if part.hasPrefix("0"), part.count > 1, rest.first == "oh" || rest.first == "zero" { rest = rest.dropFirst() }
-            // A part read whole must be the part ("thirty five" is not 30); only
-            // when the words don't read as one number ("ten thirty") is a shorter
-            // reading tried.
-            let read: Int?
-            if let whole = openingNumber(Array(rest)) {
-                read = whole.value == Int(part) ? whole.count : nil
-            } else {
-                read = (1..<min(4, rest.count + 1)).reversed().first { k in
-                    openingNumber(Array(rest.prefix(k))).map { $0.count == k && $0.value == Int(part) } ?? false
-                }
-            }
-            guard let read else { return false }
-            rest = rest.dropFirst(read)
-            return true
-        }) { return true }
+        if parts.count >= 2, repeated.dropFirst(parts.count).allSatisfy(["a", "p", "m", "am", "pm"].contains),
+           let opening = openingSentence(transcript).first,
+           saysANumber(opening, then: openingSentence(transcript).dropFirst().first ?? "") { return true }
         guard let said = openingNumber(first)?.value ?? afterFiller else { return false }
         // Only a number alone, whole or in parts ("3", "$125.50", "10:30"): a
         // label's number ("Option 1") is not said by another phrase's number.
@@ -791,88 +776,48 @@ public enum ValidationGate {
     }
 
     /// Whether a sentence of the transcript says `line`, which has one number
-    /// in digits, with that number in words in its place: "Pay fifty dollars."
-    /// says "Pay $50.", and "Five minutes." says "5 minutes.". The words before
-    /// the number must come right before it, and a number that leads the line
-    /// must open the sentence, so a label ("Option 1:") isn't said by a number
-    /// elsewhere.
+    /// ("$50", "5th", "5mg"), with a number said in its place: "Pay fifty
+    /// dollars." says "Pay $50.", and "Five minutes." says "5 minutes.". The
+    /// number's value isn't compared. Speech reads numbers too many ways
+    /// ("nine eleven", "half a million", "May twenty first", "five
+    /// millilitres"), and a line kept with another number only repeats a
+    /// line, where one dropped loses what was said. The words before the
+    /// number must come right before it, the line's words after it soon
+    /// after, and a line that leads with its number must open the sentence,
+    /// so a label ("Option 1:") isn't said by a number elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
-        // Letters that lead a number ("B12", "A4") are said as a word before it
-        // ("B twelve"); a line of such a token alone must open the sentence.
+        // A lone token ("A4.") must open the sentence too.
         let single = line.count == 1
-        var unit: String?
+        // Letters before the number are a word of their own ("B12" is "B twelve");
+        // a unit or ordinal suffix is part of the number ("5mg", "5th").
         let line = line.flatMap { token -> [String] in
             if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
-            // A unit written onto the number ("5mg") is said as itself or its
-            // name ("five milligrams", not "five micrograms"); a unit this doesn't
-            // know, as a word starting with its first letter.
-            if let match = token.wholeMatch(of: #/(\d+)([a-z]+)/#), !["st", "nd", "rd", "th"].contains(String(match.2)) {
-                unit = String(match.2)
-                return [String(match.1)]
-            }
+            if let match = token.wholeMatch(of: #/(\d+)[a-z]+/#) { return [String(match.1)] }
             return [token]
         }
-        // An ordinal written with its suffix ("5th Avenue") is said only as an ordinal.
-        let value = { (token: String) -> (number: Int, ordinal: Bool)? in
-            if let number = Int(token) { return (number, false) }
-            guard ["st", "nd", "rd", "th"].contains(String(token.suffix(2))), let number = Int(token.dropLast(2)) else { return nil }
-            return (number, true)
-        }
-        let at = line.indices.filter { value(line[$0]) != nil }
-        guard at.count == 1, let position = at.first, let parsed = value(line[position]), line.count >= 2 || unit != nil else { return false }
-        let (number, written) = parsed
-        let lead = Array(line[..<position]), rest = line[(position + 1)...]
+        let at = line.indices.filter { Int(line[$0]) != nil }
+        guard at.count == 1, let position = at.first, line.count >= 2 || single else { return false }
+        let lead = Array(line[..<position]), rest = Array(line[(position + 1)...])
+        // Another language's number words aren't known, so any word counts there.
+        let english = inEnglish(transcript)
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
             let start = heard.firstIndex { !fillers.contains($0) } ?? heard.count
             return heard.indices.contains { i in
                 guard heard[i...].starts(with: lead), !(lead.isEmpty || single) || i == start else { return false }
-                // The speaker may say an article the writer leaves out ("Pay the fifty dollars").
-                // A sign said in words ("minus five") is the written one, which `words` drops.
-                let after = Array(heard[(i + lead.count)...].drop { ["the", "minus", "negative"].contains($0) })
-                // A number read digit by digit or in groups ("nine one one", "nine
-                // eleven" for "911"; "oh" is "0").
-                var digits = "", digitWords = 0
-                while digitWords < after.count {
-                    let word = after[digitWords]
-                    if word == "oh" {
-                        digits += "0"
-                    } else if let ten = tens[word] {
-                        let unit = digitWords + 1 < after.count && !ordinals.contains(after[digitWords + 1])
-                            ? numberWords[after[digitWords + 1]].flatMap { $0 < 10 && $0 > 0 ? $0 : nil } : nil
-                        digits += String(ten + (unit ?? 0))
-                        if unit != nil { digitWords += 1 }
-                    } else if !ordinals.contains(word), let value = numberWords[word] {
-                        digits += String(value)
-                    } else {
-                        break
-                    }
-                    digitWords += 1
-                }
-                // An ordinal, or a date's day said as one ("May fifth" for "May 5",
-                // "May twenty first" for "May 21").
-                let ordinal = { (word: String) in ordinals.contains(word) ? numberWords[word] : dayOrdinals[word] }
-                var day = ordinal(after.first ?? "").map { (value: $0, count: 1) }
-                if after.count >= 2, let ten = tens[after[0]], written || ten <= 30, ordinals.contains(after[1]), let unit = numberWords[after[1]], unit < 10 {
-                    day = (value: ten + unit, count: 2)
-                }
-                // How many words say the number, so the line's next words come right after it.
-                let used: Int?
-                if !written, let said = openingNumber(after), said.value == number {
-                    used = said.count
-                } else if !written, digits.count >= 2, digits == line[position],
-                          // Not part of a larger number ("fifteen hundred" isn't "15").
-                          !numberLike(after.dropFirst(digitWords).first ?? ""), after.dropFirst(digitWords).first != "point" {
-                    used = digitWords
-                } else if written || months.contains(lead.last ?? ""), let day, day.value == number {
-                    used = day.count
-                } else {
-                    used = nil
-                }
-                guard let used, unit.map({ unit in after.dropFirst(used).first.map { saysUnit(unit, $0) } ?? false }) ?? true else { return false }
-                return found(Array(rest), in: after.dropFirst(used).prefix(rest.count + 2)) == rest.count
+                // An article or a sign said before the number ("Pay the fifty", "minus five").
+                let after = heard[(i + lead.count)...].drop { ["the", "minus", "negative"].contains($0) }
+                guard let first = after.first, !english || saysANumber(first, then: after.dropFirst().first ?? "") else { return false }
+                return found(rest, in: after.dropFirst().prefix(rest.count + 5)) == rest.count
             }
         }
+    }
+
+    /// Whether `word` starts a number said in words or digits: "five",
+    /// "twenty", "12", "oh", "fifth", "fiftieth", "half" or "a" of "a hundred".
+    private static func saysANumber(_ word: String, then next: String) -> Bool {
+        numberLike(word) || ["oh", "half"].contains(word) || ordinals.contains(word) || dayOrdinals[word] != nil
+            || word == "a" && (numberLike(next) || next == "half")
     }
 
     /// Whether one sentence of the transcript has every word of `line` three
@@ -997,38 +942,16 @@ public enum ValidationGate {
         for (i, word) in words.enumerated() {
             let next = i + 1 < words.count ? words[i + 1] : ""
             let rest = (group ?? 0) % 100
-            if word == "half", i == 0, next == "a", let size = scales[words.dropFirst(2).first ?? ""],
-               !numberLike(words.dropFirst(3).first ?? "") {
-                // "half a million".
-                return (size / 2, 3)
-            } else if word == "a", i == 0, next == "hundred" || scales[next] != nil {
+            if word == "a", i == 0, next == "hundred" || scales[next] != nil {
                 group = 1
             } else if word == "and", next == "a", words.dropFirst(i + 2).first == "half" {
-                // "one and a half million"; "two and a half hours" is no whole number.
-                guard let units = group, (1..<1000).contains(units), let size = scales[words.dropFirst(i + 3).first ?? ""], size < scale,
-                      !numberLike(words.dropFirst(i + 4).first ?? "") else { return nil }
-                return (total + units * size + size / 2, i + 4)
+                // "one and a half": a fraction isn't a whole number.
+                return nil
             } else if word == "and", group.map({ $0 % 100 == 0 }) ?? (total > 0), cardinal(next) != nil, Int(next) == nil {
                 // "one hundred and four", "one thousand and fifty"; not "fifty and leave".
             } else if word == "point", count > 0, !ordinals.contains(next), (numberWords[next] ?? 10) < 10 {
-                // "one point five million": a fraction of a scale; another decimal
-                // isn't read. "Five, point taken" is five.
-                guard let units = group, (0..<1000).contains(units) else { return nil }
-                let fraction = words[(i + 1)...].prefix { !ordinals.contains($0) && (numberWords[$0] ?? 10) < 10 }.prefix(3)
-                guard !fraction.isEmpty, let size = scales[words.dropFirst(i + 1 + fraction.count).first ?? ""], size < scale,
-                      !numberLike(words.dropFirst(i + 2 + fraction.count).first ?? "") else { return nil }
-                let digits = fraction.reduce(units) { $0 * 10 + (numberWords[$1] ?? 0) }
-                var divisor = 1
-                for _ in fraction { divisor *= 10 }
-                guard (digits * size) % divisor == 0 else { return nil }
-                return (total + digits * size / divisor, i + 2 + fraction.count)
-            } else if count == 1, let units = Int(words[0]), units < 1000, word.count <= 3, let fraction = Int(word),
-                      let size = scales[next], !numberLike(words.dropFirst(i + 2).first ?? "") {
-                // "1.5 million": the speech model's digits for a fraction of a scale.
-                var divisor = 1
-                for _ in word { divisor *= 10 }
-                guard (units * divisor + fraction) * size % divisor == 0 else { return nil }
-                return ((units * divisor + fraction) * size / divisor, i + 2)
+                // "one point five": a decimal isn't a whole number. "Five, point taken" is five.
+                return nil
             } else if word == "hundred", count > 0 {
                 guard let units = group, (1..<(total > 0 ? 10 : 100)).contains(units) else { return nil }
                 group = units * 100
@@ -1056,21 +979,6 @@ public enum ValidationGate {
         }
         return count == 0 ? nil : (total + (group ?? 0), count)
     }
-
-    /// Whether `word` says the unit written as `unit` ("mg" as "mg",
-    /// "milligram" or "milligrams").
-    private static func saysUnit(_ unit: String, _ word: String) -> Bool {
-        guard word != unit else { return true }
-        // British spellings ("millilitres", "centimetre") name the same units.
-        let word = word.replacing("litre", with: "liter").replacing("metre", with: "meter")
-        guard let name = unitNames[unit] else { return word.first == unit.first }
-        return word == name || word == name + "s"
-    }
-
-    private static let unitNames = ["mg": "milligram", "mcg": "microgram", "g": "gram", "kg": "kilogram", "ml": "milliliter",
-                                    "l": "liter", "mm": "millimeter", "cm": "centimeter", "m": "meter", "km": "kilometer",
-                                    "lb": "pound", "lbs": "pound", "oz": "ounce", "kb": "kilobyte", "mb": "megabyte",
-                                    "gb": "gigabyte", "tb": "terabyte", "mph": "mile", "min": "minute", "hr": "hour", "s": "second"]
 
     /// Whether two quote marks are of one kind, straight or curly: double
     /// ("\"", "“", "”") or single ("'", "‘", "’").
@@ -1115,10 +1023,6 @@ public enum ValidationGate {
     /// The small words the writer adds to speech that left them out: articles,
     /// "and", and linking verbs ("Invoice due" is "The invoice is due").
     private static let writerAdds: Set<String> = ["the", "a", "an", "and", "is", "are", "was", "were"]
-
-    private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august",
-                                              "september", "october", "november", "december", "jan", "feb", "mar", "apr",
-                                              "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"]
 
     private static let numberWords: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
