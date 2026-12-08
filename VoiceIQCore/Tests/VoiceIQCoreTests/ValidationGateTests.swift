@@ -613,7 +613,8 @@ final class ValidationGateTests: XCTestCase {
                              ("Pay half a million dollars.", "Pay $500000. "), ("Set minus five.", "Set -5. "),
                              // Neon's sixth review of #335.
                              ("In twenty twenty four.", "In 2024. "), ("Room two twenty five.", "Room 225. "),
-                             ("Five milligrams.", "5mg. "), ("Fiftieth Street.", "50th Street. ")] {
+                             ("Five milligrams.", "5mg. "), ("Fiftieth Street.", "50th Street. "),
+                             ("Take five micrograms.", "Take 5µg. ")] {
             let field = "The plan has been approved. " + line
             XCTAssertEqual(ValidationGate.droppingEcho(field + "Then call me.", before: field, transcript: said + " Then call me."),
                            field + "Then call me.", said)
@@ -629,6 +630,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Dr. Patel tomorrow. Then email me.", before: "1. Call Dr. Patel tomorrow.\n2. ",
                                                    transcript: "I agree with that plan. \"Call Dr. Patel tomorrow.\" Then email me."),
                        "Call Dr. Patel tomorrow. Then email me.", "a title after a quote mark")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call J. Smith tomorrow. Then email me.", before: "1. Call J. Smith tomorrow.\n2. ",
+                                                   transcript: "I agree with that plan. Call J. Smith tomorrow. Then email me."),
+                       "Call J. Smith tomorrow. Then email me.", "a name's initial ends no sentence")
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")

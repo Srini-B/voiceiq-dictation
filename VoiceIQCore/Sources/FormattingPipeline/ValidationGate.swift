@@ -792,7 +792,7 @@ public enum ValidationGate {
         // a unit or ordinal suffix is part of the number ("5mg", "5th").
         let line = line.flatMap { token -> [String] in
             if let match = token.wholeMatch(of: #/([a-z]+)(\d+)/#) { return [String(match.1), String(match.2)] }
-            if let match = token.wholeMatch(of: #/(\d+)[a-z]+/#) { return [String(match.1)] }
+            if let match = token.wholeMatch(of: #/(\d+)\p{L}+/#) { return [String(match.1)] }
             return [token]
         }
         let at = line.indices.filter { Int(line[$0]) != nil }
@@ -895,15 +895,18 @@ public enum ValidationGate {
         }
     }
 
-    /// The transcript's sentences. A mark inside a word ("2.31.0") or a
-    /// title's period ("Dr. Patel") ends none.
+    /// The transcript's sentences. A mark inside a word ("2.31.0"), a
+    /// title's period ("Dr. Patel") or an initial's ("J. Smith") ends none.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
             let next = transcript.index(after: index)
             guard next == transcript.endIndex || transcript[next].isWhitespace || transcript[index] == "\n" else { continue }
-            if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last,
-               titles.contains(title.drop { !$0.isLetter && !$0.isNumber }.lowercased()) { continue }
+            if transcript[index] == ".", let title = transcript[start..<index].split(whereSeparator: \.isWhitespace).last {
+                let word = title.drop { !$0.isLetter && !$0.isNumber }
+                // A title ("Dr.") or a name's initial ("J. Smith") ends no sentence.
+                if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true { continue }
+            }
             sentences.append(transcript[start..<index])
             start = next
         }
