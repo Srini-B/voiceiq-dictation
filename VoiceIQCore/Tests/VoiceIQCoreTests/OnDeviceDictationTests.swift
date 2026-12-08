@@ -39,7 +39,7 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setDictationSource(.onDevice)
         defer { UserDefaults.standard.removeObject(forKey: "transcriptionSource") }
         let cloud = DictationCoordinatorTests.FakeTranscription()
-        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _, _ in fatalError("no session expected") })
+        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _ in fatalError("no session expected") })
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID()).caf")
         var expected = 0
         for writing in CleanupSource.allCases {
