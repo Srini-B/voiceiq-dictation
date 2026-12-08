@@ -6,14 +6,15 @@ import NaturalLanguage
 /// builds (`parakeet`, `fluidSpeechPro`, `nemotron`) no longer parse, so they
 /// read as `suggested` for this device.
 public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
-    /// Cohere Transcribe 2 Nano: 450M parameters, 530 MB, about 50 MB resident.
+    /// Cohere Transcribe 2 Nano: 450M parameters, 528 MB (Q8_0 GGUF on the
+    /// Mac, INT8 Core ML on iPhone and iPad).
     case cohereTranscribe2Nano
-    /// Cohere Transcribe 2: 2B parameters, 4.3 GB, about 4.2 GB resident.
+    /// Cohere Transcribe 2: 2B parameters, 2.35 GB Q8_0 GGUF, Mac only.
     case cohereTranscribe2
 
     /// The models this device offers. The Mac offers both. iPhone and iPad
-    /// offer only Nano: the full model's 4.2 GB resident footprint is past
-    /// what an iOS app can count on keeping.
+    /// offer only Nano: no Core ML build of the full model is smaller than
+    /// FP16's 4.2 GB resident, past what an iOS app can count on keeping.
     public static var available: [LocalSpeechModel] {
         #if os(iOS)
         return [.cohereTranscribe2Nano]
@@ -32,11 +33,19 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
     }
 
     /// The model for a Mac with `physicalMemory` bytes: the full model from
-    /// 32 GB, Nano below. On a 16 GB M2 the full model's 4.2 GB resident set
-    /// pushed the Mac into swap for a 0.1-point English WER gain over Nano
-    /// (80 hard-audio clips, 2026-12-08).
+    /// 16 GB, Nano below. On a 16 GB M2 the full GGUF mapped 2.2 GB of
+    /// weights into Metal plus about 0.24 GB of its own, with no swap, for
+    /// 7.6% English WER against Nano's 7.9% (80 hard-audio clips, 2026-12-08).
     public static func suggested(physicalMemory: UInt64) -> LocalSpeechModel {
-        physicalMemory >= 31 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
+        physicalMemory >= 15 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
+    }
+
+    /// The Q8_0 GGUF the Mac downloads and loads, from Handy's builds.
+    public var ggufFileName: String {
+        switch self {
+        case .cohereTranscribe2Nano: return "cohere-transcribe-2.0-nano-Q8_0.gguf"
+        case .cohereTranscribe2: return "cohere-transcribe-2.0-Q8_0.gguf"
+        }
     }
 
     public var displayName: String {

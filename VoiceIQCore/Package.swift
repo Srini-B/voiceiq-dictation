@@ -30,6 +30,15 @@ let package = Package(
             name: "CVoiceIQAEC",
             path: "Vendor/WebRTCAEC/CVoiceIQAEC.xcframework"
         ),
+        // transcribe.cpp v0.6.0 (MIT; ggml, miniz and Silero VAD inside, MIT):
+        // the release's static library with Metal embedded, module
+        // `CTranscribe`. It runs Cohere Transcribe 2 and 2 Nano from Handy's
+        // GGUFs on the Mac (`TranscribeSession`).
+        .binaryTarget(
+            name: "CTranscribe",
+            url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
+            checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
+        ),
         // Catches Objective-C exceptions that Swift cannot (AVFAudio raises
         // them while the input device is changing).
         .target(
@@ -57,14 +66,23 @@ let package = Package(
         ),
         // On-device speech (Cohere Transcribe 2 and 2 Nano, and the meeting
         // diarizer). The Mac runs it in the VoiceiQLocalSpeech helper,
-        // iOS in-process; the Mac UI never links it.
+        // iOS in-process; the Mac UI never links it. The Mac transcribes with
+        // transcribe.cpp, iOS with FluidAudio's Core ML Nano.
         .target(
             name: "VoiceIQInference",
             dependencies: [
                 "VoiceIQSpeech",
                 .product(name: "FluidAudio", package: "FluidAudio"),
+                .target(name: "CTranscribe", condition: .when(platforms: [.macOS])),
             ],
-            path: "Inference"
+            path: "Inference",
+            linkerSettings: [
+                .linkedLibrary("c++", .when(platforms: [.macOS])),
+                .linkedLibrary("z", .when(platforms: [.macOS])),
+                .linkedFramework("Accelerate", .when(platforms: [.macOS])),
+                .linkedFramework("Metal", .when(platforms: [.macOS])),
+                .linkedFramework("MetalKit", .when(platforms: [.macOS])),
+            ]
         ),
         // Shared wire types and spoken-number formatting used by VoiceIQCore
         // and VoiceIQInference.

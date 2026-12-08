@@ -8,7 +8,11 @@ enum Log {
 
 public enum LocalSpeechInference {
     public static let makeSession: LocalSpeechSessionFactory = { model, audioURL, options in
+        #if os(macOS)
+        TranscribeSession(model: model, audioURL: audioURL, options: options)
+        #else
         CohereSession(model: model, audioURL: audioURL, options: options)
+        #endif
     }
 
     /// Runs in this process. The Mac app goes through its helper instead.

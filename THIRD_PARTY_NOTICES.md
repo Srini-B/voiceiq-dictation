@@ -40,17 +40,129 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
 - Original models: Cohere Transcribe 2 (https://huggingface.co/CohereLabs/cohere-transcribe-2.0)
   and Cohere Transcribe 2 Nano (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
   by Cohere and Cohere Labs, released 2026-12-07.
-- Modified: Core ML conversions by Fluid Inference (weights unchanged except
-  for precision): https://huggingface.co/FluidInference/cohere-transcribe-2.0-coreml,
-  revision `04c840970e5e87a8060baddc36eb0162292df168`, folder `f16/`, and
-  https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml,
+- Mac: GGUF conversions by Handy (https://github.com/cjpais/Handy, the
+  `handy-computer` organisation, also the authors of transcribe.cpp), Q8_0,
+  the files Handy and Hex ship:
+  https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf, revision
+  `c5ee570b152bafdede71a08da15a10526d889209`, `cohere-transcribe-2.0-Q8_0.gguf`,
+  and https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf,
+  revision `e964315c3683c5c767418452ccce0819f455ac11`,
+  `cohere-transcribe-2.0-nano-Q8_0.gguf`. Converted from the CohereLabs
+  checkpoints; weights unchanged except for precision.
+- iPhone and iPad: Nano's Core ML conversion by Fluid Inference (INT8
+  encoder): https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml,
   revision `dc066bf4cafdb54044d0584666a125deb5859087`, folder `q8/`.
 - License: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), for the
-  original models and the conversions. Neither model card adds terms beyond it.
-- VoiceiQ downloads the compiled models and `vocab.json` unmodified, on
-  explicit request or to replace a retired model the user had downloaded.
-  Weights are not bundled with the app. File hashes are in
-  `CohereTranscribeManifest.swift`.
+  original models and both conversions. No model card adds terms beyond it.
+- VoiceiQ downloads the files unmodified, on explicit request or to replace a
+  retired model the user had downloaded. Weights are not bundled with the
+  app. File hashes are in `CohereTranscribeManifest.swift`.
+
+### transcribe.cpp (Mac speech runtime)
+
+- File: `TranscribeCpp.xcframework` from https://github.com/handy-computer/transcribe.cpp
+  release `v0.6.0` (`fcdf11ce393741db1bf7a84c9d3b6d74c6684866`), a static
+  library with Metal, fetched by SwiftPM by its checksum (`VoiceIQCore/Package.swift`)
+  and linked unmodified into the Mac's speech helper only.
+- Licenses: transcribe.cpp MIT; it bundles ggml (MIT), miniz (MIT) and Silero
+  VAD (MIT). Full texts:
+
+```
+MIT License
+
+Copyright (c) 2026 The transcribe.cpp authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+```
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+```
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+```
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### Optional speaker separation model (pyannote community-1)
 

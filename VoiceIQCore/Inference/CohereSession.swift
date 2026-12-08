@@ -1,10 +1,11 @@
+#if os(iOS)
 import FluidAudio
 import Foundation
 import VoiceIQSpeech
 
-/// Cohere Transcribe 2 and Transcribe 2 Nano through FluidAudio's
+/// Cohere Transcribe 2 Nano on iPhone and iPad, through FluidAudio's
 /// `CoherePipeline`: a Conformer encoder over 35 s windows and a greedy
-/// decoder, told the dictation language.
+/// decoder, told the dictation language. The Mac uses `TranscribeSession`.
 actor CohereSession: LocalSpeechSession {
     private let model: LocalSpeechModel
     private let audioURL: URL
@@ -23,12 +24,11 @@ actor CohereSession: LocalSpeechSession {
     func load(from directory: URL) async -> Bool {
         guard !stopped else { return false }
         let started = Date()
-        let checkpoint: CohereAsrConfig.Model = model == .cohereTranscribe2 ? .transcribe2 : .transcribe2Nano
         let task = Task.detached(priority: .userInitiated) { () throws -> CoherePipeline.LoadedModels in
             try Task.checkCancellation()
             return try await CoherePipeline.loadModels(
                 encoderDir: directory, decoderDir: directory, vocabDir: directory,
-                model: checkpoint, encoderComputeUnits: DictationCompute.encoderUnits(for: checkpoint)
+                model: .transcribe2Nano, encoderComputeUnits: DictationCompute.encoderUnits
             )
         }
         loading = task
@@ -37,7 +37,7 @@ actor CohereSession: LocalSpeechSession {
             loading = nil
             guard !stopped else { return false }
             models = loaded
-            Log.transcription.notice("\(self.model.displayName, privacy: .public) cold load complete in \(Date().timeIntervalSince(started), format: .fixed(precision: 2))s, encoder=\(DictationCompute.label(DictationCompute.encoderUnits(for: checkpoint)), privacy: .public)")
+            Log.transcription.notice("\(self.model.displayName, privacy: .public) cold load complete in \(Date().timeIntervalSince(started), format: .fixed(precision: 2))s")
             return true
         } catch {
             loading = nil
@@ -85,7 +85,7 @@ actor CohereSession: LocalSpeechSession {
             let written = language ?? LocalSpeechLanguage.detected(in: pieces.joined(separator: " "))
                 .flatMap { CohereAsrConfig.Language(rawValue: $0) }
             let separator = written?.writesWithoutSpaces == true ? "" : " "
-            return Self.output(pieces.joined(separator: separator), options: options)
+            return EnglishText.output(pieces.joined(separator: separator), options: options)
         }
         recognition = task
         let started = Date()
@@ -100,17 +100,6 @@ actor CohereSession: LocalSpeechSession {
             Log.transcription.notice("\(self.model.displayName, privacy: .public) failed; using saved-audio cloud transcription: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-    }
-
-    /// English number formatting would rewrite other languages as English.
-    /// With Detect, it applies when the transcript reads as English.
-    private static func output(_ text: String, options: LocalSpeechOptions) -> LocalSpeechOutput? {
-        let language = options.language == LocalSpeechLanguage.detect.code ? LocalSpeechLanguage.detected(in: text) : options.language
-        guard language?.hasPrefix("en") == true else {
-            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : LocalSpeechOutput(original: text, normalized: text)
-        }
-        return EnglishText.output(original: text, protectedTerms: options.vocabulary.map(\.text))
     }
 
     /// Joins in-flight Core ML work before deletion can remove its model files.
@@ -128,3 +117,4 @@ actor CohereSession: LocalSpeechSession {
         Log.transcription.notice("\(self.model.displayName, privacy: .public) released; no warm model retained")
     }
 }
+#endif
