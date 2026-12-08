@@ -99,9 +99,9 @@ final class FullKeyboardView: UIView {
         }
     }
     private var keyTicks = UIImpactFeedbackGenerator(style: FullKeyboardView.keyTickStyle(.light))
-    /// Settings › Labs › Steadier key haptics (off by default): drives key ticks directly
+    /// Settings › Labs › Steadier key haptics (on by default): drives key ticks directly
     /// through `CHHapticEngine` instead of `keyTicks`.
-    var usesCoreHapticsKeyTicks = false
+    var usesCoreHapticsKeyTicks = true
     var coreHapticsTicks: CoreHapticsKeyTickDriver?
 
     func activeCoreHapticsTicks() -> CoreHapticsKeyTickDriver {
@@ -133,6 +133,11 @@ final class FullKeyboardView: UIView {
         return feedback
     }()
     let clipboard = KeyboardClipboardTracker()
+    /// Settings › Labs › Keyboard › Clipboard history (`FullKeyboardView+Clipboard.swift`).
+    var clipboardHistoryOverride: Bool? { didSet { syncClipboardHistory(checkPasteboard: false); refreshStrip() } }
+    var clipboardStore: ClipboardHistoryStore = .shared
+    lazy var clipboardReader = ClipboardHistoryReader(store: clipboardStore, tracker: clipboard)
+    var clipboardPanel: ClipboardPanelView?
     /// What the strip's Paste chip offers now.
     var stripOffer: KeyboardClipboardOffer?
     /// Settings › Labs › Hide word suggestions: the strip keeps its height, chips,
@@ -225,6 +230,11 @@ final class FullKeyboardView: UIView {
         stripView.onHoldSuggestion = { [weak self] suggestion in self?.offerVocabulary(suggestion) }
         stripView.onUndoDictation = { [weak self] in self?.undoDictation() }
         stripView.onPaste = { [weak self] in self?.pasteFromClipboard() }
+        stripView.onHoldPaste = { [weak self] in self?.openClipboardPanelFromHold() }
+        stripView.onOpenClipboardHistory = { [weak self] in
+            self?.keyFeedback()
+            self?.openClipboardPanel()
+        }
         stripView.onOpenHexFromHint = { [weak self] in self?.openSetupFromHint() }
         stripView.onDismissNotice = { [weak self] in self?.dismissStripNotice() }
         stripView.onOpenNotice = { [weak self] in
@@ -626,6 +636,7 @@ final class FullKeyboardView: UIView {
         if let undo = lastDictation, undoPlan(undo) == nil {
             hideUndo()
         }
+        syncClipboardHistory()
         refreshReturnKey()
         refreshStrip()
     }
@@ -634,6 +645,7 @@ final class FullKeyboardView: UIView {
     func prepareForField() {
         stripView.appearing = true
         closeEmojiPanel()
+        closeClipboardPanel()
         refreshLanguageSignals()
         syncSettings()
         engine.journal?.refreshNow()
@@ -657,12 +669,15 @@ final class FullKeyboardView: UIView {
     /// The keyboard is on screen: from here the strip's words roll as they change.
     func keyboardDidAppear() {
         stripView.appearing = false
+        syncClipboardHistory()
     }
 
     /// Releases transient popups and idle Metal panels when the keyboard hides while keeping the
     /// core key plane and lexicon warm for instant re-appearance.
     func keyboardDidDisappear() {
         closeEmojiPanel()
+        closeClipboardPanel()
+        clipboardReader.stopObserving()
         dismissStyleMenu()
         plane.cancelAllTouches()
         endCalloutLinger()
@@ -768,13 +783,14 @@ final class FullKeyboardView: UIView {
         } else {
             hexKey.isHidden = true
         }
-        if let globe = layout.key(.globe), emojiPanel == nil || routedTarget.isSearching {
+        if let globe = layout.key(.globe), (emojiPanel == nil || routedTarget.isSearching) && clipboardPanel == nil {
             globeButton.isHidden = false
             globeButton.frame = globe.hitFrame.offsetBy(dx: 0, dy: lift)
         } else {
             globeButton.isHidden = true
         }
         layoutEmoji(content: content, lift: lift)
+        layoutClipboard()
 
         if let panel = recordingPanel {
             panel.frame = recordingPanelFrame
@@ -818,6 +834,7 @@ final class FullKeyboardView: UIView {
         emojiPanel?.palette = next
         emojiSearchField?.palette = next
         emojiResults?.palette = next
+        clipboardPanel?.palette = next
     }
 
     func refreshReturnKey() {
@@ -886,7 +903,7 @@ final class FullKeyboardView: UIView {
             selectionTookStrip = true
         } else if selection == nil, selectionTookStrip {
             selectionTookStrip = false
-            stripView.isHidden = stripWasHiddenBeforeSelection || emojiPanel != nil || showsRecording
+            stripView.isHidden = stripWasHiddenBeforeSelection || emojiPanel != nil || clipboardPanel != nil || showsRecording
         }
         // Without Full Access the strip suggests and corrects like any keyboard's; what
         // dictation needs shows only once the Hex key is tapped (`showFullAccessHint`).
@@ -900,6 +917,9 @@ final class FullKeyboardView: UIView {
             hasFullAccess: model.hasFullAccess,
             canSwitchKeyboard: currentPosture.map { !$0.splitsKeyboard } ?? false
         )
+        if hidesPasteInPasswordField, clipboardOffer == .paste {
+            clipboardOffer = nil
+        }
         // A dictation that didn't go in by itself comes before a copy, but not in a code field.
         if model.hasFullAccess, model.offeredDictation != nil {
             if clipboardOffer?.leadsToAppleKeyboard != true { clipboardOffer = .dictation }
@@ -938,7 +958,8 @@ final class FullKeyboardView: UIView {
             statusText: status,
             clipboard: clipboardOffer,
             fullAccessHint: showsFullAccessHint && !model.hasFullAccess,
-            notice: dictationBlockNotice ?? allowPasteNotice ?? vocabularyNotice ?? stoppedNotice ?? translationNotice ?? modelNotice
+            notice: dictationBlockNotice ?? allowPasteNotice ?? vocabularyNotice ?? stoppedNotice ?? translationNotice ?? modelNotice,
+            showsClipboardHistory: showsClipboardHistoryInStrip
         )
     }
 
@@ -1042,7 +1063,7 @@ final class FullKeyboardView: UIView {
         plane.invalidateChanges()
         updateCallout()
         refreshStrip()
-        let showsGlobe = engine.layout.key(.globe) != nil && (emojiPanel == nil || routedTarget.isSearching)
+        let showsGlobe = engine.layout.key(.globe) != nil && (emojiPanel == nil || routedTarget.isSearching) && clipboardPanel == nil
         let expectedHex = engine.layout.key(.hex)?.hitFrame.offsetBy(dx: 0, dy: appliedLift)
         if globeButton.isHidden == showsGlobe || (expectedHex != nil && hexKey.frame != expectedHex) {
             setNeedsLayout()
@@ -1175,7 +1196,7 @@ final class FullKeyboardView: UIView {
         guard engine.hexPlacement != .hidden else { return false }
         let m = engine.layout.metrics
         let bar = CGRect(x: 0, y: appliedLift, width: bounds.width, height: m.stripTop + m.stripHeight)
-        guard bar.contains(point), !showsRecording, emojiPanel == nil, styleMenu == nil,
+        guard bar.contains(point), !showsRecording, emojiPanel == nil, clipboardPanel == nil, styleMenu == nil,
               !(showsFullAccessHint && !model.hasFullAccess), vocabularyNotice == nil, stoppedNotice == nil, translationNotice == nil,
               modelNotice == nil
         else { return false }

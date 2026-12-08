@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/AccentPicker.swift b/iOS/Keyboard/Hex/FullKeyboard/AccentPicker.swift
-index 7cfe5a8f..49832abd 100644
+index 7cfe5a8..49832ab 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/AccentPicker.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/AccentPicker.swift
 @@ -498,7 +498,7 @@ final class AccentCalloutView: UIView {
@@ -12,10 +12,10 @@ index 7cfe5a8f..49832abd 100644
              let size = (option as NSString).size(withAttributes: attributes)
              (option as NSString).draw(
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift b/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
-index 5a0f3d9e..6ea35d15 100644
+index bdd44b9..57af2d7 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
-@@ -113,6 +113,13 @@ struct FullKeyboardPalette: Equatable {
+@@ -116,6 +116,13 @@ struct FullKeyboardPalette: Equatable {
          colors?.actionFill ?? KeyboardPalette.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light))
      }
      var actionPressedFill: UIColor { colors?.actionPressedFill ?? actionFill.withAlphaComponent(0.78) }
@@ -30,10 +30,10 @@ index 5a0f3d9e..6ea35d15 100644
      /// 121 on dark, iOS 27.2).
      /// With a theme, a step lighter than its keys, so it stays one of them.
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-index c9aeae46..ac9508e1 100644
+index e3bb260..cdf7f62 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-@@ -183,7 +183,7 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -195,7 +195,7 @@ final class KeyboardKeyPlaneView: UIView {
                  let ink: UIColor = if !returnIsEnabled {
                      palette.returnDisabledInk
                  } else if activeAction {

@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+Distance.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+Distance.swift
-index 897ad52..5a5ea17 100644
+index e6cdfbd..5dc6bf9 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+Distance.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine+Distance.swift
 @@ -13,13 +13,9 @@ extension AutocorrectEngine {
@@ -61,10 +61,10 @@ index 653235e..464129d 100644
          return checker.isWordValid(capitalised) && !checker.isWordValid(word) ? capitalised : word
      }
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index 46e586c..7841b39 100644
+index 907efbe..b7d3cce 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-@@ -627,7 +627,9 @@ final class AutocorrectEngine {
+@@ -592,7 +592,9 @@ final class AutocorrectEngine {
          var out: [KeyboardSuggestion] = []
          for word in words where out.count < 3 {
              guard previous.map({ word.lowercased() != $0 }) ?? true, mayOffer(word, after: previous) else { continue }
@@ -75,7 +75,7 @@ index 46e586c..7841b39 100644
              guard !out.contains(where: { $0.replacement.caseInsensitiveCompare(text) == .orderedSame }) else { continue }
              out.append(KeyboardSuggestion(displayText: text, replacement: text, kind: .nextWord))
          }
-@@ -1108,7 +1110,10 @@ final class AutocorrectEngine {
+@@ -1118,7 +1120,10 @@ final class AutocorrectEngine {
              // (a name, day or place), or that German's `de.capitals` calls a noun, typed in
              // lowercase, is capitalised as the dictionary path does ("mary" -> "Mary",
              // "haus" -> "Haus"), unless Auto-capitalization is off.
@@ -88,10 +88,10 @@ index 46e586c..7841b39 100644
  
          // 3. A two-letter non-word one neighbouring key from a very common two-letter word
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SwipeTyping.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SwipeTyping.swift
-index e9cca3c..a61a2c3 100644
+index 0016f8f..8371648 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SwipeTyping.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+SwipeTyping.swift
-@@ -167,7 +167,12 @@ extension FullKeyboardEngine {
+@@ -204,7 +204,12 @@ extension FullKeyboardEngine {
      func swipeCased(_ word: String, capital: Bool) -> String {
          if shift.state == .locked { return word.uppercased() }
          guard let first = word.first else { return word }

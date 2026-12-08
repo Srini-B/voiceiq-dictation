@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 130244a4..bd940600 100644
+index aa4e10b..178e5fa 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -800,8 +800,17 @@ final class FullKeyboardEngine {
+@@ -928,8 +928,17 @@ final class FullKeyboardEngine {
              // A text replacement and the word's own correction go in on return too, as on
              // Apple's keyboard; the new line goes in on its own, so a field's return (Send,
              // Search) still sees just "\n". finishWord respects takesWords and autocorrection.

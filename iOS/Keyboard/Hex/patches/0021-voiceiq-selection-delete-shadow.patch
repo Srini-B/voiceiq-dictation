@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index 6cbffd16..03756704 100644
+index a034118..fe734d9 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -1022,12 +1022,18 @@ final class FullKeyboardEngine {
+@@ -1023,12 +1023,18 @@ final class FullKeyboardEngine {
          swipeRetries.willDelete(letterOf: takesSwipeBack && deletesSwipedWordsLetterByLetter ? swiped : nil)
          if takesSwipeBack, !deletesSwipedWordsLetterByLetter, let swiped, deleteSwipedWord(swiped) { return }
          let before = typingContext
@@ -25,7 +25,7 @@ index 6cbffd16..03756704 100644
              log.edit("delete", [
                  deleted.map { TypingLogField("deleted", .string($0)) } ?? TypingLogField("deletedCount", .int(1)),
                  TypingLogField("src", .string(source)),
-@@ -1038,7 +1044,12 @@ final class FullKeyboardEngine {
+@@ -1039,7 +1045,12 @@ final class FullKeyboardEngine {
          } else {
              tokenTaps.removeAll()
          }

@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
-index 7a95feb..2213a9e 100644
+index d5e2efb..7b07059 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/View/FullKeyboardView.swift
 @@ -33,6 +33,9 @@ final class FullKeyboardView: UIView {
@@ -12,7 +12,7 @@ index 7a95feb..2213a9e 100644
      /// The return key is about to type its line break.
      var onReturnKey: (() -> Void)?
  
-@@ -941,6 +944,7 @@ final class FullKeyboardView: UIView {
+@@ -943,6 +946,7 @@ final class FullKeyboardView: UIView {
          if hidesWordSuggestions {
              suggestions = suggestions.filter { $0.kind == .revert }
          }

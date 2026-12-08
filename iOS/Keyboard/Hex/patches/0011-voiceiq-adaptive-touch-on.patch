@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
-index 08e0ba20..839e4669 100644
+index 08e0ba2..839e466 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
 @@ -24,10 +24,8 @@ struct AdaptiveTouchSettings {

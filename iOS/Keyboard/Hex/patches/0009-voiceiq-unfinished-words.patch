@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index 8ce5d61e..21e6e964 100644
+index 13aedd9..907efbe 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-@@ -747,7 +747,8 @@ final class AutocorrectEngine {
+@@ -746,7 +746,8 @@ final class AutocorrectEngine {
  
          // Spatial autocorrect's other readings of your taps.
          if corrects, let decision = decoderDecision(for: token) {
@@ -12,7 +12,7 @@ index 8ce5d61e..21e6e964 100644
                  let text = cased(stripSpelling(of: reading.text), typed: token)
                  if !has(text) {
                      pool.append(text)
-@@ -760,7 +761,8 @@ final class AutocorrectEngine {
+@@ -759,7 +760,8 @@ final class AutocorrectEngine {
              if !knowsAsTyped(token) {
                  for guess in rankedGuesses(for: token) {
                      let fixed = cased(guess, typed: token)
@@ -22,7 +22,7 @@ index 8ce5d61e..21e6e964 100644
                          pool.append(fixed)
                      }
                      if pool.count >= end { break }
-@@ -1085,7 +1087,8 @@ final class AutocorrectEngine {
+@@ -1084,7 +1086,8 @@ final class AutocorrectEngine {
  
          // Spatial autocorrect, when on, decides alone: your taps, the word before, and a margin.
          if let decision = decoderDecision(for: token) {
@@ -32,7 +32,7 @@ index 8ce5d61e..21e6e964 100644
                  // A precise initial letter may be an identifier's prefix, not an accidental
                  // insertion. Preserve it rather than deleting it to make a familiar word.
                  if language == .english, replacement == String(token.dropFirst()), !knowsAsTyped(token),
-@@ -1215,6 +1218,37 @@ final class AutocorrectEngine {
+@@ -1214,6 +1217,37 @@ final class AutocorrectEngine {
          return best?.word
      }
  

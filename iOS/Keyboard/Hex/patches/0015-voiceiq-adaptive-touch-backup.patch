@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
-index b10830c0..0f287c85 100644
+index 839e466..18eb636 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/AdaptiveTouch.swift
-@@ -421,8 +421,8 @@ final class AdaptiveTouch {
+@@ -464,8 +464,8 @@ final class AdaptiveTouch {
              at: folder, withIntermediateDirectories: true,
              attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
          )

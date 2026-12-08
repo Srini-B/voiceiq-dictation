@@ -24,10 +24,10 @@ struct TypingJournalSettings {
         self.defaults = defaults
     }
 
-    /// Learn how I type: on until you turn it off. Only a switch you turned off is saved as
-    /// off, so an iPhone that never touched it learns.
+    /// Learn how I type: always on in VoiceiQ, with no switch (cyron's rule), so a switch
+    /// turned off before is not read. It still learns only where `TypingJournal.allows`.
     var isEnabled: Bool {
-        get { defaults.map { $0.object(forKey: Key.enabled) as? Bool ?? true } ?? false }
+        get { defaults != nil }
         nonmutating set { defaults?.set(newValue, forKey: Key.enabled) }
     }
 

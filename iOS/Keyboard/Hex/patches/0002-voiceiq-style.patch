@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift b/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
-index 8b0777b..5a0f3d9 100644
+index 9831b75..bdd44b9 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/FullKeyboardPalette.swift
 @@ -76,8 +76,8 @@ struct FullKeyboardPalette: Equatable {
@@ -13,7 +13,7 @@ index 8b0777b..5a0f3d9 100644
  
      /// Opaque so balloons and menus float cleanly over the strip and neighbouring keys.
      var popupFill: UIColor { isDark ? Self.rgb(0x4E5056) : .white }
-@@ -108,8 +108,11 @@ struct FullKeyboardPalette: Equatable {
+@@ -111,8 +111,11 @@ struct FullKeyboardPalette: Equatable {
      var stripPillText: UIColor { isDark ? .white : UIColor(white: 0, alpha: 0.81) }
  
      /// Apple system keyboard action blue (`#007AFF`).
