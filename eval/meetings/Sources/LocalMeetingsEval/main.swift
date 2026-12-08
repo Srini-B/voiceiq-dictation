@@ -10,9 +10,9 @@ import VoiceIQSpeech
 // Transcribes each meeting prepare.py wrote fully on device, two ways, and
 // writes OUT_DIR/<pipeline>-<model>/<id>.json for score.py:
 //
-//   voiceiq                 the on-device meeting path the app had until #118,
-//                           with EVAL_MODEL=unified only: each track decoded
-//                           whole, the far side split by the speaker model.
+//   voiceiq                 the on-device meeting path the app had until #118:
+//                           each track decoded whole, the far side split by
+//                           the speaker model.
 //   hex                     Hex's offline pass (HexStyle.swift) with the same
 //                           speech model: pause-cut chunks, a speech detector
 //                           before the model, echoing microphone lines
@@ -24,8 +24,7 @@ import VoiceIQSpeech
 // The hex run also writes OUT_DIR/far-speakers/<id>.json, the speaker model's
 // stretches on the far side, which hex_upstream_speakers.py reads.
 //
-// EVAL_MODEL=pro (default) or mini picks Fluid Speech Pro or Mini. EVAL_MODEL=unified
-// runs the model Hex ships, Parakeet Unified English 0.6B, through FluidAudio's
+// The speech model is the one Hex ships, Parakeet Unified English 0.6B, through FluidAudio's
 // Core ML build of it. The app has no such model, so `voiceiq-unified` is the
 // app's steps written out here with only the speech model swapped.
 // EVAL_PIPELINES=voiceiq,hex (default both) limits what runs.
@@ -102,16 +101,6 @@ func padded(_ samples: [Float]) -> [Float] {
     return samples.count < minimum ? samples + [Float](repeating: 0, count: minimum - samples.count) : samples
 }
 
-/// Fluid Speech Pro or Mini, loaded as `LocalMeetingJob` loads it, with a new decoder state for each call.
-func fluidDecode(_ folder: URL) async throws -> (Decode, AsrManager) {
-    let asr = AsrManager(config: .default, models: try AsrModels.loadLocal(from: folder, version: .v3))
-    let layers = await asr.decoderLayerCount
-    return ({ samples in
-        var decoder = TdtDecoderState.make(decoderLayers: layers)
-        return LocalMeetingJob.words(try await asr.transcribe(padded(samples), decoderState: &decoder).tokenTimings ?? [])
-    }, asr)
-}
-
 /// One track through Hex's chunker, its speech detector gate and the speech model.
 func hexTrack(_ audio: [Float], microphone: Bool, decode: Decode, vad: VadManager,
               details: inout [String: Double]) async throws -> HexTrackTranscript {
@@ -147,10 +136,7 @@ guard args.count >= 3 else { fail("usage: LocalMeetingsEval DATA_DIR OUT_DIR [me
 let data = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[2])
 let only = Set(args.dropFirst(3))
 let environment = ProcessInfo.processInfo.environment
-let label = environment["EVAL_MODEL"] ?? "pro"
-guard ["pro", "mini", "unified"].contains(label) else { fail("EVAL_MODEL is pro, mini or unified") }
-/// The app's model for the speaker-model session and settings; unused for words when `unified` is set.
-let model: LocalSpeechModel = label == "mini" ? .parakeet : .fluidSpeechPro
+let label = "unified"
 if let report = environment["EVAL_ECHO_REPLAY"] {
     // Reads only the report and the two tracks, so no model is loaded or downloaded.
     for name in try FileManager.default.contentsOfDirectory(atPath: data.path).sorted()
@@ -160,15 +146,13 @@ if let report = environment["EVAL_ECHO_REPLAY"] {
     }
     exit(0)
 }
-let unified: UnifiedAsrManager? = label == "unified" ? UnifiedAsrManager() : nil
-try await unified?.loadModels()
+let unified = UnifiedAsrManager()
+try await unified.loadModels()
 let pipelines = Set((environment["EVAL_PIPELINES"] ?? "voiceiq,hex").split(separator: ",").map(String.init))
 
-SettingsStore().setLocalSpeechModel(model)
 let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("local-meetings-eval-\(UUID().uuidString)")
 UsageMeter.store = try UsageStore(databaseURL: scratch.appendingPathExtension("sqlite"))
 let store = MeetingStore(root: scratch)
-await download(LocalModelStore.store(for: model))
 await download(LocalModelStore.speakerDiarizer)
 
 func write(_ pipeline: String, _ input: Input, _ segments: [Output.Segment], seconds: [String: Double],
@@ -216,9 +200,9 @@ func evaluate(_ input: Input, source: URL) async throws {
     var facts: [String: Double] = ["is_online": call.isOnline ? 1 : 0, "mic_is_echo_free": call.micIsEchoFree ? 1 : 0,
                                    "residual_echo_db": call.residualEcho]
 
-    if pipelines.contains("voiceiq"), unified != nil, !(call.isOnline && call.micIsEchoFree) {
+    if pipelines.contains("voiceiq"), !(call.isOnline && call.micIsEchoFree) {
         print("\(input.id): voiceiq-unified skipped, the app would mix the tracks and only its per-track path is written here")
-    } else if pipelines.contains("voiceiq"), let unified {
+    } else if pipelines.contains("voiceiq") {
         // The removed on-device meeting path for a call with an echo-free mic, with the speech model swapped.
         let clock = Date()
         let id = UUID()
@@ -239,34 +223,20 @@ func evaluate(_ input: Input, source: URL) async throws {
         try write("voiceiq", input, named(turns, owner: input.owner),
                   seconds: ["call_audio": callSeconds, "transcribe": callSeconds + Date().timeIntervalSince(clock)],
                   duration: call.duration, details: facts)
-    } else if pipelines.contains("voiceiq") {
-        // The app no longer transcribes meetings on device (#118); only its per-track join is measured, with Unified.
-        print("\(input.id): voiceiq-\(label) skipped, set EVAL_MODEL=unified for the per-track path")
     }
     guard pipelines.contains("hex") else { return }
 
     let id = UUID()
-    let speechFolder = await session(LocalModelStore.store(for: model), id: id)
     let diarizerFolder = await session(LocalModelStore.speakerDiarizer, id: id)
-    defer {
-        LocalModelStore.store(for: model).releaseSession(id: id)
-        LocalModelStore.speakerDiarizer.releaseSession(id: id)
-    }
+    defer { LocalModelStore.speakerDiarizer.releaseSession(id: id) }
     var seconds: [String: Double] = [:]
     var clock = Date()
     // Hex reads the tracks as recorded: the mic is not echo-cancelled first.
     let system = try samples(folder.appendingPathComponent("system.caf")), microphone = try samples(folder.appendingPathComponent("mic.caf"))
-    var fluid: AsrManager?
-    let decode: Decode
-    if let unified {
-        decode = { LocalMeetingJob.words(try await unified.transcribeWithTimings(padded($0)).tokenTimings) }
-    } else {
-        (decode, fluid) = try await fluidDecode(speechFolder)
-    }
+    let decode: Decode = { LocalMeetingJob.words(try await unified.transcribeWithTimings(padded($0)).tokenTimings) }
     let vad = try await VadManager(config: VadConfig(defaultThreshold: 0.4))
     let far = try await hexTrack(system, microphone: false, decode: decode, vad: vad, details: &facts)
     let near = try await hexTrack(microphone, microphone: true, decode: decode, vad: vad, details: &facts)
-    await fluid?.cleanup()
     seconds["words"] = Date().timeIntervalSince(clock)
 
     clock = Date()
