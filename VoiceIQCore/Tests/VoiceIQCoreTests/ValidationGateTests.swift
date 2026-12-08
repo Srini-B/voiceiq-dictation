@@ -640,9 +640,9 @@ final class ValidationGateTests: XCTestCase {
         let met = "The meeting has been confirmed. 5 minutes. "
         XCTAssertEqual(ValidationGate.droppingEcho(met + "Then call me.", before: met, transcript: "We met at 10:30 a.m. Five minutes. Then call me."),
                        met + "Then call me.", "a.m. before a capital ends its sentence")
-        XCTAssertEqual(ValidationGate.droppingEcho("1. Call at 9 a.m. tomorrow. Then email me.", before: "1. Call at 9 a.m. tomorrow.\n2. ",
-                                                   transcript: "I agree with that plan. Call at 9 a.m. tomorrow. Then email me."),
-                       "Call at 9 a.m. tomorrow. Then email me.", "a.m. before a lower-case word ends no sentence")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call at 9 a.m. tomorrow morning. Then email me.", before: "1. Call at 9 a.m. tomorrow morning.\n2. ",
+                                                   transcript: "I agree with that plan. Call at 9 a.m. tomorrow morning. Then email me."),
+                       "Call at 9 a.m. tomorrow morning. Then email me.", "a.m. before a lower-case word ends no sentence")
         XCTAssertEqual(ValidationGate.droppingEcho("[1] One and a quarter cups.", before: "[1] ", transcript: "One and a quarter cups."),
                        "One and a quarter cups.", "one and a quarter is not the list number")
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call Priya.\n2. Email Sam.\nFirst, call Arun.", before: "1. Call Priya.\n2. Email Sam.\n",
