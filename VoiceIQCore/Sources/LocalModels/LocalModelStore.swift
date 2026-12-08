@@ -36,22 +36,17 @@ public enum LocalModelState: Equatable, Sendable {
 /// state, so one download or delete never affects another.
 @MainActor
 public final class LocalModelStore: ObservableObject {
-    private static let parakeet = LocalModelStore(model: .parakeet)
-    private static let fluidSpeechPro = LocalModelStore(model: .fluidSpeechPro)
+    private static let cohereTranscribe2Nano = LocalModelStore(model: .cohereTranscribe2Nano)
+    private static let cohereTranscribe2 = LocalModelStore(model: .cohereTranscribe2)
 
-    /// Speech detection and Parakeet dictionary correction for English
-    /// dictation. The install folder holds one subfolder per
-    /// `EnglishToolsFolder` case.
-    public static let englishTools = LocalModelStore(manifest: .englishTools, displayName: "English tools")
-
-    /// Who spoke when, for meetings transcribed on device. Words come from
-    /// Fluid Speech Mini; this model only tells the speakers apart.
+    /// Who spoke when, for meetings: it tells the far side's speakers apart
+    /// in AssemblyAI's transcript.
     public static let speakerDiarizer = LocalModelStore(manifest: .speakerDiarizer, displayName: "Speaker Separation (pyannote community-1)")
 
     public static func store(for model: LocalSpeechModel) -> LocalModelStore {
         switch model {
-        case .parakeet: return parakeet
-        case .fluidSpeechPro: return fluidSpeechPro
+        case .cohereTranscribe2Nano: return cohereTranscribe2Nano
+        case .cohereTranscribe2: return cohereTranscribe2
         }
     }
 
@@ -97,9 +92,7 @@ public final class LocalModelStore: ObservableObject {
         return manifest.installDirectory
     }
 
-    /// `acquireSession` would succeed now. Nothing can change in between on
-    /// the main actor, so checking both stores first makes taking both atomic.
-    /// A ready model whose files have gone reads as not downloaded again, so
+    /// `acquireSession` would succeed now. A ready model whose files have gone reads as not downloaded again, so
     /// the user can download it anew.
     func canAcquire(replacing: Set<UUID> = []) -> Bool {
         guard state == .ready, deleteTask == nil else { return false }

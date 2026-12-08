@@ -4,8 +4,8 @@ import VoiceIQSpeech
 public extension LocalSpeechModel {
     var manifest: LocalModelManifest {
         switch self {
-        case .parakeet: return .parakeet
-        case .fluidSpeechPro: return .fluidSpeechPro
+        case .cohereTranscribe2Nano: return .cohereTranscribe2Nano
+        case .cohereTranscribe2: return .cohereTranscribe2
         }
     }
 }

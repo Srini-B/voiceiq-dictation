@@ -12,7 +12,7 @@ let package = Package(
     dependencies: [
         .package(path: "../../VoiceIQCore"),
         // The version and trait VoiceIQCore pins.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "5ce731476a5e815c42635ea79e58bf37642fcb5c", traits: ["Diarizer"]),
     ],
     targets: [
         .executableTarget(

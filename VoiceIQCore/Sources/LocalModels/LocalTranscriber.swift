@@ -33,21 +33,14 @@ public final class LocalTranscriber: Sendable {
     /// session log next to the dictation.
     @MainActor public static var onLoadEvent: ((LoadEvent) -> Void)?
 
-    /// What a dictation in `language` loads: the dictionary terms and, for
-    /// English, the installed English tools. The warm-up uses the same
-    /// options so it prepares every model a dictation will load.
-    @MainActor static func sessionOptions(language: LocalSpeechLanguage) -> (options: LocalSpeechOptions, toolsReady: Bool) {
-        // The English tools would trim and reformat other languages as English.
-        let toolsReady = language.isEnglish && LocalModelStore.englishTools.state == .ready
+    /// What a dictation in `language` loads: the language and the
+    /// dictionary terms number formatting must leave alone. The warm-up uses
+    /// the same options.
+    @MainActor static func sessionOptions(language: LocalSpeechLanguage) -> LocalSpeechOptions {
         let vocabulary = DictionaryStore().ranked().prefix(256).map {
             LocalSpeechOptions.Term(text: $0.term, aliases: $0.misspellings)
         }
-        let options = LocalSpeechOptions(
-            vocabulary: vocabulary,
-            toolsDirectory: toolsReady ? LocalModelManifest.englishTools.installDirectory : nil,
-            language: language.code
-        )
-        return (options, toolsReady)
+        return LocalSpeechOptions(vocabulary: vocabulary, language: language.code)
     }
 
     /// The transcriber for a dictation by the on-device settings, or nil when
@@ -66,21 +59,16 @@ public final class LocalTranscriber: Sendable {
     @MainActor public init?(audioURL: URL, model: LocalSpeechModel, language: LocalSpeechLanguage,
                            cloudOnColdLoad: Bool, makeSession: LocalSpeechSessionFactory) {
         let id = UUID()
-        let (options, toolsReady) = Self.sessionOptions(language: language)
-        let worker = makeSession(model, audioURL, false, options)
+        let options = Self.sessionOptions(language: language)
+        let worker = makeSession(model, audioURL, options)
         // The warm-ups this dictation takes the model from keep loading its
         // files, so a delete waits for them as well as for this dictation.
         let cancel: @Sendable () async -> Void = {
             await worker.stop()
             await LocalModelWarmup.finished()
         }
-        // Both claims or neither: a warm-up keeps its claims unless both
-        // stores can be taken over at once.
-        let speech = LocalModelStore.store(for: model), tools = LocalModelStore.englishTools
-        let warmups = LocalModelWarmup.claimIDs
-        guard speech.canAcquire(replacing: warmups), !toolsReady || tools.canAcquire(replacing: warmups),
-              let directory = speech.acquireSession(id: id, replacing: warmups, cancel: cancel) else { return nil }
-        if toolsReady { _ = tools.acquireSession(id: id, replacing: warmups, cancel: cancel) }
+        guard let directory = LocalModelStore.store(for: model)
+            .acquireSession(id: id, replacing: LocalModelWarmup.claimIDs, cancel: cancel) else { return nil }
         self.id = id
         self.model = model
         self.worker = worker
@@ -130,7 +118,6 @@ public final class LocalTranscriber: Sendable {
             // even when the caller was cancelled (a new task is not).
             await Task { await LocalModelWarmup.finished() }.value
             await LocalModelStore.store(for: model).releaseSession(id: id)
-            await LocalModelStore.englishTools.releaseSession(id: id)
         }
         if case .finished = outcome {
             await release()
@@ -139,9 +126,6 @@ public final class LocalTranscriber: Sendable {
             Task { await release() }
         }
         guard !Task.isCancelled, case .finished(let text?) = outcome else { return nil }
-        if let confidence = text.confidence {
-            Log.transcription.notice("Parakeet token confidence (uncalibrated): \(confidence)")
-        }
         UsageMeter.record(stage: .transcribe, model: model.modelID,
                           usage: TokenUsage(reportedCostUSD: 0, audioSeconds: Double(framesWritten) / 16_000))
         return TranscriptionResult(rawTranscript: text.original, cleanedTranscript: text.normalized, modelID: model.modelID)
@@ -180,6 +164,5 @@ public final class LocalTranscriber: Sendable {
         await worker.stop()
         await Task { await LocalModelWarmup.finished() }.value
         await LocalModelStore.store(for: model).releaseSession(id: id)
-        await LocalModelStore.englishTools.releaseSession(id: id)
     }
 }

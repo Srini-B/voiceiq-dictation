@@ -11,7 +11,7 @@ public enum TimeoutPolicy {
     public static let rateLimitWait: TimeInterval = 65
 
     /// On-device session load, including the first-use Core ML compile of a
-    /// model and the English tools.
+    /// model.
     public static let localLoad: TimeInterval = 120
     /// How long a stopped dictation waits for a model that is still loading
     /// before it goes to AssemblyAI, when a key is saved. A cold Core ML load

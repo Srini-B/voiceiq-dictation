@@ -18,8 +18,10 @@ let package = Package(
         .package(url: "https://github.com/Clipy/Sauce.git", from: "2.5.1"),
         // Listing traits turns FluidAudio's defaults off: TTS and NeMo text
         // processing stay out (`SpokenNumbers` writes numbers), and Diarizer
-        // gates OfflineDiarizerManager (LocalMeetingJob).
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: ["Diarizer"]),
+        // gates OfflineDiarizerManager (LocalMeetingJob). Pinned to the main
+        // commit that added Cohere Transcribe 2 (#1234, after 0.18.5); move to
+        // the first release that carries it.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "5ce731476a5e815c42635ea79e58bf37642fcb5c", traits: ["Diarizer"]),
     ],
     targets: [
         // WebRTC's AEC3 echo canceller and a small C bridge, built by
@@ -53,8 +55,8 @@ let package = Package(
                 .linkedFramework("CoreFoundation"),
             ]
         ),
-        // On-device speech (Fluid Speech Mini and Pro, the English tools and the
-        // meeting diarizer). The Mac runs it in the VoiceiQLocalSpeech helper,
+        // On-device speech (Cohere Transcribe 2 and 2 Nano, and the meeting
+        // diarizer). The Mac runs it in the VoiceiQLocalSpeech helper,
         // iOS in-process; the Mac UI never links it.
         .target(
             name: "VoiceIQInference",

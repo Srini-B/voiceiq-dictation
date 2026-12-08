@@ -1,52 +1,52 @@
 import Foundation
 
 /// An on-device speech model the user can download and select. The raw value
-/// is the stored `localSpeechModel` setting, so `parakeet` keeps its name for
-/// Fluid Speech Mini, the Parakeet v3 fine-tune that replaced it.
+/// is the stored `onDeviceSpeechModel` setting. Values stored by earlier
+/// builds (`parakeet`, `fluidSpeechPro`, `nemotron`) no longer parse, so they
+/// read as `suggested` for this device.
 public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
-    case parakeet
-    case fluidSpeechPro
+    /// Cohere Transcribe 2 Nano: 450M parameters, 530 MB, about 50 MB resident.
+    case cohereTranscribe2Nano
+    /// Cohere Transcribe 2: 2B parameters, 4.3 GB, about 4.2 GB resident.
+    case cohereTranscribe2
 
     /// The models this device offers. The Mac offers both. iPhone and iPad
-    /// offer one, by memory: Fluid Speech Pro with 6 GB or more, Fluid Speech
-    /// Mini below that.
+    /// offer only Nano: the full model's 4.2 GB resident footprint is past
+    /// what an iOS app can count on keeping.
     public static var available: [LocalSpeechModel] {
         #if os(iOS)
-        return [suggested(physicalMemory: ProcessInfo.processInfo.physicalMemory)]
+        return [.cohereTranscribe2Nano]
         #else
         return allCases
         #endif
     }
 
-    /// The model for an iPhone or iPad with `physicalMemory` bytes. iOS
-    /// reports somewhat less than the marketed memory, so the line sits at
-    /// 5 GiB, between the 4 GB and 6 GB devices.
-    public static func suggested(physicalMemory: UInt64) -> LocalSpeechModel {
-        physicalMemory >= 5 << 30 ? .fluidSpeechPro : .parakeet
+    /// The model this device starts with until the user picks one.
+    public static var suggested: LocalSpeechModel {
+        #if os(iOS)
+        return .cohereTranscribe2Nano
+        #else
+        return suggested(physicalMemory: ProcessInfo.processInfo.physicalMemory)
+        #endif
     }
 
-    /// A stored choice of the retired on-device Nemotron reads as Fluid
-    /// Speech Pro, which replaced it.
-    public init?(stored: String) {
-        self.init(rawValue: stored == "nemotron" ? Self.fluidSpeechPro.rawValue : stored)
+    /// The model for a Mac with `physicalMemory` bytes: the full model from
+    /// 16 GB, where its 4.2 GB footprint leaves room for everything else, and
+    /// Nano below that.
+    public static func suggested(physicalMemory: UInt64) -> LocalSpeechModel {
+        physicalMemory >= 15 << 30 ? .cohereTranscribe2 : .cohereTranscribe2Nano
     }
 
     public var displayName: String {
         switch self {
-        case .parakeet: return "Fluid Speech Mini"
-        case .fluidSpeechPro: return "Fluid Speech Pro"
+        case .cohereTranscribe2Nano: return "Cohere Transcribe 2 Nano"
+        case .cohereTranscribe2: return "Cohere Transcribe 2"
         }
     }
 
     /// The languages dictation with this model transcribes, offered in
-    /// Settings under the selected model. Fluid Speech Mini is trained on
-    /// English only; Fluid Speech Pro keeps Parakeet v3's 25 European languages.
-    public var languages: [LocalSpeechLanguage] {
-        switch self {
-        case .parakeet: return [LocalSpeechLanguage(code: "en-US", name: "English")]
-        case .fluidSpeechPro: return LocalSpeechLanguage.parakeetV3
-        }
-    }
+    /// Settings under the selected model. Both sizes share Cohere's 14.
+    public var languages: [LocalSpeechLanguage] { LocalSpeechLanguage.cohereTranscribe2 }
 
     /// The stored choice when this model has it, else English.
     public func language(code: String?) -> LocalSpeechLanguage {
@@ -56,8 +56,8 @@ public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
     /// Recorded with each transcript and in usage tracking.
     public var modelID: String {
         switch self {
-        case .parakeet: return "fluid-speech-mini-local"
-        case .fluidSpeechPro: return "fluid-speech-pro-local"
+        case .cohereTranscribe2Nano: return "cohere-transcribe-2-nano-local"
+        case .cohereTranscribe2: return "cohere-transcribe-2-local"
         }
     }
 }
@@ -73,19 +73,17 @@ public struct LocalSpeechLanguage: Hashable, Sendable {
         self.name = name
     }
 
-    /// The English tools (dictionary correction, number formatting) apply only here.
+    /// Number formatting applies only here.
     public var isEnglish: Bool { code.hasPrefix("en") }
 
-    /// Parakeet TDT 0.6B v3's languages. The decoder detects the language
-    /// itself; the choice decides whether the English tools and number
-    /// formatting run.
-    static let parakeetV3: [LocalSpeechLanguage] = [
-        ("bg-BG", "Bulgarian"), ("hr-HR", "Croatian"), ("cs-CZ", "Czech"), ("da-DK", "Danish"),
-        ("nl-NL", "Dutch"), ("en-US", "English"), ("et-EE", "Estonian"), ("fi-FI", "Finnish"),
-        ("fr-FR", "French"), ("de-DE", "German"), ("el-GR", "Greek"), ("hu-HU", "Hungarian"),
-        ("it-IT", "Italian"), ("lv-LV", "Latvian"), ("lt-LT", "Lithuanian"), ("mt-MT", "Maltese"),
-        ("pl-PL", "Polish"), ("pt-PT", "Portuguese"), ("ro-RO", "Romanian"), ("ru-RU", "Russian"),
-        ("sk-SK", "Slovak"), ("sl-SI", "Slovenian"), ("es-ES", "Spanish"), ("sv-SE", "Swedish"),
-        ("uk-UA", "Ukrainian"),
+    /// The two-letter code Cohere's prompt names the language with.
+    public var cohereCode: String { String(code.prefix(2)) }
+
+    /// Cohere Transcribe 2's languages. The decoder is told the chosen one.
+    static let cohereTranscribe2: [LocalSpeechLanguage] = [
+        ("ar-SA", "Arabic"), ("zh-CN", "Chinese"), ("nl-NL", "Dutch"), ("en-US", "English"),
+        ("fr-FR", "French"), ("de-DE", "German"), ("el-GR", "Greek"), ("it-IT", "Italian"),
+        ("ja-JP", "Japanese"), ("ko-KR", "Korean"), ("pl-PL", "Polish"), ("pt-PT", "Portuguese"),
+        ("es-ES", "Spanish"), ("vi-VN", "Vietnamese"),
     ].map { LocalSpeechLanguage(code: $0.0, name: $0.1) }
 }

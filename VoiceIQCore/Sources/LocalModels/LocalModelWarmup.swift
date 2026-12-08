@@ -28,8 +28,7 @@ public enum LocalModelWarmup {
     }
 
     /// Loads what a dictation would load (the model the on-device settings
-    /// use, plus the English tools a dictation in the current language
-    /// takes), if it is downloaded and not in use. Returns the load time and
+    /// use), if it is downloaded and not in use. Returns the load time and
     /// whether the load succeeded, or nil when nothing was loaded.
     public static func run(makeSession: LocalSpeechSessionFactory) async -> Outcome? {
         if let current {
@@ -40,16 +39,12 @@ public enum LocalModelWarmup {
         guard settings.localTranscriptionEnabled else { return nil }
         let model = settings.localSpeechModel
         let language = settings.localSpeechLanguage
-        let (options, toolsReady) = LocalTranscriber.sessionOptions(language: language)
+        let options = LocalTranscriber.sessionOptions(language: language)
         let store = LocalModelStore.store(for: model)
         let id = UUID()
-        let session = makeSession(model, FileManager.default.temporaryDirectory, false, options)
+        let session = makeSession(model, FileManager.default.temporaryDirectory, options)
         let cancel: @Sendable () async -> Void = { await session.stop() }
         guard let directory = store.acquireSession(id: id, cancel: cancel) else { return nil }
-        if toolsReady, LocalModelStore.englishTools.acquireSession(id: id, cancel: cancel) == nil {
-            store.releaseSession(id: id)
-            return nil
-        }
         let started = Date()
         let loaded = OSAllocatedUnfairLock(initialState: false)
         let task = Task {
@@ -60,7 +55,6 @@ public enum LocalModelWarmup {
         current = Entry(id: id, model: model, task: task)
         await task.value
         store.releaseSession(id: id)
-        LocalModelStore.englishTools.releaseSession(id: id)
         ended(id)
         return Outcome(seconds: Date().timeIntervalSince(started), loaded: loaded.withLock { $0 })
     }
@@ -77,7 +71,6 @@ public enum LocalModelWarmup {
             await load.value
             await stop()
             LocalModelStore.store(for: model).releaseSession(id: id)
-            LocalModelStore.englishTools.releaseSession(id: id)
             ended(id)
         })
         if current == nil {
