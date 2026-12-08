@@ -47,6 +47,7 @@ public enum ValidationGate {
         if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
             return restarted
         }
+        if let unechoed = droppingFieldText(text, before: before, transcript: transcript, start: start) { return unechoed }
         let tail = String(before.trimmingCharacters(in: .whitespacesAndNewlines).suffix(80))
         let lastLine = tail.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
         for length in stride(from: min(tail.count, text.count), through: 1, by: -1) {
@@ -60,7 +61,8 @@ public enum ValidationGate {
             let repeated = words(String(start))
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
-                  !spoken(repeated, in: transcript) else { return text }
+                  !spoken(repeated, in: transcript),
+                  !saidAgain(repeated, of: tail, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -504,12 +506,7 @@ public enum ValidationGate {
         for skip in 0...lead {
             for count in stride(from: fragment.count, through: 1, by: -1)
                 where (count == fragment.count || count > 1) && written.dropFirst(skip).starts(with: fragment.suffix(count)) {
-                var seen = 0, index = text.startIndex
-                while index < text.endIndex, seen < skip + count {
-                    guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
-                    while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
-                    seen += 1
-                }
+                let index = end(ofWords: skip + count, in: text)
                 // Never inside a word: "that" before "that's", "user" before "user-facing".
                 if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
                 let rest = text[index...].drop { $0.isWhitespace }
@@ -517,6 +514,131 @@ public enum ValidationGate {
             }
         }
         return nil
+    }
+
+    /// The written text without the end of the field written again before
+    /// what was said: one sentence or several, however the writer cased,
+    /// punctuated or broke them, and as far back as it reads the field.
+    /// The 80-character check in `droppingEcho` misses a longer line, and
+    /// its earlier-line check skips the line the cursor is on. Four words
+    /// or more, dropped only when the speaker did not say them again
+    /// (`saidAgain`): anything partly said is left whole, since a cut
+    /// through it could lose words the speaker said. Kept, too, when
+    /// nothing else is written; nil when there is no such echo. Seen
+    /// 2026-12-08 (cyron): after a 130-character line of questions, the
+    /// writer wrote that line again before the one new sentence, and both
+    /// went in.
+    private static func droppingFieldText(_ text: String, before: String, transcript: String,
+                                          start: LineStart) -> String? {
+        let field = words(before), written = words(text)
+        for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
+            where written.prefix(count).elementsEqual(field.suffix(count)) {
+            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: Array(written.dropFirst(count)))
+            else { return nil }
+            var rest = text[end(ofWords: count, in: text)...]
+            // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
+            if let next = rest.first, "'’-_:./".contains(next),
+               rest.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return nil }
+            // On the cursor's line, the field's marks after its last word ("25%",
+            // "“Friday”", "right?", "vendredi ! »") are in the field already: the
+            // writer's marks that stand for them go, and a joining mark it added
+            // (". Next sentence") stays. After a line break, or on a new line,
+            // the writer's marks all go: they only join a line.
+            let gap = before.reversed().prefix(while: \.isWhitespace)
+            let fieldMarks = Array(before.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed().filter { !$0.isWhitespace })
+            rest = droppingMarks(rest, matching: start != .sameLine || gap.contains(where: \.isNewline) ? nil : fieldMarks)
+            rest = rest.drop(while: \.isWhitespace)
+            return rest.isEmpty ? nil : String(rest)
+        }
+        return nil
+    }
+
+    /// `text` without the marks at its start that stand for `fieldMarks`,
+    /// in order, or without all of them when nil. The writer's marks are
+    /// those right after the echo's last word, then any that stand alone
+    /// after a space ("! »"); a mark that opens the next word (an opening
+    /// quote) is the dictation's. A writer's mark stands for a field mark of
+    /// the same kind: a closing quote or bracket, a sentence end, or the
+    /// same symbol ("%"). A field mark the writer left out is skipped, so
+    /// "Friday." after the field's “Friday” keeps its joining period.
+    private static func droppingMarks(_ text: Substring, matching fieldMarks: [Character]?) -> Substring {
+        let isMark = { (c: Character) in !c.isWhitespace && !c.isLetter && !c.isNumber }
+        var written: [(mark: Character, end: Substring.Index)] = [], index = text.startIndex
+        while index < text.endIndex, isMark(text[index]) {
+            let mark = text[index]
+            index = text.index(after: index)
+            written.append((mark, index))
+        }
+        while true {
+            let run = text[index...].drop { $0 == " " || $0 == "\u{00A0}" || $0 == "\u{202F}" }.prefix(while: isMark)
+            guard !run.isEmpty, text[run.endIndex...].first.map(\.isWhitespace) ?? true else { break }
+            for i in run.indices { written.append((run[i], run.index(after: i))) }
+            index = run.endIndex
+        }
+        guard let fieldMarks else { return text[(written.last?.end ?? text.startIndex)...] }
+        let closers = ")]}\"'’”»", ends = ".!?…"
+        var taken = 0, cut = text.startIndex
+        for mark in fieldMarks where taken < written.count {
+            let other = written[taken].mark
+            guard mark == other || closers.contains(mark) && closers.contains(other) || ends.contains(mark) && ends.contains(other)
+            else { continue }
+            cut = written[taken].end
+            taken += 1
+        }
+        return text[cut...]
+    }
+
+    /// Whether the speaker said the field's `echo` again, so the field text
+    /// written at the start of the answer is theirs and stays. Hesitations
+    /// don't count (`spokenWords`). Said again: the transcript, after any
+    /// fillers, opens with the echo's last word or words ("No approval
+    /// today." after "...there is no approval."), unless the answer already
+    /// has them right after the echo; or, for four words or more, the
+    /// transcript has the whole echo, one of the field's sentences in it,
+    /// an end of it three words or longer, or any three to six words of it
+    /// with two of four letters or more (`said`, which allows for words the writer adds, such as "the" and
+    /// "is"), or three of its words in a row (two, such as "it is", are
+    /// shared by chance too often). `echo` is the end of `field`.
+    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
+        let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
+        let afterOpening = after.drop { fillers.contains($0) }
+        if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
+            let overlap = opening.prefix(k)
+            return echo.suffix(k).elementsEqual(overlap)
+                && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
+        }) { return true }
+        guard echo.count >= 4 else { return false }
+        if said(echo, in: transcript) || (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) {
+            return true
+        }
+        var covered = 0
+        for sentence in sentences(in: field).reversed() {
+            let line = words(String(sentence))
+            guard covered + line.count <= echo.count else { break }
+            covered += line.count
+            if !line.isEmpty, said(line, in: transcript) { return true }
+        }
+        // Part of a field sentence said with words left out ("invoice due tomorrow"):
+        // its end, or any three to six words of it with two longer words in them
+        // ("it is still a" alone is too common to count).
+        return (1...(echo.count - 3)).contains { said(Array(echo[$0...]), in: transcript) }
+            || (0...(echo.count - 3)).contains { start in
+                (3...min(6, echo.count - start)).contains { length in
+                    let span = Array(echo[start..<(start + length)])
+                    return span.filter { $0.count >= 4 }.count >= 2 && said(span, in: transcript)
+                }
+            }
+    }
+
+    /// Where the first `count` words of `text` end, as `words` splits them.
+    private static func end(ofWords count: Int, in text: String) -> String.Index {
+        var seen = 0, index = text.startIndex
+        while index < text.endIndex, seen < count {
+            guard text[index].isLetter || text[index].isNumber else { index = text.index(after: index); continue }
+            while index < text.endIndex, text[index].isLetter || text[index].isNumber { index = text.index(after: index) }
+            seen += 1
+        }
+        return index
     }
 
     /// The text after the field's last sentence end, line break, colon or
