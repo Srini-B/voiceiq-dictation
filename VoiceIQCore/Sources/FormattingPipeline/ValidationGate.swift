@@ -755,16 +755,18 @@ public enum ValidationGate {
 
     /// Whether a sentence of the transcript says `line`, which has one number
     /// in digits, with that number in words in its place: "Pay fifty dollars."
-    /// says "Pay $50.". The words before the number must come right before it,
-    /// so a label ("Option 1:") isn't said by a number elsewhere.
+    /// says "Pay $50.", and "Five minutes." says "5 minutes.". The words before
+    /// the number must come right before it, and a number that leads the line
+    /// must open the sentence, so a label ("Option 1:") isn't said by a number
+    /// elsewhere.
     private static func saidWithNumber(_ line: [String], in transcript: String) -> Bool {
         let at = line.indices.filter { Int(line[$0]) != nil }
-        guard at.count == 1, let position = at.first, let number = Int(line[position]), position > 0 else { return false }
+        guard at.count == 1, let position = at.first, let number = Int(line[position]), line.count >= 2 else { return false }
         let lead = Array(line[..<position]), rest = line[(position + 1)...]
         return sentences(in: transcript).contains { sentence in
             let heard = spokenWords(String(sentence))
             return heard.indices.contains { i in
-                guard heard[i...].starts(with: lead) else { return false }
+                guard lead.isEmpty ? i == heard.startIndex : heard[i...].starts(with: lead) else { return false }
                 let after = Array(heard[(i + lead.count)...])
                 return openingNumber(after) == number && found(Array(rest), in: after[...]) == rest.count
             }
