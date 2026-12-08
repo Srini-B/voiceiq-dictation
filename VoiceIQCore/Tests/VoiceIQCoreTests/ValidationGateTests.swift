@@ -650,6 +650,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho(solicitud + "Luego sal del edificio.", before: solicitud,
                                                    transcript: "Llama al nueve uno uno. Luego sal del edificio."),
                        solicitud + "Luego sal del edificio.", "a number read in another language")
+        XCTAssertEqual(ValidationGate.droppingEcho("10:30. Meet by the entrance.", before: "10:30. ", transcript: "Ten thirty. Meet by the entrance."),
+                       "10:30. Meet by the entrance.", "a time said part by part")
+        XCTAssertEqual(ValidationGate.droppingEcho("10:30. Meet by the entrance.", before: "10:30. ", transcript: "Ten forty. Meet by the entrance."),
+                       "Meet by the entrance.", "another time is not the field's")
         let llama = "La solicitud está aprobada. Llama 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(llama + "Luego sal del edificio.", before: llama,
                                                    transcript: "Llama nueve uno uno. Luego sal del edificio."),

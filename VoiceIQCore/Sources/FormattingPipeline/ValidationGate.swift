@@ -722,6 +722,18 @@ public enum ValidationGate {
         // ("Okay, one hundred."), not as the start of one ("okay, one more thing").
         let afterFiller = transcript.firstMatch(of: #/^\W*(?:(?:um|uh|uhm|erm|er|ah|eh|hmm|so|okay|ok)\W+)+([^.,:;!?]+)[.,:;!?]/#.ignoresCase())
             .map { words(String($0.1)) }.flatMap { said in openingNumber(said).flatMap { $0.count == said.count ? $0.value : nil } }
+        // A number of several parts said part by part ("ten thirty" for "10:30",
+        // "ten oh five" for "10:05").
+        var rest = ArraySlice(first)
+        if repeated.count >= 2, repeated.allSatisfy({ part in
+            if part.hasPrefix("0"), part.count > 1, rest.first == "oh" { rest = rest.dropFirst() }
+            guard let read = openingNumber(Array(rest)).flatMap({ $0.value == Int(part) ? $0.count : nil })
+                    ?? (1..<min(4, rest.count + 1)).reversed().first(where: { k in
+                        openingNumber(Array(rest.prefix(k))).map { $0.count == k && $0.value == Int(part) } ?? false })
+            else { return false }
+            rest = rest.dropFirst(read)
+            return true
+        }) { return true }
         guard let said = openingNumber(first)?.value ?? afterFiller else { return false }
         // Only a number alone, whole or in parts ("3", "$125.50", "10:30"): a
         // label's number ("Option 1") is not said by another phrase's number.
