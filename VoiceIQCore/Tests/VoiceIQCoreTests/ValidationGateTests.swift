@@ -570,6 +570,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call 555-123-4567. First, call Priya later.", before: "1. Call 555-123-4567.\n2. ",
                                                    transcript: "First, call Priya later."),
                        "First, call Priya later.", "an ordinal is not a spoken number")
+        let hundred = "The quote has been approved. Pay $100. "
+        XCTAssertEqual(ValidationGate.droppingEcho(hundred + "Then call me.", before: hundred,
+                                                   transcript: "Pay a hundred dollars. Then call me."),
+                       hundred + "Then call me.", "an amount said with \"a\"")
         let request = "The request has been approved. Call 911. "
         XCTAssertEqual(ValidationGate.droppingEcho(request + "Then leave the building.", before: request,
                                                    transcript: "Call nine one one. Then leave the building."),
