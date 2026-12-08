@@ -62,7 +62,7 @@ public enum ValidationGate {
             let marked = start.contains { $0.isPunctuation || $0.isSymbol }
             guard (marked && (length > 1 || String(ending) == lastLine)) || repeated.count > 1,
                   !spoken(repeated, in: transcript),
-                  !saidAgain(repeated, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
+                  !saidAgain(repeated, of: tail, in: transcript, after: words(String(text[start.endIndex...]))) else { return text }
             let rest = text[start.endIndex...].drop { $0.isWhitespace }
             return rest.isEmpty ? text : String(rest)
         }
@@ -533,7 +533,7 @@ public enum ValidationGate {
         let field = words(before), written = words(text)
         for count in stride(from: min(field.count, written.count - 1), through: 4, by: -1)
             where written.prefix(count).elementsEqual(field.suffix(count)) {
-            guard !saidAgain(Array(field.suffix(count)), in: transcript, after: Array(written.dropFirst(count)))
+            guard !saidAgain(Array(field.suffix(count)), of: before, in: transcript, after: Array(written.dropFirst(count)))
             else { return nil }
             var rest = text[end(ofWords: count, in: text)...]
             // Never inside a word: "vendor" before "vendor's", "user" before "user_id", "Fly" before "Fly.io".
@@ -576,9 +576,11 @@ public enum ValidationGate {
     /// fillers, opens with the echo's last word or words ("No approval
     /// today." after "...there is no approval."), unless the answer already
     /// has them right after the echo; or, for four words or more, the
-    /// transcript has the whole echo (`said`) or three of its words in a row
-    /// (two, such as "it is", are shared by chance too often).
-    private static func saidAgain(_ echo: [String], in transcript: String, after: [String]) -> Bool {
+    /// transcript has the whole echo or one of the field's sentences in it
+    /// (`said`, which allows for words the writer adds, such as "the" and
+    /// "is"), or three of its words in a row (two, such as "it is", are
+    /// shared by chance too often). `echo` is the end of `field`.
+    private static func saidAgain(_ echo: [String], of field: String, in transcript: String, after: [String]) -> Bool {
         let heard = spokenWords(transcript), opening = heard.drop { fillers.contains($0) }
         let afterOpening = after.drop { fillers.contains($0) }
         if (1..<(min(echo.count, opening.count) + 1)).contains(where: { k in
@@ -587,7 +589,17 @@ public enum ValidationGate {
                 && (!afterOpening.starts(with: overlap) || opening.dropFirst(k).drop { fillers.contains($0) }.starts(with: overlap))
         }) { return true }
         guard echo.count >= 4 else { return false }
-        return said(echo, in: transcript) || (0...(echo.count - 3)).contains { contains(heard, Array(echo[$0..<($0 + 3)])) }
+        if said(echo, in: transcript) || (0...(echo.count - 3)).contains(where: { contains(heard, Array(echo[$0..<($0 + 3)])) }) {
+            return true
+        }
+        var covered = 0
+        for sentence in sentences(in: field).reversed() {
+            let line = words(String(sentence))
+            guard covered + line.count <= echo.count else { break }
+            covered += line.count
+            if !line.isEmpty, said(line, in: transcript) { return true }
+        }
+        return false
     }
 
     /// Where the first `count` words of `text` end, as `words` splits them.

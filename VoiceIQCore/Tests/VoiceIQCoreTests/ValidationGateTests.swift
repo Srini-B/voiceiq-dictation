@@ -396,6 +396,10 @@ final class ValidationGateTests: XCTestCase {
             ("The plan requires approval.", "Requires, um, approval. Ask Priya to review it."),
             ("\"The vendor confirmed Friday.\"\nSend the invoice today.", "Send the invoice today. Ask Priya to review it."),
         ]
+        XCTAssertEqual(ValidationGate.droppingEcho("The vendor confirmed during our planning meeting on Friday. The invoice is due tomorrow. Ask Priya to approve it.",
+                                                   before: "The vendor confirmed during our planning meeting on Friday.\nThe invoice is due tomorrow.\n",
+                                                   transcript: "Invoice due tomorrow. Ask Priya to approve it."),
+                       "The invoice is due tomorrow. Ask Priya to approve it.", "a field sentence said with words left out")
         for (field, transcript) in echoed {
             let text = field.replacingOccurrences(of: "\n", with: " ") + " Ask Priya to review it."
             XCTAssertEqual(ValidationGate.droppingEcho(text, before: field + "\n", transcript: transcript), text, transcript)
