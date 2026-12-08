@@ -1,0 +1,191 @@
+import XCTest
+@testable import VoiceIQCore
+import VoiceIQSpeech
+
+/// Names from voices heard in earlier meetings, whatever app the call was in.
+final class SpeakerVoicesTests: XCTestCase {
+    private var root: URL!
+    private var store: MeetingStore!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("SpeakerVoicesTests-\(UUID().uuidString)")
+        store = MeetingStore(root: root)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func voice(_ values: [Float], seconds: Double = 60) -> SpeakerVoice {
+        SpeakerVoice(embedding: SpeakerVoices.unit(values)!, seconds: seconds)
+    }
+
+    /// A meeting on this Mac with saved voices and the names the user typed.
+    @discardableResult
+    private func meeting(_ voices: [String: SpeakerVoice], names: [String: String], daysAgo: Double = 1,
+                         screen: ScreenNames? = nil) throws -> MeetingID {
+        var meta = MeetingMeta(id: MeetingID(), startedAt: Date(timeIntervalSinceNow: -daysAgo * 86_400), status: .done)
+        meta.speakerNames = names
+        meta.screenNames = screen
+        let folder = try store.create(meta: meta)
+        SpeakerVoices.save(voices, folder: folder)
+        return meta.id
+    }
+
+    func testANamedVoiceNamesTheClosestUnnamedSpeakerOnce() throws {
+        try meeting(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 1, 0, 0]), "s3": voice([0, 0, 1, 0])],
+                    names: ["s1": "Priya Raman", "s2": "Arun", "s3": ""])
+        let known = KnownVoices(store: store)
+        XCTAssertEqual(Set(known.people.map(\.name)), ["Priya Raman", "Arun"], "a cleared name is no one's voice")
+
+        let heard = [
+            "s1": voice([0.95, 0.3, 0, 0]),  // Priya
+            "s2": voice([0.7, 0.7, 0, 0]),   // as close to Priya as to Arun: nobody
+            "s3": voice([0.1, 1, 0, 0]),     // Arun, but the screen gave Arun to s4
+            "s4": voice([0, 0, 0, 1]),
+            "s5": voice([1, 0.05, 0, 0], seconds: 2),  // too little voice to tell
+        ]
+        let screen = ScreenNames(seen: ["Arun"], speakers: ["s4": .init(name: "Arun", seen: 5, of: 6)])
+        let named = try XCTUnwrap(SpeakerVoices.named(screen, voices: heard, known: known.people, typed: [:]))
+        XCTAssertEqual(named.speakers.mapValues(\.name), ["s1": "Priya Raman", "s4": "Arun"])
+        XCTAssertEqual(named.speakers["s1"]?.reason, "Sounds like Priya Raman from an earlier meeting")
+
+        // A name typed in this meeting is not given again, and the voice
+        // closest to it does not fall back to its second-closest name.
+        XCTAssertNil(SpeakerVoices.named(nil, voices: heard, known: known.people, typed: ["s3": "Priya Raman"]))
+    }
+
+    /// A voice name the user typed over is not given again until the user
+    /// names that person in a later meeting; a confirmed one counts as named.
+    func testACorrectedVoiceNameWaitsUntilThePersonIsNamedAgain() throws {
+        try meeting(["s1": voice([1, 0, 0, 0])], names: ["s1": "Priya Raman"], daysAgo: 4)
+        let guess = { (name: String) in
+            ScreenNames(seen: [], speakers: ["s1": .init(name: name, seen: 0, of: 0, reason: "Sounds like \(name)", byVoice: true)])
+        }
+        try meeting(["s1": voice([0.9, 0.4, 0, 0])], names: ["s1": "Arun"], daysAgo: 3, screen: guess("Priya Raman"))
+        XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
+
+        // A redo writes the names again; the correction survives it, and a
+        // voice name the user agreed with is not kept as one.
+        let redone = SpeakerVoices.keepingCorrections(nil, earlier: guess("Priya Raman"), typed: ["s1": "Arun"])
+        XCTAssertEqual(redone?.speakers["s1"]?.name, "Priya Raman")
+        XCTAssertNil(SpeakerVoices.keepingCorrections(nil, earlier: guess("Priya Raman"), typed: ["s1": "priya raman"]))
+
+        // Confirmed, by voice, in the same week: still waiting, since it is older.
+        try meeting(["s1": voice([1, 0.05, 0, 0])], names: ["s1": "Priya Raman"], daysAgo: 5, screen: guess("Priya Raman"))
+        XCTAssertEqual(KnownVoices(store: store).people.map(\.name), ["Arun"])
+
+        try meeting(["s2": voice([1, 0, 0.05, 0])], names: ["s2": "priya raman"], daysAgo: 2)
+        // The newest typed spelling wins.
+        XCTAssertEqual(Set(KnownVoices(store: store).people.map(\.name)), ["Arun", "priya raman"])
+    }
+
+    /// The call window names someone once; after that their voice learns
+    /// from rock-solid matches alone, and nothing unsure moves it.
+    func testAVoiceLearnsFromStrongMatchesAndFreezesWhenUnsure() throws {
+        typealias Heard = KnownVoices.Meeting
+        let dana = voice([1, 0, 0, 0]), drifted = voice([0.97, 0.24, 0, 0])
+        let first = Heard(voices: ["s1": dana], typed: [:], clues: ["s1": "Dana"], byVoice: [:])
+        let strong = Heard(voices: ["s1": drifted], typed: [:], clues: [:], byVoice: ["s1": "Dana"])
+        let learned = KnownVoices(newestFirst: [strong, first])
+        let average = try XCTUnwrap(learned.people.first { $0.name == "Dana" }?.average)
+        // 15 % of the way from Dana's first voice toward the new one.
+        let expected = SpeakerVoices.unit(zip(dana.embedding, drifted.embedding).map { $0 * 0.85 + $1 * 0.15 })!
+        zip(average, expected).forEach { XCTAssertEqual($0, $1, accuracy: 1e-5) }
+
+        // Unsure: as close to Dana as to Omar, or a clue for someone else.
+        // Neither moves Dana.
+        let omar = Heard(voices: ["s1": voice([0, 1, 0, 0])], typed: ["s1": "Omar"], clues: [:], byVoice: [:])
+        let between = Heard(voices: ["s2": voice([0.75, 0.66, 0, 0])], typed: [:], clues: [:], byVoice: [:])
+        let otherClue = Heard(voices: ["s1": voice([0.99, 0.1, 0, 0])], typed: [:], clues: ["s1": "Lena"], byVoice: [:])
+        let unsure = KnownVoices(newestFirst: [otherClue, between, omar, strong, first])
+        XCTAssertEqual(unsure.people.first { $0.name == "Dana" }?.average, average)
+        // A clue for a voice that is already someone else's makes no one new.
+        XCTAssertEqual(Set(unsure.people.map(\.name)), ["Dana", "Omar"])
+    }
+
+    /// A clue that named the wrong voice is undone by the first typed name,
+    /// and a second voice in that meeting can't pull the person toward itself.
+    func testATypedNameReplacesAWrongClueAndClaimsThePersonForItsMeeting() throws {
+        typealias Heard = KnownVoices.Meeting
+        // nearArun sounds like the clue's voice for Priya: without one person per
+        // meeting it would pull her restarted voice back toward Arun.
+        let arun = voice([0, 1, 0, 0]), priya = voice([1, 0, 0, 0]), nearArun = voice([0.2, 0.98, 0, 0])
+        let wrongClue = Heard(voices: ["s1": arun], typed: [:], clues: ["s1": "PRIYA "], byVoice: [:])
+        let typed = Heard(voices: ["s1": priya, "s2": nearArun], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let known = KnownVoices(newestFirst: [typed, wrongClue])
+        let person = try XCTUnwrap(known.people.first)
+        XCTAssertEqual(known.people.map(\.name), ["Priya"])
+        XCTAssertEqual(person.average, priya.embedding)
+        XCTAssertGreaterThan(person.distance(to: arun.embedding), SpeakerVoices.sameVoice, "Arun's voice no longer sounds like Priya")
+
+        // Typed as Priya by mistake, corrected, then Priya typed on her own
+        // voice: none of Arun's voice is left in hers.
+        let mistyped = Heard(voices: ["s1": arun], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let corrected = Heard(voices: ["s1": arun, "s2": priya], typed: ["s1": "Arun", "s2": "Priya"], clues: [:], byVoice: ["s1": "Priya"])
+        let again = Heard(voices: ["s1": priya], typed: ["s1": "Priya"], clues: [:], byVoice: [:])
+        let restarted = KnownVoices(newestFirst: [again, corrected, mistyped])
+        let back = try XCTUnwrap(restarted.people.first { $0.name == "Priya" })
+        XCTAssertEqual(back.prints, [priya.embedding])
+        XCTAssertGreaterThan(back.distance(to: arun.embedding), SpeakerVoices.sameVoice)
+        // With the meeting that first taught Priya deleted, typing her again
+        // still brings her back.
+        XCTAssertEqual(KnownVoices(newestFirst: [again, corrected]).people.first { $0.name == "Priya" }?.prints, [priya.embedding])
+    }
+
+    /// A speaker named on one device is known by voice on the other.
+    func testVoicesTravelWithTheMeeting() throws {
+        let id = try meeting(["s1": voice([1, 0, 0, 0])], names: ["s1": "Priya Raman"])
+        let sent = try XCTUnwrap(store.synced(id: id))
+        let other = MeetingStore(root: root.appendingPathComponent("other-device", isDirectory: true))
+        other.applyFromCloud(sent, systemFields: Data())
+        XCTAssertEqual(KnownVoices(store: other).people.map(\.name), ["Priya Raman"])
+
+        // Two edits in a row from a build without voices both land here, and
+        // the voices kept here are not sent over them.
+        store.markSent(sent, systemFields: Data())
+        var edit = sent
+        edit.voices = nil
+        for title in ["Budget review", "Budget review, final"] {
+            edit.meta.title = title
+            XCTAssertFalse(store.applyFromCloud(edit, systemFields: Data()), title)
+            XCTAssertEqual(store.list().first { $0.id == id }?.title, title)
+            XCTAssertFalse(store.needsUpload(id: id), title)
+        }
+        XCTAssertEqual(SpeakerVoices.load(folder: try XCTUnwrap(store.folder(for: id))).keys.sorted(), ["s1"])
+
+        // Cleared here (redone without the speaker model): the other device
+        // drops them too instead of keeping its old copy.
+        SpeakerVoices.save([:], folder: try XCTUnwrap(store.folder(for: id)))
+        let cleared = try XCTUnwrap(store.synced(id: id))
+        XCTAssertEqual(cleared.voices, [:])
+        other.applyFromCloud(cleared, systemFields: Data())
+        XCTAssertTrue(KnownVoices(store: other).people.isEmpty)
+    }
+
+    /// With no call to say whose the mic is, the owner's voice from earlier
+    /// calls finds them, and the others keep their IDs, so a name typed for
+    /// Speaker 2 before a retry still labels the same person.
+    func testTheOwnersVoiceFromCallsFindsThemInARoom() throws {
+        try meeting([MeetingSpeaker.you: voice([0, 0, 1, 0.1]), "s1": voice([1, 0, 0, 0])], names: [:])
+        try meeting([MeetingSpeaker.you: voice([0, 0, 1, -0.1])], names: [:], daysAgo: 2)
+        let known = KnownVoices(store: store)
+
+        let folder = root.appendingPathComponent("room", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        SpeakerVoices.save(["s1": voice([0, 0.1, 1, 0]), "s2": voice([1, 0, 0, 0])], folder: folder)
+        let room = [
+            TranscriptSegment(speaker: "s1", text: "Shall we start?", chunkIndex: 0, start: 0),
+            TranscriptSegment(speaker: "s2", text: "Yes, I have the numbers.", chunkIndex: 0, start: 3),
+        ]
+        let found = SpeakerVoices.findingOwner(room, folder: folder, known: known)
+        XCTAssertEqual(found.map(\.speaker), [MeetingSpeaker.you, "s2"])
+        XCTAssertEqual(SpeakerVoices.load(folder: folder)["s2"]?.embedding, voice([1, 0, 0, 0]).embedding)
+        // A voice matched in a room never becomes the owner's known voice.
+        XCTAssertEqual(Set(SpeakerVoices.load(folder: folder).keys), ["s2"])
+
+        // A call already says who the owner is.
+        let call = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Hi", chunkIndex: 0), room[1]]
+        XCTAssertEqual(SpeakerVoices.findingOwner(call, folder: folder, known: known).map(\.speaker), [MeetingSpeaker.you, "s2"])
+    }
+}

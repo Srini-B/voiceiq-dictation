@@ -171,7 +171,8 @@ public enum MeetingSpeaker {
     /// A name the user typed wins over one the notes model found in the conversation.
     public static func displayName(_ id: String, names: [String: String], suggested: [SpeakerSuggestion]?) -> String {
         if let name = names[id], !name.isEmpty { return name }
-        if let name = suggested?.first(where: { $0.label == defaultName(id) })?.name, !name.isEmpty { return name }
+        if let name = suggested?.lazy.filter({ $0.label == defaultName(id) })
+            .compactMap({ $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) { return name }
         return defaultName(id)
     }
 }
@@ -460,6 +461,20 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
         var seen = Set<String>()
         return all.map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    /// The name shown for a speaker the user hasn't named, with why it was
+    /// given, to confirm or change. Confirming types it, which also teaches
+    /// that voice (`KnownVoices`).
+    public func unconfirmed(_ speaker: String, notes: MeetingNotes?) -> SpeakerSuggestion? {
+        guard (speakerNames[speaker] ?? "").isEmpty else { return nil }
+        let trim = { (text: String?) in text?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let found = suggestions(notes).first(where: {
+            $0.label == MeetingSpeaker.defaultName(speaker) && !(trim($0.name) ?? "").isEmpty
+        }) else { return nil }
+        // The reason without a closing full stop, so callers can go on after it.
+        let evidence = trim(found.evidence).map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.flatMap { $0.isEmpty ? nil : $0 }
+        return SpeakerSuggestion(label: found.label, name: trim(found.name), evidence: evidence)
     }
 
     public func displayName(_ speaker: String, notes: MeetingNotes?) -> String {

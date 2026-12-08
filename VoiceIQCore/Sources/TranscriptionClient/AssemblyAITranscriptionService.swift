@@ -212,7 +212,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         func tidied(notice: String?) throws -> TranscriptionResult {
             // The language the transcript was heard in: AssemblyAI's setting,
             // or the on-device model's ("um" is a word in Portuguese).
-            let language = heardInCloud ? settings.dictationLanguage.code : settings.localSpeechLanguage.code
+            let local = settings.localSpeechLanguage
+            let language = heardInCloud ? settings.dictationLanguage.code
+                : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let corrected = { (text: String) in

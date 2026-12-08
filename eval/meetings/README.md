@@ -32,6 +32,9 @@ ASSEMBLYAI_API_KEY=… swift run -c release MeetingsEval ~/evaldata ~/evalout
 
 `MeetingsEval DATA OUT [meeting-id …]` runs only the meetings named.
 `EVAL_NO_SPEAKER_MODEL=1` runs without the on-device speaker model.
+`EVAL_LEARN_NAMES=1` names each meeting's far-side speakers by hand after it
+runs, from its reference.json, as a user would in Assign speakers, so the
+meetings after it (in name order) can be named by voice (`SpeakerVoices`).
 `EVAL_FORCE_RETRY=1` sends the first notes request with the no-action retry
 already appended, to test the retry text on meetings whose drafts never trigger it.
 An account without an LLM Gateway balance gets transcripts but no notes,
@@ -149,3 +152,23 @@ Every AssemblyAI call a meeting makes is metered the way the app meters it
 call had no price. A notes prompt is a fixed cost, so a 70-second call's per-hour
 figure is meaningless; take the meeting-hour cost (scorecard C1) from long
 meetings such as AMI.
+
+## Speaker voices
+
+`DiarizeProbe MODEL_DIR OUT_DIR AUDIO…` runs the app's speaker model
+(`LocalMeetingJob`) on 16 kHz mono files, levelled as the app levels the far
+track, and writes each file's clusters with every chunk embedding; it
+prints how many speakers the clustering found and how many the app keeps
+after split-off pieces join their speaker. `voices.py DIR` reads those
+files for AMI meetings (`DIR/diarize/ami-<meeting>-<far|room>.json`) with
+prepare.py's references and an `ami-speakers.json` built from the corpus's
+`meetings.xml` (each meeting's speaker letter → role and global id), and
+prints how far one person's voices are across meetings, how close two
+people's come, and right, wrong and unnamed counts for the naming
+thresholds in `SpeakerVoices`.
+
+```sh
+swift build -c release -Xswiftc -enable-testing --product DiarizeProbe
+"$(swift build -c release -Xswiftc -enable-testing --show-bin-path)/DiarizeProbe" MODEL_DIR ~/probe/diarize *.wav
+python3 voices.py ~/probe
+```

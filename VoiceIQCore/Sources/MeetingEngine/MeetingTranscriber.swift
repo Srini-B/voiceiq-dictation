@@ -28,9 +28,10 @@ public struct MeetingTranscriber: Sendable {
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let diarizeFarSide: FarSideDiarizer?
 
-    /// Who spoke when in a recording of the far side alone (16 kHz mono), from
-    /// the on-device speaker model. Nil when that model is not downloaded.
-    public typealias FarSideDiarizer = @Sendable (URL) async throws -> [LocalMeetingResult.Segment]?
+    /// Who spoke when in a recording (16 kHz mono), and each voice, from the
+    /// on-device speaker model: the far side alone, the owner's mic, or a
+    /// room. Nil when that model is not downloaded.
+    public typealias FarSideDiarizer = @Sendable (URL) async throws -> LocalMeetingResult?
 
     public init(client: AssemblyAIClient, diarizeFarSide: FarSideDiarizer? = nil,
                 sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
@@ -321,23 +322,18 @@ public struct MeetingTranscriber: Sendable {
         let failed = folder.appendingPathComponent(Self.farSpeakersFailedName)
         try? FileManager.default.removeItem(at: failed)
         guard !ids.isEmpty else { return words }
-        let cache = folder.appendingPathComponent(Self.farSpeakersCacheName)
-        var segments = (try? Data(contentsOf: cache)).flatMap { try? JSONDecoder().decode([LocalMeetingResult.Segment].self, from: $0) }
-        if segments == nil, let diarizeFarSide {
-            let track = folder.appendingPathComponent("far-side-mix.caf")
-            defer { try? FileManager.default.removeItem(at: track) }
-            do {
-                try FarSideSpeakers.writeMix(duration: audio.system.duration, samples: audio.system.samples, to: track)
-                segments = try await diarizeFarSide(track)
-                if let segments { try? JSONEncoder().encode(segments).write(to: cache, options: .atomic) }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                Log.meeting.error("far side not split: \(String(describing: error), privacy: .public)")
-                try? Data().write(to: failed)
-            }
+        let heard: LocalMeetingResult?
+        do {
+            heard = try await SpeakerVoices.speakerModel(diarizeFarSide, cache: Self.farSpeakersCacheName, folder: folder,
+                                                         duration: audio.system.duration, samples: audio.system.samples)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Log.meeting.error("far side not split: \(String(describing: error), privacy: .public)")
+            try? Data().write(to: failed)
+            heard = nil
         }
-        guard let segments, !segments.isEmpty else {
+        guard let segments = heard?.segments, !segments.isEmpty else {
             Log.meeting.info("far side: \(ids.count, privacy: .public) speakers from AssemblyAI; the speaker model is not downloaded or heard nobody")
             return words
         }
@@ -348,7 +344,7 @@ public struct MeetingTranscriber: Sendable {
     }
 
     /// Cached beside the audio; a fresh redo removes it with the windows.
-    static let farSpeakersCacheName = "transcribe-far-speakers-v1.json"
+    static let farSpeakersCacheName = "transcribe-far-speakers-v2.json"
     static let farSpeakersFailedName = "transcribe-far-speakers-failed"
 
     /// The speaker model, run again when Core ML fails a prediction (`FarSideSpeakers.retrying`).

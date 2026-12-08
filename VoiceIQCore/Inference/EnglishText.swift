@@ -15,9 +15,11 @@ enum EnglishText {
     }
 
     /// A finished on-device transcript in the dictation's language. English
-    /// number formatting would rewrite other languages as English.
+    /// number formatting would rewrite other languages as English. With
+    /// Detect, it applies when the transcript reads as English.
     static func output(_ text: String, options: LocalSpeechOptions) -> LocalSpeechOutput? {
-        guard options.language.hasPrefix("en") else {
+        let language = options.language == LocalSpeechLanguage.detect.code ? LocalSpeechLanguage.detected(in: text) : options.language
+        guard language?.hasPrefix("en") == true else {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : LocalSpeechOutput(original: text, normalized: text)
         }

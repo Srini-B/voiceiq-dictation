@@ -11,10 +11,16 @@ public struct SyncedMeeting: Codable, Equatable, Sendable {
     /// The folders it is filed in (`MeetingStore.folderIDs(of:)`). Nil for
     /// none, so a meeting in no folder has the digest it had before folders.
     public var folderIDs: [UUID]?
+    /// Each speaker's voice (`SpeakerVoices`), so a speaker named on either
+    /// device is known by voice on both. Nil for a meeting that never had
+    /// any, so it has the digest it had before (and for a copy from a build
+    /// before voices); empty when they were cleared.
+    public var voices: [String: SpeakerVoice]?
 
     public init(meta: MeetingMeta, notes: MeetingNotes?, transcript: [TranscriptSegment], chat: [MeetingChatTurn],
-                folderIDs: [UUID]? = nil) {
+                folderIDs: [UUID]? = nil, voices: [String: SpeakerVoice]? = nil) {
         self.meta = meta; self.notes = notes; self.transcript = transcript; self.chat = chat; self.folderIDs = folderIDs
+        self.voices = voices
     }
 
     /// Names the content, so a meeting goes up again only when it changed.
@@ -149,8 +155,11 @@ extension MeetingStore {
         let folderIDs = try? load([UUID].self, from: folder.appendingPathComponent(Self.folderIDsFile))
         if notes == nil && exists("notes.json") || transcript == nil && exists("transcript.json")
             || folderIDs == nil && exists(Self.folderIDsFile) { return nil }
+        let voicesFile = folder.appendingPathComponent(SpeakerVoices.fileName)
+        let voices = try? load([String: SpeakerVoice].self, from: voicesFile)
+        if voices == nil && exists(SpeakerVoices.fileName) { return nil }
         return SyncedMeeting(meta: meta, notes: notes, transcript: transcript ?? [], chat: loadChat(id: id),
-                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 })
+                             folderIDs: folderIDs.flatMap { $0.isEmpty ? nil : $0 }, voices: voices)
     }
 
     /// Finished, and changed since it was last sent or received.
@@ -199,7 +208,7 @@ extension MeetingStore {
         let local = synced(id: id)
         let retrying = failedImports.contains(id.uuid.uuidString)
         let changedHere = !retrying && (local == nil || local?.digest != state?.digest)
-        let stored = MeetingCloudState(digest: remote.digest, systemFields: systemFields, arrived: state?.arrived ?? false)
+        var stored = MeetingCloudState(digest: remote.digest, systemFields: systemFields, arrived: state?.arrived ?? false)
         guard local != remote else {
             try? saveCloudState(stored, id: id)
             failedImports.remove(id.uuid.uuidString)
@@ -212,6 +221,11 @@ extension MeetingStore {
                 if merged != chat { try save(merged, id: id, name: "chat.json", fromSync: true) }
             } else {
                 try write(remote)
+                // A copy without voices leaves this device's in place
+                // (`write`); its digest then counts them, or the next fetch
+                // would read them as an edit made here and send this copy
+                // over the other device's newer one.
+                if let kept = synced(id: id)?.digest { stored.digest = kept }
             }
             // Without its digest the import would read as an edit made here.
             try saveCloudState(stored, id: id)
@@ -245,6 +259,9 @@ extension MeetingStore {
         try save(meeting.transcript, id: id, name: "transcript.json", fromSync: true)
         try save(meeting.chat, id: id, name: "chat.json", fromSync: true)
         try writeFolderIDs(meeting.folderIDs ?? [], id: id, fromSync: true)
+        // A copy sent without voices (by a build before them) leaves this
+        // device's in place; they go up again with its next change.
+        if let voices = meeting.voices { try save(voices, id: id, name: SpeakerVoices.fileName, fromSync: true) }
         try save(meeting.meta, id: id, name: "meta.json", fromSync: true)
     }
 

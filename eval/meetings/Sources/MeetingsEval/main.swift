@@ -102,6 +102,8 @@ let earlierTranscripts = ProcessInfo.processInfo.environment["EVAL_TRANSCRIPTS"]
 // (`MeetingNotesPrompt.missingActions`) already appended, as if the first draft
 // had no actions, to test the retry text on meetings whose drafts never trigger it.
 let forceRetry = ProcessInfo.processInfo.environment["EVAL_FORCE_RETRY"] != nil
+// EVAL_LEARN_NAMES=1: see the end of `evaluate`.
+let learnNames = ProcessInfo.processInfo.environment["EVAL_LEARN_NAMES"] != nil
 let useSpeakerModel = ProcessInfo.processInfo.environment["EVAL_NO_SPEAKER_MODEL"] == nil && earlierTranscripts == nil
 let diarizer = useSpeakerModel ? await diarizerDirectory() : nil
 var diarizeFarSide: MeetingTranscriber.FarSideDiarizer?
@@ -110,7 +112,7 @@ if let diarizer {
     diarizeFarSide = { audio in
         try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
             try await LocalSpeechInference.transcribeMeeting(
-                LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: diarizer, audio: audio, cpuOnly: cpuOnly)).segments
+                LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: diarizer, audio: audio, cpuOnly: cpuOnly))
         }
     }
 }
@@ -156,7 +158,7 @@ exit(failures == 0 ? 0 : 2)
 
     var clock = Date()
     var seconds: [String: Double] = [:]
-    let transcript: [TranscriptSegment]
+    var transcript: [TranscriptSegment]
     if let earlierTranscripts {
         transcript = try earlierTranscript(input.id, in: earlierTranscripts)
     } else {
@@ -165,9 +167,15 @@ exit(failures == 0 ? 0 : 2)
             print("\(input.id): WARNING the speaker model failed after retries; the far side kept AssemblyAI's voices")
         }
     }
+    // As MeetingEngine.process does: voices, the owner by voice, then names.
+    let room = try await SpeakerVoices.keep(transcript, folder: folder, model: diarizeFarSide)
+    let known = KnownVoices(store: store, excluding: meta.id)
+    if room { transcript = SpeakerVoices.findingOwner(transcript, folder: folder, known: known) }
     seconds["transcribe"] = Date().timeIntervalSince(clock)
     meta.screenNames = ScreenSpeakerNames.byAddress(ScreenSpeakerNames.match(samples: samples, transcript: transcript),
                                                     transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])
+    meta.screenNames = SpeakerVoices.named(meta.screenNames, voices: SpeakerVoices.load(folder: folder),
+                                           known: known.people, typed: meta.speakerNames)
     try store.save(transcript: transcript, id: meta.id)
 
     print("\(input.id): notes")
@@ -230,6 +238,31 @@ exit(failures == 0 ? 0 : 2)
     let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     try encoder.encode(result).write(to: out.appendingPathComponent("\(input.id).json"))
     print("\(input.id): \(participants.joined(separator: ", "))")
+    // EVAL_LEARN_NAMES: the user names every far-side speaker after the
+    // meeting, as reference.json says (the person whose turns it overlaps
+    // most), so the meetings after it can be named by voice.
+    if learnNames {
+        meta.speakerNames = taughtNames(transcript, reference: source.appendingPathComponent("reference.json"))
+        try store.save(meta: meta)
+        print("\(input.id): named by hand \(meta.speakerNames.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
+    }
+}
+
+func taughtNames(_ transcript: [TranscriptSegment], reference: URL) -> [String: String] {
+    struct Reference: Decodable { struct Segment: Decodable { var start: Double; var end: Double; var speaker: String }; var segments: [Segment] }
+    guard let data = try? Data(contentsOf: reference), let ref = try? JSONDecoder().decode(Reference.self, from: data) else { return [:] }
+    var overlap: [String: [String: Double]] = [:]
+    for segment in transcript where segment.speaker != MeetingSpeaker.you {
+        guard let start = segment.start, let end = segment.end else { continue }
+        for turn in ref.segments {
+            let shared = min(end, turn.end) - max(start, turn.start)
+            if shared > 0 { overlap[segment.speaker, default: [:]][turn.speaker, default: 0] += shared }
+        }
+    }
+    return overlap.compactMapValues { people in
+        let total = people.values.reduce(0, +)
+        return people.max { $0.value < $1.value }.flatMap { $0.value >= total / 2 ? $0.key : nil }
+    }
 }
 
 func earlierTranscript(_ id: String, in folder: URL) throws -> [TranscriptSegment] {

@@ -56,7 +56,7 @@ actor TranscribeSession: LocalSpeechSession {
         // The picker offers only Cohere's languages; a code it lacks falls
         // back to detection rather than to a wrong language.
         let code = String(options.language.prefix(2))
-        let language = model.languages.contains { $0.cohereCode == code } ? code : nil
+        let language = model.languages.contains { $0 != .detect && $0.cohereCode == code } ? code : nil
         let task = Task.detached(priority: .userInitiated) { () throws -> LocalSpeechOutput? in
             // Verbatim, as on iOS: the writing step or the tidy-up decides
             // what to drop. Five-minute pieces bound memory; a word spoken
@@ -67,8 +67,11 @@ actor TranscribeSession: LocalSpeechSession {
                 texts.append(try engine.run(samples, language: language))
             }
             try Task.checkCancellation()
-            let separator = code == "zh" || code == "ja" ? "" : " "
-            return EnglishText.output(texts.filter { !$0.isEmpty }.joined(separator: separator), options: options)
+            let pieces = texts.filter { !$0.isEmpty }
+            // Detect names no language, so the pieces' own decides how they join.
+            let written = language ?? LocalSpeechLanguage.detected(in: pieces.joined(separator: " "))
+            let separator = written == "zh" || written == "ja" ? "" : " "
+            return EnglishText.output(pieces.joined(separator: separator), options: options)
         }
         recognition = task
         let started = Date()

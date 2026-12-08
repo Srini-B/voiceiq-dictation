@@ -823,11 +823,15 @@ private struct MeetingDetail: View {
     }
 
     private func speakerNames(_ speaker: String) -> some View {
-        let name = meta.displayName(speaker, notes: notes)
         let pick: (String) -> Void = { rename(speaker, $0); naming = nil }
+        // A guess until confirmed: choosing it types it, which also teaches the voice.
+        let note = meta.unconfirmed(speaker, notes: notes).map { suggested in
+            "Suggested" + (suggested.evidence.map { ": \($0)" } ?? "") + ". Choose \(suggested.name ?? "it") to confirm it, or type another name above."
+        }
+        // Only a typed name is ticked: a suggestion waits to be chosen.
         return SearchableListSheet(title: "Speaker name", options: meta.knownNames(notes).map { SearchOption(value: $0, name: $0) },
-                                   isSelected: { $0 == name }, prompt: "Search or type a name", other: pick,
-                                   reset: (meta.speakerNames[speaker] ?? "").isEmpty ? nil : { pick("") }, choose: pick)
+                                   isSelected: { $0 == meta.speakerNames[speaker] }, prompt: "Search or type a name", other: pick,
+                                   reset: (meta.speakerNames[speaker] ?? "").isEmpty ? nil : { pick("") }, note: note, choose: pick)
     }
 
     private func rename(_ speaker: String, _ name: String) {

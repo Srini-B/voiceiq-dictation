@@ -19,7 +19,7 @@ to Off, nothing transcribed on device goes to AssemblyAI for writing, but a reco
 to AssemblyAI as audio when a key is stored. Finished text still syncs to your own iCloud like any dictation
 (see iCloud below). Models download from Hugging Face only when you ask for
 them, except the 21.6 MB meeting speaker model, which downloads for the first
-meeting; it runs on the Mac and sends nothing. On the iPhone, the keyboard's
+meeting; it runs on the device and sends nothing. On the iPhone, the keyboard's
 typing model downloads from GitHub by itself on Wi-Fi (below).
 There is no VoiceiQ server, no account, no analytics, no telemetry.
 Everything else stays on your Mac. The code is open — verify all of this.
@@ -201,9 +201,12 @@ provider's terms. It is off by default; details in
   account too (VoiceiQ's private CloudKit database), so History is the same
   on both. Audio, the "as heard" transcript and errors never go to iCloud.
   Deleting a dictation in History removes it from iCloud and from the other
-  device. Each finished meeting's notes, transcript, speaker names and
-  questions with their answers are kept in the same private database, so
-  the Mac and iPhone share them. Meeting audio never goes to iCloud.
+  device. Each finished meeting's notes, transcript, speaker names,
+  speaker voices and questions with their answers are kept in the same
+  private database, so the Mac and iPhone share them. A speaker's voice is
+  256 numbers the on-device speaker model derives from how they sound
+  (not audio, and it can't be played back); VoiceiQ uses it only to name
+  that person in your later meetings, once you have named them in one. Meeting audio never goes to iCloud.
   Deleting a meeting removes it from iCloud and from the other device.
   Nothing else VoiceiQ stores goes to iCloud
 - Which apps you use, when you dictate, or anything you type

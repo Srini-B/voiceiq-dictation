@@ -13,6 +13,8 @@ struct AssignSpeakersView: View {
     let back: () -> Void
     @StateObject private var player = TurnPlayer()
     @State private var sample: [String: Int] = [:]
+    /// The speaker whose name list is open.
+    @State private var naming: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,7 +53,8 @@ struct AssignSpeakersView: View {
             HStack(spacing: VoiceIQUI.Spacing.xs) {
                 SpeakerNamePicker(speaker: speaker, name: meeting.displayName(speaker, notes: notes),
                                   typed: !(meeting.speakerNames[speaker] ?? "").isEmpty,
-                                  known: meeting.knownNames(notes), color: color) { rename(speaker, $0) }
+                                  known: meeting.knownNames(notes), color: color,
+                                  open: Binding(get: { naming == speaker }, set: { if $0 { naming = speaker } else if naming == speaker { naming = nil } })) { rename(speaker, $0) }
                 Spacer()
                 Button { sample[speaker] = (sample[speaker] ?? 0) + 1; player.stop() } label: {
                     Label("Another line", systemImage: "shuffle")
@@ -76,6 +79,31 @@ struct AssignSpeakersView: View {
                 .help(player.playing == key ? "Stop" : "Play this line")
             }
             .buttonStyle(.borderless)
+            if let suggested = meeting.unconfirmed(speaker, notes: notes), let name = suggested.name {
+                // A guess (screen, calendar, voice or the notes), shown until confirmed or changed.
+                HStack(alignment: .firstTextBaseline, spacing: VoiceIQUI.Spacing.xs) {
+                    Text("Suggested" + (suggested.evidence.map { ": \($0)" } ?? ""))
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .foregroundStyle(VQ.Colors.ink2)
+                        .lineLimit(2)
+                    Spacer()
+                    // None of the names is right: the same list, with its field to type any name.
+                    Button { naming = speaker } label: { Label("Other name…", systemImage: "pencil") }
+                        .labelStyle(.titleAndIcon)
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(VQ.Colors.ink2)
+                        .fixedSize()
+                        .help("Pick or type another name for this speaker")
+                    Button { rename(speaker, name) } label: { Label("Confirm", systemImage: "checkmark") }
+                        .labelStyle(.titleAndIcon)
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(color)
+                        .fixedSize()
+                        .help("Keep \(name) for this speaker; their voice is then known in later meetings")
+                }
+            }
             Text(turn.text)
                 .font(VoiceIQUI.TypeScale.body())
                 .lineLimit(4)
@@ -95,10 +123,11 @@ struct AssignSpeakersView: View {
 
     /// On a call the note owner is on the microphone track and everyone else on
     /// the system track. A meeting with no owner turn was not a call, so
-    /// everyone is on the microphone.
+    /// everyone is on the microphone; nor was a room recording whose owner
+    /// was found by voice.
     private func audio(_ speaker: String) -> URL? {
         guard let folder else { return nil }
-        let call = transcript.contains { $0.speaker == MeetingSpeaker.you }
+        let call = transcript.contains { $0.speaker == MeetingSpeaker.you } && !SpeakerVoices.isRoom(folder: folder)
         let names = speaker == MeetingSpeaker.you ? ["mic-aec.caf", "mic.caf"] : call ? ["system.caf", "mic.caf"] : ["mic.caf"]
         return names.map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -111,8 +140,8 @@ private struct SpeakerNamePicker: View {
     let typed: Bool
     let known: [String]
     let color: Color
+    @Binding var open: Bool
     let save: (String) -> Void
-    @State private var open = false
 
     var body: some View {
         Button { open = true } label: {

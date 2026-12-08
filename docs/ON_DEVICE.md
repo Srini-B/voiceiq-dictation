@@ -8,8 +8,9 @@ Transcribe 2 and Transcribe 2 Nano (Cohere, open weights, Apache 2.0),
 run on the Mac through transcribe.cpp from Handy's Q8_0 GGUFs, and on iPhone
 and iPad (Nano only) as Fluid Inference's Core ML conversion through
 FluidAudio's `CoherePipeline`. Meetings are always
-transcribed by AssemblyAI; on the Mac, pyannote community-1 tells the far side's
-speakers apart ([Meetings](#meetings)). With writing Off, an on-device
+transcribed by AssemblyAI; pyannote community-1 tells a call's far-side
+speakers apart on the Mac and gives every meeting's speakers a voice for
+naming, on the Mac and the iPhone ([Meetings](#meetings)). With writing Off, an on-device
 dictation is tidied by rules on the device, with no model, so no model
 service sees the words. Finished text still syncs to your own iCloud like any
 dictation.
@@ -81,12 +82,33 @@ Meetings get no language setting: AssemblyAI detects each track's language.
 | Cohere Transcribe 2 (2B, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-gguf@c5ee570`) | 2,352.4 MB | 14 | Mac; suggested from 16 GB of RAM |
 | Cohere Transcribe 2 Nano (450M, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`) | 527.8 MB | 14 | Mac; suggested below 16 GB |
 | Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
-| Speaker separation (pyannote community-1) | 21.6 MB | any | Mac, for meeting speakers |
+| Speaker separation (pyannote community-1) | 21.6 MB | any | Mac and iPhone, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
 Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese, and
 the dictation is decoded in the language picked under the model (English by
-default). Tamil and the other languages AssemblyAI covers are dictated through
+default). **Detect**, first in that picker, lets the model work out the
+language itself; the transcript's language, read by `NLLanguageRecognizer`
+among Cohere's 14 (`LocalSpeechLanguage.detected`), then decides whether
+English number formatting and the English tidy-up rules apply. Detect left
+English WER unchanged on 80 hard-audio clips (Nano 7.5%, full 7.1%, as with
+English chosen); Cohere says naming the language is safer on clips under
+4 s, so English stays the default.
+
+Cohere's other built-in features, and what VoiceiQ does with them:
+
+- **Clean transcripts** (`transcriptMode: .clean`, fillers and repetitions
+  dropped): not used. On the same 80 clips it raised English WER against
+  what was said from 7.5% to 8.8% (Nano) and 7.1% to 8.4% (full), dropping
+  real words on accented and far-field speech (EdAcc 8.8% to 14.7%, CHiME-6
+  21.6% to 27.0%); the writer and the tidy-up remove fillers instead.
+- **Word timestamps**: not available on device. Fluid Inference's Core ML
+  export has no timing heads, so `CoherePipeline` returns text only.
+- **A full window**: a 35 s window holds at most 251 tokens, and fast speech
+  can fill it and lose the window's end. A piece whose result reports
+  `cappedWindows` is decoded again in pause-aligned chunks of at most 20 s
+  (`CohereSession`); 1 of 480 clip runs did.
+- **Diarization, vocabulary, translation**: Cohere's models have none. Tamil and the other languages AssemblyAI covers are dictated through
 AssemblyAI: an on-device model would write Tamil speech as English words.
 Neither model takes a vocabulary list, so the Dictionary reaches an on-device
 transcript only through the writing step, the Dictionary's replacements and
@@ -295,7 +317,8 @@ update.
 
 ## Meetings
 
-Meetings are always transcribed by AssemblyAI. On-device meeting transcription
+Meetings are always transcribed by AssemblyAI, and named on top of
+whatever transcript they have ([MEETINGS.md](MEETINGS.md#names-from-voices)). On-device meeting transcription
 (Fluid Speech plus pyannote, `LocalMeetingTranscriber`) was removed in
 0.7.18: on six AMI meetings it scored M1–M4 87.5 / 45.7 / 69.6 / 57.3, under
 the 90 the scorecard asks of on-device work

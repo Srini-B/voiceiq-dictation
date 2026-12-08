@@ -485,9 +485,21 @@ import VoiceIQSpeech
             }
             try mark(&meta, .transcribing)
             guard hasKey() else { throw MeetingFailure.noKey }
-            let heard = try await MeetingTranscriber(client: client, diarizeFarSide: localMeeting.map(Self.farSideDiarizer)).transcribe(folder: folder)
+            let speakerModel = localMeeting.map(Self.farSideDiarizer)
+            let heard = try await MeetingTranscriber(client: client, diarizeFarSide: speakerModel).transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
-            let transcript = Self.corrected(heard, rules: DictionaryStore().replacementRules())
+            let room = try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
+            let known = KnownVoices(store: store, excluding: id)
+            let owned = room ? SpeakerVoices.findingOwner(heard, folder: folder, known: known) : heard
+            let transcript = Self.corrected(owned, rules: DictionaryStore().replacementRules())
+            // Named before the length check, so a short meeting's speakers are named too.
+            let earlier = meta.screenNames
+            meta.screenNames = ScreenSpeakerNames.byAddress(
+                ScreenSpeakerNames.match(samples: store.loadScreenSamples(id: id) ?? [], transcript: transcript),
+                transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])
+            meta.screenNames = SpeakerVoices.named(meta.screenNames, voices: SpeakerVoices.load(folder: folder),
+                                                   known: known.people, typed: meta.speakerNames)
+            meta.screenNames = SpeakerVoices.keepingCorrections(meta.screenNames, earlier: earlier, typed: meta.speakerNames)
             let words = transcript.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
             guard words >= Self.minimumSummarizableWords else {
                 Log.meeting.info("transcript too short to summarize (\(words, privacy: .public) words)")
@@ -495,9 +507,6 @@ import VoiceIQSpeech
                 return
             }
             try store.save(transcript: transcript, id: id)
-            meta.screenNames = ScreenSpeakerNames.byAddress(
-                ScreenSpeakerNames.match(samples: store.loadScreenSamples(id: id) ?? [], transcript: transcript),
-                transcript: transcript, invited: meta.calendarEvent?.attendees ?? [])
             if let screen = meta.screenNames {
                 Log.meeting.info("screen names: \(screen.speakers.count, privacy: .public) speakers named, \(screen.seen.count, privacy: .public) names seen")
                 if screen.probablyMerged == true {
@@ -512,22 +521,42 @@ import VoiceIQSpeech
         } catch { saveFailure(id: id, meta: &meta, error: error) }
     }
 
-    /// The on-device speaker model alone, for telling the far side's voices
-    /// apart after AssemblyAI transcribed them. A missing model is downloaded
-    /// without asking: it is 21.6 MB, takes about a second, and nothing it
-    /// hears leaves the Mac (activities/2026-11-26-meeting-speakers-hybrid.md).
+    /// The on-device speaker model alone: it tells the far side's voices
+    /// apart after AssemblyAI transcribed them, and gives each speaker's
+    /// voice for naming (`SpeakerVoices`), on the Mac and the iPhone. A
+    /// missing model is downloaded without asking (on an iPhone on cellular
+    /// data, once the user agrees): it is 21.6 MB, takes about a second, and
+    /// nothing it hears leaves the device
+    /// (activities/2026-11-26-meeting-speakers-hybrid.md).
     /// Nil when the model cannot be had, or stays busy, within two minutes.
+    /// Each meeting makes its own: once it gives nil, it gives nil at once
+    /// for the rest of that meeting, so a declined cellular alert is not
+    /// shown again and the meeting does not wait again.
     nonisolated static func farSideDiarizer(_ runner: @escaping LocalMeetingRunner) -> MeetingTranscriber.FarSideDiarizer {
-        { audio in
+        let unavailable = SpeakerModelUnavailable()
+        return { audio in
+            guard await !unavailable.isSet else { return nil }
             let id = UUID(), job = FarSideJob()
             var directory: URL?
-            for _ in 0..<60 {
+            for attempt in 0..<60 {
                 let (session, waiting) = await MainActor.run { () -> (URL?, Bool) in
                     let store = LocalModelStore.speakerDiarizer
+                    // Asked once: on an iPhone on cellular data each ask is an alert.
+                    // Waits while that alert is up; declined, or a download
+                    // cancelled back to nothing, the meeting goes on without it.
+                    @MainActor func download() -> (URL?, Bool) {
+                        if attempt == 0 { store.download() }
+                        if case .downloading = store.state { return (nil, true) }
+                        return (nil, store.awaitsCellularAnswer)
+                    }
                     switch store.state {
                     // Deleting the model stops the pass and waits for it before the files go.
-                    case .ready: return (store.acquireSession(id: id, cancel: { await job.cancel() }), true)
-                    case .notDownloaded: store.download(); return (nil, true)
+                    case .ready:
+                        if let session = store.acquireSession(id: id, cancel: { await job.cancel() }) { return (session, true) }
+                        // Busy, or its files are gone and it reads as not downloaded now.
+                        guard case .notDownloaded = store.state else { return (nil, true) }
+                        return download()
+                    case .notDownloaded: return download()
                     case .downloading: return (nil, true)
                     case .unsupported, .deleting, .failed: return (nil, false)
                     }
@@ -536,11 +565,14 @@ import VoiceIQSpeech
                 if directory != nil || !waiting { break }
                 try await Task.sleep(for: .seconds(2))
             }
-            guard let directory else { return nil }
+            guard let directory else {
+                await unavailable.set()
+                return nil
+            }
             defer { Task { @MainActor in LocalModelStore.speakerDiarizer.releaseSession(id: id) } }
             return try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
                 try await job.run {
-                    try await runner(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly)).segments
+                    try await runner(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly))
                 }
             }
         }
@@ -732,13 +764,19 @@ public enum MeetingFailure: Error, Equatable {
     }
 }
 
+/// Set once the speaker model could not be had for a meeting.
+private actor SpeakerModelUnavailable {
+    private(set) var isSet = false
+    func set() { isSet = true }
+}
+
 /// The far-side speaker pass, so deleting the speaker model can stop it and
 /// wait for it: on the Mac cancelling kills its helper.
 private actor FarSideJob {
-    private var task: Task<[LocalMeetingResult.Segment], Error>?
+    private var task: Task<LocalMeetingResult, Error>?
     private var cancelled = false
 
-    func run(_ body: @escaping @Sendable () async throws -> [LocalMeetingResult.Segment]) async throws -> [LocalMeetingResult.Segment] {
+    func run(_ body: @escaping @Sendable () async throws -> LocalMeetingResult) async throws -> LocalMeetingResult {
         guard !cancelled else { throw CancellationError() }
         let task = Task { try await body() }
         self.task = task

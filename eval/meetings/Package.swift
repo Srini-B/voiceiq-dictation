@@ -12,7 +12,7 @@ let package = Package(
     dependencies: [
         .package(path: "../../VoiceIQCore"),
         // The version and trait VoiceIQCore pins.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "5ce731476a5e815c42635ea79e58bf37642fcb5c", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "c95fd7a2b744a70d6c58631093d5b6f8eabc81cd", traits: ["Diarizer"]),
     ],
     targets: [
         .executableTarget(
@@ -33,6 +33,15 @@ let package = Package(
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "Sources/LocalMeetingsEval"
+        ),
+        .executableTarget(
+            name: "DiarizeProbe",
+            dependencies: [
+                .product(name: "VoiceIQInference", package: "VoiceIQCore"),
+                .product(name: "VoiceIQSpeech", package: "VoiceIQCore"),
+                .product(name: "FluidAudio", package: "FluidAudio"),
+            ],
+            path: "Sources/DiarizeProbe"
         ),
     ]
 )

@@ -76,15 +76,17 @@ struct SearchableListSheet<Value: Hashable>: View {
     let prompt: String
     let other: ((String) -> Void)?
     let reset: (() -> Void)?
+    /// A line above the options, such as why the current one was suggested.
+    let note: String?
     let choose: (Value) -> Void
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
 
     init(title: String, options: [SearchOption<Value>], isSelected: @escaping (Value) -> Bool, multiple: Bool = false,
-         prompt: String = "Search", other: ((String) -> Void)? = nil, reset: (() -> Void)? = nil,
+         prompt: String = "Search", other: ((String) -> Void)? = nil, reset: (() -> Void)? = nil, note: String? = nil,
          choose: @escaping (Value) -> Void) {
         self.title = title; self.options = options; self.isSelected = isSelected; self.multiple = multiple
-        self.prompt = prompt; self.other = other; self.reset = reset; self.choose = choose
+        self.prompt = prompt; self.other = other; self.reset = reset; self.note = note; self.choose = choose
     }
 
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
@@ -133,6 +135,9 @@ struct SearchableListSheet<Value: Hashable>: View {
     var body: some View {
         NavigationStack {
             List {
+                if let note, query.isEmpty {
+                    Text(note).font(Theme.Fonts.footnote()).foregroundStyle(Theme.Colors.muted)
+                }
                 if let typed {
                     Button { other?(typed) } label: { Text("Use “\(typed)”").foregroundStyle(Theme.Colors.accent) }
                 }

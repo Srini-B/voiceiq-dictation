@@ -50,8 +50,8 @@ actor CohereSession: LocalSpeechSession {
         guard !stopped, let models else { return nil }
         let audioURL = audioURL
         let options = options
-        // The picker offers only Cohere's languages; a code it lacks falls
-        // back to detection rather than to a wrong language.
+        // Detect ("auto"), or a code Cohere lacks, lets the model detect the
+        // language rather than force a wrong one.
         let language = CohereAsrConfig.Language(rawValue: String(options.language.prefix(2)))
         guard framesWritten > 0 else { return nil }
         // Detached: reading the file and Core ML run off this actor, so
@@ -64,14 +64,28 @@ actor CohereSession: LocalSpeechSession {
             var texts: [String] = []
             try await SpeechAudio.forEachPiece(audioURL, frames: framesWritten) { samples in
                 try Task.checkCancellation()
-                let result = try await pipeline.transcribeLong(
+                var result = try await pipeline.transcribeLong(
                     audio: samples, models: models, language: language, transcriptMode: .verbatim
                 )
+                // A 35 s window holds at most 251 tokens; fast speech fills
+                // them and the rest of the window is lost. Such a piece is
+                // decoded again in chunks of at most 20 s cut at pauses.
+                if result.cappedWindows > 0 {
+                    try Task.checkCancellation()
+                    result = try await pipeline.transcribeLong(
+                        audio: samples, models: models, language: language, transcriptMode: .verbatim,
+                        chunking: .pauseAligned(maxSeconds: 20)
+                    )
+                }
                 texts.append(result.text.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             try Task.checkCancellation()
-            let separator = language?.writesWithoutSpaces == true ? "" : " "
-            return EnglishText.output(texts.filter { !$0.isEmpty }.joined(separator: separator), options: options)
+            let pieces = texts.filter { !$0.isEmpty }
+            // Detect names no language, so the pieces' own decides how they join.
+            let written = language ?? LocalSpeechLanguage.detected(in: pieces.joined(separator: " "))
+                .flatMap { CohereAsrConfig.Language(rawValue: $0) }
+            let separator = written?.writesWithoutSpaces == true ? "" : " "
+            return EnglishText.output(pieces.joined(separator: separator), options: options)
         }
         recognition = task
         let started = Date()
