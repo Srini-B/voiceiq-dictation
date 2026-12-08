@@ -616,8 +616,9 @@ public enum ValidationGate {
         }) { return true }
         // The field's last number said to open the dictation, in any number of
         // words ("Thirty needs a projector." after "room 30.", "twenty five").
+        // Not when the answer already has that number right after the copy ("5. Five needs…").
         if let last = echo.last, let number = Int(last), openingNumber(Array(opening)) == number,
-           afterOpening.first != last { return true }
+           afterOpening.first != last, openingNumber(Array(afterOpening)) != number { return true }
         guard echo.count >= 2 else { return false }
         if said(echo, in: transcript) { return true }
         guard echo.count >= 4 else { return false }

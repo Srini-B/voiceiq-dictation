@@ -519,6 +519,12 @@ final class ValidationGateTests: XCTestCase {
                                                        transcript: "\(spoken) needs a projector."),
                            room + "Needs a projector.", spoken)
         }
+        for spoken in ["Five", "Twenty five"] {
+            let room = "We reserved meeting room \(spoken == "Five" ? "5" : "25"). "
+            XCTAssertEqual(ValidationGate.droppingEcho(room + "\(spoken) needs a projector.", before: room,
+                                                       transcript: "\(spoken) needs a projector."),
+                           "\(spoken) needs a projector.", "the spoken number already follows the copy")
+        }
         XCTAssertEqual(ValidationGate.droppingEcho("Things to pack for trip(Passport)", before: "Things to pack for trip\n- ",
                                                    transcript: "Passport"),
                        "(Passport)", "an opening bracket is the dictation's")
