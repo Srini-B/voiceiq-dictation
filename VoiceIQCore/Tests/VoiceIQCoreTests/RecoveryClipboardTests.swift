@@ -35,6 +35,12 @@ final class RecoveryClipboardTests: XCTestCase {
         }
     }
 
+    private struct EmptyTranscription: TranscriptionServicing {
+        func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
+            throw TranscriptionError.emptyTranscript
+        }
+    }
+
     @discardableResult
     private func queuedSession(_ text: String, secondsAgo: TimeInterval, rawTranscript: String? = nil) throws -> SessionMeta {
         var meta = SessionMeta(id: UUID(), startedAt: Date().addingTimeInterval(-secondsAgo), status: .queuedForRetry)
@@ -123,6 +129,24 @@ final class RecoveryClipboardTests: XCTestCase {
         XCTAssertEqual(live.status, .recording, "the running dictation's meta is untouched")
         XCTAssertNil(live.rawTranscript)
         XCTAssertEqual(SessionMeta.read(from: folders[0])?.status, .recovered, "a real interrupted one is still recovered")
+    }
+
+    /// Launch recovery of a dictation the model heard no words in: it fails
+    /// as empty and is not queued, so no later drain can send its audio to
+    /// AssemblyAI while the model is busy.
+    func testEmptyRecoveryIsNotQueued() async throws {
+        let meta = try queuedSession("", secondsAgo: 60)
+        var interrupted = meta
+        interrupted.status = .recording
+        let folder = root.appendingPathComponent(meta.id.uuidString, isDirectory: true)
+        interrupted.write(to: folder)
+        store.upsert(meta: interrupted, folder: folder)
+
+        await RecoveryScanner(store: store, transcription: EmptyTranscription(), recordingsRoot: root).scanAndRecover()
+
+        let after = try XCTUnwrap(SessionMeta.read(from: folder))
+        XCTAssertEqual(after.status, .failed)
+        XCTAssertEqual(after.errorCode, "empty")
     }
 
     /// Retry is offered only when it can do something: a recording to
