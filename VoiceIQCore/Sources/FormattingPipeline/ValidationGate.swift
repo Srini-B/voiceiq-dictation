@@ -896,7 +896,8 @@ public enum ValidationGate {
     }
 
     /// The transcript's sentences. A mark inside a word ("2.31.0"), a
-    /// title's period ("Dr. Patel") or an initial's ("J. Smith") ends none.
+    /// title's period ("Dr. Patel"), an initial's ("J. Smith"), or one before
+    /// a word in lower case ("Acme Inc. at noon") ends none.
     private static func sentences(in transcript: String) -> [Substring] {
         var sentences: [Substring] = [], start = transcript.startIndex
         for index in transcript.indices where ".!?\n".contains(transcript[index]) {
@@ -906,6 +907,8 @@ public enum ValidationGate {
                 let word = title.drop { !$0.isLetter && !$0.isNumber }
                 // A title ("Dr.") or a name's initial ("J. Smith") ends no sentence.
                 if titles.contains(word.lowercased()) || word.count == 1 && word.first?.isUppercase == true { continue }
+                // An abbreviation's period before a word in lower case ("Acme Inc. at noon").
+                if transcript[next...].drop(while: \.isWhitespace).first?.isLowercase == true { continue }
             }
             sentences.append(transcript[start..<index])
             start = next

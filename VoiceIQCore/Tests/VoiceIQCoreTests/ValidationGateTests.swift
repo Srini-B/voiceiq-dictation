@@ -633,6 +633,9 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.droppingEcho("1. Call J. Smith tomorrow. Then email me.", before: "1. Call J. Smith tomorrow.\n2. ",
                                                    transcript: "I agree with that plan. Call J. Smith tomorrow. Then email me."),
                        "Call J. Smith tomorrow. Then email me.", "a name's initial ends no sentence")
+        XCTAssertEqual(ValidationGate.droppingEcho("1. Call Acme Inc. at noon. Then email me.", before: "1. Call Acme Inc. at noon.\n2. ",
+                                                   transcript: "I agree with that plan. Call Acme Inc. at noon. Then email me."),
+                       "Call Acme Inc. at noon. Then email me.", "an abbreviation before a lower-case word ends no sentence")
         XCTAssertEqual(ValidationGate.droppingEcho("The trip is confirmed. May 21st. Ask him.", before: "The trip is confirmed. May 21st. ",
                                                    transcript: "Ask him."),
                        "Ask him.", "an ordinal day is not a title")
