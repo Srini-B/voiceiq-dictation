@@ -122,6 +122,9 @@ final class SpeakerVoicesTests: XCTestCase {
         let back = try XCTUnwrap(restarted.people.first { $0.name == "Priya" })
         XCTAssertEqual(back.prints, [priya.embedding])
         XCTAssertGreaterThan(back.distance(to: arun.embedding), SpeakerVoices.sameVoice)
+        // With the meeting that first taught Priya deleted, typing her again
+        // still brings her back.
+        XCTAssertEqual(KnownVoices(newestFirst: [again, corrected]).people.first { $0.name == "Priya" }?.prints, [priya.embedding])
     }
 
     /// A speaker named on one device is known by voice on the other.

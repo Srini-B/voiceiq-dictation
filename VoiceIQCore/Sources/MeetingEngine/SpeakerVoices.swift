@@ -350,12 +350,12 @@ public struct KnownVoices: Sendable {
                 claimed.insert(key)
                 // Corrected in this very meeting: on probation, so it learns nothing here.
                 if probatedNow.contains(key) { continue }
+                let lifted = probation.remove(key) != nil
                 guard people[key] != nil else {
                     people[key] = Person(name: name, average: voice.embedding, prints: [voice.embedding])
                     order.append(key)
                     continue
                 }
-                let lifted = !probatedNow.contains(key) && probation.remove(key) != nil
                 let guessed = people[key]!.prints.isEmpty && SpeakerVoices.distance(people[key]!.average, voice.embedding) > SpeakerVoices.sameVoice
                 // Back from probation, or learned only from a clue the user's
                 // name now contradicts: start again from this voice.
