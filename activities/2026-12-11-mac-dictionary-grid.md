@@ -33,7 +33,10 @@ Prioritize, editing three heard-as forms at both widths, Escape, and Delete
 all worked. That run found the short no-heard-as cards and the right-click
 strip fixed above. A recheck on 375bba8d confirmed equal card heights and a
 shared ⋯ height in each row at 880 and 1400 points, and the right-click
-strip. `swift test` failed one
+strip. A last check on cbcc8c5b, at 880×760 points and scrolled part way,
+found no jump to the top in any frame of the clip. Opening the editor on
+the bottom row, two Add a heard-as clicks, and removing a form all kept Save
+and Cancel in view. `swift test` failed one
 DraftInsertTests case on that machine because another app's Keychain
 prompt held secure input. The PR touches no VoiceIQCore code, and CI's run
 of the same tests passed.
