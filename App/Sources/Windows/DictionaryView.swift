@@ -138,13 +138,23 @@ struct DictionaryView: View {
     }
 
     private var entryList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xl) {
-                section("Your words", filtered.filter { $0.source == .manual })
-                section("Learned from your corrections", filtered.filter { $0.source == .auto })
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xl) {
+                    section("Your words", filtered.filter { $0.source == .manual })
+                    section("Learned from your corrections", filtered.filter { $0.source == .auto })
+                }
+                .padding(.horizontal, VQ.Spacing.page)
+                .padding(.vertical, VoiceIQUI.Spacing.s)
             }
-            .padding(.horizontal, VQ.Spacing.page)
-            .padding(.vertical, VoiceIQUI.Spacing.s)
+            // An editor opened low in the pane grows below the fold: scroll
+            // just enough to show all of it, once it has its height.
+            .onChange(of: editing?.id) { _, id in
+                guard let id else { return }
+                Task { @MainActor in
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
+                }
+            }
         }
     }
 

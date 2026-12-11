@@ -22,7 +22,8 @@ the reference); nobody had asked for the list.
 - The ⋯ menu and right-click (Edit…, Prioritize, Delete) work on the whole
   card, the strip right of the ⋯ included.
 - The editor opens in the card's place, with its controls on two lines so
-  they fit the narrowest card.
+  they fit the narrowest card. Opening it keeps the scroll position and
+  scrolls just enough to show the whole editor.
 
 ## Verification
 
@@ -35,5 +36,6 @@ DraftInsertTests case on that machine because another app's Keychain
 prompt held secure input. The PR touches no VoiceIQCore code, and CI's run
 of the same tests passed.
 
-Known, not from this change: an editor opened on the bottom row starts below
-the fold, and the scroll position resets when it opens.
+That run also found an older bug: an editor opened on the bottom row started
+below the fold, and the scroll position reset when it opened. The pane now
+scrolls only as far as it needs to show the whole editor.
