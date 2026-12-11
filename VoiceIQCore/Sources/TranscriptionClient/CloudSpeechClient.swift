@@ -1,4 +1,5 @@
 import Foundation
+import VoiceIQBridge
 
 /// Why a key check failed, because "false" is not enough to act on.
 /// Onboarding lets someone past a check it could not perform, and

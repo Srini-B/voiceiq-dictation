@@ -16,7 +16,7 @@ public struct GeminiConfig: Sendable, Equatable {
     /// read 2026-12-11). Gemini Transcribe Live 1 streams; VoiceiQ doesn't use it.
     public static let transcribeModel = "gemini-transcribe-1"
 
-    static let api = URL(string: "https://generativelanguage.googleapis.com")!
+    public static let api = URL(string: "https://generativelanguage.googleapis.com")!
 
     /// Speaker labels cover recordings up to 15 minutes, of up to 8 voices.
     public static let diarizationLimit: TimeInterval = 15 * 60

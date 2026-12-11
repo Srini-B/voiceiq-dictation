@@ -180,7 +180,7 @@ final class ScriptedServer: @unchecked Sendable {
             connection.forceCancel()
             return
         }
-        let answer = route?(line) ?? (status, reply, [:])
+        let answer: (status: Int, body: String, headers: [String: String]) = route?(line) ?? (status, reply, [:])
         let body = Data(answer.body.utf8)
         let extra = answer.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
         let head = "HTTP/1.1 \(answer.status) \(answer.status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\n\(extra)Connection: keep-alive\r\n\r\n"
