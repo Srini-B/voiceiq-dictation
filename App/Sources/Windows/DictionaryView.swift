@@ -148,8 +148,8 @@ struct DictionaryView: View {
         }
     }
 
-    /// Cards fill the pane's width: as many 240 point columns as fit, so a
-    /// narrow window gets one column and a wide one four or more.
+    /// Cards fill the pane's width: as many 240 point columns as fit, two at
+    /// the window's 880 point minimum and four or more in a wide window.
     private let columns = [GridItem(.adaptive(minimum: 240), spacing: VoiceIQUI.Spacing.s, alignment: .top)]
 
     @ViewBuilder
@@ -188,31 +188,37 @@ struct DictionaryView: View {
                         .fixedSize()
                 }
             }
-            Text(subtitle(entry) ?? "")
+            // A space, not "": an empty Text reserves no lines.
+            Text(subtitle(entry) ?? " ")
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
                 .foregroundStyle(VQ.Colors.muted)
                 .lineLimit(2, reservesSpace: true)
         }
         .help([entry.term, subtitle(entry)].compactMap { $0 }.joined(separator: "\n"))
-        // Padded before the actions, so right-click works on the whole card.
         .padding(.vertical, VoiceIQUI.Spacing.s)
         .padding(.leading, VoiceIQUI.Spacing.s)
-        .rowActions {
-            Button("Edit…") {
-                editing = Draft(entry)
-                focus(.editTerm)
-            }
-            Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
-                store.toggleStar(id: entry.id)
-                reload()
-            }
-            Divider()
-            Button("Delete", role: .destructive) {
-                store.remove(id: entry.id)
-                reload()
-            }
-        }
+        .rowActions { entryActions(entry) }
+        // The strip right of the ⋯ is the card too.
         .padding(.trailing, VoiceIQUI.Spacing.xs)
+        .contentShape(Rectangle())
+        .contextMenu { entryActions(entry) }
+    }
+
+    @ViewBuilder
+    private func entryActions(_ entry: DictionaryEntry) -> some View {
+        Button("Edit…") {
+            editing = Draft(entry)
+            focus(.editTerm)
+        }
+        Button(entry.starred ? "Don't Prioritize" : "Prioritize") {
+            store.toggleStar(id: entry.id)
+            reload()
+        }
+        Divider()
+        Button("Delete", role: .destructive) {
+            store.remove(id: entry.id)
+            reload()
+        }
     }
 
     private func subtitle(_ entry: DictionaryEntry) -> String? {

@@ -13,17 +13,27 @@ the reference); nobody had asked for the list.
 
 ## Change
 
-- Words are cards in an adaptive grid: as many 240 point columns as fit, so
-  a narrow window has one column and a wide one four or more. The 720 point
-  cap is gone.
+- Words are cards in an adaptive grid: as many 240 point columns as fit.
+  The window's 880 point minimum shows two columns, 900 points two, and
+  1400 points four. The 720 point cap is gone.
 - Each card shows the word, "Prioritized" when it is, and up to two lines of
   heard-as forms (all of them in the tooltip). Every card reserves those two
-  lines, so cards in a row line up.
+  lines, words with no heard-as included, so cards and their ⋯ line up.
 - The ⋯ menu and right-click (Edit…, Prioritize, Delete) work on the whole
-  card.
+  card, the strip right of the ⋯ included.
 - The editor opens in the card's place, with its controls on two lines so
   they fit the narrowest card.
 
 ## Verification
 
-See the PR for the Mac mini check on the signed app in test mode.
+GitHub CI passed. On the Mac mini, a signed 0.13.0 (100) ran in test mode under
+the app lock at 1400, 900 and 880 points. The ⋯ menu, right-click,
+Prioritize, editing three heard-as forms at both widths, Escape, and Delete
+all worked. That run found the short no-heard-as cards and the right-click
+strip fixed above. The PR has the recheck. `swift test` failed one
+DraftInsertTests case on that machine because another app's Keychain
+prompt held secure input. The PR touches no VoiceIQCore code, and CI's run
+of the same tests passed.
+
+Known, not from this change: an editor opened on the bottom row starts below
+the fold, and the scroll position resets when it opens.
