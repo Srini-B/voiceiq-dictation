@@ -633,9 +633,10 @@ public final class DictationCoordinator: ObservableObject {
         localTranscriber = nil
         let stream = live
         live = nil
-        // Every dictation transcribed in the cloud may draft, also while an
-        // earlier one's writer still runs: each swaps only its own text.
-        let mayDraft = local == nil
+        // Every dictation may draft, on the device or in the cloud, also while
+        // an earlier one's writer still runs: each swaps only its own text.
+        // The transcript shows only when the writing model rewrites it
+        // (`onHeard`); otherwise the text goes in once.
         inFlightTask = Task { [weak self] in
           var stage: DraftStage?
           // Every way out of the job frees the next one's turn, closes a
@@ -644,7 +645,7 @@ public final class DictationCoordinator: ObservableObject {
           defer { ticket.finish(); stream?.cancel(); stage?.end(); self?.drafting.remove(sessionID) }
           await UsageMeter.$scope.withValue(usageScope) {
             guard let self else { return }
-            if mayDraft, let draft = await self.insertion.draft(context: session.context) {
+            if let draft = await self.insertion.draft(context: session.context) {
                 stage = DraftStage(draft: draft, turn: ticket) { [weak self] in
                     self?.drafting.insert(sessionID)
                 }
@@ -660,7 +661,7 @@ public final class DictationCoordinator: ObservableObject {
                 if let local, let decoded = try await local.finish(framesWritten: result.framesWritten) {
                     try Task.checkCancellation()
                     let decodedAt = self.now()
-                    outcome = try await self.transcription.write(decoded, context: session.context)
+                    outcome = try await self.transcription.write(decoded, context: session.context, onHeard: heard)
                     stages = DictationSteps(finishRecording: finalizeSeconds,
                                             transcription: decodedAt.timeIntervalSince(finalizeStartedAt))
                     if outcome.modelID != decoded.modelID { stages.writing = self.now().timeIntervalSince(decodedAt) }

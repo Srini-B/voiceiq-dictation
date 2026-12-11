@@ -82,8 +82,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         let transcript = TranscriptionResult(rawTranscript: heard.text, cleanedTranscript: heard.text, modelID: heard.model)
         // Without a stream (Detect, Universal-2's languages, a failed stream)
         // the recording's transcript is the draft.
-        if !heard.streamed { show(heard.text) }
-        let written = try await write(transcript, context: context)
+        let written = try await write(transcript, context: context, onHeard: heard.streamed ? nil : onHeard)
         Log.transcription.notice("timing: key-up to text \(ms(clock.now - started))ms")
         return written
     }
@@ -205,6 +204,11 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     /// path; the writing model gets the transcript as heard and the
     /// replacements apply after.
     public func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult {
+        try await write(transcript, context: context, onHeard: nil)
+    }
+
+    public func write(_ transcript: TranscriptionResult, context: DictationContext,
+                      onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
         let raw = transcript.cleanedTranscript
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
@@ -232,6 +236,8 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         // device dictation, so it never skips the writer for AssemblyAI's transcripts.
         guard heardInCloud || settings.cleanupSource != .none else { return try tidied(notice: nil) }
         guard KeychainStore.loadAPIKey() != nil else { return try tidied(notice: nil) }
+        // The writing model runs: the field shows the transcript meanwhile.
+        onHeard?(ReplacementEngine.apply(rules, to: raw))
         let model = settings.assemblyAIConfig.writingModel
         if settings.screenContextEnabled, let screen = context.screen {
             let asked = ContinuousClock.now
