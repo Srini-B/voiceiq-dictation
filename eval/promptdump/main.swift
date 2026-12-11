@@ -104,17 +104,20 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 }
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
+// The transcript the app's writer and checks get: a spelling note said
+// mid-phrase whose spelling the screen shows is applied (AssemblyAITranscriptionService.write).
+var transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
-    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: spec.transcript ?? "",
+    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
                                             terms: spec.vocabulary ?? [])
     let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
-                                               transcript: spec.transcript ?? "", start: start)
+                                               transcript: transcript, start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
     let numbered = ValidationGate.restoringListNumber(continued,
-                                                      before: spec.before ?? "", transcript: spec.transcript ?? "")
+                                                      before: spec.before ?? "", transcript: transcript)
     return ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: spec.customRules ?? ""),
-                                                  transcript: spec.transcript ?? "")
+                                                  transcript: transcript)
 }
 if let output = spec.output {
     print(postProcessed(output), terminator: "")
@@ -124,14 +127,14 @@ if let again = spec.again {
     let answer = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
     let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
-                                                       transcript: spec.transcript ?? "")
+                                                       transcript: transcript)
     print(retry ? "1" : "0", terminator: "")
     exit(0)
 }
 if let accepted = spec.accepted {
     let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: spec.transcript ?? "") ? "1" : "0",
+    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript) ? "1" : "0",
           terminator: "")
     exit(0)
 }
@@ -147,7 +150,7 @@ if let reply = spec.reply {
     let asHeard = spec.asHeard == true
     let text = asHeard ? answer?.text ?? "" : answer.map { postProcessed($0.text, start: $0.start) } ?? ""
     let start = asHeard ? .sameLine : ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
-                                                                  transcript: spec.transcript ?? "", customRules: spec.customRules ?? "")
+                                                                  transcript: transcript, customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)
@@ -160,6 +163,7 @@ var screen = spec.screenText ?? []
 if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
     screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
                         readSeconds: spec.readSeconds ?? 0.8)
+    transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: screen)
 }
 if spec.captures == true {
     print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")
@@ -176,6 +180,6 @@ let prompt = PromptV1.dictationPrompt(
     screenText: screen,
     surroundingText: surrounding,
     place: place,
-    transcript: spec.transcript ?? ""
+    transcript: transcript
 )
 print(prompt, terminator: "")

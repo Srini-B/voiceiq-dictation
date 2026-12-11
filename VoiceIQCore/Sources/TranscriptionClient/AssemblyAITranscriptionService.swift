@@ -210,7 +210,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     public func write(_ transcript: TranscriptionResult, context: DictationContext,
                       onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
-        let raw = transcript.cleanedTranscript
+        var raw = transcript.cleanedTranscript
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
         let heardInCloud = transcript.modelID.hasPrefix("assemblyai") || transcript.modelID.hasPrefix("universal")
         func tidied(notice: String?) throws -> TranscriptionResult {
@@ -247,6 +247,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
             }
         }
+        // A spelling note said mid-phrase whose spelling the screen shows is
+        // applied before the writer and every check ("WMIR web with 2B Dock West").
+        raw = PromptV1.withShownSpellings(raw, shown: settings.screenContextEnabled ? context.screen?.texts ?? [] : [])
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
