@@ -1027,9 +1027,32 @@ final class ValidationGateTests: XCTestCase {
                                 ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
                                 // As pre-recorded STT-3.7 writes them: a hesitation, and a pause as a cut-off.
                                 ("Ask Smith, uh, spelled with a Y, to call me.", #""Smith" with "with a Y" is written "Smyth""#),
-                                ("Ask Smith- with a Y, scratch that, ask Jones.", #""Smith" with "with a Y" is written "Smyth""#)] {
+                                ("Ask Smith- with a Y, scratch that, ask Jones.", #""Smith" with "with a Y" is written "Smyth""#),
+                                // Without commas, as both speech models often write them (2026-12-11 recheck).
+                                ("Please ask Smith with a Y to send the contract.", #""Smith" with "with a Y" is written "Smyth""#),
+                                ("Her name is Sarah with no H and she joins Monday.", #""Sarah" with "with no H" is written "Sara""#),
+                                ("Thanks, John. That's John without the H. I'll send it.", #""John" with "without the H" is written "Jon""#)] {
             XCTAssertEqual(line(raw), expected, raw)
         }
+        // A note mid-phrase counts when the screen shows the word as spelled (cyron's "WMIR Webb Dock West"):
+        // it is applied before the writer, which then gets no note to keep.
+        let stations = ["Stations\nWMIR Webb Dock West"]
+        for (raw, applied) in [("Open the WMIR web with 2B Stock West report.", "Open the WMIR Webb Stock West report."),
+                               ("Open the WMIR web with 2B's Doc West report.", "Open the WMIR Webb Doc West report."),
+                               ("WMIR web with two Bs Dock West.", "WMIR Webb Dock West.")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: stations), applied)
+            XCTAssertNil(line(raw), raw)
+            XCTAssertNil(line(applied), applied)
+        }
+        for (raw, screen) in [("Open the WMIR web with 2B Stock West report.", "Webbing and straps"),
+                              ("She passed with two As in May.", "Passed: 12 students"),
+                              // A note that ends its clause stays for the writer.
+                              ("Book the Web center, web with two Bs.", "Webb Center")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [screen]), raw)
+        }
+        // With the note applied, the answer's spelling is not words lost from a field.
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField("WMIR Webb Dock West.", before: "Stations to check: ",
+                                                              transcript: PromptV1.withShownSpellings("WMIR web with two Bs Dock West.", shown: stations)))
         XCTAssertEqual(PromptV1.dictationPrompt(transcript: "Ask Smith with a Y, yes, Smith with a Y.")
             .components(separatedBy: "is written \"Smyth\"").count, 2)
         let many = ["Ann", "Bea", "Cal", "Dev", "Eli", "Fay", "Gus", "Hal", "Ivy"].map { "Ask \($0), without a double Q." }.joined(separator: " ")
@@ -1084,7 +1107,10 @@ final class ValidationGateTests: XCTestCase {
                     "Mark Monday with a capital M on the chart.",
                     "The check, written with a capital C, cleared.", "A variable, written with a lowercase x, is local.",
                     "Variables written with a lowercase x are local.", "It's Sam without a lowercase s.",
-                    "Yeah, Y A M L works.", "What, H T T P is down?", "Help, H T T P is down.", "Yeah, with an A."] {
+                    "Yeah, Y A M L works.", "What, H T T P is down?", "Help, H T T P is down.", "Yeah, with an A.",
+                    "He passed English with an A and moved on.", "She passed Math without a D and a C.",
+                    "Mark the Box with an X to finish.", "Draw it with 2B pencils.", "Shade the Box with 2B pencils.",
+                    "Ask Smith with a Y shaped bracket."] {
             XCTAssertNil(line(raw), raw)
         }
     }
