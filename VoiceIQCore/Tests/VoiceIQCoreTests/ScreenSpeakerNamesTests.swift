@@ -58,6 +58,10 @@ final class ScreenSpeakerNamesTests: XCTestCase {
                                                               single: ["Uninstall", "Translate"]), transcript: twoPeople)
         XCTAssertEqual(names?.seen, ["Maya Patel"])
         XCTAssertEqual(names?.speakers["s1"]?.name, "Maya Patel")
+
+        // A Mac window's sidebar heading, on its own line beside a call.
+        let sidebar = ScreenSpeakerNames.match(samples: samples(["Maya Patel"], single: ["Conversations"]), transcript: twoPeople)
+        XCTAssertEqual(sidebar?.seen, ["Maya Patel"])
     }
 
     func testTheParticipantCountIsReadFromItsButton() {

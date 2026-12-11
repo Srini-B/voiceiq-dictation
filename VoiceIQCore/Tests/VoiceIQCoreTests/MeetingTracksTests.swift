@@ -47,6 +47,26 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertTrue(talking.isOnline)
     }
 
+    /// A short call heard on headphones: the mic stays at its room tone while
+    /// the far side talks 8 s, its loudness changing from word to word as
+    /// speech does. All 8 s are the far side, so it is a call, not a room
+    /// (F3); only its loudest third used to count, under a detected call's 5 s.
+    func testAShortCallHeardOnHeadphonesIsACall() throws {
+        let levels: [Double] = [9_000, 4_000, 2_000]
+        let url = root.appendingPathComponent("system.caf")
+        try FarSideSpeakers.writeMix(duration: 20, samples: { range in
+            let first = Int(range.lowerBound * TrackAudio.sampleRate), last = Int(range.upperBound * TrackAudio.sampleRate)
+            return (first..<last).map { index in
+                let time = Double(index) / TrackAudio.sampleRate
+                guard (2.0..<10.0).contains(time) else { return Int16(index % 7 - 3) }
+                return Int16(levels[(index / 1_600) % levels.count] * sin(2 * .pi * 300 * time))
+            }
+        }, to: url)
+        let call = CallAudio(mic: try track("mic.caf", duration: 20, loud: []), system: try TrackAudio(url: url), detectedCall: true)
+        XCTAssertEqual(Double(call.sources(0...20).system), 80, accuracy: 2)
+        XCTAssertTrue(call.isOnline)
+    }
+
     /// Assign speakers plays a far-side speaker from the system track on a
     /// call even when the owner never spoke (a listen-only call), with or
     /// without the far side's echo in the mic, and everyone from the mic in
@@ -57,8 +77,7 @@ final class MeetingTracksTests: XCTestCase {
         let mic = root.appendingPathComponent("mic.caf"), system = root.appendingPathComponent("system.caf")
         func tracks() -> [String: URL] { MeetingTranscriber.playbackTracks(for: listening, folder: root) }
 
-        // Headphones: the mic heard only the room. Transcription takes this
-        // for a room (`CallAudio.isOnline` is false), but the voices are on the system track.
+        // Headphones: the mic heard only the room; the voices are on the system track.
         _ = try track("mic.caf", duration: 40, loud: [])
         _ = try track("system.caf", duration: 40, loud: [5...35])
         XCTAssertEqual(tracks(), ["s1": system, "s2": system])
@@ -75,6 +94,16 @@ final class MeetingTracksTests: XCTestCase {
         _ = try track("mic.caf", duration: 40, loud: [5...35])
         _ = try track("system.caf", duration: 40, loud: [])
         XCTAssertEqual(tracks(), ["s1": mic, "s2": mic])
+    }
+
+    /// A turn timed before the recording started (a negative start, as a
+    /// clock skew or an imported transcript can give) counts from 0 and
+    /// plays from the track it was heard on; it used to trap.
+    func testATurnStartingBeforeTheRecordingPlaysFromItsTrack() throws {
+        _ = try track("mic.caf", duration: 20, loud: [])
+        _ = try track("system.caf", duration: 20, loud: [0...15])
+        let early = [TranscriptSegment(speaker: "s1", text: "Can you hear me?", chunkIndex: 0, start: -0.8, end: 6)]
+        XCTAssertEqual(MeetingTranscriber.playbackTracks(for: early, folder: root), ["s1": root.appendingPathComponent("system.caf")])
     }
 
     private func word(_ text: String, _ speaker: String, _ at: Double) -> TimedWord {

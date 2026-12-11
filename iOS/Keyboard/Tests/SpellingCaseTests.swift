@@ -353,6 +353,23 @@ final class SpellingCaseTests: XCTestCase {
         }
     }
 
+    /// A `"` typed right after a slid word goes against it only when it closes an open quote
+    /// (`0027-voiceiq-closing-quote-after-space.patch`). In `"hello " then`, the quote after
+    /// "hello " closes the first, so the next quote opens and gets its space; Hex read the one
+    /// after the space as opening and put the new quote against the word.
+    func testAQuoteAfterASlidWordOpensOnceTheEarlierQuoteClosed() throws {
+        for (before, want) in [("\"hello \" then ", "\"hello \" then there \""), ("I said \"", "I said \"there\"")] {
+            let field = Field(text: before)
+            field.smartQuotesType = .no
+            let keys = try engine(field)
+            _ = try swiped("there", into: field, keys: keys)
+            XCTAssertEqual(field.text, before + "there", "slid after \(before)")
+            tap(.layerSwitch(.numbers), keys)
+            tap(.character("\""), keys)
+            XCTAssertEqual(field.text, want, "quote after \(before)there")
+        }
+    }
+
     /// Delete with a word selected removes the selection, not the character before the cursor
     /// (`0021-voiceiq-selection-delete-shadow.patch`): Space right after must read the text
     /// as the host has it ("I said teh "), not as if a letter went ("I said teh", giving
