@@ -264,6 +264,18 @@ public enum ValidationGate {
             guard phrase.count <= list.count else { return 0 }
             return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
         }
+        // Where the replacement starts after a "not" that opens a clause: the
+        // next clause in the same sentence ("Not the Blue Room, the Green
+        // Room"), when the words "not" negates were said just before or point
+        // back at them ("not that one", "not this"). "On Tuesday, not Monday,
+        // to plan" replaces nothing.
+        func replaced(after at: Int) -> Int? {
+            guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
+            let negated = said[(at + 1)..<next].filter { !["the", "a", "an"].contains($0) }
+            guard !negated.isEmpty,
+                  negated.allSatisfy(["this", "that", "one", "it"].contains) || negated.contains(where: said[..<at].contains) else { return nil }
+            return next
+        }
         var taken = Set<Int>()
         for (phrase, cue) in corrections {
             var index = 0
@@ -292,11 +304,21 @@ public enum ValidationGate {
                 case .alone:
                     // "Did you check? Never mind." answers; it takes nothing back.
                     let alone = opens && closes && (midSentence || continues)
-                    (marks, retracts) = (alone, alone)
+                    // Cohere Transcribe 2 writes "No, wait" as a sentence of its
+                    // own ("No, wait. Ask Jones"): left out with more said after
+                    // it, it marks what it replaces.
+                    let ownSentence = commaInside.contains(phrase) && opens && closes && dropped && index < spoken.count
+                    (marks, retracts) = (alone || ownSentence, alone)
                 case .aside:
                     let aside = midSentence && closes && continues
-                    (marks, retracts) = (midSentence && continues && dropped, aside)
+                    // Cohere Transcribe 2 often opens a sentence with "I mean"
+                    // ("Today. I mean Tomorrow."), which marks as it does mid-sentence.
+                    let opening = phrase == ["i", "mean"] ? opens : midSentence
+                    (marks, retracts) = (opening && continues && dropped, aside)
                 case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
+                case .negation:
+                    // "Not Tuesday, Wednesday": the words up to the comma are the ones replaced.
+                    (marks, retracts) = (opens && continues && dropped && replaced(after: at) != nil, false)
                 }
                 guard marks || retracts else { continue }
                 var clauseEnd = at
@@ -317,6 +339,10 @@ public enum ValidationGate {
                 }
                 let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
+                // A replacement that opens with a word of the clause replaces the
+                // clause from that word ("tested it on the Mac Mini, I mean, on the
+                // MacBook"), unless it is a pronoun that opens many clauses.
+                var replacedFrom = clauseStart
                 // "I mean" also only fills a pause ("It's a small change, I
                 // mean, we can ship it today"), which the writer drops, and an
                 // aside the writer kept with the words after it ("…, sorry, we
@@ -337,6 +363,10 @@ public enum ValidationGate {
                 if cue == .aside, phrase == ["i", "mean"] || !dropped {
                     let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
                     let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
+                    if start < sentenceEnd, !subjects.contains(said[start]),
+                       let from = said[clauseStart..<clauseEnd].lastIndex(of: said[start]) {
+                        replacedFrom = from
+                    }
                     let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
@@ -351,11 +381,12 @@ public enum ValidationGate {
                         // "tell"), so its words were taken back.
                         let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
                         if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
+                        if marks, replacedFrom > clauseStart { taken.formUnion(replacedFrom..<index) }
                         continue
                     }
                 }
                 if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
-                if marks { taken.formUnion(clauseStart..<index) }
+                if marks { taken.formUnion(replacedFrom..<(cue == .negation ? replaced(after: at) ?? index : index)) }
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -407,6 +438,11 @@ public enum ValidationGate {
         /// left out by the writer (", make that Meera", ", no, Imran"), it
         /// marks the clause before as replaced.
         case lead
+        /// "Not" opening a clause, then a replacement in the next clause of the
+        /// same sentence ("on Tuesday. Not Tuesday, Wednesday."). Left out by
+        /// the writer, it marks the clause before and the words it negates as
+        /// replaced. Kept, it is content ("I need the blue one, not the red one").
+        case negation
     }
 
     /// Words a clause often opens with whatever it says, and the tails of
@@ -427,13 +463,13 @@ public enum ValidationGate {
         (["delete", "that"], .alone), (["forget", "that"], .alone), (["i", "changed", "my", "mind"], .alone),
         (["changed", "my", "mind"], .alone),
         (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
-        (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead),
+        (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead), (["not"], .negation),
     ]
 
     private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
 
     /// The same words as `words` without hesitations (um, uh), each marked
-    /// when it opens a clause (after a comma, spaced dash, sentence end or
+    /// when it opens a clause (after a comma, spaced dash, cut-off mark ("Priya- "), sentence end or
     /// line break, or after a hesitation that did), when it opens a sentence, and when it is
     /// capitalized. A period or colon counts only before a space, a closing
     /// quote or bracket, or the end,
@@ -460,7 +496,9 @@ public enum ValidationGate {
             flush()
             let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
             if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
-            let dash = "–-".contains(c) && spaced && (i == 0 || chars[i - 1].isWhitespace)
+            // A spaced dash, a double hyphen, or STT-3.7's cut-off mark after a
+            // word ("Priya- I mean Aaron"), which is a pause.
+            let dash = "–-".contains(c) && spaced && (i == 0 || chars[i - 1].isWhitespace || chars[i - 1].isLetter)
                 || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
@@ -717,8 +755,9 @@ public enum ValidationGate {
     /// transcript and the answer. Not "mm", which is also millimetres ("5 mm").
     private static let hesitations: Set<String> = ["um", "uh", "uhm", "erm", "er", "ah", "eh", "hmm"]
     /// Cue words that can open the clause of a following correction
-    /// (", no, scratch that,"), so that correction reaches past them.
-    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so"]
+    /// (", no, scratch that,"), so that correction reaches past them. STT-3.7
+    /// sometimes writes "uh" as "oh" ("Mac Mini- oh, I mean on the MacBook").
+    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so", "oh"]
 
     /// The words of the text's first sentence that has a spoken word, after
     /// its fillers: a copy's own ". " before "Five." doesn't hide it.
