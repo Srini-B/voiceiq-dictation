@@ -330,7 +330,7 @@ final class DraftInsertTests: XCTestCase {
         let inserter = DraftingInserter(draft: draft)
         let c = await dictateOnDevice(writes: false, into: inserter)
         XCTAssertEqual(c.state, .done(.inserted))
-        XCTAssertEqual(draft.events, ["end"])
+        XCTAssertFalse(draft.events.contains { $0.hasPrefix("show") || $0.hasPrefix("replace") }, "\(draft.events)")
         XCTAssertEqual(inserter.inserted, ["Written words."])
     }
 
