@@ -11,4 +11,4 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 | #347 On-device dictations draft, then swap | e3bfb7dc | 2026-12-11 | CI green on 1b7c9f7a; Mac mini swift test 638 tests, 0 failures; DraftInsertTests fail 5 assertions on main; CodeRabbit no actionable comments; signed app in test mode: draft then swap (writing on), once (Off); real writer rewrite not checked (test key has no LLM Gateway) | | |
 
 The quota resets on 2026-12-13 at 00:38 UTC. The release thread's schedule runs the pending reviews after that.
-| Info.plist drift fix and CI check | pending | 2026-12-11 | CI green including the new drift step; shipped 0.13.0 Mac ZIP already carries the key | | |
+| #353 Info.plist drift fix and CI check | 64cf05e4 | 2026-12-11 | CI green on 2e3f4ec6 including the new drift step (xcodegen output matches the committed plists); CodeRabbit rate-limited, no comments; shipped 0.13.0 Mac ZIP already carries the key | | |
