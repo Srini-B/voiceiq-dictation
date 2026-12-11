@@ -147,14 +147,18 @@ struct DictionaryView: View {
                 .padding(.horizontal, VQ.Spacing.page)
                 .padding(.vertical, VoiceIQUI.Spacing.s)
             }
-            // An editor opened low in the pane grows below the fold: scroll
-            // just enough to show all of it, once it has its height.
-            .onChange(of: editing?.id) { _, id in
-                guard let id else { return }
-                Task { @MainActor in
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
-                }
-            }
+            // An editor low in the pane grows below the fold when it opens and
+            // with each heard-as added: scroll just enough to show all of it.
+            .onChange(of: editing?.id) { reveal(proxy) }
+            .onChange(of: editing?.heardAs.count) { reveal(proxy) }
+        }
+    }
+
+    /// After the editor has its new height.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let id = editing?.id else { return }
+        Task { @MainActor in
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
         }
     }
 

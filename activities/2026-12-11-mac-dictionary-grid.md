@@ -22,8 +22,8 @@ the reference); nobody had asked for the list.
 - The ⋯ menu and right-click (Edit…, Prioritize, Delete) work on the whole
   card, the strip right of the ⋯ included.
 - The editor opens in the card's place, with its controls on two lines so
-  they fit the narrowest card. Opening it keeps the scroll position and
-  scrolls just enough to show the whole editor.
+  they fit the narrowest card. Opening it, or adding a heard-as in it, keeps
+  the scroll position and scrolls just enough to show the whole editor.
 
 ## Verification
 
@@ -31,11 +31,14 @@ GitHub CI passed. On the Mac mini, a signed 0.13.0 (100) ran in test mode under
 the app lock at 1400, 900 and 880 points. The ⋯ menu, right-click,
 Prioritize, editing three heard-as forms at both widths, Escape, and Delete
 all worked. That run found the short no-heard-as cards and the right-click
-strip fixed above. The PR has the recheck. `swift test` failed one
+strip fixed above. A recheck on 375bba8d confirmed equal card heights and a
+shared ⋯ height in each row at 880 and 1400 points, and the right-click
+strip. `swift test` failed one
 DraftInsertTests case on that machine because another app's Keychain
 prompt held secure input. The PR touches no VoiceIQCore code, and CI's run
 of the same tests passed.
 
 That run also found an older bug: an editor opened on the bottom row started
 below the fold, and the scroll position reset when it opened. The pane now
-scrolls only as far as it needs to show the whole editor.
+keeps its position and scrolls only as far as it needs to show the whole
+editor, on opening and after each Add a heard-as.
