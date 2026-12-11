@@ -244,7 +244,11 @@ after a delete, and deletes the retired on-device writer's folder
    empty dictation (`emptyTranscript`); only a model that could not run
    returns nil, which sends the recording to AssemblyAI.
 3. The coordinator passes the result to `TranscriptionServicing.write`
-   (AssemblyAI writing, or the tidy-up when Off).
+   (AssemblyAI writing, or the tidy-up when Off). When the writing model
+   runs, the transcript goes into the field first as a draft, as with
+   AssemblyAI's transcripts, and is swapped for the written text (`onHeard`;
+   Mac and iPhone, wherever drafts work). With writing Off or no key in use,
+   the text goes in once.
 4. If the model is still loading `TimeoutPolicy.localColdLoad` after the
    recording and an AssemblyAI key exists, the dictation goes to AssemblyAI and the
    load finishes as a warm-up.

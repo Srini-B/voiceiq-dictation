@@ -13,6 +13,11 @@ public protocol TranscriptionServicing: Sendable {
     /// by the writing rules, or as transcribed. Never throws for a failed
     /// writing request; the transcript is the fallback.
     func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult
+    /// `write`, with `onHeard` given the transcript, with the Dictionary's
+    /// replacements, only when the writing model is about to rewrite it, so
+    /// the field can show it as a draft meanwhile.
+    func write(_ transcript: TranscriptionResult, context: DictationContext,
+               onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult
     /// Opens a stream that transcribes the dictation while it is recorded;
     /// nil when this service does not.
     func listen(context: DictationContext) -> LiveDictation?
@@ -35,6 +40,10 @@ public protocol TranscriptionServicing: Sendable {
 public extension TranscriptionServicing {
     func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult {
         transcript
+    }
+    func write(_ transcript: TranscriptionResult, context: DictationContext,
+               onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+        try await write(transcript, context: context)
     }
     func listen(context: DictationContext) -> LiveDictation? { nil }
     func warmUpWriter() {}
