@@ -1,36 +1,37 @@
 import Foundation
 import VoiceIQSpeech
 
-/// Who turns dictation into text: AssemblyAI (the default with a key stored)
-/// or a Cohere Transcribe model on this device (the default without one). AssemblyAI's raw value is "gemini", the provider
-/// builds before 0.8.0 stored, so the choice carries over.
+/// Who turns dictation into text: the cloud provider Settings picks
+/// (`CloudProvider`; the default with its key stored) or a Cohere Transcribe
+/// model on this device (the default without one). The cloud's raw value is
+/// "gemini", the provider builds before 0.8.0 stored, so the choice carries over.
 public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
-    case assemblyAI = "gemini"
+    case cloud = "gemini"
     case onDevice
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .assemblyAI: return "AssemblyAI"
+        case .cloud: return SettingsStore().cloudProvider.displayName
         case .onDevice: return "On device"
         }
     }
 }
 
-/// Who applies the writing rules to a dictation: the writing model on
-/// AssemblyAI's LLM Gateway, or nobody, so an on-device transcript never
-/// leaves the device. With Off, a dictation is tidied on the device
-/// (`TidyStyle`). The raw value "gemini" is what builds before 0.8.0 stored.
+/// Who applies the writing rules to a dictation: the cloud provider's
+/// writing model, or nobody, so an on-device transcript never leaves the
+/// device. With Off, a dictation is tidied on the device (`TidyStyle`). The
+/// raw value "gemini" is what builds before 0.8.0 stored.
 public enum CleanupSource: String, CaseIterable, Sendable, Identifiable {
-    case assemblyAI = "gemini"
+    case cloud = "gemini"
     case none
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .assemblyAI: return "AssemblyAI"
+        case .cloud: return SettingsStore().cloudProvider.displayName
         case .none: return "Off"
         }
     }
@@ -55,7 +56,7 @@ public extension SettingsStore {
     var cleanupSource: CleanupSource {
         switch Self.defaults.string(forKey: "cleanupSource") {
         case "onDevice": return .none
-        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
+        case let stored: return stored.flatMap(CleanupSource.init(rawValue:)) ?? (KeychainStore.hasModelKey ? .cloud : CleanupSource.none)
         }
     }
 
@@ -105,8 +106,8 @@ public extension SettingsStore {
     /// Unchosen, it is AssemblyAI with a key stored and on device without
     /// one, so VoiceiQ dictates with no key. A choice the user made stays.
     private func source(forKey key: String) -> TranscriptionSource {
-        guard LocalModelSupport.isAvailable else { return .assemblyAI }
+        guard LocalModelSupport.isAvailable else { return .cloud }
         return Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:))
-            ?? (KeychainStore.hasModelKey ? .assemblyAI : .onDevice)
+            ?? (KeychainStore.hasModelKey ? .cloud : .onDevice)
     }
 }

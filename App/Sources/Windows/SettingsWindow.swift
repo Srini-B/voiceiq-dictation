@@ -260,6 +260,7 @@ struct PrivacyPane: View {
     @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
     @State private var confirmingDelete = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    private var provider: CloudProvider { settings.cloudProvider }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -318,25 +319,25 @@ struct PrivacyPane: View {
                 }
 
                 Section {
-                    LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "Sent to AssemblyAI with your key, transcribed every time") {
+                    LocalAudioPrivacyRow(provider: provider.displayName, cloudDescription: "Sent to \(provider.displayName) with your key, transcribed every time") {
                         leaves($0, $1)
                     }
                     leaves("Text around the cursor", "Sent with each dictation, so it fits the text already there")
                     leaves("Where you are typing", "App name, window title and browser page address, with each dictation")
-                    leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by AssemblyAI")
+                    leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by \(provider.displayName)")
                     leaves("Dictionary terms", "Sent with each dictation and meeting notes, so names are spelled right")
                     leaves("Dictionary", "Synced to your iPhone through your iCloud account")
                     leaves("History", "Final text synced to your iPhone through your iCloud account")
                     leaves("Meetings", "Notes, transcripts, questions and speakers' voice prints synced to your iPhone through your iCloud account; recordings stay on this Mac")
                     leaves("Coding agents", "Only if you let them read History and meetings; what they read goes to their AI provider")
                     leaves("Screen snapshots", "Only if screen context is on; never stored")
-                    leaves("Names on a call screen", "Read on this Mac while a meeting records; only the names go to AssemblyAI for notes")
+                    leaves("Names on a call screen", "Read on this Mac while a meeting records; only the names go to \(provider.displayName) for notes")
                     leaves("Everything else", "Never leaves this Mac")
                 } header: {
                     Text("What leaves your Mac")
                         .font(VoiceIQUI.TypeScale.labelSmall())
                 } footer: {
-                    Text("No middleman server, no account, no analytics, no keystroke logging. Only AssemblyAI, plus the AI providers of any coding agents you let read History and meetings.")
+                    Text("No middleman server, no account, no analytics, no keystroke logging. Only \(provider.displayName)\(provider == .gemini ? " (Google)" : ""), plus the AI providers of any coding agents you let read History and meetings.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -379,26 +380,14 @@ struct PrivacyPane: View {
 // MARK: - Advanced
 
 struct AdvancedPane: View {
-    private let settings = SettingsStore()
-    /// Placeholders derive from the REAL defaults — a hardcoded string went
-    /// stale the day the preview model was retired (dogfood).
-    private static let defaultConfig = AssemblyAIConfig()
-    @State private var apiKey = ""
-    @State private var keyStatus: KeyStatus = KeychainStore.loadAPIKey() == nil ? .missing : .stored
-    @State private var writingModel = SettingsStore().writingModelOverride ?? ""
-    @State private var confirmingRemove = false
-
-    enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
-
-    private var hasStoredKey: Bool { keyStatus == .stored || keyStatus == .valid || keyStatus == .savedOffline }
-
     var body: some View {
         VStack(spacing: 0) {
-            PageHeader(title: "Advanced", subtitle: "Your AssemblyAI key and model, coding agent access, and logs.")
+            PageHeader(title: "Advanced", subtitle: "Your AssemblyAI and Gemini keys and models, coding agent access, and logs.")
             Form {
-                assemblyAIKeySection
-
-                assemblyAIModelSection
+                ProviderKeySection(provider: .assemblyAI)
+                ProviderKeySection(provider: .gemini)
+                WritingModelSection(provider: .assemblyAI)
+                WritingModelSection(provider: .gemini)
 
                 AgentAccessSection()
 
@@ -406,12 +395,85 @@ struct AdvancedPane: View {
             }
             .font(VoiceIQUI.TypeScale.body())
         }
+    }
+}
+
+/// One provider's key: paste, check and save it, or remove it, and use it
+/// for dictation and meetings when another provider is in use.
+private struct ProviderKeySection: View {
+    let provider: CloudProvider
+    @State private var apiKey = ""
+    @State private var keyStatus: KeyStatus = .missing
+    @State private var inUse = false
+    @State private var confirmingRemove = false
+
+    enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
+
+    private var hasStoredKey: Bool { keyStatus == .stored || keyStatus == .valid || keyStatus == .savedOffline }
+
+    var body: some View {
+        Section {
+            HStack {
+                LabeledContent("API key") {
+                    SecureField("", text: $apiKey, prompt: Text(hasStoredKey ? "••••••••  (stored in Keychain)" : "Paste your key"))
+                        .labelsHidden()
+                        .font(VoiceIQUI.TypeScale.code)
+                        .multilineTextAlignment(.trailing)
+                }
+                keyStatusBadge
+            }
+            if keyStatus == .invalid, KeychainStore.loadAPIKey(for: provider) != nil {
+                Text("That key didn't work — your saved key is unchanged.")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VoiceIQUI.Colors.error)
+            }
+            if keyStatus == .saveFailed {
+                Text("The key validated but couldn't be saved to your Keychain — try again.")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VoiceIQUI.Colors.error)
+            }
+            if keyStatus == .savedOffline {
+                Text("You look offline — key saved; it'll be checked on your first dictation.")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VQ.Colors.muted)
+            }
+            HStack {
+                Button("Save & Validate") { saveAndValidate() }
+                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                if hasStoredKey {
+                    if !inUse {
+                        Button("Use \(provider.displayName)") { SettingsStore().setCloudProvider(provider) }
+                    }
+                    Button("Remove Key…", role: .destructive) { confirmingRemove = true }
+                        .confirmationDialog("Remove your \(provider.displayName) key?", isPresented: $confirmingRemove) {
+                            Button("Remove Key", role: .destructive) { removeKey() }
+                        } message: {
+                            Text("With iCloud Keychain on, it's removed from your iPhone and iPad too.")
+                        }
+                }
+                Spacer()
+                Link(provider == .gemini ? "Get a key from Google AI Studio" : "Get a key from AssemblyAI", destination: provider.keysURL)
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VQ.Colors.accent)
+                    .tint(VQ.Colors.accent)
+            }
+        } header: {
+            Text("\(provider.displayName) key (optional)\(inUse && hasStoredKey ? " · in use" : "")")
+                .font(VoiceIQUI.TypeScale.labelSmall())
+        } footer: {
+            Text(footer)
+                .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                .foregroundStyle(VQ.Colors.muted)
+        }
+        .onAppear(perform: refresh)
         // Key saved elsewhere (onboarding, dev-file migration, another device
-        // through iCloud Keychain) while this pane is open: refresh the badge,
-        // but never clobber in-flight feedback unless the key is gone.
+        // through iCloud Keychain) or the provider changed while this pane is
+        // open: refresh the badge, but never clobber in-flight feedback unless
+        // the key is gone.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            guard note.object as? String == "apiKey", keyStatus != .validating else { return }
-            let stored = KeychainStore.loadAPIKey() != nil
+            guard KeychainStore.affectsModelKey(note.object), keyStatus != .validating else { return }
+            inUse = SettingsStore().cloudProvider == provider
+            let stored = KeychainStore.loadAPIKey(for: provider) != nil
             let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
             if remote || keyStatus == .missing || keyStatus == .stored {
                 keyStatus = stored ? .stored : .missing
@@ -419,79 +481,19 @@ struct AdvancedPane: View {
         }
     }
 
-    private var assemblyAIKeySection: some View {
-            Section {
-                HStack {
-                    LabeledContent("API key") {
-                        SecureField("", text: $apiKey, prompt: Text(hasStoredKey ? "••••••••  (stored in Keychain)" : "Paste your key"))
-                            .labelsHidden()
-                            .font(VoiceIQUI.TypeScale.code)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    keyStatusBadge
-                }
-                if keyStatus == .invalid, KeychainStore.loadAPIKey() != nil {
-                    Text("That key didn't work — your saved key is unchanged.")
-                        .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(VoiceIQUI.Colors.error)
-                }
-                if keyStatus == .saveFailed {
-                    Text("The key validated but couldn't be saved to your Keychain — try again.")
-                        .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(VoiceIQUI.Colors.error)
-                }
-                if keyStatus == .savedOffline {
-                    Text("You look offline — key saved; it'll be checked on your first dictation.")
-                        .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(VQ.Colors.muted)
-                }
-                HStack {
-                    Button("Save & Validate") { saveAndValidate() }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if hasStoredKey {
-                        Button("Remove Key…", role: .destructive) { confirmingRemove = true }
-                            .confirmationDialog("Remove your AssemblyAI key?", isPresented: $confirmingRemove) {
-                                Button("Remove Key", role: .destructive) { removeKey() }
-                            } message: {
-                                Text("With iCloud Keychain on, it's removed from your iPhone and iPad too.")
-                            }
-                    }
-                    Spacer()
-                    Link("Get a key from AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
-                        .font(VoiceIQUI.TypeScale.labelSmall())
-                        .foregroundStyle(VQ.Colors.accent)
-                        .tint(VQ.Colors.accent)
-                }
-            } header: {
-                Text("AssemblyAI key (optional)")
-                    .font(VoiceIQUI.TypeScale.labelSmall())
-            } footer: {
-                Text("Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). Stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too.")
-                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
-                    .foregroundStyle(VQ.Colors.muted)
-            }
+    private var footer: String {
+        let sync = "Stored in your Keychain and only ever sent to \(provider == .gemini ? "Google" : "AssemblyAI"). With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too."
+        switch provider {
+        case .assemblyAI:
+            return "Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). \(sync)"
+        case .gemini:
+            return "Or use a Gemini API key from Google AI Studio: Gemini Transcribe 1 transcribes and Gemini 3.8 Flash writes. Pick the provider in Settings → Dictation. A free-tier key lets Google use what it receives to improve its products. \(sync)"
+        }
     }
 
-    private var assemblyAIModelSection: some View {
-            Section {
-                LabeledContent("Writing model") {
-                    TextField("", text: $writingModel, prompt: Text(Self.defaultConfig.writingModel))
-                        .labelsHidden()
-                        .font(VoiceIQUI.TypeScale.code)
-                        .multilineTextAlignment(.trailing)
-                }
-                .onChange(of: writingModel) { _, value in
-                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    settings.setWritingModelOverride(trimmed.isEmpty ? nil : trimmed)
-                }
-            } header: {
-                Text("AssemblyAI")
-                    .font(VoiceIQUI.TypeScale.labelSmall())
-            } footer: {
-                Text("The writing model on AssemblyAI's LLM Gateway writes each dictation's transcript by the writing rules; it also writes meeting notes and answers meeting questions. Models get renamed — override here if one stops answering. Leave blank for the default — every edit saves as you type.")
-                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
-                    .foregroundStyle(VQ.Colors.muted)
-            }
+    private func refresh() {
+        keyStatus = KeychainStore.loadAPIKey(for: provider) == nil ? .missing : .stored
+        inUse = SettingsStore().cloudProvider == provider
     }
 
     @ViewBuilder
@@ -515,14 +517,14 @@ struct AdvancedPane: View {
         guard !key.isEmpty else { return }
         keyStatus = .validating
         Task {
-            let check = await AssemblyAIClient(apiKey: { key }).validateKey()
+            let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
+                                            : await AssemblyAIClient(apiKey: { key }).validateKey()
             // Same rule as onboarding: a key the server REJECTED never gets
             // saved, but a check we simply could not perform must not wall the
-            // user out. The distinction now comes from the response itself
-            // instead of a reachability probe that false-negatives.
+            // user out.
             switch check {
             case .valid, .unreachable:
-                if KeychainStore.saveAPIKey(key) {
+                if KeychainStore.saveAPIKey(key, for: provider) {
                     apiKey = ""
                     keyStatus = check == .valid ? .valid : .savedOffline
                 } else {
@@ -536,9 +538,47 @@ struct AdvancedPane: View {
     }
 
     private func removeKey() {
-        KeychainStore.deleteAPIKey(notify: true)
+        KeychainStore.deleteAPIKey(for: provider, notify: true)
         apiKey = ""
         keyStatus = .missing
+    }
+}
+
+/// The writing model a provider uses, overridable because models get
+/// renamed. Placeholders derive from the real defaults: a hardcoded string
+/// went stale the day the preview model was retired (dogfood).
+private struct WritingModelSection: View {
+    let provider: CloudProvider
+    private let settings = SettingsStore()
+    @State private var writingModel = ""
+
+    var body: some View {
+        Section {
+            LabeledContent("Writing model") {
+                TextField("", text: $writingModel,
+                          prompt: Text(provider == .gemini ? GeminiConfig.defaultWritingModel : AssemblyAIConfig.defaultWritingModel))
+                    .labelsHidden()
+                    .font(VoiceIQUI.TypeScale.code)
+                    .multilineTextAlignment(.trailing)
+            }
+            .onChange(of: writingModel) { _, value in
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                let model = trimmed.isEmpty ? nil : trimmed
+                if provider == .gemini { settings.setGeminiWritingModelOverride(model) } else { settings.setWritingModelOverride(model) }
+            }
+        } header: {
+            Text(provider.displayName)
+                .font(VoiceIQUI.TypeScale.labelSmall())
+        } footer: {
+            Text(provider == .gemini
+                 ? "With Gemini as the provider, this model writes each dictation by the writing rules, and writes meeting notes and answers meeting questions; Gemini Transcribe 1 always transcribes. Leave blank for the default — every edit saves as you type."
+                 : "The writing model on AssemblyAI's LLM Gateway writes each dictation's transcript by the writing rules; it also writes meeting notes and answers meeting questions. Models get renamed — override here if one stops answering. Leave blank for the default — every edit saves as you type.")
+                .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                .foregroundStyle(VQ.Colors.muted)
+        }
+        .onAppear {
+            writingModel = (provider == .gemini ? settings.geminiWritingModelOverride : settings.writingModelOverride) ?? ""
+        }
     }
 }
 

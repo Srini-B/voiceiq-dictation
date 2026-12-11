@@ -47,7 +47,7 @@ final class SessionSleepGuardTests: XCTestCase {
 
     private func makeMeetings() -> (MeetingEngine, MeetingStore) {
         let store = MeetingStore(root: root.appendingPathComponent("meetings"))
-        return (MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() },
+        return (MeetingEngine(clients: .keyless, store: store,
                               hasKey: { true }), store)
     }
 

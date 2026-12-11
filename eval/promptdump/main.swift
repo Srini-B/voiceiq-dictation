@@ -8,7 +8,7 @@ import VoiceIQBridge
 //  "before": "...", "after": "...", "transcript": "..."}
 // With {"output": "..."} instead, it prints the writer's answer after the
 // app's own post-processing (the echo guard, given "before" and "transcript",
-// and EmailLayout), as AssemblyAITranscriptionService does.
+// and EmailLayout), as CloudTranscriptionService does.
 // With {"reply": "..."}, the model's whole reply, it prints a JSON object:
 // "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to

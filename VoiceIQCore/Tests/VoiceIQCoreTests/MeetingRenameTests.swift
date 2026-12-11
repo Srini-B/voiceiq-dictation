@@ -37,7 +37,7 @@ final class MeetingRenameTests: XCTestCase {
         var transcribing = MeetingMeta(id: MeetingID(), startedAt: Date(), status: .transcribing)
         transcribing.failedStep = .notes  // a notes failure before Redo transcript and notes
         _ = try store.create(meta: notes); _ = try store.create(meta: transcribing)
-        _ = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() }, hasKey: { false })
+        _ = MeetingEngine(clients: .keyless, store: store, hasKey: { false })
         notes = try meta(notes.id); transcribing = try meta(transcribing.id)
         XCTAssertEqual(notes.status, .failed("VoiceiQ closed while writing the notes. The transcript is saved. Press Retry to write them."))
         XCTAssertEqual(notes.failedStep, .notes)
@@ -67,7 +67,7 @@ final class MeetingRenameTests: XCTestCase {
         imported.importedFrom = "Voice Memos"
         try writeTrack("mic.caf", seconds: 40, in: try store.create(meta: imported))
 
-        _ = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() }, hasKey: { false })
+        _ = MeetingEngine(clients: .keyless, store: store, hasKey: { false })
         let recovered = try meta(meeting.id)
         XCTAssertEqual(recovered.durationSeconds, 20, accuracy: 0.01)
         XCTAssertEqual(recovered.endedAt, start.addingTimeInterval(20))

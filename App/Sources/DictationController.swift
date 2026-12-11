@@ -17,7 +17,7 @@ final class DictationController {
     private let earcons = EarconPlayer()
     private let outputMute = AudioOutputMute()
     private let mediaPause = MediaPause()
-    private let transcriptionService: AssemblyAITranscriptionService
+    private let transcriptionService: CloudTranscriptionService
     private let historyStore: HistoryStore?
     private let learner = EditLearner()
     private let meetings: MeetingEngine
@@ -62,14 +62,13 @@ final class DictationController {
         KeychainStore.followSyncedKey()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
-        let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
-        let service = AssemblyAITranscriptionService(client: client)
+        let clients = CloudClients.keychain()
+        let service = CloudTranscriptionService(clients: clients)
         transcriptionService = service
         historyStore = try? HistoryStore.standard()
         UsageMeter.store = try? UsageStore.standard()
         meetings = MeetingEngine(
-            client: client,
-            config: { SettingsStore().assemblyAIConfig },
+            clients: clients,
             localMeeting: LocalMeetingHelper.run
         )
         coordinator = DictationCoordinator(
@@ -458,7 +457,7 @@ final class DictationController {
     /// No key and no on-device model: the free model where the Mac can run it.
     private static var noSpeechModelStatus: String {
         LocalModelSupport.isAvailable ? "Download the free speech model in Settings → Dictation"
-                                      : "Add your AssemblyAI key in Settings → Advanced"
+                                      : "Add your \(SettingsStore().cloudProvider.displayName) key in Settings → Advanced"
     }
 
     func applyHotkeySettings() {
@@ -561,7 +560,7 @@ final class DictationController {
             if case .auth = error {
                 message = "Queued dictations are waiting — fix your API key in Settings → Advanced"
             } else {
-                message = "AssemblyAI quota or credit used up — queued dictations will retry later"
+                message = "\(Self.providerName) quota or credit used up — queued dictations will retry later"
             }
             self?.showBackgroundNotice(message, for: 5.0, sound: nil)
         }
@@ -633,7 +632,7 @@ final class DictationController {
                         case .stillOffline:
                             self.showNotice("Still offline — will retry automatically when you're back", for: 4.0, sound: nil)
                         case .rateLimited(let retryIn):
-                            self.showNotice("AssemblyAI is rate limited — retrying in \(Int(retryIn.rounded()))s", for: 4.0, sound: nil)
+                            self.showNotice("\(Self.providerName) is rate limited — retrying in \(Int(retryIn.rounded()))s", for: 4.0, sound: nil)
                         case .busy:
                             self.showNotice("Already retrying your queued dictations…", for: 2.5, sound: nil)
                         case .failed:
@@ -1295,16 +1294,17 @@ final class DictationController {
 
     // MARK: - Copy
 
-    private static let providerName = "AssemblyAI"
+    private static var providerName: String { SettingsStore().cloudProvider.displayName }
 
     private static func copy(for failure: DictationFailure) -> String {
         switch failure {
         case .network: return "Couldn't reach \(providerName) — saved to History"
         case .auth:
-            if !KeychainStore.hasModelKey { return "Download the speech model or add an AssemblyAI key in Settings — recording saved to History" }
-            return "AssemblyAI key isn't working — saved to History"
+            if !KeychainStore.hasModelKey { return "Download the speech model or add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key in Settings — recording saved to History" }
+            return "\(providerName) key isn't working — saved to History"
         case .modelAccess:
-            return SettingsStore().writingModelOverride != nil
+            return SettingsStore().cloudProvider == .assemblyAI ? SettingsStore().writingModelOverride != nil
+                : SettingsStore().geminiWritingModelOverride != nil
                 ? "That model isn't available to your key — check Settings → Advanced. Saved to History"
                 : "Your key can't use the dictation model yet — recording saved to History"
         case .badRequest: return "\(providerName) rejected the request — saved to History"

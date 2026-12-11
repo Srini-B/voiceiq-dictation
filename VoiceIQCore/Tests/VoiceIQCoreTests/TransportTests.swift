@@ -110,6 +110,8 @@ final class ScriptedServer: @unchecked Sendable {
 
     struct Request {
         let connection: Int
+        /// "POST /v1beta/interactions?x=1", as the request line has it.
+        let line: String
         let headers: [String: String]
         let body: Data
 
@@ -123,15 +125,19 @@ final class ScriptedServer: @unchecked Sendable {
     private var dropsLeft: Int
     private let reply: String
     private let status: Int
+    /// An answer per request line, for a conversation of several calls.
+    typealias Route = @Sendable (_ line: String) -> (status: Int, body: String, headers: [String: String])
+    private let route: Route?
     private var connectionCount = 0
     private(set) var url: URL!
 
     var requests: [Request] { lock.lock(); defer { lock.unlock() }; return recorded }
 
-    init(dropFirst: Int = 0, status: Int = 200, reply: String = ScriptedServer.okBody) throws {
+    init(dropFirst: Int = 0, status: Int = 200, reply: String = ScriptedServer.okBody, route: Route? = nil) throws {
         dropsLeft = dropFirst
         self.status = status
         self.reply = reply
+        self.route = route
         listener = try NWListener(using: .tcp, on: .any)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { state in if case .ready = state { ready.signal() } }
@@ -156,17 +162,17 @@ final class ScriptedServer: @unchecked Sendable {
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }
-            if let (headers, body) = Self.parse(buffer) {
-                self.respond(connection, number: number, headers: headers, body: body)
+            if let (line, headers, body) = Self.parse(buffer) {
+                self.respond(connection, number: number, line: line, headers: headers, body: body)
             } else if !done, error == nil {
                 self.read(connection, number: number, buffer: buffer)
             }
         }
     }
 
-    private func respond(_ connection: NWConnection, number: Int, headers: [String: String], body: Data) {
+    private func respond(_ connection: NWConnection, number: Int, line: String, headers: [String: String], body: Data) {
         lock.lock()
-        recorded.append(Request(connection: number, headers: headers, body: body))
+        recorded.append(Request(connection: number, line: line, headers: headers, body: body))
         let drop = dropsLeft > 0
         if drop { dropsLeft -= 1 }
         lock.unlock()
@@ -174,16 +180,20 @@ final class ScriptedServer: @unchecked Sendable {
             connection.forceCancel()
             return
         }
-        let body = Data(reply.utf8)
-        let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: keep-alive\r\n\r\n"
+        let answer = route?(line) ?? (status, reply, [:])
+        let body = Data(answer.body.utf8)
+        let extra = answer.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
+        let head = "HTTP/1.1 \(answer.status) \(answer.status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\n\(extra)Connection: keep-alive\r\n\r\n"
         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in })
         read(connection, number: number, buffer: Data())
     }
 
-    /// Headers (lowercased names) and body once the whole request is in.
-    private static func parse(_ buffer: Data) -> ([String: String], Data)? {
+    /// The request line without its HTTP version, headers (lowercased
+    /// names) and body once the whole request is in.
+    private static func parse(_ buffer: Data) -> (String, [String: String], Data)? {
         guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let head = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)
+        let requestLine = head.split(separator: "\r\n").first.map { $0.replacingOccurrences(of: " HTTP/1.1", with: "") } ?? ""
         var headers: [String: String] = [:]
         for line in head.split(separator: "\r\n").dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
@@ -198,7 +208,7 @@ final class ScriptedServer: @unchecked Sendable {
                 if size == 0 {
                     // The last chunk's own line end, so a keep-alive's next request starts clean.
                     guard buffer.count >= line.upperBound + 2 else { return nil }
-                    return (headers, body)
+                    return (requestLine, headers, body)
                 }
                 guard buffer.count >= line.upperBound + size + 2 else { return nil }
                 body.append(buffer[line.upperBound..<(line.upperBound + size)])
@@ -208,6 +218,6 @@ final class ScriptedServer: @unchecked Sendable {
         }
         let length = Int(headers["content-length"] ?? "0") ?? 0
         guard buffer.count - end.upperBound >= length else { return nil }
-        return (headers, Data(buffer[end.upperBound..<(end.upperBound + length)]))
+        return (requestLine, headers, Data(buffer[end.upperBound..<(end.upperBound + length)]))
     }
 }

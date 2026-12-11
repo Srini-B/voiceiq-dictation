@@ -214,7 +214,7 @@ public struct LocalModelFooter: View {
             if store.state == .ready {
                 Text(Self.firstRunNote)
             } else if hasKey {
-                Text("AssemblyAI transcribes until \(store.displayName) is downloaded.")
+                Text("\(SettingsStore().cloudProvider.displayName) transcribes until \(store.displayName) is downloaded.")
             } else {
                 Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
             }
@@ -257,7 +257,7 @@ public struct LocalAudioPrivacyRow<Row: View>: View {
                 switch note.object as? String {
                 case "transcriptionSource":
                     localEnabled = SettingsStore().localTranscriptionEnabled
-                case KeychainStore.Secret.assemblyAI.settingKey:
+                case let key where KeychainStore.affectsModelKey(key):
                     localEnabled = SettingsStore().localTranscriptionEnabled
                     hasKey = KeychainStore.hasModelKey
                 case "onDeviceSpeechModel": model = SettingsStore().localSpeechModel

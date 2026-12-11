@@ -5,7 +5,7 @@ import Foundation
 import os
 import VoiceIQBridge
 
-/// Transcription seam. `AssemblyAITranscriptionService` in the app; tests use fakes.
+/// Transcription seam. `CloudTranscriptionService` in the app; tests use fakes.
 public protocol TranscriptionServicing: Sendable {
     /// Throws TranscriptionError.
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult
@@ -69,6 +69,8 @@ public struct TranscriptionResult: Equatable, Sendable {
     /// A short note for the pill when the text went in without the writing
     /// rules, such as when the writing model refused for lack of balance.
     public var notice: String?
+    /// The language the cloud provider heard ("en", "ta-IN"), when it said.
+    public var language: String?
 
     public init(rawTranscript: String, cleanedTranscript: String, modelID: String, notice: String? = nil) {
         self.rawTranscript = rawTranscript
@@ -95,8 +97,9 @@ public enum TranscriptionError: Error, Equatable, Sendable {
     case modelUnavailable(model: String, detail: String?)
     /// 429 that is a real daily/hard quota.
     case rateLimitedDaily
-    /// The AssemblyAI account has no balance for this call (the LLM Gateway
-    /// is not covered by the free credit).
+    /// The account has no balance for this call: AssemblyAI's LLM Gateway
+    /// is not covered by the free credit; a Gemini project has no billing or
+    /// its prepaid credit is spent.
     case noBalance
     /// 429 per-minute throttle — clears on its own; retryable. Carries the
     /// server's Retry-After so the retry can wait exactly that long.
@@ -105,8 +108,8 @@ public enum TranscriptionError: Error, Equatable, Sendable {
     case emptyTranscript
     case safetyBlocked
     /// On iPhone and iPad: the on-device model had too little free memory to
-    /// load (`LocalTranscriber.loadMemory`) and no AssemblyAI key could take
-    /// the recording instead.
+    /// load (`LocalTranscriber.loadMemory`) and no cloud key could take the
+    /// recording instead.
     case notEnoughMemory
 }
 

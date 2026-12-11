@@ -51,6 +51,9 @@ public enum PriceBook {
             ("gemini-3.8-flash", late
                 ? ModelPrice(textIn: 1.50, cachedIn: 0.15, textOut: 7.50)
                 : ModelPrice(textIn: 0.75, cachedIn: 0.075, textOut: 3.75)),
+            // Gemini Transcribe 1, read 2026-12-11: 25 audio tokens a second.
+            ("gemini-transcribe-1", ModelPrice(textIn: 1.25, audioIn: GeminiPrices.transcribeAudioIn,
+                                               textOut: GeminiPrices.transcribeTextOut)),
             ("gemini-3.5-transcribe-live", ModelPrice(textIn: 3.50, audioIn: 3.50, textOut: 21.00)),
             ("gemini-3.5-transcribe", ModelPrice(textIn: 2.00, audioIn: 2.00, textOut: 12.00)),
             ("gemini-3.5-flash-lite", ModelPrice(textIn: 0.30, cachedIn: 0.03, textOut: 2.50)), // LLM Gateway, 2026-11-28

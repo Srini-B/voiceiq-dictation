@@ -154,7 +154,7 @@ public final class LocalTranscriber: Sendable {
            !Task.isCancelled {
             // The load cannot be stopped, so it is finished as a warm-up: the
             // stores stay claimed and the next dictation waits for it.
-            Log.transcription.notice("On-device model still loading \(TimeoutPolicy.localColdLoad, format: .fixed(precision: 0))s after the recording; using AssemblyAI, load goes on as a warm-up")
+            Log.transcription.notice("On-device model still loading \(TimeoutPolicy.localColdLoad, format: .fixed(precision: 0))s after the recording; using the cloud provider, load goes on as a warm-up")
             handedOff.withLock { $0 = true }
             let worker = worker
             await LocalModelWarmup.adopt(id: id, model: model, load: load, stop: { await worker.stop() })
@@ -184,7 +184,7 @@ public final class LocalTranscriber: Sendable {
         if case .finished = outcome {
             await release()
         } else {
-            Log.transcription.notice("On-device transcription passed \(deadline, format: .fixed(precision: 0))s; using saved audio with AssemblyAI")
+            Log.transcription.notice("On-device transcription passed \(deadline, format: .fixed(precision: 0))s; using saved audio with the cloud provider")
             Task { await release() }
         }
         guard !Task.isCancelled, case .finished(let text?) = outcome else { return nil }

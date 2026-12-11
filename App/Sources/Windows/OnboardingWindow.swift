@@ -419,7 +419,7 @@ private struct APIKeyScreen: View {
         }
         // A key that syncs in from the iPhone completes this step too.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "apiKey", !validating, key.isEmpty { storedKeyExists = KeychainStore.hasModelKey }
+            if KeychainStore.affectsModelKey(note.object), !validating, key.isEmpty { storedKeyExists = KeychainStore.hasModelKey }
         }
         .onChange(of: key) { _, value in
             if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
@@ -504,11 +504,13 @@ private struct APIKeyScreen: View {
 
             unverified = (check == .unreachable)
 
-            guard KeychainStore.saveAPIKey(candidate) else {
+            guard KeychainStore.saveAPIKey(candidate, for: .assemblyAI) else {
                 saveFailed = true
                 validating = false
                 return
             }
+            // The key this screen asked for is the one dictation uses.
+            SettingsStore().setCloudProvider(.assemblyAI)
             storedKeyExists = true
             replacing = false
             validating = false
