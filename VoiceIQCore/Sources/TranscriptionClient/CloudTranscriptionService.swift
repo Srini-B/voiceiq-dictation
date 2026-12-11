@@ -13,7 +13,7 @@ import VoiceIQSpeech
 ///
 ///   Gemini: microphone → recording → at key-up, Gemini Transcribe 1 with the
 ///   Dictionary as custom vocabulary → Gemini 3.8 Flash writes it the same
-///   way. Or, with Smart transcription only, Gemini Transcribe 1 alone.
+///   way. Or, with "Transcription alone", Gemini Transcribe 1 alone.
 ///
 /// With AssemblyAI and a language STT-3.7 Realtime covers (not Detect), the
 /// dictation also streams while the user speaks; its transcript is the draft

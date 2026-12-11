@@ -59,7 +59,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    store them (`store: false`). Longer ones run in the background, which
    needs them stored, and VoiceiQ deletes them when it has read the result.
    Then Gemini 3.8 Flash gets the same writing prompt as above. With
-   "Gemini writes: Smart transcription only", Gemini Transcribe 1 returns
+   "Gemini dictation: Transcription alone", Gemini Transcribe 1 returns
    the finished text and no writing request is made: no screen, field or
    window context leaves the Mac. Free-tier Gemini keys let Google use what
    you send to improve its products. A key on a project with billing does

@@ -406,6 +406,8 @@ private struct ProviderKeySection: View {
     @State private var keyStatus: KeyStatus = .missing
     @State private var inUse = false
     @State private var confirmingRemove = false
+    /// What the provider said when it refused the key.
+    @State private var reason: String?
 
     enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
 
@@ -422,8 +424,8 @@ private struct ProviderKeySection: View {
                 }
                 keyStatusBadge
             }
-            if keyStatus == .invalid, KeychainStore.loadAPIKey(for: provider) != nil {
-                Text("That key didn't work — your saved key is unchanged.")
+            if keyStatus == .invalid {
+                Text(rejection)
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VoiceIQUI.Colors.error)
             }
@@ -481,11 +483,19 @@ private struct ProviderKeySection: View {
         }
     }
 
+    /// Why a key wasn't saved, said on a first key as on a replacement.
+    private var rejection: String {
+        let who = provider == .gemini ? "Google" : "AssemblyAI"
+        let said = reason.map { " \(who) said: \($0)" } ?? ""
+        let saved = KeychainStore.loadAPIKey(for: provider) != nil ? " Your saved key is unchanged." : " Nothing was saved."
+        return "\(who) didn't accept that key.\(said)\(saved)"
+    }
+
     private var footer: String {
         let sync = "Stored in your Keychain and only ever sent to \(provider == .gemini ? "Google" : "AssemblyAI"). With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too."
         switch provider {
         case .assemblyAI:
-            return "Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without a key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). \(sync)"
+            return "Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without an AssemblyAI or Gemini key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). \(sync)"
         case .gemini:
             return "Or use a Gemini API key from Google AI Studio: Gemini Transcribe 1 transcribes and Gemini 3.8 Flash writes. Pick the provider in Settings → Dictation. A free-tier key lets Google use what it receives to improve its products. \(sync)"
         }
@@ -531,7 +541,8 @@ private struct ProviderKeySection: View {
                     // A green check over a lost key is the worst possible lie.
                     keyStatus = .saveFailed
                 }
-            case .rejected:
+            case .rejected(let message):
+                reason = message
                 keyStatus = .invalid
             }
         }

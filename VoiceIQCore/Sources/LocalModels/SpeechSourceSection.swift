@@ -44,7 +44,7 @@ public struct SpeechSourceSection<Header: View>: View {
             }
             .sourcePickerStyle()
             if provider == .gemini {
-                Picker("Gemini writes", selection: Binding(get: { geminiMode }, set: {
+                Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
                     geminiMode = $0
                     settings.setGeminiDictationMode($0)
                 })) {
@@ -55,7 +55,10 @@ public struct SpeechSourceSection<Header: View>: View {
         } header: {
             header("Cloud")
         } footer: {
-            Text(providerNote).foregroundStyle(VQ.Colors.muted)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(providerNote, id: \.self) { Text($0) }
+            }
+            .foregroundStyle(VQ.Colors.muted)
         }
 
         Section {
@@ -188,9 +191,9 @@ public struct SpeechSourceSection<Header: View>: View {
         return "\(heard) \(download) Voice prints stay with their meeting and sync with it to your iCloud. To forget a voice, delete its meeting, or every turn that speaker said."
     }
 
-    /// Which key the provider uses, what Gemini's writing mode does, and
-    /// what Gemini does differently.
-    private var providerNote: String {
+    /// Which key the provider uses, what Gemini's dictation mode does, and
+    /// what Gemini does differently, a paragraph each.
+    private var providerNote: [String] {
         #if os(macOS)
         let keys = "Settings → Advanced"
         #else
@@ -198,12 +201,15 @@ public struct SpeechSourceSection<Header: View>: View {
         #endif
         switch provider {
         case .assemblyAI:
-            return "Dictation, meetings and notes go to your AssemblyAI account. Add its key in \(keys)."
+            return ["Dictation, meetings and notes go to your AssemblyAI account. Add its key in \(keys)."]
         case .gemini:
             let mode = geminiMode == .writer
-                ? "Gemini Transcribe 1 transcribes and Gemini 3.8 Flash writes by your writing rules, as AssemblyAI's writer does."
-                : "Gemini Transcribe 1 alone writes each dictation: it drops fillers, applies spoken corrections and edits (\"delete the last sentence\"), and formats lists and numbers. Your writing rules, the text around the cursor and screen context aren't used."
-            return "Dictation, meetings and notes go to your Gemini account. Add its key in \(keys). \(mode) \(CloudProvider.gemini.limits ?? "")"
+                ? "With writing rules: Gemini Transcribe 1 transcribes, then Gemini 3.8 Flash writes it by your writing rules."
+                : "Transcription alone: Gemini Transcribe 1 drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
+            // On device, the Speech section's Writing rules row decides instead.
+            let scope = dictationLocal ? " This applies when Gemini transcribes; on-device dictations follow Writing rules below." : ""
+            return ["Dictation, meetings and notes go to your Gemini account. Add its key in \(keys).",
+                    mode + scope, CloudProvider.gemini.limits ?? ""]
         }
     }
 }

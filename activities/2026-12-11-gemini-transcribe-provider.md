@@ -6,9 +6,9 @@ cyron asked for Google's Gemini Transcribe 1 next to AssemblyAI, for dictation a
 
 - A Gemini key, saved like the AssemblyAI key and synced through iCloud Keychain. On the Mac it goes in Settings › Advanced; on iPhone, in Settings › Keys. The two keys sit side by side, and removing one leaves the other.
 - A Cloud section in Settings › Dictation picks the provider for this device. The choice does not sync, so a Mac and an iPhone can differ. An unset choice stays AssemblyAI unless only a Gemini key is present.
-- Dictation with Gemini, in one of two modes under "Gemini writes":
-  - Writing rules (default). Gemini Transcribe 1 hears the recording after you stop, with your Dictionary as `custom_vocabulary` and the dictation language as a hint. The transcript shows as the draft. Gemini 3.8 Flash then writes it with the same prompt, rules and context AssemblyAI's writer gets.
-  - Smart transcription only. Transcribe 1's smart mode removes fillers, applies spoken corrections and formats numbers and lists. Dictionary replacements run after it. There is no writer call and no draft.
+- Dictation with Gemini, in one of two modes under "Gemini dictation":
+  - With writing rules (default). Gemini Transcribe 1 hears the recording after you stop, with your Dictionary as `custom_vocabulary` and the dictation language as a hint. The transcript shows as the draft. Gemini 3.8 Flash then writes it with the same prompt, rules and context AssemblyAI's writer gets.
+  - Transcription alone. Transcribe 1's smart mode removes fillers, applies spoken corrections and formats numbers and lists. Dictionary replacements run after it. There is no writer call and no draft.
 - Meetings with Gemini go through the same `MeetingTranscriber`, so speaker labels feed the on-device voice naming unchanged. Markdown and Granola import, notes, chat and History retry run on whichever provider is picked.
 
 ## Transcribe 1 features: used or skipped
@@ -21,7 +21,7 @@ cyron asked for Google's Gemini Transcribe 1 next to AssemblyAI, for dictation a
 | Custom vocabulary, up to 1,000 terms | Yes | The Dictionary's spellings. AssemblyAI keyterms were dropped after Karen became Karan, so cyron should check names (below). |
 | Speaker diarization, up to 8 speakers on ≤15 min | Yes, meetings | See the next section. |
 | Word-level timestamps | Yes, meetings | Combined with diarization in one request, as "Word-level timestamps" allows for ≤15 min. |
-| Smart mode | Yes, optional | "Gemini writes: Smart transcription only". Dictations only, since the docs (Limitations) exclude it from diarization and timestamps. |
+| Smart mode | Yes, optional | "Gemini dictation: Transcription alone". Dictations only, since the docs (Limitations) exclude it from diarization and timestamps. |
 | Voice editing with `source_text` | No | VoiceiQ inserts at the cursor and has no "edit this selection by voice" mode. Spoken corrections inside one dictation already work in smart mode. |
 | Background mode (Best practices) | Yes | Audio over 10 minutes. The stored interaction is deleted once read. |
 | Files API | Yes | Audio over 14 MB (inline requests are capped at 20 MB, and base64 adds a third). The file is deleted once heard. |
@@ -92,7 +92,7 @@ With a funded Gemini key, in test mode, never in Hindi:
 
 1. Save the key on the Mac. Within a minute it should show on the iPhone (iCloud Keychain), and "Use Gemini" should work there.
 2. Settings › Dictation › Cloud: pick Gemini and dictate 20 s of English. The draft should appear after key-up, then the written text. Check the cost row in Settings › Cost (expected about ₹0.5).
-3. Switch "Gemini writes" to Smart transcription only and dictate a spoken correction ("at 5, no, 6 pm"). Only the corrected time should go in.
+3. Switch "Gemini dictation" to Transcription alone and dictate a spoken correction ("at 5, no, 6 pm"). Only the corrected time should go in.
 4. Dictate the Dictionary names that went wrong with AssemblyAI keyterms (Karen and Karan, Rowan and Rohan). If Gemini pulls them toward Dictionary words, custom vocabulary needs to be turned off.
 5. A Tamil-English mixed dictation with Language set to Detect.
 6. A meeting of 20 minutes or more with 3 or more people. It should have stable speaker labels across the windows, voice names applied, and notes.

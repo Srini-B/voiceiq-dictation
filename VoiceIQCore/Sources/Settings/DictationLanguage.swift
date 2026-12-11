@@ -18,7 +18,7 @@ public struct DictationLanguage: Hashable, Sendable, Identifiable {
     /// between them mid-sentence.
     public func name(for provider: CloudProvider) -> String {
         guard provider == .gemini else { return name }
-        if code == nil { return "Detect (93 languages, mixed in a sentence too)" }
+        if code == nil { return "Detect (93 languages)" }
         return name.replacingOccurrences(of: " (Universal-2, slower)", with: "")
     }
 

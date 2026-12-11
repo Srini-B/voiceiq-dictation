@@ -57,7 +57,7 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
         case .assemblyAI:
             return nil
         case .gemini:
-            return "Gemini has no live transcript while you speak: the field shows the transcript as a draft once the recording is transcribed, a moment after you let go. It tells up to 8 voices apart in recordings of up to 15 minutes, so longer meetings go in shorter parts, linked by voice. In a meeting with more than 8 people, the least-heard voices may come back as new speakers to rename. It biases spelling toward your Dictionary terms. Free-tier keys let Google use what you send to improve its products; a billed key does not."
+            return "No live transcript while you speak: the transcript shows a moment after you let go. Meetings tell up to 8 voices apart; with more people, some may come back as new speakers to rename. Free-tier keys let Google use what you send to improve its products; a billed key does not."
         }
     }
 }
@@ -126,8 +126,8 @@ public enum GeminiDictationMode: String, CaseIterable, Sendable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .writer: return "Writing rules (Gemini 3.8 Flash)"
-        case .smart: return "Smart transcription only"
+        case .writer: return "With writing rules"
+        case .smart: return "Transcription alone"
         }
     }
 }
