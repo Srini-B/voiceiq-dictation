@@ -1303,8 +1303,8 @@ final class DictationController {
             if !KeychainStore.hasModelKey { return "Download the speech model or add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key in Settings — recording saved to History" }
             return "\(providerName) key isn't working — saved to History"
         case .modelAccess:
-            return SettingsStore().cloudProvider == .assemblyAI ? SettingsStore().writingModelOverride != nil
-                : SettingsStore().geminiWritingModelOverride != nil
+            return (SettingsStore().cloudProvider == .assemblyAI ? SettingsStore().writingModelOverride != nil
+                : SettingsStore().geminiWritingModelOverride != nil)
                 ? "That model isn't available to your key — check Settings → Advanced. Saved to History"
                 : "Your key can't use the dictation model yet — recording saved to History"
         case .badRequest: return "\(providerName) rejected the request — saved to History"
