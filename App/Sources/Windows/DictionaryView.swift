@@ -143,54 +143,60 @@ struct DictionaryView: View {
                 section("Your words", filtered.filter { $0.source == .manual })
                 section("Learned from your corrections", filtered.filter { $0.source == .auto })
             }
-            .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, VQ.Spacing.page)
             .padding(.vertical, VoiceIQUI.Spacing.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    /// Cards fill the pane's width: as many 240 point columns as fit, so a
+    /// narrow window gets one column and a wide one four or more.
+    private let columns = [GridItem(.adaptive(minimum: 240), spacing: VoiceIQUI.Spacing.s, alignment: .top)]
 
     @ViewBuilder
     private func section(_ title: String, _ items: [DictionaryEntry]) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xs) {
                 SectionCaption(text: "\(title) · \(items.count)")
-                LazyVStack(alignment: .leading, spacing: 0) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: VoiceIQUI.Spacing.s) {
                     ForEach(items) { entry in
-                        if editing?.id == entry.id { editor } else { entryRow(entry) }
-                        Rectangle().fill(VQ.Colors.hairline).frame(height: 1)
+                        Group {
+                            if editing?.id == entry.id { editor } else { entryCard(entry) }
+                        }
+                        .background(RoundedRectangle(cornerRadius: VQ.Radius.control, style: .continuous).fill(VQ.Colors.surface))
+                        .overlay(RoundedRectangle(cornerRadius: VQ.Radius.control, style: .continuous).strokeBorder(VQ.Colors.hairline, lineWidth: 1))
                     }
                 }
             }
         }
     }
 
-    /// One word on a hairline row: the spelling, what it is heard as, and
+    /// One word on a card: the spelling, what it is heard as, and
     /// "Prioritized" when it goes first in the list sent with each dictation.
-    private func entryRow(_ entry: DictionaryEntry) -> some View {
-        HStack(alignment: .center, spacing: VoiceIQUI.Spacing.s) {
+    /// Every card reserves the heard-as lines, so cards in a row line up.
+    private func entryCard(_ entry: DictionaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: VoiceIQUI.Spacing.xs) {
                 Text(entry.term)
                     .font(VoiceIQUI.TypeScale.bodyLarge(grad: grad))
                     .foregroundStyle(VQ.Colors.ink)
                     .lineLimit(1)
-                if let subtitle = subtitle(entry) {
-                    Text(subtitle)
-                        .font(VoiceIQUI.TypeScale.body(grad: grad))
-                        .foregroundStyle(VQ.Colors.muted)
-                        .lineLimit(1)
+                Spacer(minLength: 0)
+                if entry.starred {
+                    Text("Prioritized")
+                        .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
+                        .foregroundStyle(VQ.Colors.accent)
+                        .fixedSize()
                 }
             }
-            .help([entry.term, subtitle(entry)].compactMap { $0 }.joined(separator: "\n"))
-            Spacer(minLength: 0)
-            if entry.starred {
-                Text("Prioritized")
-                    .font(VoiceIQUI.TypeScale.labelSmall(grad: grad))
-                    .foregroundStyle(VQ.Colors.accent)
-            }
+            Text(subtitle(entry) ?? "")
+                .font(VoiceIQUI.TypeScale.body(grad: grad))
+                .foregroundStyle(VQ.Colors.muted)
+                .lineLimit(2, reservesSpace: true)
         }
-        // The height first, so right-click works on the whole row.
-        .frame(minHeight: 40)
+        .help([entry.term, subtitle(entry)].compactMap { $0 }.joined(separator: "\n"))
+        // Padded before the actions, so right-click works on the whole card.
+        .padding(.vertical, VoiceIQUI.Spacing.s)
+        .padding(.leading, VoiceIQUI.Spacing.s)
         .rowActions {
             Button("Edit…") {
                 editing = Draft(entry)
@@ -206,15 +212,17 @@ struct DictionaryView: View {
                 reload()
             }
         }
+        .padding(.trailing, VoiceIQUI.Spacing.xs)
     }
 
     private func subtitle(_ entry: DictionaryEntry) -> String? {
         entry.heardAs.isEmpty ? nil : "heard as " + entry.heardAs.map { "“\($0)”" }.joined(separator: ", ")
     }
 
-    /// The entry being edited, in its row's place: the word, each way it is
+    /// The entry being edited, in its card's place: the word, each way it is
     /// heard (a field each, removable, with one more on request), and its
-    /// priority. Return saves, Escape cancels.
+    /// priority. Return saves, Escape cancels. The controls take two lines so
+    /// they fit the narrowest card.
     @ViewBuilder
     private var editor: some View {
         if let draft = editing {
@@ -235,19 +243,20 @@ struct DictionaryView: View {
                         .accessibilityLabel("Remove heard as \(form.text)")
                     }
                 }
+                Button {
+                    let form = HeardForm(text: "")
+                    editing?.heardAs.append(form)
+                    focus(.editHeardAs(form.id))
+                } label: {
+                    Label("Add a heard-as", systemImage: "plus.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(VQ.Colors.accent)
+                .font(VoiceIQUI.TypeScale.body(grad: grad))
                 HStack(spacing: VoiceIQUI.Spacing.s) {
-                    Button {
-                        let form = HeardForm(text: "")
-                        editing?.heardAs.append(form)
-                        focus(.editHeardAs(form.id))
-                    } label: {
-                        Label("Add a heard-as", systemImage: "plus.circle")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(VQ.Colors.accent)
                     Toggle("Prioritize", isOn: binding(\.starred, else: false))
                         .toggleStyle(.checkbox)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button("Cancel") { editing = nil }
                     Button("Save", action: saveEdit)
                         .buttonStyle(.borderedProminent)
@@ -256,7 +265,7 @@ struct DictionaryView: View {
                 }
                 .font(VoiceIQUI.TypeScale.body(grad: grad))
             }
-            .padding(.vertical, VoiceIQUI.Spacing.s)
+            .padding(VoiceIQUI.Spacing.s)
             .onExitCommand { editing = nil }
         }
     }
