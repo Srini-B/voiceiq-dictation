@@ -217,10 +217,12 @@ final class SpeakerVoicesTests: XCTestCase {
     func testACallWithNoFarSideTurnsRunsNoSpeakerModelOnTheSystemTrack() async throws {
         let folder = root.appendingPathComponent("call", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // The far side talks 3–28 s over the system track's hiss; the mic only hisses.
         for (name, talks) in [("mic.caf", false), ("system.caf", true)] {
             try FarSideSpeakers.writeMix(duration: 30, samples: { range in
                 (Int(range.lowerBound * TrackAudio.sampleRate)..<Int(range.upperBound * TrackAudio.sampleRate)).map { index in
-                    talks ? Int16(9_000 * sin(2 * .pi * 300 * Double(index) / TrackAudio.sampleRate)) : Int16(index % 7 - 3)
+                    let time = Double(index) / TrackAudio.sampleRate
+                    return talks && (3.0..<28.0).contains(time) ? Int16(9_000 * sin(2 * .pi * 300 * time)) : Int16(index % 7 - 3)
                 }
             }, to: folder.appendingPathComponent(name))
         }
