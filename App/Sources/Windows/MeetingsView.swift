@@ -658,7 +658,7 @@ struct MeetingsPane: View {
         case .recording: return "Recording"
         case .transcribing: return "\(length) · Transcribing"
         case .summarizing: return "\(length) · Making notes"
-        case .failed: return "\(length) · " + (meeting.waitsForService != nil ? "Waiting for AssemblyAI" : "Failed")
+        case .failed: return "\(length) · " + (meeting.waitsForService != nil ? "Waiting for \(SettingsStore().cloudProvider.displayName)" : "Failed")
         }
     }
 }

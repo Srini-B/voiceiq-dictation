@@ -14,8 +14,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Simulator checks: a key no one agreed to here, as one synced from
         // another device arrives. Simulator only: on a device signed into
         // iCloud the key would sync to the owner's other devices.
-        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey"), KeychainStore.storedAPIKey() == nil {
-            KeychainStore.saveAPIKey("debug-unconsented-key")
+        if ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey"), KeychainStore.storedAPIKey(for: .assemblyAI) == nil {
+            KeychainStore.saveAPIKey("debug-unconsented-key", for: .assemblyAI)
         }
         #endif
         // Settings shared with the Mac through iCloud, before onboarding or

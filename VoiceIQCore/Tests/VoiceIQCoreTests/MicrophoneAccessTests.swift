@@ -22,7 +22,7 @@ final class MicrophoneAccessTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("MicrophoneAccessTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = MeetingStore(root: root)
-        let meetings = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: store, config: { AssemblyAIConfig() }, hasKey: { true })
+        let meetings = MeetingEngine(clients: .keyless, store: store, hasKey: { true })
         var notices: [String] = []
         meetings.onMicrophoneOff = { notices.append($0) }
         for status in [AVAuthorizationStatus.denied, .restricted] {
@@ -39,7 +39,7 @@ final class MicrophoneAccessTests: XCTestCase {
     @MainActor func testADeniedMicClosesTheCallOffer() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("MicrophoneAccessTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let meetings = MeetingEngine(client: AssemblyAIClient(apiKey: { nil }), store: MeetingStore(root: root), config: { AssemblyAIConfig() }, hasKey: { true })
+        let meetings = MeetingEngine(clients: .keyless, store: MeetingStore(root: root), hasKey: { true })
         var notices = 0, ended = 0
         meetings.onMicrophoneOff = { _ in notices += 1 }
         meetings.onCallEnded = { ended += 1 }

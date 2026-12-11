@@ -16,8 +16,8 @@ final class DictationTranscriptTests: XCTestCase {
 
     func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {
         let drafts = Drafts()
-        let heard = try await AssemblyAITranscriptionService.heard(
-            recording: { try await Task.sleep(nanoseconds: 50_000_000); return ("Ask Smyth to review.", Self.recorded) },
+        let heard = try await CloudTranscriptionService.heard(
+            recording: { try await Task.sleep(nanoseconds: 50_000_000); return ("Ask Smyth to review.", Self.recorded, nil) },
             stream: { "Ask Smith to review." }, overStream: 5, onStream: drafts.add)
         XCTAssertEqual(heard.text, "Ask Smyth to review.")
         XCTAssertEqual(heard.model, Self.recorded)
@@ -26,15 +26,15 @@ final class DictationTranscriptTests: XCTestCase {
     }
 
     func testTheStreamStandsInForARecordingThatFailsOrIsSlow() async throws {
-        let failed = try await AssemblyAITranscriptionService.heard(
+        let failed = try await CloudTranscriptionService.heard(
             recording: { throw TranscriptionError.network("http_503") },
             stream: { "Ask Smith to review." }, overStream: 5, onStream: { _ in })
         XCTAssertEqual(failed.text, "Ask Smith to review.")
         XCTAssertEqual(failed.model, AssemblyAIConfig.realtimeModel)
 
         let started = Date()
-        let slow = try await AssemblyAITranscriptionService.heard(
-            recording: { try await Task.sleep(nanoseconds: 5_000_000_000); return ("late", Self.recorded) },
+        let slow = try await CloudTranscriptionService.heard(
+            recording: { try await Task.sleep(nanoseconds: 5_000_000_000); return ("late", Self.recorded, nil) },
             stream: { "Ask Smith to review." }, overStream: 0.2, onStream: { _ in })
         XCTAssertEqual(slow.text, "Ask Smith to review.")
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
@@ -45,8 +45,8 @@ final class DictationTranscriptTests: XCTestCase {
     func testARecordingInFirstNeedsNoDraft() async throws {
         let drafts = Drafts()
         let started = Date()
-        let heard = try await AssemblyAITranscriptionService.heard(
-            recording: { ("Ask Smyth to review.", Self.recorded) },
+        let heard = try await CloudTranscriptionService.heard(
+            recording: { ("Ask Smyth to review.", Self.recorded, nil) },
             stream: { try await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
             overStream: 5, onStream: drafts.add)
         XCTAssertEqual(heard.text, "Ask Smyth to review.")
@@ -61,7 +61,7 @@ final class DictationTranscriptTests: XCTestCase {
         let drafts = Drafts()
         let started = Date()
         let task = Task {
-            try await AssemblyAITranscriptionService.heard(
+            try await CloudTranscriptionService.heard(
                 recording: { throw TranscriptionError.offline },
                 stream: { try? await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
                 overStream: 5, onStream: drafts.add)
@@ -77,7 +77,7 @@ final class DictationTranscriptTests: XCTestCase {
     /// The stream writes noise as words; the recording says there was no speech.
     func testARecordingWithNoSpeechIsNoSpeechWhateverTheStreamHeard() async {
         do {
-            _ = try await AssemblyAITranscriptionService.heard(
+            _ = try await CloudTranscriptionService.heard(
                 recording: { throw TranscriptionError.emptyTranscript },
                 stream: { "Auto." }, overStream: 5, onStream: { _ in })
             XCTFail("expected no speech")
@@ -94,8 +94,8 @@ final class DictationTranscriptTests: XCTestCase {
         let blank: @Sendable () async throws -> String = { " " }
         let streams: [(@Sendable () async throws -> String)?] = [nil, failed, blank]
         for stream in streams {
-            let heard = try await AssemblyAITranscriptionService.heard(
-                recording: { try await Task.sleep(nanoseconds: 300_000_000); return ("நாளைக்கு client call இருக்கு.", "universal-2") },
+            let heard = try await CloudTranscriptionService.heard(
+                recording: { try await Task.sleep(nanoseconds: 300_000_000); return ("நாளைக்கு client call இருக்கு.", "universal-2", nil) },
                 stream: stream, overStream: 0.05, onStream: drafts.add)
             XCTAssertEqual(heard.text, "நாளைக்கு client call இருக்கு.")
             XCTAssertFalse(heard.streamed)
@@ -106,7 +106,7 @@ final class DictationTranscriptTests: XCTestCase {
     /// A Dictionary rule never undoes a word spelled out in the dictation.
     func testDictionaryRulesSpareSpelledWords() {
         func kept(_ rules: [(String, String)], _ transcript: String) -> [String] {
-            AssemblyAITranscriptionService.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)
+            CloudTranscriptionService.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)
                 .map(\.wrong)
         }
         // Worked out by the code, heard spelled already, a possessive, a lowercase note.

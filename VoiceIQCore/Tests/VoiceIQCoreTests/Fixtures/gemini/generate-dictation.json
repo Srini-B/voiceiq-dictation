@@ -1,0 +1,10 @@
+{
+  "candidates": [
+    {
+      "content": {"role": "model", "parts": [{"text": "{\"text\": \"Tell Kiran the client call moved to Thursday.\"}"}]},
+      "finishReason": "STOP"
+    }
+  ],
+  "usageMetadata": {"promptTokenCount": 1900, "cachedContentTokenCount": 1200, "candidatesTokenCount": 16, "thoughtsTokenCount": 40, "totalTokenCount": 1956},
+  "modelVersion": "gemini-3.8-flash"
+}

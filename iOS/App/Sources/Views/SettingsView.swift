@@ -81,7 +81,7 @@ struct SettingsView: View {
             // As on Notes: a tab not shown yet misses a key added before its first visit.
             .onAppear { setup.refresh(); hasKey = KeychainStore.hasModelKey }
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+                if KeychainStore.affectsModelKey(note.object) { hasKey = KeychainStore.hasModelKey }
             }
         } detail: {
             if let selection {
@@ -138,6 +138,8 @@ struct DictationSettingsView: View {
     private var calendarDenied: Bool { !calendar && CalendarMeetings.isDenied }
     @State private var microphone = MobileSettings.microphoneChoice
     @State private var language = SettingsStore().dictationLanguage
+    @State private var provider = SettingsStore().cloudProvider
+    @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
 
@@ -172,11 +174,11 @@ struct DictationSettingsView: View {
             }
             Section {
                 Picker("Language", selection: $language) {
-                    ForEach(DictationLanguage.all) { Text($0.name).tag($0) }
+                    ForEach(DictationLanguage.all) { Text($0.name(for: provider)).tag($0) }
                 }
                 .onChange(of: language) { _, value in settings.setDictationLanguage(value) }
             } footer: {
-                Text("English is the default. STT-3.7 languages are transcribed as you speak; languages marked Universal-2 are transcribed after you stop and take a few seconds longer.")
+                Text(DictationLanguage.footer(for: provider))
             }
             SpeechSourceSection(device: UIDevice.current.localizedModel) { SettingsSectionHeader($0) }
             Section {
@@ -192,7 +194,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("With your AssemblyAI key, AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.")
+                Text("With your \(provider.displayName) key, \(provider == .gemini ? "Gemini Transcribe 1 transcribes each dictation when you stop, then Gemini 3.8 Flash" : "AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI") writes it by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
             }
             if UIDevice.isPad {
                 Section {
@@ -216,6 +218,8 @@ struct DictationSettingsView: View {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             // Settings from another device (SettingsSync).
             case "dictationLanguage": language = settings.dictationLanguage
+            case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
+            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
             case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity
             default: break
@@ -258,6 +262,7 @@ private struct CustomRulesView: View {
 
 struct PrivacyView: View {
     @State private var retentionDays = SettingsStore().audioRetentionDays
+    private var provider: CloudProvider { SettingsStore().cloudProvider }
     @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
 
     var body: some View {
@@ -283,9 +288,9 @@ struct PrivacyView: View {
                 }
             }
             Section {
-                LocalAudioPrivacyRow(provider: "AssemblyAI", cloudDescription: "AssemblyAI, with your key")
-                LabeledContent("Notes audio", value: "AssemblyAI, with your key, for the transcript and notes")
-                LabeledContent("Dictionary terms", value: "To AssemblyAI, with your key, with each dictation and notes")
+                LocalAudioPrivacyRow(provider: provider.displayName, cloudDescription: "\(provider.displayName), with your key")
+                LabeledContent("Notes audio", value: "\(provider.displayName), with your key, for the transcript and notes")
+                LabeledContent("Dictionary terms", value: "To \(provider.displayName), with your key, with each dictation and notes")
                 LabeledContent("Dictionary", value: "Your iCloud, to sync")
                 LabeledContent("History", value: "Your iCloud, to sync final text")
                 LabeledContent("Notes", value: "Your iCloud, to sync, with speakers' voice prints; not the audio")
@@ -339,6 +344,7 @@ extension View {
 struct AdvancedView: View {
     private let settings = SettingsStore()
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""
+    @State private var geminiWritingModel = SettingsStore().geminiWritingModelOverride ?? ""
     @State private var debugLog = DebugLog.isEnabled
 
     var body: some View {
@@ -357,6 +363,11 @@ struct AdvancedView: View {
                 field("Writing model", text: $writingModel, prompt: AssemblyAIConfig.defaultWritingModel) { settings.setWritingModelOverride($0) }
             } header: { SettingsSectionHeader("AssemblyAI") } footer: {
                 Text("The writing model on AssemblyAI's LLM Gateway writes each dictation's transcript by the writing rules, and writes notes and answers questions about them. Leave blank for the default.")
+            }
+            Section {
+                field("Writing model", text: $geminiWritingModel, prompt: GeminiConfig.defaultWritingModel) { settings.setGeminiWritingModelOverride($0) }
+            } header: { SettingsSectionHeader("Gemini") } footer: {
+                Text("With Gemini as the cloud provider, this model writes each dictation by the writing rules, and writes notes and answers questions about them. Gemini Transcribe 1 always transcribes. Leave blank for the default.")
             }
         }
         .settingsPage(title: "Advanced", keyboard: true)

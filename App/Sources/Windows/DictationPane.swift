@@ -54,6 +54,8 @@ struct DictationPane: View {
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
     @State private var microphones = AudioInputDevices.list()
     @State private var language = SettingsStore().dictationLanguage
+    @State private var provider = SettingsStore().cloudProvider
+    @State private var geminiMode = SettingsStore().geminiConfig.dictation
 
     var body: some View {
         VStack(spacing: 0) {
@@ -117,10 +119,10 @@ struct DictationPane: View {
 
                 Section {
                     SearchablePicker("Language", selection: $language,
-                                     options: DictationLanguage.all.map { SearchOption(value: $0, name: $0.name) })
+                                     options: DictationLanguage.all.map { SearchOption(value: $0, name: $0.name(for: provider)) })
                     .onChange(of: language) { _, language in settings.setDictationLanguage(language) }
                 } footer: {
-                    Text("English is the default. STT-3.7 languages are transcribed as you speak; languages marked Universal-2 are transcribed after you stop and take a few seconds longer.")
+                    Text(DictationLanguage.footer(for: provider))
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -162,7 +164,7 @@ struct DictationPane: View {
                     Text("Custom rules")
                         .font(VoiceIQUI.TypeScale.labelSmall())
                 } footer: {
-                    Text("AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI writes it by the built-in writing rules and yours: corrections you speak later fix what you said earlier, fillers and false starts are taken out and your own words kept, sentences are split by meaning rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.")
+                    Text("\(provider == .gemini ? "Gemini Transcribe 1 transcribes each dictation when you stop, then Gemini 3.8 Flash" : "AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI") writes it by the built-in writing rules and yours: corrections you speak later fix what you said earlier, fillers and false starts are taken out and your own words kept, sentences are split by meaning rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -214,6 +216,8 @@ struct DictationPane: View {
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
+            case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
+            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "meetingDetection": meetingDetection = settings.meetingDetectionEnabled
             case "muteOtherAudioWhileDictating": muteOtherAudio = settings.muteOtherAudioWhileDictating
             case "pauseMediaWhileDictating": pauseMedia = settings.pauseMediaWhileDictating

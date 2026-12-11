@@ -4,7 +4,7 @@ import Combine
 @testable import VoiceIQCore
 
 final class OnDeviceDictationTests: XCTestCase {
-    private let service = AssemblyAITranscriptionService(client: AssemblyAIClient(apiKey: { nil }))
+    private let service = CloudTranscriptionService(clients: .keyless)
 
     override func setUp() {
         UserDefaults.standard.removeObject(forKey: "dictionaryEntries")
@@ -328,7 +328,7 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(SettingsStore().cleanupSource, CleanupSource.none)
         UserDefaults.standard.removeObject(forKey: "cleanupSource")
         // Unchosen, it follows whether a key is in use.
-        XCTAssertEqual(SettingsStore().cleanupSource, KeychainStore.hasModelKey ? .assemblyAI : CleanupSource.none)
+        XCTAssertEqual(SettingsStore().cleanupSource, KeychainStore.hasModelKey ? .cloud : CleanupSource.none)
     }
 
     /// Someone who had set meetings to On device is told once, on their first

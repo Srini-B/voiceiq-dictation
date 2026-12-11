@@ -1,11 +1,12 @@
 import SwiftUI
 import VoiceIQSpeech
 
-/// AssemblyAI or this device for dictation (meetings always use AssemblyAI), then
-/// AssemblyAI or Off for the writing step of an on-device dictation, with how an
-/// unwritten dictation is tidied, then the on-device models grouped by their
-/// job: transcription and meeting speakers. Shared by
-/// the macOS and iOS settings.
+/// The cloud provider (AssemblyAI or Gemini, with Gemini's writing mode and
+/// what it lacks), then the cloud or this device for dictation (meetings
+/// always use the cloud), then the cloud or Off for the writing step of an
+/// on-device dictation, with how an unwritten dictation is tidied, then the
+/// on-device models grouped by their job: transcription and meeting speakers.
+/// Shared by the macOS and iOS settings.
 ///
 /// A group shows while its choice is On device. Otherwise it shows only while
 /// one of its models is on disk or downloading, so it can still be deleted
@@ -20,6 +21,8 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var tidyStyle = SettingsStore().tidyStyle
     @State private var localModel = SettingsStore().localSpeechModel
     @State private var hasKey = KeychainStore.hasModelKey
+    @State private var provider = SettingsStore().cloudProvider
+    @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @ObservedObject private var nano = LocalModelStore.store(for: .cohereTranscribe2Nano)
     @ObservedObject private var full = LocalModelStore.store(for: .cohereTranscribe2)
     @ObservedObject private var diarizer = LocalModelStore.speakerDiarizer
@@ -32,6 +35,32 @@ public struct SpeechSourceSection<Header: View>: View {
     }
 
     public var body: some View {
+        Section {
+            Picker("Cloud provider", selection: Binding(get: { provider }, set: {
+                provider = $0
+                settings.setCloudProvider($0)
+            })) {
+                ForEach(CloudProvider.allCases) { Text($0.displayName).tag($0) }
+            }
+            .sourcePickerStyle()
+            if provider == .gemini {
+                Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
+                    geminiMode = $0
+                    settings.setGeminiDictationMode($0)
+                })) {
+                    ForEach(GeminiDictationMode.allCases) { Text($0.displayName).tag($0) }
+                }
+                .sourcePickerStyle()
+            }
+        } header: {
+            header("Cloud")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(providerNote, id: \.self) { Text($0) }
+            }
+            .foregroundStyle(VQ.Colors.muted)
+        }
+
         Section {
             // Saved only on a user change, not when a setting reads differently.
             TranscriptionSourcePicker("Dictation", selection: Binding(get: { dictationSource }, set: {
@@ -63,7 +92,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 if !LocalModelSupport.isAvailable {
                     Text(LocalModelSupport.requirement)
                 } else if !dictationLocal, !hasKey {
-                    Text("AssemblyAI needs your own AssemblyAI key. Without one, pick On device.")
+                    Text("\(provider.displayName) needs your own \(provider.displayName) key. Without one, pick On device.")
                 } else if anyOnDevice {
                     Text(cleanupNote)
                 }
@@ -75,11 +104,13 @@ public struct SpeechSourceSection<Header: View>: View {
             switch note.object as? String {
             // An unchosen source follows whether a key is stored.
             case "transcriptionSource": dictationSource = settings.dictationSource
-            case KeychainStore.Secret.assemblyAI.settingKey:
+            case let key where KeychainStore.affectsModelKey(key):
                 // Unchosen sources follow whether a key is in use.
                 dictationSource = settings.dictationSource
                 cleanupSource = settings.cleanupSource
                 hasKey = KeychainStore.hasModelKey
+                provider = settings.cloudProvider
+            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "cleanupSource": cleanupSource = settings.cleanupSource
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "onDeviceSpeechModel": localModel = settings.localSpeechModel
@@ -96,7 +127,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(dictationLocal ? "Dictation uses the checked model, in the language picked under it."
-                                            : "Not used while Dictation is set to AssemblyAI.")
+                                            : "Not used while Dictation is set to \(provider.displayName).")
                         LocalModelFooter(localEnabled: dictationLocal, selection: localModel, hasKey: hasKey)
                     }
                     .foregroundStyle(VQ.Colors.muted)
@@ -118,7 +149,7 @@ public struct SpeechSourceSection<Header: View>: View {
     private var dictationLocal: Bool { dictationSource == .onDevice }
     private var anyOnDevice: Bool { dictationLocal }
     /// An on-device dictation goes in without a writing step, so it is tidied.
-    /// Without a key an AssemblyAI choice is tidied too.
+    /// Without a key a cloud choice is tidied too.
     private var tidies: Bool { dictationLocal && (cleanupSource == .none || !hasKey) }
 
     private var speechModels: [LocalModelStore] { LocalSpeechModel.available.map(LocalModelStore.store(for:)) }
@@ -131,18 +162,18 @@ public struct SpeechSourceSection<Header: View>: View {
 
     private var cleanupNote: String {
         switch cleanupSource {
-        case .assemblyAI:
+        case .cloud:
             guard hasKey else {
-                return "AssemblyAI needs your own AssemblyAI key to apply writing rules. Without one, nothing is sent and dictations are tidied on this \(device)."
+                return "\(provider.displayName) needs your own \(provider.displayName) key to apply writing rules. Without one, nothing is sent and dictations are tidied on this \(device)."
             }
-            return Self.assemblyAIWrites
+            return "On-device transcripts go to \(provider.displayName) as text, never as audio, to be written by your writing rules. If \(provider.displayName) can't be reached, a dictation goes in as transcribed."
         case .none:
             let marks = tidyStyle == .asSpoken ? "" : " Say \"new line\" or \"comma\" for the mark."
             let dictation = dictationLocal
                 ? " Dictations are tidied on this \(device) with your Dictionary's replacements. \(tidyStyle.summary)\(marks)"
                 : ""
             // Without a key a failed on-device dictation stays in History instead.
-            let fallback = hasKey ? " If the on-device model is missing or fails, AssemblyAI transcribes the recording." : ""
+            let fallback = hasKey ? " If the on-device model is missing or fails, \(provider.displayName) transcribes the recording." : ""
             return "No writing step.\(dictation)\(fallback)"
         }
     }
@@ -160,7 +191,25 @@ public struct SpeechSourceSection<Header: View>: View {
         return "\(heard) \(download) Voice prints stay with their meeting and sync with it to your iCloud. To forget a voice, delete its meeting, or every turn that speaker said."
     }
 
-    static var assemblyAIWrites: String {
-        "On-device transcripts go to AssemblyAI as text, never as audio, to be written by your writing rules. If AssemblyAI can't be reached, a dictation goes in as transcribed."
+    /// Which key the provider uses, what Gemini's dictation mode does, and
+    /// what Gemini does differently, a paragraph each.
+    private var providerNote: [String] {
+        #if os(macOS)
+        let keys = "Settings → Advanced"
+        #else
+        let keys = "Settings › Speech model"
+        #endif
+        switch provider {
+        case .assemblyAI:
+            return ["Dictation, meetings and notes go to your AssemblyAI account. Add its key in \(keys)."]
+        case .gemini:
+            let mode = geminiMode == .writer
+                ? "With writing rules: Gemini Transcribe 1 transcribes, then Gemini 3.8 Flash writes it by your writing rules."
+                : "Transcription alone: Gemini Transcribe 1 drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
+            // On device, the Speech section's Writing rules row decides instead.
+            let scope = dictationLocal ? " This applies when Gemini transcribes; on-device dictations follow Writing rules below." : ""
+            return ["Dictation, meetings and notes go to your Gemini account. Add its key in \(keys).",
+                    mode + scope, CloudProvider.gemini.limits ?? ""]
+        }
     }
 }

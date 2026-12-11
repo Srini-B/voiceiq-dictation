@@ -16,7 +16,7 @@ final class AppModel: ObservableObject {
     private let hostReturn = HostReturn()
     let setup = SetupMonitor()
     let historyStore: HistoryStore?
-    let transcription: AssemblyAITranscriptionService
+    let transcription: CloudTranscriptionService
     private let sleepGuard: SessionSleepGuard
 
     /// Shown after the one-time bounce when the app could not send the user
@@ -51,13 +51,12 @@ final class AppModel: ObservableObject {
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
         KeychainStore.followSyncedKey()
-        let client = AssemblyAIClient(apiKey: { KeychainStore.loadAPIKey() })
-        transcription = AssemblyAITranscriptionService(client: client)
+        let clients = CloudClients.keychain()
+        transcription = CloudTranscriptionService(clients: clients)
         historyStore = try? HistoryStore.standard()
         UsageMeter.store = try? UsageStore.standard()
         meetings = MeetingEngine(
-            client: client,
-            config: { SettingsStore().assemblyAIConfig },
+            clients: clients,
             localMeeting: LocalSpeechInference.transcribeMeeting
         )
         let inserter = self.inserter
@@ -111,7 +110,7 @@ final class AppModel: ObservableObject {
                                                   age, await PreparedModelCache.describe()))
                 }
             case .stillLoading(let model, let waited):
-                SessionDiagnostics.note(String(format: "%@ still loading %.0fs after the recording; sent to AssemblyAI, load goes on",
+                SessionDiagnostics.note(String(format: "%@ still loading %.0fs after the recording; sent to the cloud provider, load goes on",
                                               model.displayName, waited))
             case .notEnoughMemory(let model, let available):
                 SessionDiagnostics.note(String(format: "%@ not loaded: %llu MiB free, under 1,000 MiB",
@@ -251,7 +250,7 @@ final class AppModel: ObservableObject {
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
         case .blocked(.notEnoughMemory): return "Not enough free memory. Close some apps and try again."
-        case .blocked: return KeychainStore.hasModelKey ? "Check your AssemblyAI key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
+        case .blocked: return KeychainStore.hasModelKey ? "Check your \(SettingsStore().cloudProvider.displayName) key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
         }
@@ -776,12 +775,12 @@ final class AppModel: ObservableObject {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return KeychainStore.hasModelKey ? "AssemblyAI key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
+            case .auth: return KeychainStore.hasModelKey ? "\(SettingsStore().cloudProvider.displayName) key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
             case .notEnoughMemory: return "Not enough free memory. Close some apps and Retry from History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."
-            case .quotaExhausted: return "AssemblyAI credit or quota used up. It's in History."
+            case .quotaExhausted: return "\(SettingsStore().cloudProvider.displayName) credit or quota used up. It's in History."
             case .timeout: return "Timed out. Retry from History."
             case .audio, .noMicrophone, .noAudio: return "Microphone unavailable"
             case .storage: return "Storage is full"

@@ -17,21 +17,24 @@ struct KeysView: View {
     }
 }
 
-/// What dictation runs on. Without an AssemblyAI key that is the free
-/// on-device model, so its card comes first; the AssemblyAI account is
-/// optional. With a key stored, only the key's card shows, as before.
+/// What dictation runs on. Without a key for the chosen cloud provider that
+/// is the free on-device model, so its card comes first; the cloud accounts
+/// are optional. The chosen provider's card comes before the other's.
 struct ModelKeysForm: View {
     @State private var hasKey = KeychainStore.hasModelKey
+    @State private var provider = SettingsStore().cloudProvider
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             if !hasKey, LocalModelSupport.isAvailable {
                 OnDeviceCard()
             }
-            KeyCard()
+            ForEach([provider] + CloudProvider.allCases.filter { $0 != provider }) { KeyCard(provider: $0) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+            guard KeychainStore.affectsModelKey(note.object) else { return }
+            hasKey = KeychainStore.hasModelKey
+            provider = SettingsStore().cloudProvider
         }
     }
 }
@@ -89,11 +92,11 @@ struct OnDeviceCard: View {
         }
     }
 
-    /// Picks on-device dictation over an earlier AssemblyAI choice, and
+    /// Picks on-device dictation over an earlier cloud choice, and
     /// fetches the model if it is missing.
     private func use() {
-        // Only over an AssemblyAI choice: left unchosen, the source goes back
-        // to AssemblyAI when a key is added later.
+        // Only over a cloud choice: left unchosen, the source goes back to
+        // the cloud when a key is added later.
         if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
         onDevice = true
         if store.state != .ready { store.download() }
@@ -102,14 +105,16 @@ struct OnDeviceCard: View {
     private var size: String { ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file) }
 }
 
-/// The saved-or-not AssemblyAI key, with its purpose, a field and its actions.
-/// VoiceiQ uses a key only once the user has agreed on this device to what
-/// AssemblyAI receives (`KeychainStore.hasAssemblyAIConsent`): before saving
+/// One provider's saved-or-not key, with its purpose, a field and its
+/// actions. VoiceiQ uses a key only once the user has agreed on this device
+/// to what the provider receives (`KeychainStore.hasConsent`): before saving
 /// one here, or, for a key that arrived from another device, from this card.
 private struct KeyCard: View {
+    let provider: CloudProvider
     @State private var text = ""
     @State private var stored = false
-    @State private var consented = KeychainStore.hasAssemblyAIConsent
+    @State private var consented = false
+    @State private var inUse = false
     /// Agreeing to an already stored key, from the consent sheet.
     @State private var reviewingStored = false
     @State private var replacing = false
@@ -125,10 +130,12 @@ private struct KeyCard: View {
     var body: some View {
         Card {
             HStack(spacing: Theme.Spacing.m) {
-                BrandTile(systemImage: "waveform", size: 32)
-                Text("AssemblyAI").font(Theme.Fonts.headline()).foregroundStyle(Theme.Colors.ink)
+                BrandTile(systemImage: provider == .gemini ? "sparkle" : "waveform", size: 32)
+                Text(provider.displayName).font(Theme.Fonts.headline()).foregroundStyle(Theme.Colors.ink)
                 Spacer(minLength: 0)
-                if stored && consented {
+                if stored && consented && inUse {
+                    StatusChip(text: "In use", tone: .done)
+                } else if stored && consented {
                     StatusChip(text: "Saved", tone: .done)
                 } else if stored {
                     StatusChip(text: "Not in use", tone: .pending)
@@ -136,11 +143,7 @@ private struct KeyCard: View {
                     StatusChip(text: "Optional", tone: .off)
                 }
             }
-            Text(stored && !consented
-                 ? "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to AssemblyAI."
-                 : stored
-                 ? "Your own AssemblyAI account transcribes and writes your dictations and notes. Your key is stored in your Keychain and only ever sent to AssemblyAI. With iCloud Keychain on, it syncs to your Mac and other devices, and removing it here removes it there too."
-                 : "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI.")
+            Text(description)
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -152,6 +155,12 @@ private struct KeyCard: View {
                     Button("Remove") { confirmingRemove = true }.buttonStyle(.compactDestructive)
                 }
             } else if stored && !replacing {
+                if !inUse {
+                    Button("Use \(provider.displayName) for dictation and notes") {
+                        SettingsStore().setCloudProvider(provider)
+                    }
+                    .buttonStyle(.compactPrimary)
+                }
                 HStack(spacing: Theme.Spacing.s) {
                     Text("••••••••••••")
                         .font(Theme.Fonts.code)
@@ -166,7 +175,7 @@ private struct KeyCard: View {
                 .background(fieldBackground)
             } else {
                 HStack(spacing: Theme.Spacing.s) {
-                    SecureField("", text: $text, prompt: Text("Paste your AssemblyAI key").font(Theme.Fonts.callout()))
+                    SecureField("", text: $text, prompt: Text("Paste your \(provider.displayName) key").font(Theme.Fonts.callout()))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(Theme.Fonts.code)
@@ -185,8 +194,9 @@ private struct KeyCard: View {
                 .padding(.trailing, 6)
                 .frame(minHeight: 48)
                 .background(fieldBackground)
-                Link(destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!) {
-                    Label("Your keys in the AssemblyAI dashboard", systemImage: "arrow.up.right")
+                Link(destination: provider.keysURL) {
+                    Label(provider == .gemini ? "Your keys in Google AI Studio" : "Your keys in the AssemblyAI dashboard",
+                          systemImage: "arrow.up.right")
                         .labelStyle(TrailingIconLabelStyle())
                         .font(Theme.Fonts.label())
                         .foregroundStyle(Theme.Colors.accent)
@@ -204,27 +214,28 @@ private struct KeyCard: View {
             refresh()
             #if DEBUG
             // Simulator checks: the consent sheet with no working key.
-            if ProcessInfo.processInfo.arguments.contains("-previewAssemblyAIConsent") { reviewingStored = true }
+            if provider == .assemblyAI, ProcessInfo.processInfo.arguments.contains("-previewAssemblyAIConsent") { reviewingStored = true }
+            if provider == .gemini, ProcessInfo.processInfo.arguments.contains("-previewGeminiConsent") { reviewingStored = true }
             #endif
         }
         // A key added or removed on another device arrives through iCloud
         // Keychain. Never swap out a field the user is typing in…
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey, text.isEmpty, !checking { refresh() }
+            if KeychainStore.affectsModelKey(note.object), text.isEmpty, !checking { refresh() }
         }
         // …and catch up on a change skipped while it held text.
         .onChange(of: text) { _, value in
             if value.isEmpty, !checking { refresh() }
         }
-        .confirmationDialog("Remove your AssemblyAI key?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .confirmationDialog("Remove your \(provider.displayName) key?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove Key", role: .destructive, action: remove)
         } message: {
             Text("With iCloud Keychain on, it's removed from your Mac and other devices too.")
         }
         .sheet(isPresented: Binding(get: { awaitingConsent != nil || reviewingStored },
                                     set: { if !$0 { awaitingConsent = nil; reviewingStored = false } })) {
-            AssemblyAIConsentSheet(agree: {
-                KeychainStore.recordAssemblyAIConsent()
+            ProviderConsentSheet(provider: provider, agree: {
+                KeychainStore.recordConsent(for: provider)
                 if let key = awaitingConsent { save(key) }
                 awaitingConsent = nil
                 reviewingStored = false
@@ -240,19 +251,39 @@ private struct KeyCard: View {
                 .strokeBorder(focused ? Theme.Colors.accent : Theme.Colors.hairline, lineWidth: focused ? 1.5 : 0.5))
     }
 
+    private var description: String {
+        let name = provider.displayName
+        if stored && !consented {
+            return "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to \(name)."
+        }
+        let sync = "With iCloud Keychain on, it syncs to your Mac and other devices, and removing it here removes it there too."
+        if stored {
+            let use = inUse ? "Your own \(name) account transcribes and writes your dictations and notes."
+                            : "Saved. Dictation and notes use \(SettingsStore().cloudProvider.displayName) until you switch."
+            return "\(use) Your key is stored in your Keychain and only ever sent to \(name). \(sync)"
+        }
+        switch provider {
+        case .assemblyAI:
+            return "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI."
+        case .gemini:
+            return "Or use your own Gemini API key from Google AI Studio (optional). Gemini Transcribe 1 transcribes after you stop speaking, and Gemini 3.8 Flash applies your writing rules and writes Notes. The account, and its terms, are between you and Google. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to Google."
+        }
+    }
+
     private func refresh() {
-        stored = KeychainStore.storedAPIKey() != nil
-        consented = KeychainStore.hasAssemblyAIConsent
+        stored = KeychainStore.storedAPIKey(for: provider) != nil
+        consented = KeychainStore.hasConsent(for: provider)
+        inUse = SettingsStore().cloudProvider == provider
     }
 
     private func remove() {
-        _ = KeychainStore.deleteAPIKey(notify: true)
+        _ = KeychainStore.deleteAPIKey(for: provider, notify: true)
         refresh()
         replacing = false
         message = nil
     }
 
-    /// Checks the key with AssemblyAI (only the key is sent), then asks for
+    /// Checks the key with the provider (only the key is sent), then asks for
     /// consent before saving it.
     private func check() async {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -261,9 +292,11 @@ private struct KeyCard: View {
         focused = false
         checking = true
         defer { checking = false }
-        let check = await AssemblyAIClient(apiKey: { key }).validateKey()
+        let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
+                                        : await AssemblyAIClient(apiKey: { key }).validateKey()
         if case .rejected = check {
-            message = "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."
+            message = provider == .gemini ? "Google didn't accept that key. Check it in Google AI Studio."
+                                          : "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."
             return
         }
         message = nil
@@ -273,7 +306,7 @@ private struct KeyCard: View {
     }
 
     private func save(_ key: String) {
-        guard KeychainStore.saveAPIKey(key) else {
+        guard KeychainStore.saveAPIKey(key, for: provider) else {
             message = "Couldn't save to the Keychain. Try again."
             return
         }
@@ -284,9 +317,10 @@ private struct KeyCard: View {
     }
 }
 
-/// Shown before an AssemblyAI key is saved: what VoiceiQ sends to
-/// AssemblyAI once it has a key, and that it sends nothing without one.
-struct AssemblyAIConsentSheet: View {
+/// Shown before a provider's key is saved: what VoiceiQ sends to that
+/// provider once it has a key, and that it sends nothing without one.
+struct ProviderConsentSheet: View {
+    let provider: CloudProvider
     let agree: () -> Void
     let decline: () -> Void
 
@@ -294,26 +328,28 @@ struct AssemblyAIConsentSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    Text("Send your audio to AssemblyAI?")
+                    Text(provider == .gemini ? "Send your audio to Google?" : "Send your audio to AssemblyAI?")
                         .font(Theme.Fonts.title2())
                         .foregroundStyle(Theme.Colors.ink)
-                    Text("With your key, VoiceiQ sends this to AssemblyAI, Inc., a speech-to-text service in the United States, using your AssemblyAI account:")
+                    Text(provider == .gemini
+                         ? "With your key, VoiceiQ sends this to Google LLC through the Gemini API, using your Google AI Studio project:"
+                         : "With your key, VoiceiQ sends this to AssemblyAI, Inc., a speech-to-text service in the United States, using your AssemblyAI account:")
                         .font(Theme.Fonts.body())
                         .foregroundStyle(Theme.Colors.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text. With dictation set to On device, the audio is sent only when the on-device model can't transcribe it.", done: true)
+                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text, with your Dictionary terms. With dictation set to On device, the audio is sent only when the on-device model can't transcribe it.", done: true)
                         CheckLine(title: "Dictation text and its context", detail: "To write it by your writing rules: the text, your custom rules and Dictionary terms, the app's name and the text around the cursor.", done: true)
                         CheckLine(title: "Notes", detail: "A note's audio, your Dictionary terms and, with Calendar on, the event's title and invitees, for its transcript and summary; and the questions you ask about it.", done: true)
                     }
-                    Text("AssemblyAI handles this data under its own terms and privacy policy. VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop. Without a key, or until you agree here, nothing is sent to AssemblyAI.")
+                    Text(footnote)
                         .font(Theme.Fonts.footnote())
                         .foregroundStyle(Theme.Colors.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Link("AssemblyAI's privacy policy", destination: URL(string: "https://www.assemblyai.com/legal/privacy-policy")!)
+                    Link(provider == .gemini ? "Gemini API terms" : "AssemblyAI's privacy policy", destination: provider.privacyURL)
                         .font(Theme.Fonts.label())
                     VStack(spacing: Theme.Spacing.s) {
-                        Button("Agree and use AssemblyAI", action: agree).buttonStyle(.primaryPill)
+                        Button("Agree and use \(provider.displayName)", action: agree).buttonStyle(.primaryPill)
                         Button("Not now", action: decline).buttonStyle(.secondaryPill)
                     }
                     .padding(.top, Theme.Spacing.s)
@@ -325,6 +361,14 @@ struct AssemblyAIConsentSheet: View {
         }
         .interactiveDismissDisabled()
         .presentationDetents([.large])
+    }
+
+    private var footnote: String {
+        let name = provider.displayName
+        let terms = provider == .gemini
+            ? "Google handles this data under the Gemini API terms. On a free-tier key Google may use it to improve its products; on a project with billing it doesn't."
+            : "AssemblyAI handles this data under its own terms and privacy policy."
+        return "\(terms) VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop. Without a key, or until you agree here, nothing is sent to \(name)."
     }
 }
 

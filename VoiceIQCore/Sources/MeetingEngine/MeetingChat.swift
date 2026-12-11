@@ -15,8 +15,8 @@ public struct MeetingChatTurn: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// Questions about one meeting, answered by the writing model on AssemblyAI's
-/// LLM Gateway. The
+/// Questions about one meeting, answered by the chosen provider's writing
+/// model (AssemblyAI's LLM Gateway, or Gemini). The
 /// meeting (notes above the transcript, as exported) is the system prompt and
 /// every earlier question and answer is replayed as conversation turns, so the
 /// model sees what it said before. The system prompt is the same bytes for
@@ -24,7 +24,7 @@ public struct MeetingChatTurn: Codable, Equatable, Sendable, Identifiable {
 /// so a model with prompt caching reuses the repeated prefix.
 public enum MeetingChat {
     public enum Failure: Error, Equatable {
-        /// No AssemblyAI key is stored.
+        /// The chosen provider has no key in use.
         case noKey
         case noTranscript
         case emptyAnswer
@@ -32,18 +32,20 @@ public enum MeetingChat {
 
     public static func ask(_ question: String, meeting id: MeetingID, history: [MeetingChatTurn],
                            store: MeetingStore, settings: SettingsStore = SettingsStore()) async throws -> MeetingChatTurn {
-        guard let key = KeychainStore.loadAPIKey() else { throw Failure.noKey }
+        let provider = settings.cloudProvider
+        guard let key = KeychainStore.loadAPIKey(for: provider) else { throw Failure.noKey }
         guard let transcript = try? store.loadTranscript(id: id), !transcript.isEmpty else { throw Failure.noTranscript }
         let meeting = try store.markdown(id: id, parts: .both)
-        let config = settings.assemblyAIConfig
-        let client = AssemblyAIClient(apiKey: { key })
+        let model = settings.writingModel(for: provider)
+        let client: any CloudSpeechClient = provider == .gemini
+            ? GeminiClient(apiKey: { key }) : AssemblyAIClient(apiKey: { key })
         let reply = try await UsageMeter.$scope.withValue(UsageScope(activity: .meeting, sessionID: id.uuid.uuidString)) {
             try await client.chat(system: system(meeting: meeting), turns: history.map { ($0.question, $0.answer) },
-                                  question: question, model: config.writingModel, deadline: 120, stage: .meetingChat)
+                                  question: question, model: model, deadline: 120, stage: .meetingChat)
         }
         let answer = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty else { throw Failure.emptyAnswer }
-        return MeetingChatTurn(question: question, answer: answer, model: config.writingModel)
+        return MeetingChatTurn(question: question, answer: answer, model: model)
     }
 
     static func system(meeting: String) -> String {
@@ -72,22 +74,25 @@ public enum MeetingChat {
     """
 
     /// What the chat shows when a question fails.
-    public static func message(for error: Error) -> String {
+    public static func message(for error: Error, provider: CloudProvider = SettingsStore().cloudProvider) -> String {
+        let name = provider.displayName
         switch error {
         case Failure.noKey:
-            return "Add your AssemblyAI API key in \(MeetingFailure.keysPlace) to ask about meetings."
+            return "Add your \(name) API key in \(MeetingFailure.keysPlace) to ask about meetings."
         case Failure.noTranscript: return "This meeting has no transcript to ask about."
         case Failure.emptyAnswer: return "The model sent back an empty answer. Try again."
-        case TranscriptionError.auth: return "AssemblyAI rejected the API key. Check it in \(MeetingFailure.keysPlace)."
+        case TranscriptionError.auth: return "\(name) rejected the API key. Check it in \(MeetingFailure.keysPlace)."
+        case TranscriptionError.noBalance where provider == .gemini:
+            return "Asking about meetings needs billing or credit on your Gemini project."
         case TranscriptionError.noBalance: return "Asking about meetings needs a balance on your AssemblyAI account; the free credit doesn't cover the LLM Gateway."
         case TranscriptionError.offline: return "You're offline. Try again when you're connected."
-        case TranscriptionError.timeout: return "AssemblyAI took too long to answer. Try again."
-        case TranscriptionError.rateLimitedDaily: return "The daily AssemblyAI quota is used up."
-        case TranscriptionError.rateLimitedTransient: return "AssemblyAI is rate limiting requests. Try again in a minute."
+        case TranscriptionError.timeout: return "\(name) took too long to answer. Try again."
+        case TranscriptionError.rateLimitedDaily: return "The daily \(name) quota is used up."
+        case TranscriptionError.rateLimitedTransient: return "\(name) is rate limiting requests. Try again in a minute."
         case TranscriptionError.modelUnavailable(let model, _): return "Your key can't use \(model)."
         case TranscriptionError.safetyBlocked: return "The model declined to answer this question."
         case TranscriptionError.network("output_truncated"): return "The answer ran past the model's length limit. Try a narrower question."
-        default: return "Couldn't reach AssemblyAI. Try again."
+        default: return "Couldn't reach \(name). Try again."
         }
     }
 }

@@ -29,8 +29,8 @@ struct UsageView: View {
         }
     }
 
-    @State private var source = CostSource.assemblyAI
-    /// AssemblyAI, plus each retired provider while it has rows (`reload`).
+    @State private var source = CostSource.chosen
+    /// AssemblyAI and Gemini, plus each retired provider while it has rows (`reload`).
     @State private var sources = CostSource.allCases.filter(\.isCurrent)
     @State private var period: Period = .month
     @AppStorage("costPaneDetailed") private var detailed = false
@@ -134,7 +134,7 @@ struct UsageView: View {
     private func reload() {
         guard let store = UsageMeter.store else { return }
         sources = CostSource.allCases.filter { $0.isCurrent || store.total(source: $0).calls > 0 }
-        if !sources.contains(source) { source = .assemblyAI }
+        if !sources.contains(source) { source = .chosen }
         total = store.total(since: period.start, source: source)
         byActivity = store.totalsByActivity(since: period.start, source: source)
         byModel = store.totalsByModel(since: period.start, source: source)

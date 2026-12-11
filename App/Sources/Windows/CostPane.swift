@@ -33,8 +33,8 @@ struct CostPane: View {
     }
 
     @State private var period: Period = .month
-    @State private var source = CostSource.assemblyAI
-    /// AssemblyAI, plus each retired provider while it has rows (`reload`).
+    @State private var source = CostSource.chosen
+    /// AssemblyAI and Gemini, plus each retired provider while it has rows (`reload`).
     @State private var sources = CostSource.allCases.filter(\.isCurrent)
     /// Simple view: period totals and cost per action. Detailed adds tokens,
     /// the per-model table, and the recent-call list.
@@ -199,7 +199,7 @@ struct CostPane: View {
 
     private func reload() {
         sources = CostSource.allCases.filter { $0.isCurrent || store.total(source: $0).calls > 0 }
-        if !sources.contains(source) { source = .assemblyAI }
+        if !sources.contains(source) { source = .chosen }
         var next: [Period: UsageStore.Total] = [:]
         for p in Period.allCases { next[p] = store.total(since: p.start, source: source) }
         totals = next

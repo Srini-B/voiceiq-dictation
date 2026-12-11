@@ -124,7 +124,7 @@ struct MeetingsView: View {
                 if note.object as? String == "sync" || !search.isEmpty { reload() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-                if note.object as? String == KeychainStore.Secret.assemblyAI.settingKey { hasKey = KeychainStore.hasModelKey }
+                if KeychainStore.affectsModelKey(note.object) { hasKey = KeychainStore.hasModelKey }
             }
             .sheet(isPresented: $addingKey) {
                 NavigationStack {
@@ -894,20 +894,21 @@ struct HardTopEdge: ViewModifier {
     }
 }
 
-/// Without an AssemblyAI key: what Notes need, plainly, and where to add it.
+/// Without a key for the chosen provider: what Notes need, plainly, and where to add it.
 private struct NoKeyCard: View {
     let addKey: () -> Void
+    private let name = SettingsStore().cloudProvider.displayName
 
     var body: some View {
         Card {
-            Text("Notes use your own AssemblyAI account")
+            Text("Notes use your own \(name) account")
                 .font(Theme.Fonts.headline())
                 .foregroundStyle(Theme.Colors.ink)
-            Text("AssemblyAI transcribes and summarizes notes, with your own AssemblyAI key. Dictation doesn't need one. You can record now; a note is transcribed once you add a key.")
+            Text("\(name) transcribes and summarizes notes, with your own \(name) key. Dictation doesn't need one. You can record now; a note is transcribed once you add a key.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Add your AssemblyAI key", action: addKey).buttonStyle(.compactPrimary)
+            Button("Add your \(name) key", action: addKey).buttonStyle(.compactPrimary)
         }
     }
 }

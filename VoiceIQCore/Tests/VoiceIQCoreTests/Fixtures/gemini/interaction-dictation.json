@@ -1,0 +1,27 @@
+{
+  "id": "v1_dictation456",
+  "object": "interaction",
+  "model": "gemini-transcribe-1",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "model_output",
+      "content": [
+        {
+          "type": "text",
+          "text": "so tell Kiran the client call moved to Thursday",
+          "annotations": [
+            {"type": "word_info", "text": "so tell Kiran the client call", "language_code": "en-IN", "start_index": 0, "end_index": 29},
+            {"type": "word_info", "text": "moved to Thursday", "language_code": "en-IN", "start_index": 30, "end_index": 47}
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens_by_modality": [{"modality": "audio", "tokens": 500}, {"modality": "text", "tokens": 8}],
+    "total_input_tokens": 508,
+    "total_output_tokens": 14,
+    "total_tokens": 522
+  }
+}

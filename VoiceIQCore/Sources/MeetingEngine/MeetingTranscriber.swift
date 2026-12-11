@@ -15,8 +15,9 @@ import VoiceIQSpeech
 /// Finished windows are cached beside the audio, so a retry after a rate
 /// limit or a crash never pays for the same audio twice.
 ///
-/// Each request goes to AssemblyAI's pre-recorded STT-3.7 (Universal-2 for
-/// languages it lacks); far-side and mixed requests ask for speaker labels.
+/// Each request goes to the chosen provider: AssemblyAI's pre-recorded
+/// STT-3.7 (Universal-2 for languages it lacks), or Gemini Transcribe 1 with
+/// word timestamps; far-side and mixed requests ask for speaker labels.
 ///
 /// MEASURED 2026-11-26 on AMI ES2004a as a call (one headset as the mic, the
 /// other three summed as the far side), with Gemini as the provider: the
@@ -24,7 +25,7 @@ import VoiceIQSpeech
 /// the right person; the far side alone, silences cut, found all three remote
 /// voices at 83.8%.
 public struct MeetingTranscriber: Sendable {
-    private let client: AssemblyAIClient
+    private let client: any CloudSpeechClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let diarizeFarSide: FarSideDiarizer?
 
@@ -33,18 +34,17 @@ public struct MeetingTranscriber: Sendable {
     /// room. Nil when that model is not downloaded.
     public typealias FarSideDiarizer = @Sendable (URL) async throws -> LocalMeetingResult?
 
-    public init(client: AssemblyAIClient, diarizeFarSide: FarSideDiarizer? = nil,
+    public init(client: any CloudSpeechClient, diarizeFarSide: FarSideDiarizer? = nil,
                 sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
         self.client = client
         self.diarizeFarSide = diarizeFarSide
         self.sleep = sleep
     }
 
-    /// Seconds of speech per request. AssemblyAI takes files of up to 10
-    /// hours and tells voices apart better with more of each, so an hour of
-    /// speech goes as one request; a longer meeting is linked across windows
-    /// by reference clips.
-    static let windowSpeech: Double = 3600
+    /// Seconds of speech per request: the provider's
+    /// (`CloudSpeechClient.meetingWindowSpeech`). A longer meeting is linked
+    /// across windows by reference clips.
+    private var windowSpeech: Double { client.meetingWindowSpeech }
     /// How long a meeting may wait out rate limits in all.
     static let rateLimitBudget: TimeInterval = 15 * 60
     static let cacheVersion = "v8"
@@ -55,7 +55,7 @@ public struct MeetingTranscriber: Sendable {
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
         let cache = folder.appendingPathComponent(
-            "transcribe-\(Self.cacheVersion)-assemblyai-\(Int(Self.windowSpeech))", isDirectory: true)
+            "transcribe-\(Self.cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         var budget = Self.rateLimitBudget
         let remote = ScreenSpeakerNames.expectedRemote(folder: folder)
@@ -76,7 +76,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard on its own track and merged back by time, as FluidVoice does.
     private func transcribeTracks(audio: CallAudio, cache: URL, remote: Int?,
                                   budget: inout TimeInterval) async throws -> [TimedWord] {
-        let micWindows = Self.windows(audio.mic.activeRegions(), speech: Self.windowSpeech)
+        let micWindows = Self.windows(audio.mic.activeRegions(), speech: windowSpeech)
         let owner = try await cachedWindows(micWindows, cache: cache, prefix: "mic-") { index, regions, _ in
             try await requestWords(regions, known: [], speakerLabels: false, label: "mic \(index + 1)/\(micWindows.count)", budget: &budget) { (part: [ClosedRange<Double>], _: [TimedWord]) throws -> AssembledAudio in
                 var request = AssembledAudio()
@@ -89,7 +89,7 @@ public struct MeetingTranscriber: Sendable {
                 }
             }
         }
-        let farWindows = Self.windows(audio.system.activeRegions(), speech: Self.windowSpeech)
+        let farWindows = Self.windows(audio.system.activeRegions(), speech: windowSpeech)
         let far = try await cachedWindows(farWindows, cache: cache, prefix: "far-") { index, regions, known in
             try await transcribe(window: regions, track: .far, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "far side \(index + 1)/\(farWindows.count)")
@@ -166,7 +166,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard from the mic alone.
     private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
-        let windows = Self.windows(audio.activeRegions(), speech: Self.windowSpeech)
+        let windows = Self.windows(audio.activeRegions(), speech: windowSpeech)
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
             try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "window \(index + 1)/\(windows.count)")
@@ -204,7 +204,8 @@ public struct MeetingTranscriber: Sendable {
         let flac = try FLACEncoder.encode(samples: request.samples)
         do {
             let raw = try await withRetries(label: label, budget: &budget) {
-                try await client.transcribeSpeakers(audio: flac, speakerLabels: speakerLabels, deadline: 900)
+                try await client.transcribeSpeakers(audio: flac, seconds: request.duration,
+                                                    speakerLabels: speakerLabels, deadline: 900)
             }
             return place(raw, request, known)
         } catch TranscriptionError.emptyTranscript {
@@ -488,7 +489,9 @@ public struct MeetingTranscriber: Sendable {
         }
         return try await requestWords(regions, known: known, label: label, budget: &budget) { (part: [ClosedRange<Double>], known: [TimedWord]) throws -> AssembledAudio in
             var request = AssembledAudio()
-            for (id, ranges) in SpeakerLinker.anchorClips(known).sorted(by: { $0.key < $1.key }) {
+            // One label stays free for a voice not heard yet (`speakersPerRequest`).
+            let anchored = client.speakersPerRequest.map { $0 - 1 }
+            for (id, ranges) in SpeakerLinker.anchorClips(known, speakers: anchored).sorted(by: { $0.key < $1.key }) {
                 try request.appendAnchor(id: id, clips: ranges, source: source)
             }
             try request.appendBody(part, source: source)

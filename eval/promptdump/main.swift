@@ -8,7 +8,7 @@ import VoiceIQBridge
 //  "before": "...", "after": "...", "transcript": "..."}
 // With {"output": "..."} instead, it prints the writer's answer after the
 // app's own post-processing (the echo guard, given "before" and "transcript",
-// and EmailLayout), as AssemblyAITranscriptionService does.
+// and EmailLayout), as CloudTranscriptionService does.
 // With {"reply": "..."}, the model's whole reply, it prints a JSON object:
 // "text" and "start" as the app reads them (PromptV1.dictationAnswer, then
 // the same post-processing and ValidationGate.checkedStart), "inserted" as the insert fits them next to
@@ -105,7 +105,7 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 // The transcript the app's writer and checks get: a spelling note said
-// mid-phrase whose spelling the screen shows is applied (AssemblyAITranscriptionService.write).
+// mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
 var transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
     let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,

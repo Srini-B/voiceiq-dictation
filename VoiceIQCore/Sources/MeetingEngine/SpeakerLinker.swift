@@ -80,10 +80,18 @@ public enum SpeakerLinker {
     }
 
     /// The longest turns of each speaker, up to `anchorSeconds` in total.
-    public static func anchorClips(_ words: [TimedWord]) -> [String: [ClosedRange<Double>]] {
+    /// With `speakers`, only that many speakers get clips, those heard
+    /// longest; the rest, if they speak again, come back as new speakers.
+    public static func anchorClips(_ words: [TimedWord], speakers: Int? = nil) -> [String: [ClosedRange<Double>]] {
         var bySpeaker: [String: [TimedWord]] = [:]
         for turn in turns(words) where turn.end - turn.start >= 1.5 {
             bySpeaker[turn.speaker, default: []].append(turn)
+        }
+        if let speakers, bySpeaker.count > speakers {
+            let heard = bySpeaker.mapValues { $0.reduce(0) { $0 + $1.end - $1.start } }
+            let kept = Set(heard.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
+                .prefix(max(0, speakers)).map(\.key))
+            bySpeaker = bySpeaker.filter { kept.contains($0.key) }
         }
         return bySpeaker.mapValues { turns in
             var total = 0.0, clips: [ClosedRange<Double>] = []

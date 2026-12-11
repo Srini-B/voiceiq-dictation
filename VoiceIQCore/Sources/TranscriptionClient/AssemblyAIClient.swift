@@ -172,6 +172,8 @@ public actor AssemblyAIClient {
         public var words: [Word]
         public var model: String
         public var audioSeconds: Double
+        /// The language the audio was heard in, when the service says.
+        public var language: String? = nil
     }
 
     /// Uploads the audio, starts a transcript and polls it to completion.
@@ -386,7 +388,8 @@ public actor AssemblyAIClient {
         }
         return Transcript(text: json["text"] as? String ?? "", words: words,
                           model: json["speech_model_used"] as? String ?? json["speech_model"] as? String ?? model,
-                          audioSeconds: json["audio_duration"] as? Double ?? (words.last?.end ?? 0))
+                          audioSeconds: json["audio_duration"] as? Double ?? (words.last?.end ?? 0),
+                          language: json["language_code"] as? String)
     }
 
     // MARK: - Warm connections
@@ -452,17 +455,6 @@ public actor AssemblyAIClient {
     }
 
     // MARK: - Key check
-
-    /// Why a key check failed, because "false" is not enough to act on.
-    /// Onboarding lets someone past a check it could not perform, and
-    /// hard-blocks a key the server rejected.
-    public enum KeyCheck: Equatable, Sendable {
-        case valid
-        /// The server answered, and the answer was no. Never advance on this.
-        case rejected(String?)
-        /// We never got an answer. Not the key's fault — let them continue.
-        case unreachable
-    }
 
     public func validateKey() async -> KeyCheck {
         var request = URLRequest(url: AssemblyAIConfig.api.appendingPathComponent("v2/transcript")

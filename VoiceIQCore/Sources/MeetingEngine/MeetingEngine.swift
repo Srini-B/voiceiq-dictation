@@ -27,12 +27,12 @@ import VoiceIQSpeech
     public var autoDetect: Bool = false { didSet { autoDetect ? detector.start() : detector.stop() } }
 
     public let store: MeetingStore
-    private let client: AssemblyAIClient
-    private let config: () -> AssemblyAIConfig
-    /// Whether an AssemblyAI key is stored; read when a meeting is processed.
+    /// Both providers; the one Settings picks transcribes and writes each step.
+    private let clients: CloudClients
+    /// Whether the chosen provider has a key in use; read when a meeting is processed.
     private let hasKey: @Sendable () -> Bool
     /// The on-device speaker model, which splits the far side's voices
-    /// (`farSideDiarizer`). AssemblyAI always transcribes.
+    /// (`farSideDiarizer`). The cloud provider always transcribes.
     private let localMeeting: LocalMeetingRunner?
     private lazy var detector = CallDetector()
     private var mic: MicTap?, system: SystemAudioTap?
@@ -138,10 +138,10 @@ import VoiceIQSpeech
     /// The call the detector currently sees, whether or not it was accepted.
     public private(set) var detectedSource: CallSource?
 
-    public init(client: AssemblyAIClient, store: MeetingStore = MeetingStore(), config: @escaping () -> AssemblyAIConfig,
+    public init(clients: CloudClients, store: MeetingStore = MeetingStore(),
                 hasKey: @escaping @Sendable () -> Bool = { KeychainStore.loadAPIKey() != nil },
                 localMeeting: LocalMeetingRunner? = nil) {
-        self.client = client; self.store = store; self.config = config
+        self.clients = clients; self.store = store
         self.hasKey = hasKey; self.localMeeting = localMeeting
         detector.onChange = { [weak self] source in self?.detected(source) }
         failInterruptedRecordings()
@@ -151,7 +151,7 @@ import VoiceIQSpeech
     private let network = NWPathMonitor()
     private var online = false
 
-    /// Meetings that waited for AssemblyAI go again at launch, when the network
+    /// Meetings that waited for the cloud provider go again at launch, when the network
     /// comes back, and when a key is saved. No on-device transcript stands
     /// in: on six AMI meetings it scored under the 90 the scorecard asks of
     /// on-device work (activities/2026-11-27-meetings-gemini-only.md).
@@ -176,7 +176,7 @@ import VoiceIQSpeech
         }
     }
 
-    /// Sends again every meeting that failed only for want of AssemblyAI, from
+    /// Sends again every meeting that failed only for want of the cloud provider, from
     /// the step that failed: the notes alone keep transcript edits and work
     /// for a synced meeting without audio; a transcript step (also Redo
     /// transcript and notes) transcribes the recording again.
@@ -185,7 +185,7 @@ import VoiceIQSpeech
         for meta in store.list() where !isBusy(meta.id) {
             guard let step = meta.waitsForService else { continue }
             guard case .failed = meta.status else { continue }
-            Log.meeting.info("meeting \(meta.id.uuid.uuidString, privacy: .public) waited for AssemblyAI; sending it again")
+            Log.meeting.info("meeting \(meta.id.uuid.uuidString, privacy: .public) waited for the cloud provider; sending it again")
             switch step {
             case .notes: regenerateNotes(id: meta.id)
             case .transcript: retry(id: meta.id)
@@ -193,7 +193,7 @@ import VoiceIQSpeech
         }
     }
 
-    /// AssemblyAI can come back, or a quota reset, while the network stays up,
+    /// The provider can come back, or a quota reset, while the network stays up,
     /// which no path change reports. So a meeting waiting with a key and a
     /// network goes again after 5 minutes, then 10, 20, up to an hour apart.
     private var waitingRetry: Task<Void, Never>?
@@ -359,7 +359,7 @@ import VoiceIQSpeech
             #endif
             phase = .recording(id, since: now)
             if SettingsStore().takeRetiredOnDeviceMeetingChoice() {
-                onNotice?("\(MeetingFailure.listName) now use AssemblyAI (On device removed). Discard to cancel.")
+                onNotice?("\(MeetingFailure.listName) now use \(SettingsStore().cloudProvider.displayName) (On device removed). Discard to cancel.")
             }
         } catch { fail(id, error) }
         return true
@@ -486,7 +486,7 @@ import VoiceIQSpeech
             try mark(&meta, .transcribing)
             guard hasKey() else { throw MeetingFailure.noKey }
             let speakerModel = localMeeting.map(Self.farSideDiarizer)
-            let heard = try await MeetingTranscriber(client: client, diarizeFarSide: speakerModel).transcribe(folder: folder)
+            let heard = try await MeetingTranscriber(client: clients.active, diarizeFarSide: speakerModel).transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
             let room = try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
             // Reads every meeting's voices, so off the main actor.
@@ -523,7 +523,7 @@ import VoiceIQSpeech
     }
 
     /// The on-device speaker model alone: it tells the far side's voices
-    /// apart after AssemblyAI transcribed them, and gives each speaker's
+    /// apart after the cloud provider transcribed them, and gives each speaker's
     /// voice for naming (`SpeakerVoices`), on the Mac and the iPhone. A
     /// missing model is downloaded without asking (on an iPhone on cellular
     /// data, once the user agrees): it is 21.6 MB, takes about a second, and
@@ -595,8 +595,8 @@ import VoiceIQSpeech
         processing[id] = nil
         if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry() }
         switch error as? MeetingFailure {
-        case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add an AssemblyAI key")
-        case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when AssemblyAI can be reached")
+        case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
+        case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")
         case nil where step == .notes: onNotice?("\(MeetingFailure.noun) notes failed — see \(MeetingFailure.listName)")
         case nil: onNotice?("\(MeetingFailure.noun) transcript failed — see \(MeetingFailure.listName)")
         }
@@ -609,14 +609,15 @@ import VoiceIQSpeech
     /// The name goes into `meta.screenNames`, so the transcript shows the
     /// name the notes were written with, and `finish` has nothing left to eliminate.
     private func writeNotes(transcript: [TranscriptSegment], meta: inout MeetingMeta) async throws -> MeetingNotes {
-        let cfg = config(), settings = SettingsStore(), dictionary = DictionaryStore()
+        let settings = SettingsStore(), dictionary = DictionaryStore()
+        let provider = settings.cloudProvider, client = clients[provider], model = settings.writingModel(for: provider)
         let write = { (meta: MeetingMeta) in
-            try await self.client.meetingNotes(prompt: MeetingNotesPrompt.build(transcript: transcript, context: .init(
+            try await client.meetingNotes(prompt: MeetingNotesPrompt.build(transcript: transcript, context: .init(
                 startedAt: meta.startedAt, durationSeconds: meta.durationSeconds,
                 app: meta.source.map(Self.name), names: meta.speakerNames, screenNames: meta.screenNames,
                 ownerName: settings.meetingOwnerName, vocabulary: dictionary.sanitizedVocabulary(),
                 spellings: dictionary.spellings(), writingRules: settings.customWritingRules,
-                calendarEvent: meta.calendarEvent, languageCode: settings.dictationLanguage.code)), transcript: transcript, model: cfg.writingModel, deadline: MeetingEngine.notesDeadline)
+                calendarEvent: meta.calendarEvent, languageCode: settings.dictationLanguage.code)), transcript: transcript, model: model, deadline: MeetingEngine.notesDeadline)
         }
         let notes = try await write(meta)
         let named = ScreenSpeakerNames.byElimination(meta: meta, transcript: transcript, notes: notes)
@@ -697,7 +698,7 @@ import VoiceIQSpeech
 /// Why a meeting has no transcript or notes, in words the Meetings list can
 /// show. The raw error goes to the log.
 public enum MeetingFailure: Error, Equatable {
-    /// No AssemblyAI key is stored.
+    /// The chosen provider has no key in use.
     case noKey
 
     static let fixHint = "The recording is saved. Press Retry after fixing this."
@@ -710,7 +711,7 @@ public enum MeetingFailure: Error, Equatable {
     static let listName = "Notes", noun = "Note"
     #endif
 
-    /// AssemblyAI was out of reach, not wrong: no key, offline, a timeout, a
+    /// The provider was out of reach, not wrong: no key, offline, a timeout, a
     /// transport error, a 5xx or a per-minute rate limit. A rejected key, a
     /// 4xx, an unreadable answer or the daily quota fails the same way on
     /// every retry, so it needs the user instead.
@@ -720,7 +721,7 @@ public enum MeetingFailure: Error, Equatable {
         case let error as TranscriptionError:
             switch error {
             case .offline, .timeout, .rateLimitedTransient: return true
-            // AssemblyAIClient sends a URLError code as its number, a 5xx as "http_5xx".
+            // Both clients send a URLError code as its number, a 5xx as "http_5xx".
             case .network(let code): return Int(code) != nil || code.hasPrefix("http_5") || code == "transcript_server_error"
             default: return false
             }
@@ -729,19 +730,22 @@ public enum MeetingFailure: Error, Equatable {
     }
 
     /// `step` words it: a notes step keeps the transcript and writes notes again.
-    static func reason(for error: Error, step: ServiceStep) -> String {
+    static func reason(for error: Error, step: ServiceStep, provider: CloudProvider = SettingsStore().cloudProvider) -> String {
         let notes = step == .notes
+        let name = provider.displayName
         let saved = notes ? "The transcript is saved and the notes are written" : "The recording is saved and is transcribed"
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
         case MeetingFailure.noKey:
-            return "\(listName) use your own AssemblyAI account. Add your AssemblyAI key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is added."
+            return "\(listName) use your own \(name) account. Add your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is added."
         case let error as TranscriptionError:
             switch error {
             case .auth:
-                return "AssemblyAI rejected the API key. Check it in \(keysPlace). \(fixHint)"
+                return "\(name) rejected the API key. Check it in \(keysPlace). \(fixHint)"
             case .rateLimitedDaily:
-                return "The daily AssemblyAI quota is used up. \(fixHint)"
+                return "The daily \(name) quota is used up. \(fixHint)"
+            case .noBalance where provider == .gemini:
+                return "Your Gemini project has no billing or its prepaid credit is spent. Turn on billing or add credit in Google AI Studio. \(fixHint)"
             case .noBalance:
                 return "Your AssemblyAI account has no balance for this step. Notes are written on the LLM Gateway, which the free credit doesn't cover. \(fixHint)"
             case .rateLimitedTransient:
@@ -751,7 +755,7 @@ public enum MeetingFailure: Error, Equatable {
             case .offline:
                 return "You were offline when the \(notes ? "notes were being written" : "meeting was transcribed"). \(saved) when you're back online."
             case .timeout, .network where waitsForService(error):
-                return "Couldn't reach AssemblyAI. \(saved) when AssemblyAI can be reached."
+                return "Couldn't reach \(name). \(saved) when \(name) can be reached."
             case .network("output_truncated"):
                 return "The notes for this meeting ran past the model's length limit. The transcript is saved."
             case .network:

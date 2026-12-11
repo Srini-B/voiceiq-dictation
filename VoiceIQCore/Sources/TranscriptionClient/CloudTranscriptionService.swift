@@ -3,31 +3,37 @@ import Foundation
 import VoiceIQBridge
 import VoiceIQSpeech
 
-/// The dictation pipeline.
+/// The dictation pipeline, on the provider Settings picks
+/// (`SettingsStore.cloudProvider`), read at each dictation.
 ///
-///   microphone → recording → at key-up, pre-recorded STT-3.7 (Universal-2
-///   for languages STT-3.7 lacks) → the writing model on the LLM Gateway
-///   writes it by the writing rules, the Dictionary and any screen text →
-///   ReplacementEngine → inserted text.
+///   AssemblyAI: microphone → recording → at key-up, pre-recorded STT-3.7
+///   (Universal-2 for languages STT-3.7 lacks) → the writing model on the
+///   LLM Gateway writes it by the writing rules, the Dictionary and any
+///   screen text → ReplacementEngine → inserted text.
 ///
-/// With a language STT-3.7 Realtime covers (not Detect), the dictation also
-/// streams while the user speaks; its transcript is the draft the field shows
-/// until the written text replaces it, and what the writer gets when the
-/// recording can't be transcribed in time.
-/// When the writing model fails, including an account without a gateway
-/// balance, the transcript goes in tidied on the device, with a note on the
-/// pill: a dictation is never lost to the writing step.
-public struct AssemblyAITranscriptionService: TranscriptionServicing {
-    let client: AssemblyAIClient
+///   Gemini: microphone → recording → at key-up, Gemini Transcribe 1 with the
+///   Dictionary as custom vocabulary → Gemini 3.8 Flash writes it the same
+///   way. Or, with "Transcription alone", Gemini Transcribe 1 alone.
+///
+/// With AssemblyAI and a language STT-3.7 Realtime covers (not Detect), the
+/// dictation also streams while the user speaks; its transcript is the draft
+/// the field shows until the written text replaces it, and what the writer
+/// gets when the recording can't be transcribed in time. Gemini doesn't
+/// stream; its transcript is the draft once it is in.
+/// When the writing model fails, including an account without a balance,
+/// the transcript goes in tidied on the device, with a note on the pill: a
+/// dictation is never lost to the writing step.
+public struct CloudTranscriptionService: TranscriptionServicing {
+    let clients: CloudClients
     let settings: SettingsStore
 
-    public init(client: AssemblyAIClient, settings: SettingsStore = SettingsStore()) {
-        self.client = client
+    public init(clients: CloudClients, settings: SettingsStore = SettingsStore()) {
+        self.clients = clients
         self.settings = settings
     }
 
     public func listen(context: DictationContext) -> LiveDictation? {
-        guard let key = KeychainStore.loadAPIKey() else { return nil }
+        guard settings.cloudProvider == .assemblyAI, let key = KeychainStore.loadAPIKey(for: .assemblyAI) else { return nil }
         let language = settings.dictationLanguage
         // Not with Detect: the stream writes Tamil and other languages it
         // lacks in another script (#280), while the recording's language
@@ -37,13 +43,16 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     }
 
     /// Not when the writer won't run: On device dictation with writing Off.
+    /// Only AssemblyAI keeps a connection warm; each Gemini call opens its own.
     public func warmUpWriter() {
-        guard !(settings.localTranscriptionEnabled && settings.cleanupSource == .none) else { return }
-        Task { [client] in await client.warmUpWriter() }
+        guard settings.cloudProvider == .assemblyAI,
+              !(settings.localTranscriptionEnabled && settings.cleanupSource == .none) else { return }
+        Task { [clients] in await clients.assemblyAI.warmUpWriter() }
     }
 
     public func warmUpTranscriber() {
-        Task { [client] in await client.warmUpTranscriber() }
+        guard settings.cloudProvider == .assemblyAI else { return }
+        Task { [clients] in await clients.assemblyAI.warmUpTranscriber() }
     }
 
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
@@ -53,6 +62,13 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                            live: LiveDictation?,
                            onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+        let provider = settings.cloudProvider
+        // A stream opened for AssemblyAI before the provider changed is dropped.
+        let dictation = provider == .assemblyAI ? live : nil
+        if provider != .assemblyAI { live?.cancel() }
+        if provider == .gemini, settings.geminiConfig.dictation == .smart {
+            return try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
+        }
         let clock = ContinuousClock()
         let started = clock.now
         func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
@@ -66,9 +82,10 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         }
         let heard = try await Self.heard(
             recording: { [self] in
-                try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: live?.upload)
+                try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: dictation?.upload,
+                                              provider: provider)
             },
-            stream: live?.stream.map { live -> @Sendable () async throws -> String in { try await live.finish() } },
+            stream: dictation?.stream.map { live -> @Sendable () async throws -> String in { try await live.finish() } },
             overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
             onStream: { text in
                 Log.transcription.notice("timing: streamed draft \(ms(clock.now - started))ms")
@@ -79,7 +96,8 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             throw TranscriptionError.emptyTranscript
         }
         Log.transcription.notice("timing: transcript \(ms(clock.now - started))ms (\(heard.model, privacy: .public)), \(String(format: "%.1f", durationSeconds), privacy: .public)s audio")
-        let transcript = TranscriptionResult(rawTranscript: heard.text, cleanedTranscript: heard.text, modelID: heard.model)
+        var transcript = TranscriptionResult(rawTranscript: heard.text, cleanedTranscript: heard.text, modelID: heard.model)
+        transcript.language = heard.language
         // Without a stream (Detect, Universal-2's languages, a failed stream)
         // the recording's transcript is the draft.
         let written = try await write(transcript, context: context, onHeard: heard.streamed ? nil : onHeard)
@@ -96,9 +114,9 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     /// within `overStream` of key-up. A recording
     /// with no speech is no speech, whatever the stream made of it.
     /// `streamed` says whether `onStream` showed a draft.
-    static func heard(recording: @escaping @Sendable () async throws -> (text: String, model: String),
+    static func heard(recording: @escaping @Sendable () async throws -> Heard,
                       stream: (@Sendable () async throws -> String)?, overStream: TimeInterval,
-                      onStream: (String) -> Void) async throws -> (text: String, model: String, streamed: Bool) {
+                      onStream: (String) -> Void) async throws -> (text: String, model: String, streamed: Bool, language: String?) {
         let started = ContinuousClock.now
         let job = Task { try await recording() }
         // Whichever ends first: the recording (true) or the stream (false).
@@ -115,7 +133,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         }
         defer { job.cancel(); watcher.cancel(); streaming?.cancel() }
         // Waiting on a task doesn't pass a cancel (Esc) on to it.
-        let transcribed: @Sendable () async throws -> (text: String, model: String) = {
+        let transcribed: @Sendable () async throws -> Heard = {
             try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         }
         var streamed: String?
@@ -127,7 +145,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                 // The recording is in before the stream: no draft, unless the stream must stand in.
                 do {
                     let heard = try await transcribed()
-                    return (heard.text, heard.model, false)
+                    return (heard.text, heard.model, false, heard.language)
                 } catch {
                     try Task.checkCancellation()
                     if (error as? TranscriptionError) == .emptyTranscript { throw error }
@@ -137,7 +155,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
                     guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw error }
                     Log.transcription.notice("recording not transcribed (\(String(describing: error), privacy: .public)), writing from the stream")
                     onStream(text)
-                    return (text, AssemblyAIConfig.realtimeModel, true)
+                    return (text, AssemblyAIConfig.realtimeModel, true, nil)
                 }
             }
             if let text = await streaming.value, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -147,54 +165,92 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         }
         guard let streamed else {
             let heard = try await transcribed()
-            return (heard.text, heard.model, false)
+            return (heard.text, heard.model, false, heard.language)
         }
         do {
             // The wait counts from key-up, not from the stream's end.
             let left = overStream - (ContinuousClock.now - started) / .seconds(1)
             let heard = try await AssemblyAIClient.withDeadline(seconds: left, transcribed)
-            return (heard.text, heard.model, true)
+            return (heard.text, heard.model, true, heard.language)
         } catch {
             try Task.checkCancellation()
             if (error as? TranscriptionError) == .emptyTranscript { throw error }
             Log.transcription.notice("recording not transcribed (\(String(describing: error), privacy: .public)), writing from the stream")
-            return (streamed, AssemblyAIConfig.realtimeModel, true)
+            return (streamed, AssemblyAIConfig.realtimeModel, true, nil)
         }
     }
 
-    /// The recording through pre-recorded transcription: as uploaded while it
-    /// was recorded, or else without its leading and trailing silence, as FLAC.
-    private func transcribeRecording(audioURL: URL, durationSeconds: Double,
-                                     upload: RecordingUpload?) async throws -> (text: String, model: String) {
+    /// A recording's transcript, the model that made it, and the language
+    /// it was heard in when the service said.
+    typealias Heard = (text: String, model: String, language: String?)
+
+    /// The recording without its leading and trailing silence, as FLAC.
+    /// Derived data, re-encoded from the CAF on any retry.
+    private static func trimmedFLAC(_ audioURL: URL) throws -> Data {
+        let file = try AVAudioFile(forReading: audioURL, commonFormat: .pcmFormatInt16, interleaved: true)
+        let range = SpeechRange.speechRange(in: file)
+        let flacURL = audioURL.deletingLastPathComponent().appendingPathComponent("audio.flac")
+        let encoded = try FLACEncoder.encode(cafURL: audioURL, flacURL: flacURL, frameRange: range)
+        defer { try? FileManager.default.removeItem(at: encoded.url) }
+        return try Data(contentsOf: encoded.url)
+    }
+
+    /// The recording through pre-recorded transcription. AssemblyAI takes it
+    /// as uploaded while it was recorded, or else trimmed, as FLAC; Gemini
+    /// Transcribe 1 takes the FLAC with the language hint and the Dictionary.
+    private func transcribeRecording(audioURL: URL, durationSeconds: Double, upload: RecordingUpload?,
+                                     provider: CloudProvider) async throws -> Heard {
         let language = settings.dictationLanguage
-        let request = AssemblyAIClient.TranscriptRequest(
-            speechModels: language.streams
-                ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
-            languageCode: language.code)
         let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
-        // The recording without its leading and trailing silence, as FLAC:
-        // uploaded when there's no streamed upload, or when that one stalls
-        // or fails.
-        let flac: @Sendable () throws -> Data = {
-            let file = try AVAudioFile(forReading: audioURL, commonFormat: .pcmFormatInt16, interleaved: true)
-            let range = SpeechRange.speechRange(in: file)
-            let flacURL = audioURL.deletingLastPathComponent().appendingPathComponent("audio.flac")
-            let encoded = try FLACEncoder.encode(cafURL: audioURL, flacURL: flacURL, frameRange: range)
-            // Derived data, re-encoded from the CAF on any retry.
-            defer { try? FileManager.default.removeItem(at: encoded.url) }
-            return try Data(contentsOf: encoded.url)
-        }
-        let transcript = try await withTransientRetry { [client] in
-            if let upload {
-                return try await client.transcribe(streamed: upload, flac: flac, request: request, deadline: deadline,
-                                                   stage: .transcribe)
+        let flac: @Sendable () throws -> Data = { try Self.trimmedFLAC(audioURL) }
+        switch provider {
+        case .gemini:
+            let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: language),
+                                                  vocabulary: DictionaryStore().sanitizedVocabulary())
+            let transcript = try await withTransientRetry { [clients] in
+                try await clients.gemini.transcribe(audio: try flac(), seconds: durationSeconds, request: request,
+                                                    deadline: deadline, stage: .transcribe)
             }
-            return try await client.transcribe(audio: try flac(), request: request, deadline: deadline, stage: .transcribe)
+            return (transcript.text, transcript.model, transcript.language)
+        case .assemblyAI:
+            let request = AssemblyAIClient.TranscriptRequest(
+                speechModels: language.streams
+                    ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
+                languageCode: language.code)
+            let transcript = try await withTransientRetry { [clients] in
+                // The FLAC goes up when there's no streamed upload, or when that one stalls or fails.
+                if let upload {
+                    return try await clients.assemblyAI.transcribe(streamed: upload, flac: flac, request: request,
+                                                                   deadline: deadline, stage: .transcribe)
+                }
+                return try await clients.assemblyAI.transcribe(audio: try flac(), request: request, deadline: deadline,
+                                                               stage: .transcribe)
+            }
+            return (transcript.text, transcript.model, transcript.language)
         }
-        return (transcript.text, transcript.model)
     }
 
-    /// Writes a transcript, from STT-3.7 or the on-device model. With writing
+    /// Gemini Transcribe 1's Smart transcription as the whole dictation: one
+    /// request writes it (fillers out, spoken corrections and edits applied,
+    /// lists and numbers formatted), then the Dictionary's replacement rules
+    /// apply. No draft: nothing is shown before the text itself.
+    private func smartTranscription(audioURL: URL, durationSeconds: Double) async throws -> TranscriptionResult {
+        let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: settings.dictationLanguage),
+                                              vocabulary: DictionaryStore().sanitizedVocabulary(), smart: true)
+        let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
+        let transcript = try await withTransientRetry { [clients] in
+            try await clients.gemini.transcribe(audio: try Self.trimmedFLAC(audioURL), seconds: durationSeconds,
+                                                request: request, deadline: deadline, stage: .transcribe)
+        }
+        let text = ReplacementEngine.apply(Self.rules(DictionaryStore().replacementRules(), sparing: transcript.text),
+                                           to: transcript.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
+        var result = TranscriptionResult(rawTranscript: transcript.text, cleanedTranscript: text, modelID: transcript.model)
+        result.language = transcript.language
+        return result
+    }
+
+    /// Writes a transcript, from the cloud provider or the on-device model. With writing
     /// Off it is tidied on the device in the chosen style (`Tidy`), and one
     /// left with no words (only "um" and "uh") is an empty dictation. With a
     /// key stored, the writing model writes it by the writing rules; when that
@@ -212,12 +268,13 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         let rules = DictionaryStore().replacementRules()
         var raw = transcript.cleanedTranscript
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
-        let heardInCloud = transcript.modelID.hasPrefix("assemblyai") || transcript.modelID.hasPrefix("universal")
+        let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel].contains { transcript.modelID.hasPrefix($0) }
         func tidied(notice: String?) throws -> TranscriptionResult {
-            // The language the transcript was heard in: AssemblyAI's setting,
-            // or the on-device model's ("um" is a word in Portuguese).
+            // The language the transcript was heard in: as the provider
+            // detected it, else its setting, or the on-device model's ("um" is
+            // a word in Portuguese).
             let local = settings.localSpeechLanguage
-            let language = heardInCloud ? settings.dictationLanguage.code
+            let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -233,12 +290,14 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             return result
         }
         // Writing Off is an on-device choice: the picker shows only with On
-        // device dictation, so it never skips the writer for AssemblyAI's transcripts.
+        // device dictation, so it never skips the writer for a cloud transcript.
         guard heardInCloud || settings.cleanupSource != .none else { return try tidied(notice: nil) }
-        guard KeychainStore.loadAPIKey() != nil else { return try tidied(notice: nil) }
+        let provider = settings.cloudProvider
+        guard KeychainStore.loadAPIKey(for: provider) != nil else { return try tidied(notice: nil) }
         // The writing model runs: the field shows the transcript meanwhile.
         onHeard?(ReplacementEngine.apply(rules, to: raw))
-        let model = settings.assemblyAIConfig.writingModel
+        let client = clients[provider]
+        let model = settings.writingModel(for: provider)
         if settings.screenContextEnabled, let screen = context.screen {
             let asked = ContinuousClock.now
             await screen.settle()
@@ -255,7 +314,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
             // transcript goes in once both have had 15 s.
-            let attempt: @Sendable () async throws -> (text: String, start: LineStart) = { [client] in
+            let attempt: @Sendable () async throws -> (text: String, start: LineStart) = {
                 try await client.write(prompt: prompt, model: model, deadline: 15)
             }
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
@@ -305,7 +364,7 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
         } catch {
             try Task.checkCancellation()
             Log.transcription.error("Writing rules skipped: \(String(describing: error), privacy: .public)")
-            return try tidied(notice: Self.notice(for: error))
+            return try tidied(notice: Self.notice(for: error, provider: provider))
         }
     }
 
@@ -334,11 +393,17 @@ public struct AssemblyAITranscriptionService: TranscriptionServicing {
     /// The pill's note when the writer changed what was said, with and without the field.
     static let changedNotice = "Inserted as heard: the writer changed what you said"
 
+    /// "en" of "en-US": the tidying rules go by language, not region.
+    static func baseLanguage(_ code: String) -> String {
+        String(code.split(separator: "-").first ?? Substring(code)).lowercased()
+    }
+
     /// The pill's note for a dictation that went in without the writing rules.
-    static func notice(for error: Error) -> String {
+    static func notice(for error: Error, provider: CloudProvider) -> String {
         switch error as? TranscriptionError {
+        case .noBalance where provider == .gemini: return "Inserted as heard: your Gemini project has no billing or credit"
         case .noBalance: return "Inserted as heard: writing needs an AssemblyAI balance"
-        case .auth: return "Inserted as heard: AssemblyAI rejected the key"
+        case .auth: return "Inserted as heard: \(provider.displayName) rejected the key"
         case .offline: return "Inserted as heard: offline"
         default: return "Inserted as heard: the writing model didn't answer"
         }

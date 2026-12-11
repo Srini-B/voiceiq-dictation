@@ -1,0 +1,1 @@
+{"error": {"code": "failed_precondition", "message": "Billing is not enabled for this project. Enable billing to use gemini-transcribe-1."}}
