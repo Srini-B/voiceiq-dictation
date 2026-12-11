@@ -75,7 +75,7 @@ final class MeetingTracksTests: XCTestCase {
         let listening = [TranscriptSegment(speaker: "s1", text: "Welcome, everyone.", chunkIndex: 0, start: 5, end: 20),
                          TranscriptSegment(speaker: "s2", text: "Thanks, here are the numbers.", chunkIndex: 0, start: 20, end: 35)]
         let mic = root.appendingPathComponent("mic.caf"), system = root.appendingPathComponent("system.caf")
-        func tracks() -> [String: URL] { MeetingTranscriber.playbackTracks(for: listening, folder: root) }
+        func tracks() -> [String: URL] { PlaybackTracks(folder: root).tracks(for: listening, in: root) }
 
         // Headphones: the mic heard only the room; the voices are on the system track.
         _ = try track("mic.caf", duration: 40, loud: [])
@@ -88,7 +88,7 @@ final class MeetingTracksTests: XCTestCase {
 
         // The owner always plays from the mic.
         let owner = listening + [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Thanks.", chunkIndex: 0, start: 36, end: 37)]
-        XCTAssertEqual(MeetingTranscriber.playbackTracks(for: owner, folder: root)[MeetingSpeaker.you], mic)
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: owner, in: root)[MeetingSpeaker.you], mic)
 
         // A room: nothing played on the Mac.
         _ = try track("mic.caf", duration: 40, loud: [5...35])
@@ -103,7 +103,28 @@ final class MeetingTracksTests: XCTestCase {
         _ = try track("mic.caf", duration: 20, loud: [])
         _ = try track("system.caf", duration: 20, loud: [0...15])
         let early = [TranscriptSegment(speaker: "s1", text: "Can you hear me?", chunkIndex: 0, start: -0.8, end: 6)]
-        XCTAssertEqual(MeetingTranscriber.playbackTracks(for: early, folder: root), ["s1": root.appendingPathComponent("system.caf")])
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: early, in: root), ["s1": root.appendingPathComponent("system.caf")])
+    }
+
+    /// Assign speakers reads the tracks once and works out each speaker's
+    /// track from the transcript shown now: a redo that renumbers the
+    /// speakers gets tracks for the new ids, and tracks read from another
+    /// meeting give none, rather than that meeting's files.
+    func testTracksFollowTheTranscriptAndMeetingShownNow() throws {
+        let mic = root.appendingPathComponent("mic.caf"), system = root.appendingPathComponent("system.caf")
+        _ = try track("mic.caf", duration: 40, loud: [20...35])
+        _ = try track("system.caf", duration: 40, loud: [5...20])
+        let playback = PlaybackTracks(folder: root)
+        let first = [TranscriptSegment(speaker: "s1", text: "Welcome.", chunkIndex: 0, start: 5, end: 20)]
+        XCTAssertEqual(playback.tracks(for: first, in: root), ["s1": system])
+
+        // The redo: the far-side voice is s2 now, and someone in the room spoke as s1.
+        let redone = [TranscriptSegment(speaker: "s2", text: "Welcome.", chunkIndex: 0, start: 5, end: 20),
+                      TranscriptSegment(speaker: "s1", text: "Thanks.", chunkIndex: 0, start: 21, end: 35)]
+        XCTAssertEqual(playback.tracks(for: redone, in: root), ["s2": system, "s1": mic])
+
+        let other = root.appendingPathComponent("other-meeting")
+        XCTAssertEqual(playback.tracks(for: redone, in: other), [:])
     }
 
     private func word(_ text: String, _ speaker: String, _ at: Double) -> TimedWord {

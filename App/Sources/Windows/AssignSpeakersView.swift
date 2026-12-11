@@ -15,8 +15,8 @@ struct AssignSpeakersView: View {
     @State private var sample: [String: Int] = [:]
     /// The speaker whose name list is open.
     @State private var naming: String?
-    /// Each speaker's track to play from; empty until both tracks are read.
-    @State private var tracks: [String: URL] = [:]
+    /// The meeting's tracks, read off the main thread; nil until read.
+    @State private var playback: PlaybackTracks?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,7 +32,8 @@ struct AssignSpeakersView: View {
             .padding(.top, VoiceIQUI.Spacing.s)
             ScrollView {
                 VStack(spacing: VoiceIQUI.Spacing.xs) {
-                    ForEach(speakers, id: \.self, content: card)
+                    let tracks = tracks
+                    ForEach(speakers, id: \.self) { card($0, tracks: tracks) }
                 }
                 .padding(VoiceIQUI.Spacing.s)
             }
@@ -40,11 +41,15 @@ struct AssignSpeakersView: View {
         .onDisappear(perform: player.stop)
         .task(id: folder) {
             guard let folder else { return }
-            let transcript = transcript
-            tracks = await Task.detached(priority: .userInitiated) {
-                MeetingTranscriber.playbackTracks(for: transcript, folder: folder)
-            }.value
+            playback = await Task.detached(priority: .userInitiated) { PlaybackTracks(folder: folder) }.value
         }
+    }
+
+    /// Each speaker's track to play from, for the transcript and meeting
+    /// shown now; empty until their tracks are read.
+    private var tracks: [String: URL] {
+        guard let folder, let playback else { return [:] }
+        return playback.tracks(for: transcript, in: folder)
     }
 
     /// The note owner first, then everyone else in order of first turn.
@@ -53,7 +58,7 @@ struct AssignSpeakersView: View {
         return transcript.contains { $0.speaker == MeetingSpeaker.you } ? [MeetingSpeaker.you] + others : others
     }
 
-    private func card(_ speaker: String) -> some View {
+    private func card(_ speaker: String, tracks: [String: URL]) -> some View {
         let color = Color(nsColor: SpeakerPalette.color(speaker, order: MeetingSpeaker.others(in: transcript)))
         let turns = samples(speaker)
         let turn = turns[(sample[speaker] ?? 0) % turns.count]

@@ -249,41 +249,6 @@ public struct MeetingTranscriber: Sendable {
         #endif
     }
 
-    /// The track each speaker's lines are played from in Assign speakers:
-    /// the owner's from the mic; anyone else's from the system track when it
-    /// has sound in most of their timed lines (the far side, on any call,
-    /// whatever the owner did and whatever the mic picked up), else from the
-    /// mic (a room). Reads both tracks, so call it off the main thread.
-    public static func playbackTracks(for transcript: [TranscriptSegment], folder: URL) -> [String: URL] {
-        let mic = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
-        let ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { FileManager.default.fileExists(atPath: $0.path) }
-        let system = try? TrackAudio(url: systemURL)
-        // Sound as `TrackAudio.activeRegions` counts it; a stray click can't
-        // make up most of a speaker's lines.
-        let threshold = system.map { max($0.floor + 10, -70) } ?? 0
-        var heard: [String: (sound: Int, windows: Int)] = [:]
-        for turn in transcript where turn.speaker != MeetingSpeaker.you {
-            guard let system, let start = turn.start, let end = turn.end else { continue }
-            let windows = Int(start * 10)..<max(Int(start * 10), Int(end * 10))
-            var entry = heard[turn.speaker] ?? (0, 0)
-            entry.windows += windows.count
-            entry.sound += windows.filter { $0 < system.levels.count && system.levels[$0] > threshold }.count
-            heard[turn.speaker] = entry
-        }
-        let hasMic = FileManager.default.fileExists(atPath: mic.path)
-        var out: [String: URL] = [:]
-        for speaker in Set(transcript.map(\.speaker)) {
-            if speaker == MeetingSpeaker.you {
-                out[speaker] = ownMic
-            } else if let entry = heard[speaker], entry.windows > 0, entry.sound * 2 >= entry.windows {
-                out[speaker] = systemURL
-            } else if hasMic {
-                out[speaker] = mic
-            }
-        }
-        return out
-    }
-
     /// Echo left above the mic's room tone, in dB, that still counts as
     /// echo-free. Measured residuals after cancellation were 0.5 and 0.7 dB;
     /// before it, 15.5 and 23.5.
@@ -547,5 +512,63 @@ public struct MeetingTranscriber: Sendable {
                 try await sleep(wait)
             }
         }
+    }
+}
+
+/// The track each speaker's lines are played from in Assign speakers: the
+/// owner's from the mic; anyone else's from the system track when it has
+/// sound in most of their timed lines (the far side, on any call, whatever
+/// the owner did and whatever the mic picked up), else from the mic (a room).
+/// Reading it reads the system track, so make it off the main thread; the
+/// tracks for a transcript are then worked out at once, so they follow the
+/// transcript as it is now (a redo renumbers speakers).
+public struct PlaybackTracks: Sendable {
+    /// The meeting folder the tracks were read from.
+    public let folder: URL
+    private let mic: URL?, ownMic: URL?
+    /// Sound on the system track per 100 ms window, as `TrackAudio.activeRegions`
+    /// counts it, so a stray click can't make up most of a speaker's lines;
+    /// nil without a system track.
+    private let systemSound: [Bool]?
+
+    public init(folder: URL) {
+        self.folder = folder
+        let fm = FileManager.default
+        let mic = folder.appendingPathComponent("mic.caf")
+        self.mic = fm.fileExists(atPath: mic.path) ? mic : nil
+        ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { fm.fileExists(atPath: $0.path) }
+        systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"))).map { system in
+            let threshold = max(system.floor + 10, -70)
+            return system.levels.map { $0 > threshold }
+        }
+    }
+
+    /// Each speaker's track, for `transcript` of the meeting in `folder`;
+    /// none when these tracks were read from another meeting.
+    public func tracks(for transcript: [TranscriptSegment], in folder: URL) -> [String: URL] {
+        guard folder == self.folder else { return [:] }
+        var heard: [String: (sound: Int, windows: Int)] = [:]
+        for turn in transcript where turn.speaker != MeetingSpeaker.you {
+            guard let systemSound, let start = turn.start, let end = turn.end else { continue }
+            // A turn timed before the recording's start (a negative start) counts from 0.
+            let first = max(0, Int(start * 10))
+            let windows = first..<max(first, Int(end * 10))
+            var entry = heard[turn.speaker] ?? (0, 0)
+            entry.windows += windows.count
+            entry.sound += windows.filter { $0 < systemSound.count && systemSound[$0] }.count
+            heard[turn.speaker] = entry
+        }
+        let system = folder.appendingPathComponent("system.caf")
+        var out: [String: URL] = [:]
+        for speaker in Set(transcript.map(\.speaker)) {
+            if speaker == MeetingSpeaker.you {
+                out[speaker] = ownMic
+            } else if let entry = heard[speaker], entry.windows > 0, entry.sound * 2 >= entry.windows {
+                out[speaker] = system
+            } else {
+                out[speaker] = mic
+            }
+        }
+        return out
     }
 }

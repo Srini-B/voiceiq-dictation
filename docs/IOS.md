@@ -1099,6 +1099,9 @@ VoiceiQ adds no row.
     once the next word comes, with the same one-tap undo (`5d1fcbe2`).
   - Double-tapping Shift right after an automatic capital locks caps
     (`185b2ec9`); closing quotes after an inch mark (`5"`) are told apart.
+    A `"` after a space with a space after it closes an open quote
+    (`"hello " then`), so a quote typed after a slid word that follows is a
+    new opening one, with its space (`0027`).
   - Hex's Labs › Clipboard history panel (`479761d8`) comes with the code and
     stays off: VoiceiQ has no switch for it. Hex's swipe in more languages,
     Core Haptics key ticks and trackpad haptics are on by Hex's new defaults;

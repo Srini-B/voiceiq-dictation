@@ -71,10 +71,14 @@ nonisolated enum SmartPunctuation {
         guard let plainBefore, !plainBefore.isEmpty else { return false }
         var openDouble = 0
         var previous: Character?
-        for ch in plainBefore {
+        let characters = Array(plainBefore)
+        for (index, ch) in characters.enumerated() {
             if ch == "\"" {
                 if openDouble > 0 {
-                    if previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
+                    // VoiceiQ: a quote after a space with a space after it ("hello " then) closes
+                    // the open one; only one that a word follows opens a quote inside it.
+                    let next = index + 1 < characters.count ? characters[index + 1] : nil
+                    if next?.isWhitespace != true, previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
                         openDouble += 1
                     } else {
                         openDouble -= 1
