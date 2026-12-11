@@ -32,6 +32,11 @@ jobs:
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen generate
+      # xcodegen writes the Info.plists from project.yml at build time, so a
+      # committed plist that lags behind project.yml still ships right but
+      # misleads anyone reading it. Fail when they differ.
+      - name: Info.plists match project.yml
+        run: git diff --exit-code -- '*Info.plist'
       - name: Build (unsigned)
         # pipefail: without it the job takes tail's exit status, and a
         # BUILD FAILED passes (found 2026-11-26).
