@@ -210,4 +210,39 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertFalse(room)
         XCTAssertEqual(SpeakerVoices.load(folder: folder), [:])
     }
+
+    /// On a call where only the owner has turns (the far side only played
+    /// sound, or every far-side line was deleted), the speaker model doesn't
+    /// run over the system track: there is no far-side voice to keep.
+    func testACallWithNoFarSideTurnsRunsNoSpeakerModelOnTheSystemTrack() async throws {
+        let folder = root.appendingPathComponent("call", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // The far side talks 3–28 s over the system track's hiss; the mic only hisses.
+        for (name, talks) in [("mic.caf", false), ("system.caf", true)] {
+            try FarSideSpeakers.writeMix(duration: 30, samples: { range in
+                (Int(range.lowerBound * TrackAudio.sampleRate)..<Int(range.upperBound * TrackAudio.sampleRate)).map { index in
+                    let time = Double(index) / TrackAudio.sampleRate
+                    return talks && (3.0..<28.0).contains(time) ? Int16(9_000 * sin(2 * .pi * 300 * time)) : Int16(index % 7 - 3)
+                }
+            }, to: folder.appendingPathComponent(name))
+        }
+        final class Runs: @unchecked Sendable { var count = 0 }
+        let runs = Runs()
+        let model: MeetingTranscriber.FarSideDiarizer = { _ in
+            runs.count += 1
+            return LocalMeetingResult(words: [], segments: [LocalMeetingResult.Segment(speaker: 0, start: 0, end: 30)])
+        }
+        let ownerOnly = [TranscriptSegment(speaker: MeetingSpeaker.you, text: "Okay.", chunkIndex: 0, start: 1, end: 2)]
+
+        let room = try await SpeakerVoices.keep(ownerOnly, folder: folder, model: model)
+
+        XCTAssertFalse(room, "a call")
+        XCTAssertEqual(runs.count, 0)
+        XCTAssertEqual(SpeakerVoices.load(folder: folder), [:])
+
+        // A far-side turn: the model runs once over the system track.
+        let withFarSide = ownerOnly + [TranscriptSegment(speaker: "s1", text: "Welcome, everyone.", chunkIndex: 0, start: 3, end: 25)]
+        _ = try await SpeakerVoices.keep(withFarSide, folder: folder, model: model)
+        XCTAssertEqual(runs.count, 1)
+    }
 }

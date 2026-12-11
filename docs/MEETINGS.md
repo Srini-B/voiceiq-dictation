@@ -418,6 +418,12 @@ A system-track window counts as far-side speech only above -70 dBFS and
 10 dB over the track's room tone, as `TrackAudio.activeRegions` counts
 sound, so a silent or hissing track (nothing played on the Mac) has none; before 2026-12-08 its silence counted
 as far-side speech, so a 20 s room recording on the Mac read as a call.
+Unless the mic is echo-free, a window also has to be at least as loud,
+against the system track's speech level, as the mic is against its own; a
+mic window at its room tone (headphones) passes. Up to 0.13.0 it had to pass
+too, and room tone measured against a silent mic's "speech level" let only the
+far side's loudest windows count: a short Meet call heard on headphones
+counted 3.0 s of its 25.5 s and was read as a room.
 Before 2026-10-27 every recording needed 20 s. A 2.5-minute Meet call had
 15.9 s, so the owner became an ordinary speaker and got a participant's name
 from the screen.
@@ -682,7 +688,8 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   finished transcript's speakers and turn times, so it works on any
   transcription model's output. On a call, the far side's voices come from
   the run that split the far side, and the owner's from a run over the mic
-  when it is echo-free. A room recording (no far side: the iPhone, or a Mac
+  when it is echo-free. A call whose transcript has no far-side turn with
+  times runs no model over the far track. A room recording (no far side: the iPhone, or a Mac
   recording with no call) gets a run over the whole recording, and each of
   the transcript's speakers takes the voices of the model's clusters whose
   stretches its turns overlap most. Runs are cached beside the audio
@@ -693,7 +700,7 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   meeting processed before the answer has no voices.
 - **Known voices.** `KnownVoices` replays every meeting on the device,
   oldest first, each time it is needed (after Transcripted,
-  r3dbars/transcripted). Each person has a learned average voice and the
+  r3dbars/transcripted), off the main actor. Each person has a learned average voice and the
   voices the user named them in (up to 8, newest first); a voice matches by
   the nearest of these. Nothing is kept apart from the meetings: renaming,
   clearing a name or deleting the meeting changes what is known. The
@@ -1125,11 +1132,14 @@ notes**, which runs `MeetingEngine.regenerateNotes` with the typed names. A
 name typed while the notes are written is kept and shows the button again. Play uses `mic-aec.caf` (else
 `mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
 (above its room tone by 10 dB, and above -70 dBFS) in most of their timed
-lines, and otherwise from `mic.caf` (`MeetingTranscriber.playbackTracks`).
+lines, and otherwise from `mic.caf` (`PlaybackTracks`). A turn timed
+before the recording's start counts from 0.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
-from the mic. This doesn't follow `CallAudio.isOnline`, which can read a
-short listen-only call with a silent, echo-free mic as a room. A line plays from the turn's start to
+from the mic. The view reads the system track once per meeting, off the main
+thread, and works out each speaker's track from the transcript it shows, so a
+redo that renumbers speakers never plays a line from tracks worked out for
+other speakers. Picking another meeting closes Assign speakers. A line plays from the turn's start to
 its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
 its own lines, above Other name… and Confirm.
 

@@ -216,6 +216,26 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Smith. No, wait, ask Jones."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Smith. Ask Jones.", before: "Smith is available.",
                                                              transcript: "Ask Smith. No, wait, ask Jones."))
+        // Cohere Transcribe 2 puts the cue in a sentence of its own, STT-3.7
+        // marks the pause before it as a cut-off, and "not X, Y" corrects too:
+        // a field holding the replaced word didn't make the writer drop it.
+        for (written, before, said) in [
+            ("Ask Jones to review it.", "Reviewers: Smith, Jones.", "Ask Smith to review the draft. No, wait. Ask Jones to review it."),
+            ("Push the release Tomorrow.", "Release: Today", "Push the release Today. I mean Tomorrow."),
+            ("Send the invoice to Aaron before Friday.", "Owner: Priya", "Send the invoice to Priya- I mean Aaron- before Friday."),
+            ("Let's meet on Wednesday.", "Notes: Tuesday sync.", "Let's meet on Tuesday. Not Tuesday, Wednesday."),
+            ("Book the Green Room for the review.", "Rooms: Blue Room, Green Room.", "Book the Blue Room for the review. Not the Blue Room, the Green Room."),
+            ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen."),
+            ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze."),
+        ] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
+        }
+        // A "not" that replaces nothing said before hides no name the writer dropped.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
+                                                             transcript: "We meet on Tuesday, not Monday, to plan."))
+        // A replacement of the clause's tail leaves the words before it covered.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it on Tuesday.", before: "Owner: Priya.",
+                                                             transcript: "Ask Priya to review it on Monday, I mean, on Tuesday."))
         // "I mean" that only fills a pause takes nothing back; one that swaps like for like does.
         // An aside cue the writer kept as content takes nothing back either.
         for (written, said) in [("We should ship it today, the tests are already green.", "We should ship it today, I mean, the tests are already green."),

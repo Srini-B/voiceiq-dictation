@@ -162,6 +162,8 @@ public enum ScreenSpeakerNames {
         // A Chrome web app's window and its app menu (0.13.0 release check: "Uninstall" was seen as a name).
         "uninstall", "app", "in", "copy", "url", "print", "find", "cast", "translate", "extensions", "downloads",
         "minimize", "maximize", "restore", "exit", "quit",
+        // A Mac window's sidebar heading (0.13.0 release check: "Conversations" was seen as a name).
+        "conversation", "conversations",
     ]
 
     /// Other people the call showed: the participants button less the owner.

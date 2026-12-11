@@ -140,12 +140,18 @@ public struct CallAudio: Sendable {
         // its room tone, digital silence, or one stray click above it is no
         // far side (nothing played on the Mac), however quiet its "speech".
         let systemThreshold = max(systemSpeech - 15, system.floor + 10, -70)
+        let micThreshold = mic.floor + 10
         let far = (0..<count).map { index -> Bool in
             guard index < system.levels.count else { return false }
             let level = system.levels[index]
             let micLevel = index < mic.levels.count ? mic.levels[index] : -120
-            // An echo-free mic's level says nothing about the far side.
-            return level > systemThreshold && (micIsEchoFree || level - systemSpeech >= micLevel - micSpeech)
+            // An echo-free mic's level says nothing about the far side, and
+            // nor does a mic at its room tone (headphones): comparing room
+            // tone with its own "speech level" kept only the far side's
+            // loudest windows, so a short call heard on headphones read as a
+            // room (0.13.0 release check: 3.0 s of 25.5 s of far-side sound).
+            return level > systemThreshold
+                && (micIsEchoFree || micLevel <= micThreshold || level - systemSpeech >= micLevel - micSpeech)
         }
         var held = far
         for (index, active) in far.enumerated() where active {
@@ -153,7 +159,6 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : held
-        let micThreshold = mic.floor + 10
         self.micSpeech = mic.levels.map { $0 > micThreshold }
     }
 
