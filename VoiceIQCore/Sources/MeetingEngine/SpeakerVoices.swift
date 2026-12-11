@@ -85,10 +85,12 @@ public enum SpeakerVoices {
         do {
             audio = try MeetingTranscriber.callAudio(folder: folder)
             if audio.isOnline {
-                if !MeetingTranscriber.farSideFailed(folder: folder),
-                   let far = try await speakerModel(model, cache: MeetingTranscriber.farSpeakersCacheName, folder: folder,
-                                                    duration: audio.system.duration, samples: audio.system.samples) {
-                    voices = perSpeaker(spans.filter { $0.speaker != MeetingSpeaker.you }, heard: far)
+                // No far-side turn: no far-side voice to keep, so the model doesn't run.
+                let far = spans.filter { $0.speaker != MeetingSpeaker.you }
+                if !far.isEmpty, !MeetingTranscriber.farSideFailed(folder: folder),
+                   let heard = try await speakerModel(model, cache: MeetingTranscriber.farSpeakersCacheName, folder: folder,
+                                                      duration: audio.system.duration, samples: audio.system.samples) {
+                    voices = perSpeaker(far, heard: heard)
                 }
             } else if let room = try await speakerModel(model, cache: roomCacheName, folder: folder,
                                                         duration: audio.duration, samples: audio.samples) {

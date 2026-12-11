@@ -489,7 +489,8 @@ import VoiceIQSpeech
             let heard = try await MeetingTranscriber(client: client, diarizeFarSide: speakerModel).transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
             let room = try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
-            let known = KnownVoices(store: store, excluding: id)
+            // Reads every meeting's voices, so off the main actor.
+            let known = await Task.detached(priority: .utility) { [store] in KnownVoices(store: store, excluding: id) }.value
             let owned = room ? SpeakerVoices.findingOwner(heard, folder: folder, known: known) : heard
             let transcript = Self.corrected(owned, rules: DictionaryStore().replacementRules())
             // Named before the length check, so a short meeting's speakers are named too.
