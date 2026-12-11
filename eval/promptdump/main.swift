@@ -105,7 +105,7 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 // The transcript the app's writer and checks get: a spelling note said
-// mid-phrase whose spelling the screen shows is applied (AssemblyAITranscriptionService.write).
+// mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
 var transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
     let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
