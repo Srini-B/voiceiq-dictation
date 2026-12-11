@@ -39,6 +39,8 @@
 	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>When you turn it on, VoiceiQ reads the title and invitees of the calendar event you're in, so notes get the right title and names, and shows your next meeting in Notes.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright 2026 Google LLC. Apache License 2.0. This is not an officially supported Google product.</string>
 	<key>NSMicrophoneUsageDescription</key>
