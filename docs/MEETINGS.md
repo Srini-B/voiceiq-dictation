@@ -1138,8 +1138,8 @@ So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
 from the mic. The view reads the system track once per meeting, off the main
 thread, and works out each speaker's track from the transcript it shows, so a
-redo that renumbers speakers, or a switch to another meeting, never plays a
-line from tracks worked out for other speakers. A line plays from the turn's start to
+redo that renumbers speakers never plays a line from tracks worked out for
+other speakers. Picking another meeting closes Assign speakers. A line plays from the turn's start to
 its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
 its own lines, above Other name… and Confirm.
 
