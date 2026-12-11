@@ -48,6 +48,10 @@ Cost: about 800 writer calls (most of them cached prompt reads), about $0.35 on 
 
 Tests: `ValidationGateTests.testCuesStayInsideTheirSentence` gains the Cohere, cut-off and "not X, Y" shapes (all fail on main) and two that must still be flagged. On Linux the ValidationGate suite passes except two Spanish echo cases, which need Apple's language recognizer and fail the same way on main there. CI runs the full suite on Apple.
 
-## Not checked
+## Recheck on the merged head, and what the release check covers
 
-The real app on the Mac mini was not run with these cases, and cyron's own 11 Dec dictations were not read, because helper threads here were limited to the Mac mini and Neon. If his misses came from somewhere else (Writing Off, a writer failure), this change does not cover them. History's model ID shows which path ran: "+gpt-6-luna/writing-rules" for the writer.
+On c4e24b18, a rebuilt promptdump fed the gate the right answers: it asked again on 0 of 9 take-backs and caught 3 of 3 field-caused drops. The full write step with field text came out 29 of 32 right, with 1 inserted as heard (the glued Nano case). Two were writer misses that the gate passed: the writer kept "Mac Mini, I mean, on the MacBook" once and half-applied "Not the blue room, the green room" once. The three branch runs scored 31, 31 and 29 of 32, against 11 and 12 on main. On the grammar cases and controls: 15 of 17 and 7 of 8.
+
+The signed app on the Mac mini was not run. In the app, the writer calls AssemblyAI's LLM Gateway with the stored key, and `ASSEMBLYAI_TEST_API_KEY` has no gateway access: gpt-6-luna and the other writing models returned 400. A test-mode run would have tidied every dictation and never reached the prompt or the gate. cyron's testing-key rule rules out his own key. So the in-app writer path (prompt, gate and insertion on Cohere and on AssemblyAI, with text in the field) goes to the release check on cyron's own setup.
+
+cyron's own 11 Dec dictations were not read. If his misses came from another path (Writing Off, a writer failure), this change does not cover them. History's model ID shows which path ran: "+gpt-6-luna/writing-rules" for the writer.
