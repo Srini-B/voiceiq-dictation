@@ -31,6 +31,32 @@ after the first starts with reference clips of the speakers already found, so
 a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
 are cached beside the audio, so a retry never pays for the same audio twice.
 
+With Gemini as the provider, `GeminiClient.transcribeSpeakers` sends the
+same windows to Gemini Transcribe 1 in verbatim mode, with
+`diarization_mode: "speaker"` and word timestamps in one request. Every
+choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
+
+- Speaker labels cover up to 8 speakers on audio up to 15 minutes
+  ("Speaker diarization"). For longer audio the docs say to "split
+  recordings into segments of 15 minutes or less" (the section's note and
+  "Limitations"). A Gemini window is 10 minutes of speech plus reference
+  clips, so it stays under 15 minutes. A window that still comes out longer
+  goes without labels, the docs' other option ("disable diarization").
+- Labels and timestamps come in one request ("Word-level timestamps": "For
+  recordings up to 15 minutes, you can combine `diarization_mode` and
+  `timestamp_granularities`").
+- The docs say nothing on keeping a speaker's label across segments. The
+  windows are linked by the same `SpeakerLinker` reference clips as for
+  AssemblyAI. To stay within 8 voices a request, a Gemini window carries
+  clips of at most 7 known speakers, those heard longest, and leaves one
+  label for a new voice. In a meeting of more than 8 people, a speaker
+  with no clips in a window comes back as a new speaker. The on-device
+  voice names (Names from voices) still match them by voice.
+- Windows over 10 minutes run as background interactions and are polled
+  ("Best practices": "Use background mode for multi-hour recordings").
+- Custom vocabulary carries the Dictionary, up to 1,000 terms ("Custom
+  vocabulary").
+
 What a request holds depends on the mic:
 
 - **Echo-free mic on a call** (`CallAudio.micIsEchoFree`, the usual case with

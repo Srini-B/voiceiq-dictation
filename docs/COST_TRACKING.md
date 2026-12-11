@@ -85,7 +85,13 @@ Calls without a scope are booked as `other`.
 prefix. The LLM Gateway charges the model providers' list prices (GPT-6 Luna:
 $0.10 in, $0.01 cached, $0.50 out, read 2026-11-28). An `assemblyai/`,
 `google/` or `openai/` prefix is removed first. Speech rows carry their cost
-and need no entry. Models without an entry are stored with `costUSD = nil`
+and need no entry. Gemini Transcribe 1 (`gemini-transcribe-1`, and
+`gemini-transcribe-1-smart` for Smart transcription) is priced per token:
+$1.25 per million audio tokens (25 a second) and $7.50 per million output
+tokens, about $0.19 an hour. Gemini 3.8 Flash, its writer, costs $0.75 in
+and $3.75 out until 2027-01-01, then $1.50 and $7.50 (read 2026-12-11).
+When an interaction carries no `usage`, its audio is booked at 25 tokens a
+second and its text at a quarter of its characters, marked estimated. Models without an entry are stored with `costUSD = nil`
 and shown as unpriced; totals that include an unpriced or estimated call
 show a ≈ prefix.
 

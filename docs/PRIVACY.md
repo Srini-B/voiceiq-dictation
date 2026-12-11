@@ -51,12 +51,28 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    model reads intent from your speech and uses the app and window names
    only to tell what kind of text this is and how names on screen are
    spelled.
+   **With Gemini as the provider** (Settings → Dictation → Cloud), nothing
+   streams while you speak. After you stop, the FLAC recording goes to
+   Google's Gemini API: inline in the request when it is under 14 MB, or
+   else uploaded through the Files API and deleted once it is heard. Gemini
+   Transcribe 1 transcribes it. Requests under 10 minutes ask Google not to
+   store them (`store: false`). Longer ones run in the background, which
+   needs them stored, and VoiceiQ deletes them when it has read the result.
+   Then Gemini 3.8 Flash gets the same writing prompt as above. With
+   "Gemini writes: Smart transcription only", Gemini Transcribe 1 returns
+   the finished text and no writing request is made: no screen, field or
+   window context leaves the Mac. Free-tier Gemini keys let Google use what
+   you send to improve its products. A key on a project with billing does
+   not.
 2. **Your dictionary terms**, in the writing request only. They are not
    sent to the speech model as keyterms: on our evals (the stream in
    2026-11, the recording in 2026-12) that pulled similar-sounding names
    toward Dictionary words (Karen became Karan, Rowan became Rohan). The
    writing request carries up to 400 words and up to 10 "heard as" spellings (the
-   misspelling and its correction).
+   misspelling and its correction). Gemini is the exception: its speech
+   request carries up to 1,000 Dictionary words as `custom_vocabulary`, the
+   way Google's docs recommend for names and product terms. Whether it pulls
+   similar names the same way is not measured yet.
 3. **Screen context**, while "Screen context" is on in Settings → Dictation — off
    by default since 2026-10-13. VoiceiQ captures the frontmost window (only
    that window, never the rest of the display) when dictation starts, and
@@ -294,6 +310,10 @@ how long it keeps them and what the LLM Gateway passes to the writing model's
 provider. That relationship is yours — this app doesn't broker it. Review
 AssemblyAI's [terms](https://www.assemblyai.com/legal/terms-of-service) and
 [privacy policy](https://www.assemblyai.com/legal/privacy-policy).
+
+With Gemini, the same holds for your terms with Google: the
+[Gemini API terms](https://ai.google.dev/gemini-api/terms) decide what
+Google keeps and whether it trains on it. Unpaid keys allow training.
 
 ## Secure input
 

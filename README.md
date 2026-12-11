@@ -115,7 +115,10 @@ you through it:
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your Keychain, syncs to your iPhone and iPad with iCloud Keychain, and is
    only ever sent to AssemblyAI. You can change it
-   later in Settings → Advanced.
+   later in Settings → Advanced. Gemini is the other cloud provider: add a
+   [Gemini API key](https://aistudio.google.com/apikey) in Settings → Advanced
+   and pick Gemini under Settings → Dictation → Cloud. Gemini Transcribe 1
+   hears the recording after you stop, and Gemini 3.8 Flash writes it.
 2. **Allow the microphone** — say hello and it advances by itself.
 3. **Allow Accessibility** — macOS requires this for any app that types into
    another app.
