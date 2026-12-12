@@ -1100,7 +1100,7 @@ final class DictationController {
     private func reportDetached(_ result: DictationCoordinator.DetachedResult) {
         switch result {
         case .outcome(.inserted), .outcome(.silent): break
-        case .draftNotice(let message): hud.model.showDraftNotice(message)
+        case .draftNotice(let message): hud.showDraftNotice(message)
         case .insertedWithNotice(let notice): showBackgroundNotice(notice, for: 4.0, sound: .success)
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)
