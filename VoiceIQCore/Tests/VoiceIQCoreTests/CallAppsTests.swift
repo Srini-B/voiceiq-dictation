@@ -3,6 +3,11 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testHeliumAndItsInstalledMeetingAppsAreRecognized() {
+        XCTAssertTrue(CallApps.browsers.contains("net.imput.helium"))
+        XCTAssertEqual(ScreenNameSampler.webAppBrowser("net.imput.helium.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"), "net.imput.helium")
+    }
+
     /// The offer shows the site, not the pattern that matched it.
     func testMeetingPageIsNamedByItsHost() {
         let meet = ["Meet - abc-defg-hij", "https://meet.google.com/abc-defg-hij"]
