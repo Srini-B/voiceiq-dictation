@@ -334,6 +334,12 @@ For joined words such as “wmirweb with 2 Bs docwest”, `withShownSpellings` n
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
+### Background draft feedback
+
+When another dictation owns the Mac pill, `DictationCoordinator` asks the earlier draft to highlight its replacement. `FieldDraft` checks focus and the text at the original swap location, then clips the new line bounds to the visible field. `DraftOverlay` keeps these click-through highlights for 850 ms after the underline disappears. If the field has no usable bounds, the HUD shows **Previous dictation written**.
+
+`PillHUDController` shows a kept or unseen reason above the active pill immediately for four seconds. Only VoiceOver waits for the microphone to close. The foreground dictation keeps its controls and timing. On [iPhone](../IOS.md), the keyboard displays the fitted words in its own strip.
+
 ## RISKS
 - Gemini transcribe endpoint behaviour to confirm: real request-size cap, FLAC-in-inline_data acceptance, SSE chunk shape, and rate limits must be empirically probed at M3; the ChunkPlanner math (20MB inline cap ⇒ ~7.5 min WAV / ~14 min FLAC) is inferred from general Gemini inline limits, not confirmed for this model.
 - fn-key capture cannot block the IOHID-layer system action (emoji picker/system Dictation); if a user leaves 'Press Globe key to' at its default, double-tap conflicts persist — onboarding mitigation is a prompt, not a fix, and Karabiner-Elements conflicts remain unfixable on our side.
