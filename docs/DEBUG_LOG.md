@@ -73,7 +73,7 @@ the input's own latency, capped at 160 ms), then stopping the engine and
 closing the file.
 
 A `mic audio skipped Nms … filled with silence` line means the input dropped
-50 to 250 ms of audio, which a Bluetooth microphone often does as it starts;
+more than 50 ms and at most 500 ms of audio, as Bluetooth can during a call-mode restart;
 the recording gets that much silence so the words on either side stay apart.
 A longer dropout is logged as `too long to fill` and left as it is.
 

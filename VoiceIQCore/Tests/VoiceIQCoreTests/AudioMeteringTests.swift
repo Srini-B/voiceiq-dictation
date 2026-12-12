@@ -119,15 +119,16 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertNil(window.flush(minimumFrames: 2_400))
     }
 
-    /// Dropouts between 50 and 250 ms are filled with exactly the missing
-    /// audio; anything shorter is jitter and anything longer is left alone.
+    /// Include the 285 ms gap when Bluetooth restarts in call mode.
     func testOnlyShortDropoutsArePadded() {
         let ms: UInt64 = 1_000_000
         let base: UInt64 = 5_000_000_000
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 49 * ms, sampleRate: 16_000), 0)
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 140 * ms, sampleRate: 16_000), 2_240)
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 250 * ms, sampleRate: 16_000), 4_000)
-        XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 251 * ms, sampleRate: 16_000), 0)
+        XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 285 * ms, sampleRate: 16_000), 4_560)
+        XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 500 * ms, sampleRate: 16_000), 8_000)
+        XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base, actual: base + 501 * ms, sampleRate: 16_000), 0)
         XCTAssertEqual(AudioCaptureEngine.paddingFrames(expected: base + 10 * ms, actual: base, sampleRate: 16_000), 0)
     }
 }

@@ -73,7 +73,10 @@ public enum CalendarMeetings {
         }
         let pool = byService.isEmpty ? events : byService
         let underway = pool.filter { start($0) <= date }
-        return underway.isEmpty ? only(pool) : only(underway)
+        guard let candidate = only(underway.isEmpty ? pool : underway) else { return nil }
+        // Timing alone cannot override a link to a different call service.
+        if !services.isEmpty, byService.isEmpty, joinLink(in: text(candidate)) != nil { return nil }
+        return candidate
     }
 
     /// The hosts of the https links in `text`, lowercased.
@@ -91,7 +94,11 @@ public enum CalendarMeetings {
     static func services(of source: CallSource) -> [String] {
         switch source {
         case let .browser(_, host):
-            return joinApps.map(\.service).filter { host == $0 || host.hasSuffix("." + $0) }
+            // Title-only detection reports the app name instead of a host.
+            if ["Microsoft Teams", "teams.cloud.microsoft", "teams.microsoft.com", "teams.live.com"].contains(host) {
+                return joinApps.filter { $0.app == "Teams" }.map(\.service)
+            }
+            return joinApps.filter { host == $0.app || host == $0.service || host.hasSuffix("." + $0.service) }.map(\.service)
         case let .app(bundleID, _): return joinApps.filter { $0.bundleIDs.contains(bundleID) }.map(\.service)
         }
     }

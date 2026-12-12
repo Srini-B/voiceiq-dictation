@@ -163,7 +163,7 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    browser-only. VooV Meeting, WeCom, Aircall, Quo, Nextcloud Talk and Roam
    were added on 2026-12-03 with Hex's bundle IDs (`bac83123e`); WeCom,
    Nextcloud Talk and Roam are voice-note apps;
-3. a browser (`CallApps.browsers`, which includes Dia, Comet, Orion, Aside,
+3. a browser (`CallApps.browsers`, which includes Helium, Dia, Comet, Orion, Aside,
    Safari Technology Preview and Edge Beta, Dev and Canary, or any app named
    Chrome or Chromium) captures the mic on a page in `CallApps.meetingPages`
    (since 2026-12-03 also Cal.com Video, Brave Talk, LiveKit Meet,
@@ -273,8 +273,10 @@ people invited or a Zoom, Meet, Teams, Webex or Slack link
 (`CalendarMeetings.event(at:source:)`). When several events fit, it takes
 the one whose call link names the detected call's service, else the only
 one under way, else the only one about to start; events that nothing tells
-apart give none, so a wrong title and invitee list never reach the notes or
-the speaker names. Its title shows in the list until the notes
+apart give none. When VoiceiQ knows the call service, it rejects even a
+single event if its only recognized call links point to another service.
+An explicit **Join and Record** choice still takes precedence.
+The event title shows in the list until the notes
 have one, and the notes request gets the title and up to 30 invitees' names
 for the title and name spellings (`MeetingMeta.calendarEvent`). Hex reads
 the calendar the same way.
