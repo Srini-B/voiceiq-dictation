@@ -710,8 +710,9 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
 - **Each speaker's voice.** After transcription, `SpeakerVoices.keep` runs
   the on-device speaker model (pyannote community-1) and saves each
   transcript speaker's voice in the meeting's `speaker-voices.json`: a
-  256-number mean embedding and how long they talked. It reads only the
-  finished transcript's speakers and turn times, so it works on any
+  256-number mean embedding, how long they talked, and the WeSpeaker model
+  version. It reads only the finished transcript's speakers and turn times,
+  so it works on any
   transcription model's output. On a call, the far side's voices come from
   the run that split the far side, and the owner's from a run over the mic
   when it is echo-free. A call whose transcript has no far-side turn with
@@ -724,6 +725,14 @@ the iPhone, whichever model transcribed it (`SpeakerVoices`).
   named as before. The model downloads for the first meeting that needs it;
   on an iPhone on cellular data the download asks first, once, and a
   meeting processed before the answer has no voices.
+- **Voice compatibility.** `modelVersion` identifies the embedding model in
+  both the track cache and the saved voice that syncs with the meeting.
+  Missing tags mean the original WeSpeaker export (`wespeaker@df2625ac79a7ac6b65ad868fee6d80f320da4232`).
+  Reading those meetings leaves their sync digest unchanged. VoiceiQ ignores
+  incompatible voices when it suggests names, finds the owner, or learns.
+  When changing the embedding model, update `VoiceEmbeddingModel.current`
+  and rebuild the track caches and voices on the device that has the audio.
+  A change to speaker separation alone does not require a new voice version.
 - **Known voices.** `KnownVoices` replays every meeting on the device,
   oldest first, each time it is needed (after Transcripted,
   r3dbars/transcripted), off the main actor. Each person has a learned average voice and the

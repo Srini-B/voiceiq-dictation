@@ -21,6 +21,13 @@ public struct LocalMeetingRequest: Codable, Sendable {
     }
 }
 
+/// The embedding model, independent of the model that finds speaker turns.
+/// Untagged caches and synced meetings always mean the original WeSpeaker export.
+public enum VoiceEmbeddingModel {
+    public static let original = "wespeaker@df2625ac79a7ac6b65ad868fee6d80f320da4232"
+    public static let current = original
+}
+
 /// Words and speaker stretches on the mix's timeline, in seconds. The two
 /// lists come from different models and are joined by time afterwards.
 public struct LocalMeetingResult: Codable, Sendable, Equatable {
@@ -48,9 +55,12 @@ public struct LocalMeetingResult: Codable, Sendable, Equatable {
         public var speaker: Int
         public var embedding: [Float]
         public var chunks: Int
+        public let modelVersion: String?
         public init(speaker: Int, embedding: [Float], chunks: Int) {
             self.speaker = speaker; self.embedding = embedding; self.chunks = chunks
+            self.modelVersion = VoiceEmbeddingModel.current
         }
+        public var isCurrent: Bool { (modelVersion ?? VoiceEmbeddingModel.original) == VoiceEmbeddingModel.current }
     }
     public var words: [Word]
     public var segments: [Segment]
