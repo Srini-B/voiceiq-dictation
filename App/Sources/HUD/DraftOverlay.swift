@@ -39,6 +39,18 @@ final class DraftOverlay: DraftMarking {
         }
     }
 
+    // The draft ends immediately after the swap. Its final mark outlives clear().
+    func highlight(_ rects: [CGRect]) {
+        let panels = rects.map { rect in
+            Self.panel(frame: rect, content: RoundedRectangle(cornerRadius: 3).fill(VQ.Colors.accent.opacity(0.26)))
+        }
+        panels.forEach { $0.orderFrontRegardless() }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(850))
+            panels.forEach { $0.orderOut(nil) }
+        }
+    }
+
     func clear() {
         spinner?.orderOut(nil)
         spinner = nil

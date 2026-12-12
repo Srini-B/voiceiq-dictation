@@ -70,6 +70,7 @@ public final class DictationCoordinator: ObservableObject {
         /// Pasted, with a note the user should see, such as the writer's
         /// fallback ("Inserted as heard: …").
         case insertedWithNotice(String)
+        case draftNotice(String)
         case failure(DictationFailure)
     }
     public var onDetachedResult: ((DetachedResult) -> Void)?
@@ -789,9 +790,18 @@ public final class DictationCoordinator: ObservableObject {
             session = nil
         } else {
             endDetached(sessionID)
-            // A detached job has no pill: its notice, or its kept draft's, is
-            // shown in the background.
-            if case .inserted = insertionOutcome,
+            if let kept {
+                let title = kept.heard == nil ? "Couldn't see the text land" : "Kept as heard"
+                onDetachedResult?(.draftNotice("\(title): \(kept.reason). Paste last has it"))
+            } else if shown == .shown, let draft {
+                if let notice {
+                    onDetachedResult?(.draftNotice(notice))
+                } else if !draft.draft.highlightReplacement() {
+                    onDetachedResult?(.draftNotice("Previous dictation written"))
+                } else {
+                    onDetachedResult?(.outcome(result))
+                }
+            } else if case .inserted = insertionOutcome,
                let notice {
                 onDetachedResult?(.insertedWithNotice(notice))
             } else {

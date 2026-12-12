@@ -910,10 +910,6 @@ final class DictationController {
     }
 
     private func transition(to state: DictationState) {
-        switch state {
-        case .warming, .recording: hud.dictationMicIsOpen = true
-        default: hud.dictationMicIsOpen = false
-        }
         if case .recording = state {
             let settings = SettingsStore()
             // The mute silences the earcons too: with the start tone to come
@@ -932,6 +928,10 @@ final class DictationController {
             deferredMute = nil
             outputMute.unmute()
             mediaPause.resume()
+        }
+        switch state {
+        case .warming, .recording: hud.dictationMicIsOpen = true
+        default: hud.dictationMicIsOpen = false
         }
         // A session the key started can end elsewhere (the pill's stop or
         // cancel). Without this the grammar still thinks it is recording and
@@ -1096,12 +1096,11 @@ final class DictationController {
         }
     }
 
-    /// A dictation that finished in the background while a newer one took the
-    /// pill. A pasted one needs no word; anything else is said once the pill
-    /// is free.
+    /// Draft feedback sits above the newer dictation's pill. Other notices wait.
     private func reportDetached(_ result: DictationCoordinator.DetachedResult) {
         switch result {
         case .outcome(.inserted), .outcome(.silent): break
+        case .draftNotice(let message): hud.showDraftNotice(message)
         case .insertedWithNotice(let notice): showBackgroundNotice(notice, for: 4.0, sound: .success)
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)

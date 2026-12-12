@@ -35,6 +35,7 @@ final class LevelSource {
 @MainActor
 final class PillModel: ObservableObject {
     @Published var state: PillState = .idleDot
+    @Published var draftNotice: String?
     @Published var elapsed: TimeInterval = 0
     /// Still-working slow state (>3s in processing — TimeoutPolicy.slowStateUI).
     @Published var slow = false

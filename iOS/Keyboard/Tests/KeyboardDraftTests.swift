@@ -44,9 +44,23 @@ final class KeyboardDraftTests: XCTestCase {
         XCTAssertEqual(field.documentContextBeforeInput, "Dear Ana,")
 
         XCTAssertEqual(swap(draft, for: "See you at noon.", in: field), .replaced(" See you at noon."))
+        XCTAssertNil(draft.replacementPreview)
         XCTAssertEqual(field.string, "Dear Ana, See you at noon.")
         XCTAssertNil(field.marked)
         XCTAssertFalse(draft.isMarked)
+    }
+
+    func testBackgroundPreviewUsesTheCasingThatWentIntoTheField() throws {
+        let field = HostField("Ready and")
+        let draft = try XCTUnwrap(type("waiting", into: field))
+        draft.overlappedRecording = true
+        let result = draft.replace(draft.parts[0].id, with: "Waiting.", in: field) { text, _, _ in
+            " " + text.lowercased()
+        }
+        field.endTurn()
+        XCTAssertEqual(result, .replaced(" waiting."))
+        XCTAssertEqual(field.string, "Ready and waiting.")
+        XCTAssertEqual(draft.replacementPreview, "waiting.")
     }
 
     /// The case that lost text in Messages: a dictation, typed text, then a
@@ -83,16 +97,19 @@ final class KeyboardDraftTests: XCTestCase {
 
             if secondWrittenFirst {
                 XCTAssertEqual(swap(draft, part: 1, for: "Ship it today.", in: field), .waiting)
+                XCTAssertEqual(draft.replacementPreview, "Ship it today.")
                 XCTAssertEqual(field.marked, " the build is green Ship it today.")
                 XCTAssertEqual(swap(draft, part: 0, for: "The build is green.", in: field),
                                .replaced(" The build is green. Ship it today."))
             } else {
                 XCTAssertEqual(swap(draft, part: 0, for: "The build is green.", in: field), .waiting)
+                XCTAssertEqual(draft.replacementPreview, "The build is green.")
                 XCTAssertEqual(field.marked, " The build is green. ship it today")
                 XCTAssertEqual(swap(draft, part: 1, for: "Ship it today.", in: field),
                                .replaced(" The build is green. Ship it today."))
             }
             XCTAssertEqual(field.string, "Earlier line. The build is green. Ship it today.")
+            XCTAssertEqual(draft.replacementPreview, secondWrittenFirst ? "The build is green." : "Ship it today.")
             XCTAssertNil(field.marked)
         }
     }
@@ -105,6 +122,7 @@ final class KeyboardDraftTests: XCTestCase {
         let draft = try XCTUnwrap(type("the build is green", into: field))
         XCTAssertTrue(add("ship it today", to: draft, in: field))
         XCTAssertEqual(swap(draft, part: 1, for: "Ship it:\n- today", in: field), .waiting)
+        XCTAssertNil(draft.replacementPreview)
         XCTAssertEqual(field.marked, " the build is green ship it today")
         XCTAssertEqual(swap(draft, part: 0, for: "The build is green.", in: field),
                        .replaced(" The build is green. Ship it:\n- today"))

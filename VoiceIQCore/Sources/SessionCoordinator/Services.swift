@@ -232,6 +232,8 @@ public protocol TextDraft: AnyObject {
     /// Swaps the draft for the written text. False when the draft was
     /// edited, is gone, or can't be told apart; it then stays.
     func replace(with text: String) async -> Bool
+    /// Briefly marks a background result. False if the field can't show it.
+    func highlightReplacement() -> Bool
     /// Why the draft stayed, in a few words for History, after a `replace`
     /// that returned false or a `show` that returned `.lost`. Nil when the
     /// draft doesn't say.
@@ -249,6 +251,7 @@ public protocol TextDraft: AnyObject {
 }
 
 public extension TextDraft {
+    func highlightReplacement() -> Bool { false }
     var keptReason: String? { nil }
     var keptDraftInField: Bool { true }
 }

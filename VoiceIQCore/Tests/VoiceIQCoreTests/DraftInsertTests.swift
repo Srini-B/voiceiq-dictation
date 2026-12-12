@@ -358,6 +358,7 @@ final class DraftInsertTests: XCTestCase {
     /// anywhere. Drafts are followed by the real `DraftLedger`.
     final class Field: TextInserting {
         var ledger: DraftLedger
+        var highlights: [String] = []
         /// Drafts whose insert lands late.
         var slow: Set<String> = []
         init(_ value: String) { ledger = DraftLedger(value: value) }
@@ -373,6 +374,7 @@ final class DraftInsertTests: XCTestCase {
     final class FieldDraftFake: TextDraft {
         let field: Field
         let id = UUID()
+        private var written: String?
         init(field: Field) { self.field = field }
         func show(_ text: String) async -> DraftShown {
             // A paste the app takes a while to show.
@@ -383,6 +385,12 @@ final class DraftInsertTests: XCTestCase {
         func replace(with text: String) async -> Bool {
             guard let span = field.ledger.draft(id), let new = span.replacing(in: field.value, with: text) else { return false }
             field.ledger.replace(id, with: text, landedIn: new)
+            written = text
+            return true
+        }
+        func highlightReplacement() -> Bool {
+            guard let written else { return false }
+            field.highlights.append(written)
             return true
         }
         func stopShowing() {}
@@ -423,7 +431,29 @@ final class DraftInsertTests: XCTestCase {
 
         await waitUntil { !coordinator.hasBackgroundJobs && coordinator.state.isTerminal }
         XCTAssertEqual(field.value, "Earlier dictation, already written. First one. (typed) Second one.")
+        XCTAssertEqual(field.highlights, [" First one."])
         XCTAssertFalse(coordinator.writingDraft)
+    }
+
+    func testKeptReasonArrivesWhileTheNextDictationIsStillRecording() async {
+        let draft = FakeDraft(shows: .shown, replaces: false)
+        draft.keptReason = "you were typing"
+        let coordinator = DictationCoordinator(
+            audioFactory: { DictationCoordinatorTests.FakeCapture() },
+            transcription: Script([("first", "First.", 300_000_000)]),
+            insertion: DraftingInserter(draft: draft), passwordFieldFocused: { false }
+        )
+        var reports: [DictationCoordinator.DetachedResult] = []
+        coordinator.onDetachedResult = { reports.append($0) }
+        coordinator.handle(.begin)
+        for _ in 0..<8 { await Task.yield() }
+        coordinator.handle(.finalize)
+        await waitUntil { coordinator.writingDraft }
+        coordinator.handle(.begin)
+        await waitUntil { !reports.isEmpty }
+        XCTAssertEqual(reports, [.draftNotice("Kept as heard: you were typing. Paste last has it")])
+        XCTAssertNil(coordinator.insertedNotice)
+        coordinator.handle(.cancel)
     }
 
     /// The same words dictated twice: each dictation swaps its own copy.

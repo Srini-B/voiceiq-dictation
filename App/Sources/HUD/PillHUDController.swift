@@ -11,8 +11,17 @@ final class PillHUDController {
     let model = PillModel()
     /// Set by DictationController while a dictation records, so VoiceOver
     /// speech is never captured into it.
-    var dictationMicIsOpen = false
+    var dictationMicIsOpen = false {
+        didSet {
+            guard !dictationMicIsOpen, !pendingDraftAnnouncements.isEmpty else { return }
+            let message = pendingDraftAnnouncements.joined(separator: ". ")
+            pendingDraftAnnouncements.removeAll()
+            announce(message)
+        }
+    }
+    private var pendingDraftAnnouncements: [String] = []
     private var lastState: PillState?
+    private var dismissDraftNotice: Task<Void, Never>?
     private let panel: NSPanel
     private var stateObservation: AnyCancellable?
     private var mouseMonitor: Any?
@@ -61,12 +70,25 @@ final class PillHUDController {
         reposition()
     }
 
+    func showDraftNotice(_ message: String) {
+        dismissDraftNotice?.cancel()
+        model.draftNotice = message
+        if dictationMicIsOpen {
+            pendingDraftAnnouncements.append(message)
+        } else {
+            announce(message)
+        }
+        dismissDraftNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.model.draftNotice = nil }
+        }
+    }
+
     /// The pill never takes focus, so VoiceOver would not read what it says.
     /// FluidVoice announces its pill the same way (altic-dev/FluidVoice).
     private func announce(_ state: PillState) {
         guard state != lastState else { return }
         lastState = state
-        guard !dictationMicIsOpen else { return }
         let text: String
         switch state {
         case .notice(let message), .error(let message): text = message
@@ -76,6 +98,11 @@ final class PillHUDController {
             text = "Meeting ended. The recording stops in \(seconds) seconds unless you keep recording."
         default: return
         }
+        announce(text)
+    }
+
+    private func announce(_ text: String) {
+        guard !dictationMicIsOpen else { return }
         NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
             .announcement: text,
             .priority: NSAccessibilityPriorityLevel.high.rawValue,
@@ -224,8 +251,19 @@ private struct PillRootView: View {
     @ObservedObject var model: PillModel
 
     var body: some View {
-        VStack {
+        VStack(alignment: alignment.horizontal, spacing: 4) {
             Spacer(minLength: 0)
+            if let notice = model.draftNotice {
+                Text(notice)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.88), in: Capsule())
+                    .allowsHitTesting(false)
+            }
             PillView(model: model)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
