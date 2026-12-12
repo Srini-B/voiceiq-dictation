@@ -174,11 +174,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         noBufferRebuilds = 0
         let generation = startGeneration
         stateLock.unlock()
-        let transport = AudioDeviceQuery.transportDescription()
         queue.sync {
             levelWindow = RMSWindow()
             writtenWindow = RMSWindow()
-            toneGate = StartToneGate(transport: transport)
+            toneGate = .firstBuffer
         }
         startedClock = startClock
 
@@ -198,10 +197,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         if isPrewarmed, let engine, prewarmedDevice == sessionDevice {
             isPrewarmed = false
             do {
-                try engine.start()
+                try startGraph(engine)
                 observeConfigurationChanges(of: engine)
                 Log.audio.info("AudioCaptureEngine: engine running (warm start)")
-                armFirstBufferWatchdog(generation: generation, transport: transport)
+                armFirstBufferWatchdog(generation: generation)
                 return
             } catch {
                 Log.audio.info("warm start failed — rebuilding: \(String(describing: error), privacy: .public)")
@@ -210,7 +209,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         isPrewarmed = false
         try buildAndStartEngine(reason: "start")
-        armFirstBufferWatchdog(generation: generation, transport: transport)
+        armFirstBufferWatchdog(generation: generation)
     }
 
     public func stop() async -> AudioCaptureResult {
@@ -349,15 +348,8 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Rebuilds before giving up and telling the coordinator.
     static let maxNoBufferRebuilds = 1
 
-    private func armFirstBufferWatchdog(generation: Int, transport: String) {
-        let deadline = Self.firstBufferDeadline(transport: transport)
-        if transport.hasPrefix("bluetooth") {
-            queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
-                guard let self else { return }
-                let current = self.stateLock.withLock { generation == self.startGeneration && !self.stopped }
-                if current, self.toneGate.timeout() { self.onToneReady?() }
-            }
-        }
+    private func armFirstBufferWatchdog(generation: Int) {
+        let deadline = Self.firstBufferDeadline(transport: AudioDeviceQuery.transportDescription())
         queue.asyncAfter(deadline: .now() + deadline) { [weak self] in
             self?.checkFirstBuffer(generation: generation, waited: deadline)
         }
@@ -383,7 +375,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             sessionDevice = AudioDeviceQuery.defaultInputDevice()
             try buildAndStartEngine(reason: "no-buffers")
             onDeviceChange?("Mic restarted — say that again")
-            armFirstBufferWatchdog(generation: generation, transport: AudioDeviceQuery.transportDescription())
+            armFirstBufferWatchdog(generation: generation)
         } catch {
             Log.audio.error("AudioCaptureEngine: rebuild after no audio failed: \(error)")
             onEngineDied?(Self.noAudioMessage)
@@ -391,6 +383,20 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     }
 
     // MARK: - Engine plumbing
+
+    private func startGraph(_ engine: AVAudioEngine) throws {
+        let transport = AudioDeviceQuery.transportDescription()
+        let graph = withStateLock { graphGeneration }
+        // Queue before start: even a buffer delivered inside start sees this graph's input.
+        queue.async { [weak self] in self?.toneGate.replaceInput(transport: transport) }
+        try engine.start()
+        guard transport.hasPrefix("bluetooth") else { return }
+        queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
+            guard let self else { return }
+            let current = self.withStateLock { graph == self.graphGeneration && !self.stopped && !self.stopping }
+            if current, self.toneGate.timeout() { self.onToneReady?() }
+        }
+    }
 
     private func buildAndStartEngine(reason: String) throws {
         do {
@@ -472,7 +478,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         var startError: Error?
         try Self.catchingException("start") {
-            do { try engine.start() } catch { startError = error }
+            do { try self.startGraph(engine) } catch { startError = error }
         }
         if let startError { throw CaptureError.engineStart(String(describing: startError)) }
 
@@ -822,6 +828,10 @@ enum StartToneGate {
 
     init(transport: String) {
         self = transport.hasPrefix("bluetooth") ? .bluetooth : .firstBuffer
+    }
+
+    mutating func replaceInput(transport: String) {
+        if self != .finished { self = StartToneGate(transport: transport) }
     }
 
     mutating func receive(rms: Float?) -> Bool {

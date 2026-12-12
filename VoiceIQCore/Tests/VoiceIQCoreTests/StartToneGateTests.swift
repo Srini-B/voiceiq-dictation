@@ -31,6 +31,16 @@ final class StartToneGateTests: XCTestCase {
         XCTAssertTrue(stalled.receive(rms: try rms(0)))
     }
 
+    func testGraphReplacementOnlyRearmsAPendingTone() throws {
+        var gate = StartToneGate(transport: "built-in")
+        gate.replaceInput(transport: "bluetooth")
+        XCTAssertFalse(gate.receive(rms: try rms(0)))
+        gate.replaceInput(transport: "usb")
+        XCTAssertTrue(gate.receive(rms: try rms(0)))
+        gate.replaceInput(transport: "bluetooth")
+        XCTAssertFalse(gate.receive(rms: try rms(1)))
+    }
+
     func testOtherInputsDoNotWaitForSignal() throws {
         for input in ["built-in", "usb"] {
             var gate = StartToneGate(transport: input)
