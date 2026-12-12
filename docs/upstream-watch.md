@@ -11,7 +11,7 @@ sources, only the behaviour may be described and rebuilt in our own words
 
 | Source | Licence | Why follow it | Last reviewed |
 |---|---|---|---|
-| [Hex](https://github.com/anomalyco/hex) | MIT | Mac dictation, meetings on two tracks, speaker names from the call window, iPhone keyboard, offline cleanup | `7b1d4281` (2026-12-07); keyboard synced to `0866310d` (2026-12-08) |
+| [Hex](https://github.com/anomalyco/hex) | MIT | Mac dictation, meetings on two tracks, speaker names from the call window, iPhone keyboard, offline cleanup | `7b1d4281` (2026-12-07); keyboard synced to `49feaee9` (2026-12-12) |
 | [FluidVoice](https://github.com/altic-dev/FluidVoice) | GPL-3.0, clean room | Mac dictation and meeting notes on device | `ae8a2542` (2026-12-07) |
 | [Blurt](https://github.com/AssemblyAI/blurt) | MIT | AssemblyAI's own Mac dictation app: how it uses STT-3.7, streaming, keyterms and prompts, the LLM Gateway, latency and errors. Items touching the transcription request, the realtime session or the writer prompt go to the AssemblyAI owner thread | `ff3e9d4` (2026-12-07) |
 | [Superwhisper changelog](https://superwhisper.com/changelog) | Closed, clean room | Mac and iPhone dictation, meetings, keyboard | macOS 3.5.2, iOS 3.7.1 (2026-12-07) |

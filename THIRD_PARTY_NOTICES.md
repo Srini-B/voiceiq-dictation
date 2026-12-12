@@ -424,9 +424,13 @@ SOFTWARE.
   `en.spellings` and its names list `en.names`), copied unchanged by
   `scripts/sync-hex-keyboard.sh` except for the patches in
   `iOS/Keyboard/Hex/patches`. The commit is in `iOS/Keyboard/Hex/UPSTREAM`
-  (`0866310d`, 2026-12-08). `iOS/Keyboard/Hex/App/CleanupV3Archive.swift`
+  (`49feaee9`, 2026-12-12). `iOS/Keyboard/Hex/App/CleanupV3Archive.swift`
   (`ios/HEXMobile/CleanupV3/CleanupV3Archive.swift`, the safe unzip) is
   compiled into the app only.
+- `iOS/Keyboard/Tests/RealThumbGateTests.swift` and `NeuralTypeaheadTests.swift`
+  adapt Hex's tests of the same names and cases from `SwipeDecoderTests`,
+  `TypingPolicyH1Tests`, `AutocorrectEngineTests` and `KeyboardLayoutTests`
+  in `ios/HEXMobileTests` at the same commit.
 - Also `iOS/App/Sources/Support/TypingModelDownload.swift`, adapted from Hex's
   `ios/HEXMobile/TypingLMDownload.swift` (`a70b93f1`): the typing model's
   pinned download, checks, unpacking, compiling and completion marker.

@@ -83,6 +83,12 @@ nonisolated struct OffensiveWords: Equatable, Sendable {
 
     @MainActor private static var loaded: [String: OffensiveWords] = [:]
 
-    @MainActor private static let bundledTSV: String = Bundle.main.url(forResource: "never-suggest", withExtension: "tsv")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    @MainActor private static let bundledTSV: String = {
+        var url = Bundle.main.url(forResource: "never-suggest", withExtension: "tsv")
+        if url == nil, let plugins = Bundle.main.builtInPlugInsURL,
+           let keyboard = Bundle(url: plugins.appendingPathComponent("VoiceIQKeyboard.appex")) {
+            url = keyboard.url(forResource: "never-suggest", withExtension: "tsv")
+        }
+        return url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }()
 }
