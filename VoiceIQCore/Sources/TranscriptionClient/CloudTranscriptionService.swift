@@ -294,11 +294,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let text = style == .asSpoken ? original : raw
             let spelled = style == .asSpoken ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
-            let tidyRules = spelled.isEmpty ? rules : Self.rules(rules, sparing: original, protected: spelled)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let spoken = Tidy.spoken(text, style: style, language: language)
-            let corrected = SoundAlikeSpelling.apply(terms, to: ReplacementEngine.apply(tidyRules, to: spoken),
-                                                     language: language ?? "en", protected: spelled)
+            let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
+            let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
+            let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
             result.notice = notice
@@ -353,7 +353,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original, protected: protected), to: text),
+                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
@@ -376,18 +376,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     /// is unknown, so no rule may write the heard word ("Kris" → "Chris").
     /// Possessives count by their base word, on either side and with either
     /// apostrophe.
-    static func rules(_ rules: [ReplacementEngine.Rule], sparing transcript: String, protected: [String] = []) -> [ReplacementEngine.Rule] {
+    static func rules(_ rules: [ReplacementEngine.Rule], sparing transcript: String) -> [ReplacementEngine.Rule] {
         func base(_ word: String) -> String {
             let word = word.lowercased()
             return word.hasSuffix("'s") || word.hasSuffix("’s") ? String(word.dropLast(2)) : word
         }
         var spelled = Set<String>(), workedOut = Set<String>()
-        for phrase in protected {
-            let words = phrase.split(separator: " ")
-            for start in words.indices {
-                for end in start..<words.count { spelled.insert(base(words[start...end].joined(separator: " "))) }
-            }
-        }
         for note in PromptV1.spelledWords(transcript) {
             if let word = note.spelled ?? note.word { spelled.insert(base(word)) }
             if note.spelled == nil, let word = note.word { workedOut.insert(base(word)) }

@@ -23,11 +23,11 @@ import Foundation
 public enum SoundAlikeSpelling {
     private static let maxEdits = 2
 
-    public static func apply(_ terms: [String], to text: String, language: String, protected: [String] = []) -> String {
+    public static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>] = []) -> String {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
-        let listed = Set((terms + protected).flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
+        let listed = Set(terms.flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
         let candidates = terms.compactMap(Term.init)
         guard !candidates.isEmpty else { return text }
 
@@ -41,7 +41,7 @@ public enum SoundAlikeSpelling {
                 && !startsSentence(all[index - 1].range.lowerBound, in: text)
             // Every word opening a sentence has a capital, so there a common word ("Feel",
             // "Carry") could pass for a name: VoiceiQ leaves it as heard.
-            guard !opensSentence,
+            guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
                   let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
             output.append(contentsOf: text[copied..<word.range.lowerBound])

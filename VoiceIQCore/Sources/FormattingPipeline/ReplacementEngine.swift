@@ -15,7 +15,15 @@ public enum ReplacementEngine {
         }
     }
 
-    public static func apply(_ rules: [Rule], to text: String) -> String {
+    static func protectedRanges(_ phrases: [String], in text: String) -> [Range<String.Index>] {
+        phrases.flatMap { phrase -> [Range<String.Index>] in
+            let pattern = "(?<!\\w)" + NSRegularExpression.escapedPattern(for: phrase) + "(?!\\w)"
+            let regex = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+            return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        }
+    }
+
+    public static func apply(_ rules: [Rule], to text: String, protected: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text
         // Longest wrong-form first so "gemini api" wins over "gemini".
@@ -26,8 +34,10 @@ public enum ReplacementEngine {
             let pattern = "(?<![\\w])\(NSRegularExpression.escapedPattern(for: rule.wrong))(?![\\w])"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
+            guard !matches.isEmpty else { continue }
+            let locked = protectedRanges(protected, in: result)
             for match in matches {
-                guard let range = Range(match.range, in: result) else { continue }
+                guard let range = Range(match.range, in: result), !locked.contains(where: { $0.overlaps(range) }) else { continue }
                 let original = String(result[range])
                 result.replaceSubrange(range, with: propagateCase(from: original, to: rule.right, wrong: rule.wrong))
             }

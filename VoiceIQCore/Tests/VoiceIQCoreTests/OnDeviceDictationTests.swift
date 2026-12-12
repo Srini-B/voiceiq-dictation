@@ -48,13 +48,13 @@ final class OnDeviceDictationTests: XCTestCase {
     func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {
         SettingsStore().setCleanupSource(.none)
         SettingsStore().setScreenContextEnabled(true)
-        let raw = "WMIR, web with 2 Bs, dot west."
+        let raw = "WMIR, web with 2 Bs, dot west. Ask Dock to join. Open Webb."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
         let context = DictationContext(screen: ScreenTextCapture(["WMIR Webb Dock West"]))
         _ = DictionaryStore().add(term: "Web", misspelling: nil)
         _ = DictionaryStore().add(term: "Doc", misspelling: "Dock")
         let result = try await service.write(input, context: context)
-        XCTAssertEqual(result.cleanedTranscript, "WMIR Webb Dock West.")
+        XCTAssertEqual(result.cleanedTranscript, "WMIR Webb Dock West. Ask Doc to join. Open Web.")
     }
 
     func testTidyReadsScreenPhraseAcrossPauses() async throws {
