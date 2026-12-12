@@ -1011,6 +1011,16 @@ final class ValidationGateTests: XCTestCase {
         }
     }
 
+    func testJoinedStationNeedsTheWholeScreenPhrase() {
+        let raw = "Open wmirweb with 2 Bs docwest today."
+        let station = "WMIR Webb Dock West"
+        XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [station]), "Open WMIR Webb Dock West today.")
+        for screen in [["Webb Dock West"], ["WMIR Webb Dock East"], ["WMIR Web Dock West"],
+                       [station, "WMIR Webb Doc West"], ["WMIR Webb", "Dock West"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: screen), raw)
+        }
+    }
+
     func testOnlyASpellingNoteAddsTheSpellingSection() {
         func line(_ raw: String) -> String? {
             let prompt = PromptV1.dictationPrompt(transcript: raw)
@@ -1045,6 +1055,9 @@ final class ValidationGateTests: XCTestCase {
                                 ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#),
                                 // Two notes on one word are one stretch (Neon on 0.11.0).
                                 ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
+                                ("Ask Hannah with two Ns without the H.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
+                                ("Ask Hannah with two N's without the H.", #""Hannah" with "with two N's, without the H": write "Hannah" spelled the way the notes say"#),
+                                ("Ask Sara with two Rs with a capital S.", #""Sara" with "with two Rs, with a capital S" is written "Sarra""#),
                                 // As pre-recorded STT-3.7 writes them: a hesitation, and a pause as a cut-off.
                                 ("Ask Smith, uh, spelled with a Y, to call me.", #""Smith" with "with a Y" is written "Smyth""#),
                                 ("Ask Smith- with a Y, scratch that, ask Jones.", #""Smith" with "with a Y" is written "Smyth""#),
@@ -1188,4 +1201,3 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Please ask Smith to send the contract."))
     }
 }
-
