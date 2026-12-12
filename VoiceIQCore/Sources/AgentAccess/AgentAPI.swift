@@ -19,11 +19,13 @@ public struct AgentAPI: Sendable {
     let key: String
     let library: AgentLibrary
     let version: String
+    let activity: AgentActivityLog
 
-    public init(key: String, library: AgentLibrary, version: String) {
+    public init(key: String, library: AgentLibrary, version: String, activity: AgentActivityLog) {
         self.key = key
         self.library = library
         self.version = version
+        self.activity = activity
     }
 
     public struct Request: Sendable, Equatable {
@@ -86,6 +88,19 @@ public struct AgentAPI: Sendable {
     // MARK: - Routing
 
     public func respond(to request: Request) -> Response {
+        let parts = request.path.split(separator: "/").map(String.init)
+        let response = route(request, parts: parts)
+        let blocked = response.status == 401 || response.status == 403
+        if parts == ["mcp"], blocked {
+            // Don't parse an unauthenticated body to discover a tool name.
+            activity.record(.mcp, .blocked)
+        } else if parts.starts(with: ["v1", "meetings"]), parts.count <= 3, response.status != 200 {
+            activity.record(parts.count == 2 ? .list : .get, blocked ? .blocked : .failed)
+        }
+        return response
+    }
+
+    private func route(_ request: Request, parts: [String]) -> Response {
         if request.headers["origin"] != nil { return .error(403, "Browser requests are not allowed.") }
         let allowedHosts = ["127.0.0.1:\(Self.port)", "localhost:\(Self.port)"]
         guard let host = request.headers["host"]?.lowercased(), allowedHosts.contains(host) else {
@@ -98,7 +113,6 @@ public struct AgentAPI: Sendable {
             return response
         }
 
-        let parts = request.path.split(separator: "/").map(String.init)
         if parts == ["mcp"] {
             guard request.method == "POST" else {
                 var response = Response.error(405, "This MCP server answers POST requests only.")
@@ -121,18 +135,28 @@ public struct AgentAPI: Sendable {
                 guard let found = library.folder(name) else { return .error(404, unknownFolder(name)) }
                 folder = found
             }
-            return list(request.query, defaultLimit: 20) { .encoded(library.meetings(query: $0, since: $1, limit: $2, folder: folder)) }
+            return list(request.query, defaultLimit: 20) {
+                let meetings = library.meetings(query: $0, since: $1, limit: $2, folder: folder)
+                activity.record(.list, .answered, count: meetings.count)
+                return .encoded(meetings)
+            }
         case let path where path.count == 3 && path[0] == "v1" && path[1] == "meetings":
             let range: TranscriptRange?
             switch TranscriptRange.parse(from: request.query["from"], to: request.query["to"]) {
             case .success(let parsed): range = parsed
             case .failure(let invalid): return .error(400, invalid.message)
             }
-            if request.query["format"] == "markdown" {
-                return found { Response(status: 200, contentType: "text/markdown",
-                                        body: Data(try library.meetingMarkdown(path[2], range: range).utf8)) }
+            return found {
+                let response: Response
+                if request.query["format"] == "markdown" {
+                    response = Response(status: 200, contentType: "text/markdown",
+                                        body: Data(try library.meetingMarkdown(path[2], range: range).utf8))
+                } else {
+                    response = .encoded(try library.meeting(path[2], range: range))
+                }
+                activity.record(.get, .answered, count: 1)
+                return response
             }
-            return found { .encoded(try library.meeting(path[2], range: range)) }
         default:
             return .error(404, "No such route. Try GET /v1/dictations, /v1/meetings, /v1/meetings/<id> or POST /mcp.")
         }
@@ -215,6 +239,12 @@ public struct AgentAPI: Sendable {
     }
 
     private func callTool(_ name: String, _ arguments: [String: Any]) -> [String: Any] {
+        var resultCount: Int?
+        defer {
+            if let tool = AgentActivityLog.Tool(rawValue: name), tool != .mcp {
+                activity.record(tool, resultCount == nil ? .failed : .answered, count: resultCount ?? 0)
+            }
+        }
         func text(_ value: String, isError: Bool = false) -> [String: Any] {
             ["content": [["type": "text", "text": value]], "isError": isError]
         }
@@ -237,7 +267,9 @@ public struct AgentAPI: Sendable {
                 guard let found = library.folder(name) else { return text(unknownFolder(name), isError: true) }
                 folder = found
             }
-            return json(library.meetings(query: query, since: since, limit: Self.limit(limit, default: 20), folder: folder))
+            let meetings = library.meetings(query: query, since: since, limit: Self.limit(limit, default: 20), folder: folder)
+            resultCount = meetings.count
+            return json(meetings)
         case "get_meeting":
             let reference = arguments["id"] as? String ?? "latest"
             // A number such as 90 is not a time the transcript shows; it gets the error naming the forms. A null is left out.
@@ -251,8 +283,11 @@ public struct AgentAPI: Sendable {
             case .failure(let invalid): return text(invalid.message, isError: true)
             }
             do {
-                if arguments["format"] as? String == "json" { return json(try library.meeting(reference, range: range)) }
-                return text(try library.meetingMarkdown(reference, range: range))
+                let result = arguments["format"] as? String == "json"
+                    ? json(try library.meeting(reference, range: range))
+                    : text(try library.meetingMarkdown(reference, range: range))
+                resultCount = 1
+                return result
             } catch {
                 return text("No meeting has the id \(reference). list_meetings shows the ids.", isError: true)
             }

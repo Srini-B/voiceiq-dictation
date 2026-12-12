@@ -31,8 +31,11 @@ final class AgentAPITests: XCTestCase {
         try meetings.save(chat: [MeetingChatTurn(question: "Who sends the deck?", answer: "Priya.", model: "m")], id: older)
         _ = try meetings.create(meta: MeetingMeta(id: newer, startedAt: Date(timeIntervalSinceNow: -60), status: .recording))
 
-        api = AgentAPI(key: key, library: AgentLibrary(history: history, meetings: meetings), version: "1.0")
+        api = AgentAPI(key: key, library: AgentLibrary(history: history, meetings: meetings), version: "1.0",
+                       activity: AgentActivityLog(file: logFile))
     }
+
+    private var logFile: URL { root.appendingPathComponent("agent-activity.json") }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
@@ -57,6 +60,53 @@ final class AgentAPITests: XCTestCase {
         let result = try XCTUnwrap(try rpc("tools/call", ["name": name, "arguments": arguments])["result"] as? [String: Any])
         let content = try XCTUnwrap(result["content"] as? [[String: Any]])
         return (try XCTUnwrap(content.first?["text"] as? String), result["isError"] as? Bool ?? false)
+    }
+
+    func testMeetingActivityIsCoarseAndClearable() throws {
+        _ = get("/v1/health")
+        _ = try toolText("list_dictations", [:])
+        _ = try toolText("private-tool", [:])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: logFile.path))
+
+        _ = get("/v1/meetings")
+        _ = try toolText("list_meetings", ["query": "private-query"])
+        _ = try toolText("get_meeting", ["id": older.uuid.uuidString])
+        _ = get("/v1/meetings/private-id")
+        _ = try toolText("list_meetings", ["folder": "private-folder"])
+        _ = get("/v1/meetings", headers: ["host": "localhost:47823"])
+        _ = api.respond(to: .init(method: "POST", path: "/mcp", query: [:], headers: [:], body: Data("secret".utf8)))
+
+        let reopened = AgentActivityLog(file: logFile)
+        let rows = try reopened.entries()
+        XCTAssertEqual(rows.map(\.tool), [.mcp, .list, .list, .get, .get, .list, .list])
+        XCTAssertEqual(rows.map(\.status), [.blocked, .blocked, .failed, .failed, .answered, .answered, .answered])
+        XCTAssertEqual(rows.map(\.count), [0, 0, 0, 0, 1, 0, 2])
+        let bytes = try Data(contentsOf: logFile)
+        let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
+        for object in objects { XCTAssertEqual(Set(object.keys), ["time", "tool", "count", "status"]) }
+        for secret in [key, older.uuid.uuidString, "private-", "Priya", "Pricing", "secret"] {
+            XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(secret))
+        }
+        try reopened.clear()
+        XCTAssertTrue(try api.activity.entries().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: logFile.path))
+    }
+
+    func testActivityKeepsNewestWithinBothLimits() throws {
+        for limit in [16384, 256] {
+            let activity = AgentActivityLog(file: logFile, byteLimit: limit)
+            let server = AgentAPI(key: key, library: api.library, version: "1", activity: activity)
+            for _ in 0..<105 {
+                _ = server.respond(to: .init(method: "GET", path: "/v1/meetings", query: [:], headers: [:], body: Data()))
+            }
+            _ = server.respond(to: .init(method: "GET", path: "/v1/meetings/latest", query: [:], headers: [:], body: Data()))
+            let rows = try activity.entries()
+            XCTAssertEqual(rows.first?.tool, .get)
+            XCTAssertEqual(rows.last?.tool, .list)
+            if limit == 16384 { XCTAssertEqual(rows.count, 100) } else { XCTAssertLessThan(rows.count, 4) }
+            XCTAssertLessThanOrEqual(try Data(contentsOf: logFile).count, limit)
+            try activity.clear()
+        }
     }
 
     func testOnlyKeyedLoopbackNonBrowserRequestsAreAnswered() {

@@ -77,6 +77,7 @@ struct AgentAccessSection: View {
                     .foregroundStyle(VQ.Colors.accent)
                     .tint(VQ.Colors.accent)
             }
+            MeetingAccessHistory()
         } header: {
             Text("Coding agents")
                 .font(VoiceIQUI.TypeScale.labelSmall())
@@ -149,5 +150,61 @@ struct AgentAccessSection: View {
             copied = what
         }
         .help("Copy the \(what)")
+    }
+}
+
+private struct MeetingAccessHistory: View {
+    private let log = AgentServer.shared.activity
+    @State private var entries: [AgentActivityLog.Entry] = []
+    @State private var error: String?
+
+    var body: some View {
+        DisclosureGroup("Meeting activity") {
+            if let error {
+                Text(error).foregroundStyle(VoiceIQUI.Colors.error)
+            } else if entries.isEmpty {
+                Text("No meeting requests logged.").foregroundStyle(VQ.Colors.muted)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: VoiceIQUI.Spacing.xs) {
+                        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                            HStack {
+                                Text(entry.time.formatted(date: .abbreviated, time: .standard))
+                                    .foregroundStyle(VQ.Colors.muted)
+                                Text(entry.tool.rawValue)
+                                Spacer()
+                                switch entry.status {
+                                case .blocked: Text("Blocked")
+                                case .failed: Text("Failed")
+                                case .answered: Text(entry.count == 1 ? "1 result" : "\(entry.count) results")
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
+            HStack {
+                Text("Only on this Mac. No search terms, names or meeting content.")
+                    .font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(VQ.Colors.muted)
+                Spacer()
+                Button("Clear Log", role: .destructive) {
+                    do {
+                        try log.clear()
+                        refresh()
+                    } catch { self.error = "Couldn't clear meeting activity." }
+                }
+                .disabled(entries.isEmpty && error == nil)
+            }
+        }
+        .onAppear { refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: AgentActivityLog.changed)) { _ in refresh() }
+    }
+
+    private func refresh() {
+        do {
+            entries = try log.entries()
+            error = nil
+        } catch { self.error = "Couldn't read meeting activity." }
     }
 }

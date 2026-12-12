@@ -23,6 +23,7 @@ public final class AgentServer: @unchecked Sendable {
     }
 
     public var state: State { stateLock.withLock { $0 } }
+    public let activity = AgentActivityLog(file: FileLayout.appSupportRoot.appendingPathComponent("agent-activity.json"))
 
     private let stateLock = OSAllocatedUnfairLock<State>(initialState: .off)
     private let queue = DispatchQueue(label: "io.blue.voiceiq.agent-server")
@@ -127,7 +128,7 @@ public final class AgentServer: @unchecked Sendable {
         if attempt == 0 { Self.syncClients(key: key) }
         if history == nil { history = try? HistoryStore.standard() }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        api = AgentAPI(key: key, library: AgentLibrary(history: history, meetings: MeetingStore()), version: version)
+        api = AgentAPI(key: key, library: AgentLibrary(history: history, meetings: MeetingStore()), version: version, activity: activity)
 
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: AgentAPI.port)!)
