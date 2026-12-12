@@ -18,6 +18,68 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testTidyKeepsDistinctNames() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setLocalSpeechLanguage("en-US")
+        for term in ["Kiran", "Vaanya"] { _ = DictionaryStore().add(term: term, misspelling: nil) }
+        for text in ["Karan and Harsh will meet Vanya Petrova.", "Ask Karen and Vanya to join.", "Ask Karan and Vanya to join."] {
+            var input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "universal-3-7")
+            input.language = "en"
+            let result = try await service.write(input, context: DictationContext())
+            XCTAssertEqual(result.cleanedTranscript, text)
+        }
+    }
+
+    func testTidyReadsNormalizedStackedNotes() async throws {
+        let settings = SettingsStore()
+        settings.setCleanupSource(.none)
+        settings.setLocalSpeechLanguage("en-US")
+        let raw = "Ask Hannah with two ends without the H to join."
+        _ = DictionaryStore().add(term: "Hannah", misspelling: "Hanna")
+        let digits = SpokenNumbers.digits(in: raw, language: "en")
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: digits, modelID: "cohere-transcribe-2-local")
+        let result = try await service.write(input, context: DictationContext())
+        XCTAssertEqual(result.cleanedTranscript, "Ask Hanna to join.")
+        XCTAssertEqual(result.rawTranscript, raw)
+        settings.setTidyStyle(.asSpoken)
+        let literal = try await service.write(input, context: DictationContext())
+        XCTAssertEqual(literal.cleanedTranscript, digits)
+    }
+
+    func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setScreenContextEnabled(true)
+        let raw = "WMIR, web with 2 Bs, dot west. Ask Dock to join. Open Webb."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
+        let context = DictationContext(screen: ScreenTextCapture(["WMIR Webb Dock West"]))
+        _ = DictionaryStore().add(term: "Web", misspelling: nil)
+        _ = DictionaryStore().add(term: "Doc", misspelling: "Dock")
+        let result = try await service.write(input, context: context)
+        XCTAssertEqual(result.cleanedTranscript, "WMIR Webb Dock West. Ask Doc to join. Open Web.")
+    }
+
+    func testTidyReadsScreenPhraseAcrossPauses() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setScreenContextEnabled(true)
+        let station = "WMIR Webb Dock West"
+        let context = DictationContext(screen: ScreenTextCapture([station, "KXLU Webb Harbor East"]))
+        for text in ["wmirweb with 2 Bs, .west.", "wmirweb with 2 Bs dot west.", "wmir, web with 2 Bs, .west.",
+                     "WMIR, web with 2 Bs, dot west.", "wmirweb with 2 Bs, doc West.", "WMIR Web with two B's Doc West."] {
+            let model = text.hasPrefix("WMIR Web") ? "cohere-transcribe-2-local" : "universal-3-7"
+            var input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: model)
+            input.language = "en"
+            let result = try await service.write(input, context: context)
+            XCTAssertEqual(result.cleanedTranscript, station + ".", text)
+        }
+        let raw = "wmirweb with 2 Bs, .west."
+        for shown in [["KXLU Webb Harbor East"], [station, "WMIR Webb Dot West"], ["WMIR Webb", "Dock West"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), raw)
+        }
+        for text in ["Spell wmirweb with 2 Bs, .west.", "wmirweb with 2 Bs, .west.com", "wmiweb with 2 Bs dot west."] {
+            XCTAssertEqual(PromptV1.withShownSpellings(text, shown: [station]), text)
+        }
+    }
+
     func testOutputScriptChangesOnlyOneWriterRule() {
         let raw = "நாளை meeting இருக்கு."
         let original = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,

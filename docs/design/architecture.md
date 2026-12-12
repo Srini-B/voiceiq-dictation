@@ -338,7 +338,9 @@ In **Settings → Dictation → Speech**, choose **Output script** on each devic
 
 Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.
 
-For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `withShownSpellings` uses one continuous screen phrase. The initialism, corrected word and both following words must match, allowing `ck` for `c`. If the transcript has spaces, the word boundaries must match too. Competing matches leave the tail alone. A separate “Web” can still become “Webb” if the screen shows that word.
+For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `withShownSpellings` uses one continuous screen phrase. The initialism and corrected word must match, even when the engine puts a comma between them. The ending can run together or keep both word boundaries. “Doc”, “dot” and a detached period can stand for “Dock” only when the final word also matches. Competing matches leave the ending alone. A separate “Web” can still become “Webb” if the screen shows that word.
+
+Tidy dictation uses the same spelling evidence when the writer fails or is off. **As spoken** keeps the notes. Cohere's “with two ends” also reads as “with 2 ends” after number formatting. Both require a name with “nn” and a second note about a letter in that name. A Dictionary entry alone cannot double a vowel in a name such as Vanya. An explicit replacement still takes precedence over sound-alike matching.
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 

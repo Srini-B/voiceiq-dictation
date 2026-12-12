@@ -266,39 +266,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     public func write(_ transcript: TranscriptionResult, context: DictationContext,
                       onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
-        var raw = transcript.cleanedTranscript
-        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
+        let original = transcript.cleanedTranscript
+        guard !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
         let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel].contains { transcript.modelID.hasPrefix($0) }
-        func tidied(notice: String?) throws -> TranscriptionResult {
-            // The language the transcript was heard in: as the provider
-            // detected it, else its setting, or the on-device model's ("um" is
-            // a word in Portuguese).
-            let local = settings.localSpeechLanguage
-            let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-                : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
-            let terms = DictionaryStore().entries().map(\.term)
-            // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
-            let corrected = { (text: String) in
-                SoundAlikeSpelling.apply(terms, to: ReplacementEngine.apply(rules, to: text), language: language ?? "en")
-            }
-            let style = settings.tidyStyle
-            var result = transcript
-            result.cleanedTranscript = Tidy.styled(corrected(Tidy.spoken(raw, style: style, language: language)),
-                                                   style: style, language: language)
-            result.notice = notice
-            guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
-            return result
-        }
-        // Writing Off is an on-device choice: the picker shows only with On
-        // device dictation, so it never skips the writer for a cloud transcript.
-        guard heardInCloud || settings.cleanupSource != .none else { return try tidied(notice: nil) }
+        let style = settings.tidyStyle
         let provider = settings.cloudProvider
-        guard KeychainStore.loadAPIKey(for: provider) != nil else { return try tidied(notice: nil) }
-        // The writing model runs: the field shows the transcript meanwhile.
-        onHeard?(ReplacementEngine.apply(rules, to: raw))
-        let client = clients[provider]
-        let model = settings.writingModel(for: provider)
-        if settings.screenContextEnabled, let screen = context.screen {
+        let writing = (heardInCloud || settings.cleanupSource != .none) && KeychainStore.loadAPIKey(for: provider) != nil
+        if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
+        let screen = settings.screenContextEnabled ? context.screen : nil
+        let needsScreen = writing || (style != .asSpoken && original.range(of: "with", options: .caseInsensitive) != nil)
+        if needsScreen, let screen {
             let asked = ContinuousClock.now
             await screen.settle()
             let waited = ContinuousClock.now - asked
@@ -306,9 +283,31 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
             }
         }
-        // Resolve stacked and screen-backed spellings before writing. Dictionary rules
-        // still need the original notes to spare the spellings the speaker requested.
-        raw = PromptV1.withShownSpellings(raw, shown: settings.screenContextEnabled ? context.screen?.texts ?? [] : [])
+        let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
+        func tidied(notice: String?) throws -> TranscriptionResult {
+            // The language the transcript was heard in: as the provider
+            // detected it, else its setting, or the on-device model's ("um" is
+            // a word in Portuguese).
+            let local = settings.localSpeechLanguage
+            let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+                : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
+            let text = style == .asSpoken ? original : raw
+            let spelled = style == .asSpoken ? [] : protected
+            let terms = DictionaryStore().entries().map(\.term)
+            // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
+            let spoken = Tidy.spoken(text, style: style, language: language)
+            let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
+            let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
+            let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
+            var result = transcript
+            result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
+            result.notice = notice
+            guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
+            return result
+        }
+        guard writing else { return try tidied(notice: nil) }
+        let client = clients[provider]
+        let model = settings.writingModel(for: provider)
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -356,7 +355,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: transcript.cleanedTranscript), to: text),
+                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)

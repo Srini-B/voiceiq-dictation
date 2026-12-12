@@ -23,7 +23,7 @@ import Foundation
 public enum SoundAlikeSpelling {
     private static let maxEdits = 2
 
-    public static func apply(_ terms: [String], to text: String, language: String) -> String {
+    public static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>] = []) -> String {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
@@ -41,7 +41,7 @@ public enum SoundAlikeSpelling {
                 && !startsSentence(all[index - 1].range.lowerBound, in: text)
             // Every word opening a sentence has a capital, so there a common word ("Feel",
             // "Carry") could pass for a name: VoiceiQ leaves it as heard.
-            guard !opensSentence,
+            guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
                   let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
             output.append(contentsOf: text[copied..<word.range.lowerBound])
@@ -110,7 +110,15 @@ public enum SoundAlikeSpelling {
             best = (term.text, rank)
             tied = false
         }
-        return tied ? nil : best?.term
+        guard !tied, let best else { return nil }
+        // Folding erases vowel length, which can distinguish names like Vanya and Vaanya.
+        let listedName = letters(best.term)
+        if listedName.count != heard.count {
+            let shorter = listedName.count < heard.count ? listedName : heard
+            let longer = listedName.count < heard.count ? heard : listedName
+            if longer.replacingOccurrences(of: #"([aeiou])\1"#, with: "$1", options: .regularExpression) == shorter { return nil }
+        }
+        return best.term
     }
 
     // MARK: - Spelling

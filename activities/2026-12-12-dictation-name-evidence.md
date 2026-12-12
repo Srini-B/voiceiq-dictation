@@ -37,3 +37,13 @@ On the Mac mini, all seven new assertions failed on cb6d8c79. With the fix, all 
 | Doc West and doc west, with the station on screen | WMIR Webb Dock West |
 
 For the release check, dictate “Ask Hannah with two Ns without the H to join” with screen context off. Expect “Ask Hanna to join.” Then show “WMIR Webb Dock West” and dictate “WMIR Web with two Bs Doc West”. Check both the name and Dock in the insertion. Repeat with a different station on screen to check that VoiceiQ does not copy its ending.
+
+## 0.15.0 check without gateway credit
+
+The signed check on f5df17ed exposed three failures when the writer could not run. The sound-alike lookup folded Vanya and Vaanya together. Cohere's “two ends” had become “2 ends” before spelling detection. STT-3.7 put commas inside the station name and sometimes wrote “dot west” or “.west”. Writing Off and a missing key also bypassed spelling detection entirely.
+
+`OnDeviceDictationTests.testTidy` replays those transcripts without a writer call. The station needs one matching screen phrase. We leave “wmiweb” and “Wed” unresolved because the first loses an initial and the second has no B to double. A competing “Dot West” rules out guessing “Dock West”.
+
+Check the field and History separately. In one cloud take History had “Hanna” while the field retained the draft. `TranscriptionResult.inserted` adds only the line prefix to the saved cleaned text. The draft swap needs a separate field check.
+
+On the Mac mini, three tests failed ten assertions on both 37317bfa and 8b6fe477. They produced “Vaanya”, “Ask Hannah with 2 ends without the H to join.” and six station variants with the note still present. All 62 focused tests passed after the fix. [PR #372](https://github.com/Srini-B/voiceiq-dictation/pull/372) also covers a conflicting Dictionary. The spelling pass returns the matched phrase so neither a sound-alike entry for “Web” nor a replacement for “Dock” can undo it.
