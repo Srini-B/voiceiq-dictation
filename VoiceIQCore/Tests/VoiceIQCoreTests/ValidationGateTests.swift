@@ -1026,6 +1026,32 @@ final class ValidationGateTests: XCTestCase {
         }
     }
 
+    func testStackedSpellingKeepsTheInitialHBeforeWriting() {
+        for (raw, expected) in [("Ask Hannah with two N's without the H", "Ask Hanna"),
+                                ("Ask Hannah with two ends without the H", "Ask Hanna"),
+                                ("Ask Hannah with two Ns without the H", "Ask Hanna"),
+                                ("Ask Hannah, with two Ns, without the H, please.", "Ask Hanna, please."),
+                                ("Ask Hannah with two Ns without the H to join.", "Ask Hanna to join.")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: []), expected)
+        }
+        for raw in ["Spell Hannah with two Ns without the H.", "Ask Hannah, without the H.",
+                    "Ask Hannah with two ends without the age.", "Ask Hannah with two Ns without the H badge."] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: []), raw)
+        }
+    }
+
+    func testSeparatedStationUsesTheWholeScreenPhrase() {
+        let station = "WMIR Webb Dock West"
+        for raw in ["WMIR Web with two B's Doc West", "WMIR Web with 2 Bs doc west"] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [station]), station)
+        }
+        let raw = "WMIR Web with two B's Doc West"
+        for shown in [["Webb Dock West"], ["WMIR Webb Dock East"], [station, "WMIR Webb Doc West"],
+                      ["WMIR Webb", "Dock West"], ["WMIR Webb Do ckwest"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), "WMIR Webb Doc West")
+        }
+    }
+
     func testStackedNotesNeedACompleteClause() {
         XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah with two Ns without the H to join."), "Ask Hannah to join.")
         for raw in ["Spell Hannah with two Ns without the H.", "Ask Hannah with two Ns without the H-shaped sign.",
@@ -1068,10 +1094,10 @@ final class ValidationGateTests: XCTestCase {
                                 ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#),
                                 ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#),
                                 // Two notes on one word are one stretch (Neon on 0.11.0).
-                                ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two Ns without the H.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two N's without the H.", #""Hannah" with "with two N's, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two ends without the H.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
+                                ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two Ns without the H.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two N's without the H.", #""Hannah" with "with two N's, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two ends without the H.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
                                 ("Ask Sara with two Rs with a capital S.", #""Sara" with "with two Rs, with a capital S" is written "Sarra""#),
                                 // As pre-recorded STT-3.7 writes them: a hesitation, and a pause as a cut-off.
                                 ("Ask Smith, uh, spelled with a Y, to call me.", #""Smith" with "with a Y" is written "Smyth""#),
@@ -1086,7 +1112,7 @@ final class ValidationGateTests: XCTestCase {
         // it is applied before the writer, which then gets no note to keep.
         let stations = ["Stations\nWMIR Webb Dock West"]
         for (raw, applied) in [("Open the WMIR web with 2B Stock West report.", "Open the WMIR Webb Stock West report."),
-                               ("Open the WMIR web with 2B's Doc West report.", "Open the WMIR Webb Doc West report."),
+                               ("Open the WMIR web with 2B's Doc West report.", "Open the WMIR Webb Dock West report."),
                                ("WMIR web with two Bs Dock West.", "WMIR Webb Dock West.")] {
             XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: stations), applied)
             XCTAssertNil(line(raw), raw)

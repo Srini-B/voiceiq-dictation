@@ -20,3 +20,20 @@ The Mac mini ran the same clips through `OnDeviceEval` with the pinned Cohere Tr
 The name swaps in #351 happened after speech recognition. The tests replay the writer's substitutions against the transcript. They do not infer the original audio from a different name such as Aryan.
 
 Both engines separated the station name this time. The joined regression uses the reported text. The screen must supply the whole phrase in one place, with no competing match. Cohere's “two ends” needs both a double N in the name and a second note that names a letter in it. “Without the age” remains prose.
+
+## 0.14.2 follow-up: Hanna and Dock West
+
+The [release owner's writer check](https://ampcode.com/threads/T-01a268bb-0345-7347-9bff-864dde009559) found two failures after #355. Luna returned Anna in all five stacked-note cases. It wrote Doc West on the first Cohere replay and Dock West on a retry.
+
+VoiceiQ now applies stacked notes it can resolve before the writer sees them. After a first note confirms the spelling, “without the H” removes the final h after a vowel and keeps the initial H. The Dictionary replacement pass reads the original notes so it can spare Hanna. For the station, the same four-word screen match now covers both speech engines' separate words. A conflicting screen match leaves Doc West alone.
+
+On the Mac mini, all seven new assertions failed on cb6d8c79. With the fix, all eight focused tests passed. The seven inputs produced four distinct prompts. One OpenRouter call per prompt to `openai/gpt-6-luna` cost $0.00309 total. Replaying those replies in `promptdump` gave these insertions on the first try:
+
+| Transcript variant | Insertion |
+|---|---|
+| N's, ends, Ns | Ask Hanna |
+| Commas and “please” | Ask Hanna, please. |
+| Continued clause | Ask Hanna to join. |
+| Doc West and doc west, with the station on screen | WMIR Webb Dock West |
+
+For the release check, dictate “Ask Hannah with two Ns without the H to join” with screen context off. Expect “Ask Hanna to join.” Then show “WMIR Webb Dock West” and dictate “WMIR Web with two Bs Doc West”. Check both the name and Dock in the insertion. Repeat with a different station on screen to check that VoiceiQ does not copy its ending.

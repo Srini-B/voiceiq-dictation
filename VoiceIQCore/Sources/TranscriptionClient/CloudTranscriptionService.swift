@@ -306,8 +306,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
             }
         }
-        // A spelling note said mid-phrase whose spelling the screen shows is
-        // applied before the writer and every check ("WMIR web with 2B Dock West").
+        // Resolve stacked and screen-backed spellings before writing. Dictionary rules
+        // still need the original notes to spare the spellings the speaker requested.
         raw = PromptV1.withShownSpellings(raw, shown: settings.screenContextEnabled ? context.screen?.texts ?? [] : [])
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
@@ -354,7 +354,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: raw), to: text),
+                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: transcript.cleanedTranscript), to: text),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)

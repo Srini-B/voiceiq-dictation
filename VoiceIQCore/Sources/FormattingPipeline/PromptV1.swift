@@ -144,20 +144,18 @@ public enum PromptV1 {
     /// every check get this RAW: given the note as a SPELLING NOTES line, the
     /// writer kept it beside the spelling ("web with 2B's Webb Dock West") in
     /// 4 of 6 calls, and the checks took its words for words it lost.
-    /// A note that ends its clause stays for the writer, as before.
+    /// Also resolve stacked notes before writing, even without screen context.
     static func withShownSpellings(_ raw: String, shown: [String]) -> String {
-        guard !shown.isEmpty else { return raw }
+        guard !shown.isEmpty || raw.range(of: "with", options: .caseInsensitive) != nil else { return raw }
         var out = raw
-        for note in spellingNotes(raw, shown: shown).reversed() where note.onScreen {
-            out.replaceSubrange(note.span, with: note.spelled ?? "")
+        for note in spellingNotes(raw, shown: shown).reversed() where note.source != .single {
+            if let spelled = note.spelled { out.replaceSubrange(note.span, with: spelled) }
         }
         return out
     }
 
-    /// A note: its line for the prompt, the stretch of RAW it covers, the word
-    /// it spells and that word's spelling when known, and whether it was said
-    /// mid-phrase and counts because the screen shows the spelling.
-    private typealias SpellingNote = (line: String, span: Range<String.Index>, word: String?, spelled: String?, onScreen: Bool)
+    private enum SpellingSource { case single, stacked, screen }
+    private typealias SpellingNote = (line: String, span: Range<String.Index>, word: String?, spelled: String?, source: SpellingSource)
 
     /// `shown` is the screen's text: a note mid-phrase counts only when the
     /// screen shows the word as the note spells it.
@@ -185,15 +183,22 @@ public enum PromptV1 {
             let followedByNote = stacked[range.lowerBound] != nil
             let endsClause = letters || followedByNote || clauseEnd.firstMatch(in: raw, options: .anchored, range: NSRange(range.upperBound..., in: raw)) != nil
             // A note right after another spells the same word: one stretch, both notes.
-            if !ends, let last = notes.last, let word = last.word, !last.onScreen, !letters, endsClause, covered <= range.lowerBound,
+            if !ends, let last = notes.last, let word = last.word, last.source != .screen, !letters, endsClause, covered <= range.lowerBound,
                raw[covered..<range.lowerBound].allSatisfy({ $0 == "," || $0 == " " || $0 == "\t" }) {
-                let spelled = last.spelled.flatMap { spelling(of: $0, by: note) }
+                let spelled = last.spelled.flatMap { name -> String? in
+                    // In Hannah the initial H is pronounced. Only the final h is silent.
+                    if ["without the h", "with no h"].contains(note.lowercased()),
+                       name.range(of: #"^H[^hH]+[aeiou]h$"#, options: .regularExpression) != nil {
+                        return String(name.dropLast())
+                    }
+                    return spelling(of: name, by: note)
+                }
                 let notesSaid = String(raw[last.span]).dropFirst(word.count).trimmingCharacters(in: CharacterSet(charactersIn: ",- \t"))
                     .split(whereSeparator: \.isWhitespace).joined(separator: " ")
                     .replacingOccurrences(of: "with two ends", with: "with two Ns") + ", " + note
                 notes[notes.count - 1] = (spelled.map { "\"\(word)\" with \"\(notesSaid)\" is written \"\($0)\"" }
                                               ?? "\"\(word)\" with \"\(notesSaid)\": write \"\(word)\" spelled the way the notes say",
-                                          last.span.lowerBound..<range.upperBound, word, spelled, false)
+                                          last.span.lowerBound..<range.upperBound, word, spelled, .stacked)
                 covered = range.upperBound
                 continue
             }
@@ -259,11 +264,18 @@ public enum PromptV1 {
                 if !endsClause {
                     guard !shown.isEmpty, let spelled = spelling(of: w, by: note), spelled.lowercased() != w.lowercased() else { continue }
                     onScreen = shownWord(spelled, in: shown)
-                    if onScreen == nil, cue.isEmpty, !apart, spelled.count == w.count + 1,
-                       let tail = after.range(of: #"^[A-Za-z]{5,32}\b(?![-/'’])"#, options: .regularExpression),
-                       let phrase = joinedPhrase(spelled, tail: String(after[tail]), shown: shown) {
-                        onScreen = phrase
-                        spanEnd = tail.upperBound
+                    if cue.isEmpty, !apart, spelled.count == w.count + 1 {
+                        if onScreen == nil,
+                           let tail = after.range(of: #"^[A-Za-z]{5,32}\b(?![-/'’])"#, options: .regularExpression),
+                           let phrase = screenPhrase(spelled, tail: String(after[tail]), shown: shown) {
+                            onScreen = phrase
+                            spanEnd = tail.upperBound
+                        } else if let wordStart, let prefix = head[..<wordStart].range(of: #"\b[A-Z]{2,10} $"#, options: .regularExpression),
+                                  let tail = after.range(of: #"^[A-Za-z]{2,24} [A-Za-z]{2,24}\b(?![-/'’])"#, options: .regularExpression),
+                                  let phrase = screenPhrase(String(head[prefix]) + spelled, tail: String(after[tail]), shown: shown) {
+                            onScreen = String(phrase.dropFirst(head[prefix].count))
+                            spanEnd = tail.upperBound
+                        }
                     }
                     guard onScreen != nil else { continue }
                 }
@@ -321,15 +333,15 @@ public enum PromptV1 {
             } else {
                 line = "the letters \"\(note)\": write the one word or name they spell in their place, with its usual capitals"
             }
-            notes.append((line, spanStart..<spanEnd, word, written, onScreen != nil))
+            notes.append((line, spanStart..<spanEnd, word, written, onScreen == nil ? .single : .screen))
             covered = spanEnd
         }
         return notes
     }
 
-    /// Both sides of the note ran together. Require one screen spelling for the whole phrase,
-    /// including the initialism. The tail may lose the k in ck ("docwest" for "Dock West").
-    private static func joinedPhrase(_ spelled: String, tail: String, shown: [String]) -> String? {
+    /// Match the full phrase, preserving word boundaries when the engine supplied them.
+    private static func screenPhrase(_ spelled: String, tail: String, shown: [String]) -> String? {
+        let separator = spelled.contains(" ") ? " " : ""
         let pattern = #"\b(?=([A-Z]{2,10} [A-Za-z]{3,32} [A-Za-z]{2,24} [A-Za-z]{2,24})\b)"#
         let phrases = try! NSRegularExpression(pattern: pattern)
         var found: String?
@@ -338,8 +350,8 @@ public enum PromptV1 {
                 guard let range = Range(match.range(at: 1), in: text) else { continue }
                 let phrase = String(text[range])
                 let words = phrase.split(separator: " ")
-                guard words.prefix(2).joined().lowercased() == spelled.lowercased() else { continue }
-                let ending = words.suffix(2).joined().lowercased()
+                guard words.prefix(2).joined(separator: separator).lowercased() == spelled.lowercased() else { continue }
+                let ending = words.suffix(2).joined(separator: separator).lowercased()
                 guard ending == tail.lowercased() || ending.replacingOccurrences(of: "ck", with: "c") == tail.lowercased() else { continue }
                 if let found, found != phrase { return nil }
                 found = phrase
