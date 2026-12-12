@@ -26,15 +26,12 @@ final class KeyboardModel: ObservableObject {
     /// open it. The app answers in well under 100 ms when it is running.
     static let acknowledgementTimeout: TimeInterval = 0.7
     static let waiting = Notice(text: "Dictation ready. Paste last puts it here.", isProblem: false)
-    /// A draft stayed as heard after its written text came: the Mac's pill
-    /// note, no longer than `waiting` so the one-line strip shows it whole.
-    static let keptWithPasteLast = "Kept as heard. Paste last has it written"
-    /// A draft stayed as heard before its written text came, which may
-    /// never come, or reach Paste last only to be replaced by the next
-    /// dictation's.
-    static let keptForHistory = "Kept as heard. It's in History"
-    /// A draft kept where the field may not hold it (`keepDraft`'s `inField`).
-    static let unseenForHistory = "Couldn't see the text land. It's in History"
+    struct DraftFeedback: Identifiable {
+        let id = UUID()
+        let text: String
+        let document: UUID?
+    }
+    @Published private(set) var draftFeedback: DraftFeedback?
     /// A repair began taking a stray draft out and could not finish.
     static let partLeftNotice = "Part of what you said may still be in the field"
 
@@ -349,21 +346,39 @@ final class KeyboardModel: ObservableObject {
                 // Said once the check knows the transcript is what stayed:
                 // a field that refused it holds nothing of it.
                 startCheck(held, typed: held.text, ending: unmarked ? .unmark : .insert, written: nil,
-                           kept: (reason, Self.keptForHistory))
+                           kept: reason)
                 return
             }
         }
         KeyboardLog.note("[\(instanceTag)] draft stays as heard: \(reason) (field \(read ? "read" : "not read"), in field: \(inField))")
-        reportKept(held, because: reason, inField: inField, note: inField ? Self.keptForHistory : Self.unseenForHistory)
+        reportKept(held, because: reason, inField: inField)
     }
 
     /// Tells the app which dictations' drafts stayed as heard, for History,
     /// and says so here. Parts whose written text is already in the marked
     /// text went in written. `inField` is false when the field was cleared
     /// or changed around the draft, or the keyboard left it.
-    private func reportKept(_ held: KeyboardDraft, because reason: String, inField: Bool, note: String) {
+    private func reportKept(_ held: KeyboardDraft, because reason: String, inField: Bool) {
         store.reportKeptDrafts(held.parts.filter { $0.written == nil }.map(\.id), reason: reason, inField: inField)
-        flash(note, for: 4, isProblem: false)
+        showKept(reason, inField: inField)
+    }
+
+    private func showKept(_ reason: String, inField: Bool) {
+        let title = inField ? "Kept as heard" : "Couldn't see the text land"
+        let message = "\(title): \(reason)"
+        showDraftFeedback(message, document: nil)
+        if !phase.isDictating { UIAccessibility.post(notification: .announcement, argument: message) }
+        #if DEBUG && targetEnvironment(simulator)
+        DraftProbe.shared.record(["event": "notice", "text": message])
+        #endif
+    }
+
+    private func showDraftFeedback(_ text: String, document: UUID?) {
+        let feedback = DraftFeedback(text: text, document: document)
+        draftFeedback = feedback
+        DispatchQueue.main.asyncAfter(deadline: .now() + (document == nil ? 4 : 1.2)) { [weak self] in
+            if self?.draftFeedback?.id == feedback.id { self?.draftFeedback = nil }
+        }
     }
 
     private func keepDraftIfDisturbed() {
@@ -373,6 +388,7 @@ final class KeyboardModel: ObservableObject {
     }
 
     func disappeared() {
+        draftFeedback = nil
         checker?.abandon("the keyboard was dismissed")
         copyChecker?.abandon("the keyboard was dismissed")
         if Self.onScreen === self { Self.onScreen = nil }
@@ -386,6 +402,7 @@ final class KeyboardModel: ObservableObject {
     /// also polls while it is on screen. Reads are local and cheap.
     private func refresh() {
         trackSession()
+        if let document = draftFeedback?.document, document != documentID { draftFeedback = nil }
         onPoll?()
         // The host applies a turn's insertions before its `unmarkText`, and
         // new marked text replaces marked text. So the turn that ends a
@@ -397,6 +414,7 @@ final class KeyboardModel: ObservableObject {
         let held = draft
         let fresh = store.snapshot
         if fresh != snapshot { snapshot = fresh }
+        if fresh.phase.isDictating { held?.overlappedRecording = true }
         let alive = store.appIsAlive()
         if alive != appAlive { appAlive = alive }
         if let pendingCommandID, store.handledCommandID == pendingCommandID {
@@ -797,7 +815,9 @@ final class KeyboardModel: ObservableObject {
                 flash(Self.refusedNotice, for: 4, isProblem: false)
             } else if let id = delivery.replacesDraft {
                 store.reportKeptDrafts([id], reason: "the keyboard left its field", inField: false)
-                flash(Self.keptWithPasteLast, for: 4, isProblem: false)
+                if let report = store.keptDrafts.first(where: { $0.draftID == id }) {
+                    showKept(report.reason, inField: report.isDraftInField)
+                }
             }
             return
         }
@@ -807,7 +827,7 @@ final class KeyboardModel: ObservableObject {
         guard documentID == held.documentID, let proxy = controller?.textDocumentProxy else {
             draft = nil
             KeyboardLog.note("[\(instanceTag)] written text not typed: the keyboard moved to another field; the draft stays as heard")
-            reportKept(held, because: "the keyboard moved to another field", inField: false, note: Self.keptWithPasteLast)
+            reportKept(held, because: "the keyboard moved to another field", inField: false)
             return
         }
         // Before the swap, which makes a kept draft plain.
@@ -818,6 +838,7 @@ final class KeyboardModel: ObservableObject {
             KeyboardLog.note("[\(instanceTag)] written text replaced its draft in \(Self.describe(currentField()))")
             startCheck(held, typed: fitted, ending: .insert, written: fitted)
         case .waiting:
+            if let preview = held.replacementPreview { showDraftFeedback(preview, document: held.documentID) }
             noteMarkedTextCall()
             onDraftChange?()
             KeyboardLog.note("[\(instanceTag)] written text in its draft, which waits for an earlier dictation's written text")
@@ -827,7 +848,7 @@ final class KeyboardModel: ObservableObject {
             noteMarkedTextCall()
             KeyboardLog.note("[\(instanceTag)] written text not typed: the field changed around its draft, which stays as heard")
             reportKept(held, because: inPlace ? "the swap didn't happen" : "the field was cleared or changed around it",
-                       inField: inPlace, note: Self.keptWithPasteLast)
+                       inField: inPlace)
         }
     }
 
@@ -835,7 +856,7 @@ final class KeyboardModel: ObservableObject {
     /// (`DraftCheck`). `written`: the written text it put in, which Undo
     /// takes out once the field is known to hold it.
     private func startCheck(_ held: KeyboardDraft, typed: String, ending: DraftCheck.Ending, written: String?,
-                            kept: (reason: String, note: String)? = nil) {
+                            kept: String? = nil) {
         guard let controller else { return }
         let place = draftPlace
         let check = DraftCheck(before: held.before, after: held.after, typed: typed, draft: held.text,
@@ -849,7 +870,7 @@ final class KeyboardModel: ObservableObject {
 
     /// Acts on what the check found, then lets the held keys in.
     private func checkEnded(_ outcome: DraftCheck.Outcome, held: KeyboardDraft, place: String?, written: String?,
-                            kept: (reason: String, note: String)?) {
+                            kept: String?) {
         let trace = checker?.trace.joined(separator: ", ") ?? ""
         let took = checker.map { Int(Date().timeIntervalSince($0.startedAt) * 1000) } ?? 0
         let left = checker?.abandoned == true || documentID != held.documentID
@@ -869,6 +890,9 @@ final class KeyboardModel: ObservableObject {
             if let written {
                 editor?.recordDictation(inserted: written)
                 onDidInsertDictation?(written, held.before, held.after)
+                if !left, outcome != .unconfirmed, let preview = held.replacementPreview {
+                    showDraftFeedback(preview, document: held.documentID)
+                }
             }
         case .refused:
             // A kept draft's written text comes later; `finishDraft` says
@@ -880,7 +904,7 @@ final class KeyboardModel: ObservableObject {
         if deleted && outcome != .repaired {
             flash(Self.partLeftNotice, for: 4, isProblem: true)
         } else if let kept, outcome != .refused {
-            reportKept(held, because: kept.reason, inField: true, note: kept.note)
+            reportKept(held, because: kept, inField: true)
         } else if kept != nil {
             refusedDrafts.formUnion(held.parts.map(\.id))
         }

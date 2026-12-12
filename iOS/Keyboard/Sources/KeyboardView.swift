@@ -30,7 +30,7 @@ struct KeyboardView: View {
 
     /// VoiceiQ shows something of its own where Hex's suggestions are.
     private var coversSuggestions: Bool {
-        isLive || showingEdit || model.needsAppToFinish || model.notice != nil || showsOffer
+        isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
     }
 
     var body: some View {
@@ -120,6 +120,8 @@ struct KeyboardView: View {
                 .foregroundStyle(KeyboardPalette.accent)
                 .lineLimit(1)
                 .buttonStyle(.plain)
+        } else if let feedback = model.draftFeedback, model.notice?.isProblem != true {
+            DraftFeedbackLabel(feedback: feedback)
         } else if let notice = model.notice {
             Text(notice.text)
                 .font(.caption.weight(.medium))
@@ -249,11 +251,13 @@ private struct RecordingStrip: View {
                 )
                 // The key's edge, as on the cursor-control key Cancel stands in for.
                 .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
-                // The waveform takes the row whether or not the time shows, with
-                // even room above and below it between the buttons.
-                LevelWave()
-                    .padding(.vertical, compact ? 4 : 5)
-                    .frame(maxWidth: .infinity)
+                if let feedback = model.draftFeedback {
+                    DraftFeedbackLabel(feedback: feedback)
+                } else {
+                    LevelWave()
+                        .padding(.vertical, compact ? 4 : 5)
+                        .frame(maxWidth: .infinity)
+                }
                 if let started = model.snapshot.recordingStartedAt {
                     ElapsedTime(since: started)
                         .font(.system(size: compact ? 14 : 15, weight: .medium).monospacedDigit())
@@ -271,6 +275,8 @@ private struct RecordingStrip: View {
             }
             // Cancel at the left end and Stop at the right in every language.
             .environment(\.layoutDirection, .leftToRight)
+        } else if let feedback = model.draftFeedback {
+            DraftFeedbackLabel(feedback: feedback)
         } else {
             HStack(spacing: VQ.Spacing.xs) {
                 if model.holdsDraft {
@@ -285,6 +291,28 @@ private struct RecordingStrip: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// A keyboard can't draw in the host field or style its committed text.
+private struct DraftFeedbackLabel: View {
+    let feedback: KeyboardModel.DraftFeedback
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if feedback.document != nil {
+                Image(systemName: "checkmark").foregroundStyle(KeyboardPalette.accent)
+            }
+            Text(feedback.text)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(KeyboardPalette.accent.opacity(feedback.document == nil ? 0 : 0.18), in: RoundedRectangle(cornerRadius: 7))
+        .frame(maxWidth: .infinity)
     }
 }
 

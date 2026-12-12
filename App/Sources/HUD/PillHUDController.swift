@@ -224,8 +224,19 @@ private struct PillRootView: View {
     @ObservedObject var model: PillModel
 
     var body: some View {
-        VStack {
+        VStack(alignment: alignment.horizontal, spacing: 4) {
             Spacer(minLength: 0)
+            if let notice = model.draftNotice {
+                Text(notice)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.88), in: Capsule())
+                    .allowsHitTesting(false)
+            }
             PillView(model: model)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)

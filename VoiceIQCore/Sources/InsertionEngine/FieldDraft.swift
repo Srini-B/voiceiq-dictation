@@ -16,6 +16,7 @@ public enum DraftOverlaySize {
 public protocol DraftMarking: AnyObject {
     func showSpinner(at caret: CGRect)
     func underline(_ lines: [CGRect])
+    func highlight(_ lines: [CGRect])
     func clear()
 }
 
@@ -57,6 +58,7 @@ public final class FieldDraft: TextDraft {
     public private(set) var keptDraftInField = true
     /// The text this dictation left in the field, once shown.
     private var landed: String?
+    private var replacementLocation: Int?
     /// The selected text the draft went in over, put back if the draft is
     /// taken out.
     private var replaced = ""
@@ -294,6 +296,7 @@ public final class FieldDraft: TextDraft {
         // An empty text takes the draft out (`DraftStage.withdraw`): the
         // text it went in over comes back, selected as it was.
         let withdrawing = text.isEmpty
+        if !withdrawing { replacementLocation = span.location }
         var around = span.surrounding(in: reading.value)
         around?.kind = AXInserter.fieldKind(of: element, context: context)
         let written = withdrawing ? replaced : around?.fitted(text) ?? LineStart.dropped(from: text)
@@ -484,6 +487,17 @@ public final class FieldDraft: TextDraft {
     /// swap, else the draft.
     public var text: String? { landed }
 
+    public func highlightReplacement() -> Bool {
+        guard let location = replacementLocation, let landed, !landed.isEmpty,
+              Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
+              let reading = PasteCheck.reading(of: element),
+              DraftSpan(location: location, text: landed).isIntact(in: reading.value) else { return false }
+        let lines = visibleLines(location: location, length: landed.utf16.count)
+        guard !lines.isEmpty else { return false }
+        marks.highlight(lines)
+        return true
+    }
+
     public func stopShowing() {
         stopped = true
     }
@@ -511,9 +525,13 @@ public final class FieldDraft: TextDraft {
 
     private func drawUnderline() {
         guard let span = field?.ledger.draft(id) else { return marks.underline([]) }
-        guard let clip = Self.visibleFrame(of: element) else { return marks.underline([]) }
-        marks.underline(Self.lineRects(in: element, location: span.location, length: span.length)
-            .compactMap { Self.clipped($0, to: clip) })
+        marks.underline(visibleLines(location: span.location, length: span.length))
+    }
+
+    private func visibleLines(location: Int, length: Int) -> [CGRect] {
+        guard let clip = Self.visibleFrame(of: element) else { return [] }
+        return Self.lineRects(in: element, location: location, length: length)
+            .compactMap { Self.clipped($0, to: clip) }
     }
 
     /// Sets the selection and reads it back. With `holding`, the field must

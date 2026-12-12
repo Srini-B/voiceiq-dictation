@@ -35,6 +35,18 @@ final class LevelSource {
 @MainActor
 final class PillModel: ObservableObject {
     @Published var state: PillState = .idleDot
+    @Published private(set) var draftNotice: String?
+    private var dismissDraftNotice: Task<Void, Never>?
+
+    func showDraftNotice(_ message: String) {
+        dismissDraftNotice?.cancel()
+        draftNotice = message
+        dismissDraftNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.draftNotice = nil }
+        }
+    }
+
     @Published var elapsed: TimeInterval = 0
     /// Still-working slow state (>3s in processing — TimeoutPolicy.slowStateUI).
     @Published var slow = false

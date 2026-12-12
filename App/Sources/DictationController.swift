@@ -1096,12 +1096,11 @@ final class DictationController {
         }
     }
 
-    /// A dictation that finished in the background while a newer one took the
-    /// pill. A pasted one needs no word; anything else is said once the pill
-    /// is free.
+    /// Draft feedback sits above the newer dictation's pill. Other notices wait.
     private func reportDetached(_ result: DictationCoordinator.DetachedResult) {
         switch result {
         case .outcome(.inserted), .outcome(.silent): break
+        case .draftNotice(let message): hud.model.showDraftNotice(message)
         case .insertedWithNotice(let notice): showBackgroundNotice(notice, for: 4.0, sound: .success)
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)

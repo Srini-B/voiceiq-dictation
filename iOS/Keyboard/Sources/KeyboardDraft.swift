@@ -67,6 +67,8 @@ final class KeyboardDraft {
 
     /// The dictations in the draft, in the order they were spoken.
     private(set) var parts: [Part]
+    var overlappedRecording = false
+    private(set) var replacementPreview: String?
     /// The input session it was typed in.
     let documentID: UUID
     /// The marked text in the field: each part, heard or written, fitted to
@@ -178,10 +180,15 @@ final class KeyboardDraft {
             return .kept
         }
         parts = updated
+        if parts.count > 1 || overlappedRecording { replacementPreview = written }
         guard parts.allSatisfy({ $0.written != nil }) else {
             // A line break is never marked (`canType`): the field keeps the
             // transcript of this part until the last written text comes.
-            if Self.canType(fitted) { mark(fitted, in: proxy) }
+            if Self.canType(fitted) {
+                mark(fitted, in: proxy)
+            } else {
+                replacementPreview = nil
+            }
             return .waiting
         }
         isMarked = false
