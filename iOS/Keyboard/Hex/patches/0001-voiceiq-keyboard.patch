@@ -126,3 +126,21 @@ index 75287b9..5cc84c4 100644
              url = extensions.lazy.compactMap { keyboard.url(forResource: language, withExtension: $0) }.first
          }
          let list = url.flatMap { HexWordList(url: $0) }
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/OffensiveWords.swift b/iOS/Keyboard/Hex/FullKeyboard/OffensiveWords.swift
+index 13b9baf0..d18ad383 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/OffensiveWords.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/OffensiveWords.swift
+@@ -84,5 +84,11 @@ nonisolated struct OffensiveWords: Equatable, Sendable {
+     @MainActor private static var loaded: [String: OffensiveWords] = [:]
+
+-    @MainActor private static let bundledTSV: String = Bundle.main.url(forResource: "never-suggest", withExtension: "tsv")
+-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
++    @MainActor private static let bundledTSV: String = {
++        var url = Bundle.main.url(forResource: "never-suggest", withExtension: "tsv")
++        if url == nil, let plugins = Bundle.main.builtInPlugInsURL,
++           let keyboard = Bundle(url: plugins.appendingPathComponent("VoiceIQKeyboard.appex")) {
++            url = keyboard.url(forResource: "never-suggest", withExtension: "tsv")
++        }
++        return url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
++    }()
+ }
