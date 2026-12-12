@@ -146,12 +146,19 @@ public enum PromptV1 {
     /// 4 of 6 calls, and the checks took its words for words it lost.
     /// Also resolve stacked notes before writing, even without screen context.
     static func withShownSpellings(_ raw: String, shown: [String]) -> String {
-        guard !shown.isEmpty || raw.range(of: "with", options: .caseInsensitive) != nil else { return raw }
+        resolvedSpellings(raw, shown: shown).text
+    }
+
+    static func resolvedSpellings(_ raw: String, shown: [String]) -> (text: String, protected: [String]) {
+        guard !shown.isEmpty || raw.range(of: "with", options: .caseInsensitive) != nil else { return (raw, []) }
         var out = raw
+        var protected: [String] = []
         for note in spellingNotes(raw, shown: shown).reversed() where note.source != .single {
-            if let spelled = note.spelled { out.replaceSubrange(note.span, with: spelled) }
+            guard let spelled = note.spelled else { continue }
+            out.replaceSubrange(note.span, with: spelled)
+            protected.append(spelled)
         }
-        return out
+        return (out, protected)
     }
 
     private enum SpellingSource { case single, stacked, screen }
