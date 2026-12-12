@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index b5b10fe..008fbdd 100644
+index dd7eee37..ef49c571 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-@@ -660,12 +660,15 @@ final class AutocorrectEngine {
+@@ -682,12 +682,15 @@ final class AutocorrectEngine {
          self.beforeInput = beforeInput
  
          let lower = token.lowercased()
@@ -20,7 +20,7 @@ index b5b10fe..008fbdd 100644
          partner?.beforeInput = beforeInput
          // Autocorrect off: your text replacements only.
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
-index a09cd82..168d381 100644
+index a09cd825..168d3817 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Revert.swift
 @@ -113,8 +113,10 @@ extension AutocorrectEngine {
@@ -46,10 +46,10 @@ index a09cd82..168d381 100644
                  guard before.hasPrefix(prefix) else { return nil }
                  return before.dropFirst(prefix.count)
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index fe734d9..67c7f11 100644
+index 6903b308..d416ad3c 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-@@ -1140,8 +1140,11 @@ final class FullKeyboardEngine {
+@@ -1155,8 +1155,11 @@ final class FullKeyboardEngine {
          guard let last = before?.last, last.isLetter || last == "'", let token = AutocorrectEngine.currentToken(in: before) else { return false }
          // "approx." and "etc." are abbreviations, not typos.
          if mark == ".", AutocorrectEngine.abbreviations.contains(token.lowercased()) { return false }
@@ -63,7 +63,7 @@ index fe734d9..67c7f11 100644
          autocorrect.decoderTaps = currentTokenTaps
          guard finishWord(ending: text, sureOnly: beforeSlash) else { return false }
          finishedWord = nil
-@@ -1397,8 +1400,12 @@ final class FullKeyboardEngine {
+@@ -1412,8 +1415,12 @@ final class FullKeyboardEngine {
          let ending = " "
          let token = AutocorrectEngine.currentToken(in: beforeSpace)
          let taps = currentTokenTaps
@@ -79,20 +79,20 @@ index fe734d9..67c7f11 100644
          if !afterSwipe, applyTextReplacement(ending: ending) {
              lastSpaceAt = now
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-index 8cee510..6314260 100644
+index f763f093..15e4bc02 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder+Gesture.swift
-@@ -105,7 +105,7 @@ nonisolated extension SwipeDecoder {
-         maxExtentLimit: Double = 0.95
+@@ -108,7 +108,7 @@ nonisolated extension SwipeDecoder {
+         maxExtentLimit: Double = 0.85
      ) -> (clean: [Vec], arrivals: [Double], departures: [Double], loops: [RepeatSite]) {
-         guard raw.count >= 5 else { return (raw, arrivals, departures, []) }
+         guard maxExtentLimit > 0, raw.count >= 5 else { return (raw, arrivals, departures, []) }
 -        let hasTimes = arrivals.count == raw.count
 +        let hasTimes = arrivals.count == raw.count && departures.count == raw.count
-         var clean: [Vec] = []
-         var cleanArr: [Double] = []
-         var cleanDep: [Double] = []
+         let thinStep = 0.08
+         let minBreadth = 0.16
+         let minArc = 0.65
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
-index c607054..298e866 100644
+index 7f766d44..006698f8 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SwipeDecoder.swift
 @@ -652,7 +652,9 @@ nonisolated struct SwipeDecoder: Sendable {
@@ -107,10 +107,10 @@ index c607054..298e866 100644
              return points.map { Vec(x: ($0.x - centre.x) * scale, y: ($0.y - centre.y) * scale) }
          }
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
-index 87ec673..8950ada 100644
+index 34e4eeca..0fd37d7c 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/TypingJournalLearning.swift
-@@ -167,7 +167,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
+@@ -220,7 +220,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
          var out: [String] = []
          for fix in fixes {
              let word = fix.meant.trimmingCharacters(in: .whitespacesAndNewlines)

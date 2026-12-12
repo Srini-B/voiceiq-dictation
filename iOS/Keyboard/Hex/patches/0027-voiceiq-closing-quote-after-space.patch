@@ -19,3 +19,19 @@ index 191ec333..c82cabd4 100644
                          openDouble += 1
                      } else {
                          openDouble -= 1
+@@ -236,7 +240,14 @@ extension FullKeyboardEngine {
+             }
+             return
+         }
+-        let rendered = smartened(text)
++        let rendered: String
++        if text == "\"", smartQuotes, contextBefore?.last == " ",
++           SmartPunctuation.closesOpenDoubleQuote(in: contextBefore),
++           target.documentContextAfterInput?.first?.isWhitespace != false {
++            rendered = SmartQuotes.forLanguage(layoutLanguage ?? language).closeDouble
++        } else {
++            rendered = smartened(text)
++        }
+         rememberTypingContext(before: contextBefore, inserted: rendered)
+         withOwnEdit { target.insertText(rendered) }
+     }

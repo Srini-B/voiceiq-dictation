@@ -324,6 +324,7 @@ final class FullKeyboardView: UIView {
         engine.onEmojiKey = { [weak self] in self?.emojiKeyTapped() }
         engine.onDismissKey = { [weak self] in self?.hostController?.dismissKeyboard() }
         engine.onLanguageSwipe = { [weak self] step in self?.switchLanguage(by: step) }
+        engine.onHoldSpaceDictate = { [weak self] in self?.hexKeyHeld(from: "space_hold") }
         routedTarget.onSearchReturn = { [weak self] in self?.endEmojiSearch() }
 
         model.objectWillChange
@@ -348,6 +349,8 @@ final class FullKeyboardView: UIView {
             usesCoreHapticsKeyTicks = initialSettings.coreHapticsKeyTicks
             engine.deletesSwipedWordsLetterByLetter = initialSettings.deletesSwipedWordsLetterByLetter
             engine.quickAccentsEnabled = initialSettings.quickAccents
+            engine.periodPunctuation = initialSettings.periodPunctuation
+            engine.holdSpaceDictates = initialSettings.holdSpaceDictates
             syncEmojiShortcodes()
             hidesWordSuggestions = initialSettings.hideWordSuggestions
             syncHexPlacement()
@@ -355,6 +358,7 @@ final class FullKeyboardView: UIView {
             syncJoinsUnfoldedKeyboard()
             syncDvorakPunctuation()
             syncCommaPeriodKeys()
+            syncNoCommaKey()
             refreshEmojiKey()
             refreshLanguageSignals()
             syncLanguage()
