@@ -2,6 +2,34 @@ import XCTest
 @testable import VoiceIQCore
 
 final class MeetingNotesPromptTests: XCTestCase {
+    func testShortChangesOnlySummaryInstructions() {
+        let context = MeetingNotesPrompt.Context(startedAt: Date(), durationSeconds: 600, app: nil, names: [:], ownerName: "Alex")
+        let call = [TranscriptSegment(speaker: "you", text: "We approved the plan. I'll send it Friday.", chunkIndex: 0, start: 1)]
+        let detailed = MeetingNotesPrompt.build(transcript: call, context: context)
+        let short = MeetingNotesPrompt.build(transcript: call, context: context, summaryLength: .short)
+        XCTAssertTrue(detailed.contains("add short paragraphs"))
+        XCTAssertTrue(short.contains("In one or two sentences"))
+        XCTAssertFalse(short.contains("add short paragraphs"))
+        XCTAssertTrue(short.contains("Keep every decision in decisions and every action item in actions"))
+        XCTAssertTrue(short.contains("I'll send it Friday."))
+        func rest(_ prompt: String) -> [Substring] {
+            prompt.split(separator: "\n").filter { !$0.hasPrefix("- summary:") }
+        }
+        XCTAssertEqual(rest(short), rest(detailed))
+    }
+
+    func testSavedCreditComesFromRequestAndOldNotesNeedNone() throws {
+        let old = Data(#"{"summary":"Approved"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(MeetingNotes.self, from: old).writingModel)
+        let reply = #"{"summary":"Approved","writingModel":"wrong","decisions":["Approve plan"],"actions":[{"text":"Send plan","owner":"Alex","deadline":"Friday"}]}"#
+        let notes = try MeetingNotesPrompt.parse(reply, writingModel: "writer-1")
+        let saved = try JSONDecoder().decode(MeetingNotes.self, from: JSONEncoder().encode(notes))
+        XCTAssertEqual(saved.writingModel, "writer-1")
+        XCTAssertEqual(saved.decisions, ["Approve plan"])
+        XCTAssertEqual(saved.actions.first?.owner, "Alex")
+        XCTAssertEqual(saved.actions.first?.deadline, "Friday")
+    }
+
     func testNotesFollowedByMoreTextStillParse() throws {
         let reply = #"{"title":"Release {planning}","summary":"Moved to \"Wednesday\".","decisions":[],"actions":[],"notes":[]}"# + "\n{\"title\":\"again\"}"
 

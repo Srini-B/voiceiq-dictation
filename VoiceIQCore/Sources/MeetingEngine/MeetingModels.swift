@@ -210,11 +210,16 @@ public struct SpeakerSuggestion: Codable, Equatable, Sendable {
     }
 }
 
+public enum MeetingSummaryLength: String, Sendable {
+    case short, detailed
+}
+
 public struct MeetingNotes: Codable, Equatable, Sendable {
     /// One of `MeetingKind`'s raw values; notes made before 2026-09-27 have none.
     public var type: String?
     public var title: String
     public var summary: String
+    public var writingModel: String?
     public var sections: [NoteSection]?
     public var decisions: [String]
     public var actions: [ActionItem]
@@ -236,6 +241,7 @@ public struct MeetingNotes: Codable, Equatable, Sendable {
         type = try c.decodeIfPresent(String.self, forKey: .type)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        writingModel = try c.decodeIfPresent(String.self, forKey: .writingModel)
         sections = try c.decodeIfPresent([NoteSection].self, forKey: .sections)
         decisions = try c.decodeIfPresent([String].self, forKey: .decisions) ?? []
         actions = try c.decodeIfPresent([ActionItem].self, forKey: .actions) ?? []

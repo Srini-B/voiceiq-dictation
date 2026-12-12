@@ -649,13 +649,15 @@ import VoiceIQSpeech
     private func writeNotes(transcript: [TranscriptSegment], meta: inout MeetingMeta) async throws -> MeetingNotes {
         let settings = SettingsStore(), dictionary = DictionaryStore()
         let provider = settings.cloudProvider, client = clients[provider], model = settings.writingModel(for: provider)
+        let summaryLength = settings.meetingSummaryLength
         let write = { (meta: MeetingMeta) in
             try await client.meetingNotes(prompt: MeetingNotesPrompt.build(transcript: transcript, context: .init(
                 startedAt: meta.startedAt, durationSeconds: meta.durationSeconds,
                 app: meta.source.map(Self.name), names: meta.speakerNames, screenNames: meta.screenNames,
                 ownerName: settings.meetingOwnerName, vocabulary: dictionary.sanitizedVocabulary(),
                 spellings: dictionary.spellings(), writingRules: settings.customWritingRules,
-                calendarEvent: meta.calendarEvent, languageCode: settings.dictationLanguage.code)), transcript: transcript, model: model, deadline: MeetingEngine.notesDeadline)
+                calendarEvent: meta.calendarEvent, languageCode: settings.dictationLanguage.code),
+                summaryLength: summaryLength), transcript: transcript, model: model, deadline: MeetingEngine.notesDeadline)
         }
         let notes = try await write(meta)
         let named = ScreenSpeakerNames.byElimination(meta: meta, transcript: transcript, notes: notes)

@@ -524,12 +524,13 @@ SOFTWARE.
 - Source: [VoiceArenaAI/AMEND](https://github.com/VoiceArenaAI/AMEND),
   Apache-2.0.
 
-### Transcripted (calendar matching, transcript playback and shortcut labels)
+### Transcripted (calendar matching, meeting summaries, transcript playback and shortcut labels)
 
 - Mac shortcut labels follow `98820fba`, `098b47dd` and `ada497b5`,
   using Sauce for the active layout and keeping physical key codes.
 - Mac timestamp playback follows `b5e4c284`, `7a9d4519` and `8fd56fda`,
   implemented with VoiceiQ's selectable text view and recording player.
+- Summary length and model credit follow [r3dbars/transcripted, ba02d6cc](https://github.com/r3dbars/transcripted/commit/ba02d6cc).
 
 - `CalendarMeetings.pick` adapts the rule against matching a call to a
   different service's event from [r3dbars/transcripted](https://github.com/r3dbars/transcripted/commit/a00353e3).

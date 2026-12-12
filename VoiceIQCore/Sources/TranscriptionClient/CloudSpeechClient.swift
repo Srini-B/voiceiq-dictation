@@ -129,11 +129,11 @@ public extension CloudSpeechClient {
         let ask = { (prompt: String) in
             do {
                 return try MeetingNotesPrompt.parse(try await self.meetingNotesJSON(
-                    prompt: prompt, model: model, deadline: end.timeIntervalSinceNow), labels: labels)
+                    prompt: prompt, model: model, deadline: end.timeIntervalSinceNow), labels: labels, writingModel: model)
             } catch let error where error is DecodingError || (error as NSError).domain == NSCocoaErrorDomain {
                 Log.transcription.info("notes reply was not notes JSON; asking again")
                 return try MeetingNotesPrompt.parse(try await self.meetingNotesJSON(
-                    prompt: prompt, model: model, deadline: end.timeIntervalSinceNow), labels: labels)
+                    prompt: prompt, model: model, deadline: end.timeIntervalSinceNow), labels: labels, writingModel: model)
             }
         }
         let notes = try await ask(prompt)
