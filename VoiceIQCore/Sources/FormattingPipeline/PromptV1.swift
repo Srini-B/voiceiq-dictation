@@ -76,7 +76,7 @@ public enum PromptV1 {
             #"\b\p{Lu}(?:,[ \t]*\p{Lu}\b){3,23}"#,
             with + modifier + #"\p{L}"# + letterEnd,
             "(?:" + one + "|" + two + ")",
-            #"\bwith two ends(?= without the \p{Lu}\b)"#,
+            #"\bwith (?:two|2) ends(?= without the \p{Lu}\b)"#,
             // The comma stays out of the note, so the word before it is "apart".
             #"(?<=,)[ \t]*(?:(?i:double)\s+\p{Lu}"# + letterEnd + #"|(?i:two|2)\s+\p{Lu}"# + plural + ")",
         ].joined(separator: "|"))
@@ -175,7 +175,7 @@ public enum PromptV1 {
         // for the word the second note spells, and the stretches overlapped).
         var covered = raw.startIndex
         for range in ranges where range.lowerBound >= covered {
-            let ends = raw[range] == "with two ends"
+            let ends = raw[range].hasSuffix(" ends")
             let note = ends ? "with two Ns" : raw[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ", "))
             let parts = note.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -195,7 +195,7 @@ public enum PromptV1 {
                 }
                 let notesSaid = String(raw[last.span]).dropFirst(word.count).trimmingCharacters(in: CharacterSet(charactersIn: ",- \t"))
                     .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                    .replacingOccurrences(of: "with two ends", with: "with two Ns") + ", " + note
+                    .replacingOccurrences(of: #"with (?:two|2) ends"#, with: "with two Ns", options: .regularExpression) + ", " + note
                 notes[notes.count - 1] = (spelled.map { "\"\(word)\" with \"\(notesSaid)\" is written \"\($0)\"" }
                                               ?? "\"\(word)\" with \"\(notesSaid)\": write \"\(word)\" spelled the way the notes say",
                                           last.span.lowerBound..<range.upperBound, word, spelled, .stacked)
@@ -214,7 +214,7 @@ public enum PromptV1 {
             let apart = !text(2).isEmpty
             var word: String? = text(1).isEmpty || notWords.contains(text(1).lowercased()) ? nil : text(1)
             let capitalized = word.map { w in w.first?.isUppercase == true || head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.prefix(1).uppercased() + w.dropFirst()) + "\\b", options: .regularExpression) != nil } ?? false
-            let wordStart = found.flatMap { Range($0.range(at: 1), in: head) }?.lowerBound
+            var wordStart = found.flatMap { Range($0.range(at: 1), in: head) }?.lowerBound
             let opensSentence = wordStart.map { head[..<$0].trimmingCharacters(in: .whitespaces).isEmpty } ?? true
             // "written" names a spelling only for a name mid-sentence ("The check, written with a capital C" is prose).
             let cued = cue.contains("spel") || (cue.contains("writ") && !opensSentence && word?.first?.isUppercase == true)
@@ -261,7 +261,19 @@ public enum PromptV1 {
                     guard capitalized, w.lowercased().contains("nn"), let next = stacked[range.lowerBound],
                           let letter = raw[next].last, w.lowercased().contains(letter.lowercased()) else { continue }
                 }
-                if !endsClause {
+                if !shown.isEmpty, cue.isEmpty, !apart, !followedByNote, let start = wordStart,
+                   let spelled = spelling(of: w, by: note), spelled.count == w.count + 1,
+                   let tail = after.range(of: #"^,?[ \t]*(?:\.[A-Za-z]{2,24}|[A-Za-z]{2,24} [A-Za-z]{2,24})\b(?![-/'’]|\.\w)"#, options: .regularExpression) {
+                    let prefix = head[..<start].range(of: #"\b(?:[A-Z]{2,10} |[A-Za-z]{2,10}, )$"#, options: .regularExpression)
+                    let initialism = prefix.map { head[$0].filter(\.isLetter) + " " } ?? ""
+                    let ending = after[tail].drop(while: { $0 == "," || $0.isWhitespace })
+                    if let phrase = screenPhrase(initialism + spelled, tail: String(ending), shown: shown) {
+                        wordStart = prefix?.lowerBound ?? start
+                        onScreen = phrase
+                        spanEnd = tail.upperBound
+                    }
+                }
+                if !endsClause && onScreen == nil {
                     guard !shown.isEmpty, let spelled = spelling(of: w, by: note), spelled.lowercased() != w.lowercased() else { continue }
                     onScreen = shownWord(spelled, in: shown)
                     if cue.isEmpty, !apart, spelled.count == w.count + 1 {
@@ -269,11 +281,6 @@ public enum PromptV1 {
                            let tail = after.range(of: #"^[A-Za-z]{5,32}\b(?![-/'’])"#, options: .regularExpression),
                            let phrase = screenPhrase(spelled, tail: String(after[tail]), shown: shown) {
                             onScreen = phrase
-                            spanEnd = tail.upperBound
-                        } else if let wordStart, let prefix = head[..<wordStart].range(of: #"\b[A-Z]{2,10} $"#, options: .regularExpression),
-                                  let tail = after.range(of: #"^[A-Za-z]{2,24} [A-Za-z]{2,24}\b(?![-/'’])"#, options: .regularExpression),
-                                  let phrase = screenPhrase(String(head[prefix]) + spelled, tail: String(after[tail]), shown: shown) {
-                            onScreen = String(phrase.dropFirst(head[prefix].count))
                             spanEnd = tail.upperBound
                         }
                     }
@@ -351,8 +358,11 @@ public enum PromptV1 {
                 let phrase = String(text[range])
                 let words = phrase.split(separator: " ")
                 guard words.prefix(2).joined(separator: separator).lowercased() == spelled.lowercased() else { continue }
-                let ending = words.suffix(2).joined(separator: separator).lowercased()
-                guard ending == tail.lowercased() || ending.replacingOccurrences(of: "ck", with: "c") == tail.lowercased() else { continue }
+                let ending = words.suffix(2).joined(separator: tail.contains(" ") ? " " : "").lowercased()
+                let heard = tail.lowercased()
+                let dot = heard == "." + words[3].lowercased() || heard == "dot " + words[3].lowercased()
+                guard ending == heard || ending.replacingOccurrences(of: "ck", with: "c") == heard
+                        || (dot && ["dock", "dot"].contains(words[2].lowercased())) else { continue }
                 if let found, found != phrase { return nil }
                 found = phrase
             }

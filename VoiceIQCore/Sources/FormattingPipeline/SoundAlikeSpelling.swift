@@ -23,11 +23,11 @@ import Foundation
 public enum SoundAlikeSpelling {
     private static let maxEdits = 2
 
-    public static func apply(_ terms: [String], to text: String, language: String) -> String {
+    public static func apply(_ terms: [String], to text: String, language: String, protected: [String] = []) -> String {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
-        let listed = Set(terms.flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
+        let listed = Set((terms + protected).flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
         let candidates = terms.compactMap(Term.init)
         guard !candidates.isEmpty else { return text }
 
@@ -110,7 +110,15 @@ public enum SoundAlikeSpelling {
             best = (term.text, rank)
             tied = false
         }
-        return tied ? nil : best?.term
+        guard !tied, let best else { return nil }
+        // Folding erases vowel length, which can distinguish names like Vanya and Vaanya.
+        let listedName = letters(best.term)
+        if listedName.count != heard.count {
+            let shorter = listedName.count < heard.count ? listedName : heard
+            let longer = listedName.count < heard.count ? heard : listedName
+            if longer.replacingOccurrences(of: #"([aeiou])\1"#, with: "$1", options: .regularExpression) == shorter { return nil }
+        }
+        return best.term
     }
 
     // MARK: - Spelling
