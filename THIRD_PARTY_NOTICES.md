@@ -194,7 +194,10 @@ SOFTWARE.
 
 ## Adapted source
 
-### Transcripted (recording space checks and model download reserves)
+### Transcripted (recording space checks, model download reserves and agent activity)
+
+- The local meeting access log follows Transcripted's bounded activity history
+  and blocked request handling (`04d47df7`, `176d685d`, `12743991`, `7fcc3794`).
 
 - Files: `VoiceIQCore/Sources/MeetingEngine/RecordingSpace.swift`,
   `VoiceIQCore/Sources/LocalModels/LocalModelInstaller.swift`

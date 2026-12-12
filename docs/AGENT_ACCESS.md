@@ -10,6 +10,19 @@ two ways from the running app:
 
 It is off until you turn it on in **Settings › Advanced › Coding agents**.
 
+## Recent meeting access
+
+In that section, open **Meeting activity** to see the latest requests first.
+Both the JSON API and MCP report meeting lists, searches and individual reads.
+Zero results means the search ran and found nothing. Failed means the request
+could not be fulfilled. Blocked means VoiceiQ refused access. A blocked MCP
+request shows only “MCP” because VoiceiQ checks access before reading the tool name.
+
+VoiceiQ saves only the time, tool, result count and status in `agent-activity.json`
+in its local Application Support folder. The file never syncs. It holds up to
+100 entries or 8 KiB, whichever comes first. **Clear Log** removes it even
+when access is off. Clearing leaves meetings and access settings alone.
+
 ## What agents can read
 
 | Data | Where it comes from |
