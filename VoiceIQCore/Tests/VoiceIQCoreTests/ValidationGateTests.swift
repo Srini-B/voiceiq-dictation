@@ -1026,6 +1026,32 @@ final class ValidationGateTests: XCTestCase {
         }
     }
 
+    func testStackedSpellingKeepsTheInitialHBeforeWriting() {
+        for (raw, expected) in [("Ask Hannah with two N's without the H", "Ask Hanna"),
+                                ("Ask Hannah with two ends without the H", "Ask Hanna"),
+                                ("Ask Hannah with two Ns without the H", "Ask Hanna"),
+                                ("Ask Hannah, with two Ns, without the H, please.", "Ask Hanna, please."),
+                                ("Ask Hannah with two Ns without the H to join.", "Ask Hanna to join.")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: []), expected)
+        }
+        for raw in ["Spell Hannah with two Ns without the H.", "Ask Hannah, without the H.",
+                    "Ask Hannah with two ends without the age.", "Ask Hannah with two Ns without the H badge."] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: []), raw)
+        }
+    }
+
+    func testSeparatedStationUsesTheWholeScreenPhrase() {
+        let station = "WMIR Webb Dock West"
+        for raw in ["WMIR Web with two B's Doc West", "WMIR Web with 2 Bs doc west"] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [station]), station)
+        }
+        let raw = "WMIR Web with two B's Doc West"
+        for shown in [["Webb Dock West"], ["WMIR Webb Dock East"], [station, "WMIR Webb Doc West"],
+                      ["WMIR Webb", "Dock West"], ["WMIR Webb Do ckwest"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), "WMIR Webb Doc West")
+        }
+    }
+
     func testStackedNotesNeedACompleteClause() {
         XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah with two Ns without the H to join."), "Ask Hannah to join.")
         for raw in ["Spell Hannah with two Ns without the H.", "Ask Hannah with two Ns without the H-shaped sign.",
