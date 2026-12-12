@@ -159,6 +159,20 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text, "Well see ", "one backspace puts the dictated word back")
     }
 
+    func testSpaceKeepsAnAmbiguousPrefixButCorrectsATypo() throws {
+        for (typed, expected) in [("hel", "Hel "), ("teh", "The ")] {
+            let field = Field()
+            let keys = try engine(field)
+            for letter in typed { tap(.character(String(letter)), keys) }
+            if typed == "hel" {
+                XCTAssertFalse(keys.suggestions.contains { $0.replacement.lowercased() == "gel" })
+                XCTAssertFalse(keys.suggestions.contains { $0.kind == .primary(autoReplace: true) })
+            }
+            tap(.space, keys)
+            XCTAssertEqual(field.text, expected)
+        }
+    }
+
     /// The space bar's space is in the field as soon as it is tapped, wherever the cursor is
     /// (cyron, 0.9.0: between words it showed only once the next word was typed). Mid-text
     /// space used to be held when a space already followed the cursor.
