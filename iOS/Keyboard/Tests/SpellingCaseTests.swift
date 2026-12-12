@@ -367,6 +367,23 @@ final class SpellingCaseTests: XCTestCase {
         }
     }
 
+    func testQuoteTapAfterSpaceClosesOnlyAnOpenQuote() throws {
+        for (before, after, mark) in [
+            ("She said \"hello ", "", "”"),
+            ("She said “hello ", " then", "”"),
+            ("She said “hello ", "there", "“"),
+            ("She said “hello” then ", "", "“"),
+            ("It is 5\" tall ", "", "“"),
+        ] {
+            let field = Field(text: before + after, cursor: before.count)
+            field.smartQuotesType = .yes
+            let keys = try engine(field)
+            tap(.layerSwitch(.numbers), keys)
+            tap(.character("\""), keys)
+            XCTAssertEqual(field.text, before + mark + after)
+        }
+    }
+
     /// A `"` typed right after a slid word goes against it only when it closes an open quote
     /// (`0027-voiceiq-closing-quote-after-space.patch`). In `"hello " then`, the quote after
     /// "hello " closes the first, so the next quote opens and gets its space; Hex read the one

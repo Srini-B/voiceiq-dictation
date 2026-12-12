@@ -240,7 +240,14 @@ extension FullKeyboardEngine {
             }
             return
         }
-        let rendered = smartened(text)
+        let rendered: String
+        if text == "\"", smartQuotes, contextBefore?.last == " ",
+           SmartPunctuation.closesOpenDoubleQuote(in: contextBefore),
+           target.documentContextAfterInput?.first?.isWhitespace != false {
+            rendered = SmartQuotes.forLanguage(layoutLanguage ?? language).closeDouble
+        } else {
+            rendered = smartened(text)
+        }
         rememberTypingContext(before: contextBefore, inserted: rendered)
         withOwnEdit { target.insertText(rendered) }
     }

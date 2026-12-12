@@ -9,8 +9,14 @@ fix and the repeated-key tie in `0014`. Hex now visits the end of a loop on
 the next iteration. In `0018` the start keeps its own departure until `push`
 merges coincident points. The old seven-eighths arc no longer qualifies as
 a loop, so the test uses a 348° arc and checks both separate and merged ends.
-`0024` still requires both timestamp arrays. Space, learning and closing
-quotes retain `0016`, `0025` and `0027` unchanged.
+`0024` still requires both timestamp arrays. Space and learning retain
+`0016` and `0025` unchanged.
+
+Field Zoo confirmed `0027` kept the space before a new quote after a swipe.
+A direct quote tap after `She said "hello ` still produced an opening mark.
+Extended `0027` to close the open quote when the cursor is before whitespace
+or at the end, keeping the typed space. Before another word it can still open
+a nested quote.
 
 The first test run exposed two differences from Hex's test host. Patch `0001`
 now finds `never-suggest.tsv` in the embedded keyboard, like `en.hextm`.

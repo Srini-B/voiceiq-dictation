@@ -6,7 +6,7 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
-| #359 Hex keyboard 49feaee9 | | 2026-12-12 | All 26 patches replayed. The pinned sync reproduced the tree. | | |
+| [#359 Hex keyboard 49feaee9](https://github.com/Srini-B/voiceiq-dictation/pull/359) | | 2026-12-12 | Quota exhausted. All 26 patches replayed. Five comparisons failed on the old keyboard and passed on the new one. KeyboardTests passed on 2d34cdb7 with one optional model skip. See PR for final CI, review and Field Zoo results. | | |
 | Release 0.13.0 Neon Lows (869c03b5), reviewed but not fixed | 869c03b5 | 2026-12-08 | Neon 93, 0 High, 0 Medium | 4 Low | Meeting and keyboard gaps thread |
 | #350 Writer: in-between edits, take-backs on Cohere and with field text | 8370155f | 2026-12-11 | CI green on c4e24b18 (VoiceIQCore tests, App build, iOS build); ValidationGateTests cases that fail without the fix; review bots: none open (CodeRabbit rate-limited); real Cohere and STT-3.7 transcripts through the PR prompt and gate on OpenRouter gpt-6-luna; signed-app writer check left to the release check (test key has no LLM Gateway) | | |
 | #347 On-device dictations draft, then swap | e3bfb7dc | 2026-12-11 | CI green on 1b7c9f7a; Mac mini swift test 638 tests, 0 failures; DraftInsertTests fail 5 assertions on main; CodeRabbit no actionable comments; signed app in test mode: draft then swap (writing on), once (Off); real writer rewrite not checked (test key has no LLM Gateway) | | |
