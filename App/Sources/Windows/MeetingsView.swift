@@ -15,6 +15,7 @@ struct MeetingsPane: View {
     @State private var hidesTranscript = false
     @State private var narrowShowsTranscript = false
     @State private var assigning = false
+    @State private var reviewingVoices = false
     @State private var confirmingDelete = false
     @State private var confirmingDiscard = false
     @State private var confirmingSplit = false
@@ -62,6 +63,9 @@ struct MeetingsPane: View {
         }
         .animation(.easeOut(duration: 0.2), value: exported)
         .onAppear { reload() }
+        .sheet(isPresented: $reviewingVoices, onDismiss: reload) {
+            VoiceReviewView(store: store, engine: engine)
+        }
         // A dialog about one meeting never acts on another (a recording that starts selects itself).
         .onChange(of: selection) { _, _ in assigning = false; confirmingDelete = false; renaming = false; loadSelection() }
         .onChange(of: engine.phase) { _, phase in
@@ -148,6 +152,18 @@ struct MeetingsPane: View {
                 .padding(.horizontal, VQ.Spacing.page)
                 .padding(.bottom, VoiceIQUI.Spacing.xs)
             }
+            Button {
+                player.stop()
+                assigning = false
+                reviewingVoices = true
+            } label: {
+                Label("Review voices", systemImage: "person.wave.2")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, VQ.Spacing.page)
+            .padding(.vertical, VoiceIQUI.Spacing.xs)
+            .disabled(recording)
             folderFilter
             List(selection: $selection) {
                 // Day headings are rows, not Sections: macOS pins the top

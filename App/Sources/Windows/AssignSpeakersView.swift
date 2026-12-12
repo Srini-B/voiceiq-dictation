@@ -137,6 +137,125 @@ struct AssignSpeakersView: View {
     }
 }
 
+struct VoiceReviewView: View {
+    let store: MeetingStore
+    @ObservedObject var engine: MeetingEngine
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var player = TurnPlayer()
+    @State private var review: VoiceReview?
+    @State private var revision = 0
+    @State private var failed = false
+    @State private var naming: String?
+    @State private var requested: VoiceReview.Source?
+    @State private var unavailable: String?
+    @State private var saveFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.s) {
+            HStack {
+                Text("Review voices").font(VoiceIQUI.TypeScale.title())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("Choose a name to change it in that meeting. VoiceiQ uses your corrections when naming speakers in later meetings.")
+                .font(VoiceIQUI.TypeScale.body()).foregroundStyle(VQ.Colors.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            if failed {
+                ContentUnavailableView {
+                    Label("Couldn’t load voices", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Check that you can open the meetings folder.")
+                } actions: { Button("Try again") { revision += 1 } }
+            } else if let review {
+                if review.known.isEmpty && review.other.isEmpty && review.unnamed.isEmpty {
+                    ContentUnavailableView("No voices yet", systemImage: "waveform",
+                                           description: Text("Other speakers appear here after VoiceiQ hears them in a meeting."))
+                } else {
+                    List {
+                        section("Known voices", review.known, names: review.names)
+                        section("Other names", review.other, names: review.names)
+                        section("Unnamed voices", review.unnamed, names: review.names)
+                    }
+                    .listStyle(.inset)
+                }
+            } else {
+                ProgressView("Loading voices…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(VQ.Spacing.page)
+        .frame(width: 560, height: 500)
+        .task(id: revision) {
+            failed = false
+            let result = await Task.detached(priority: .userInitiated) { [store] in try? VoiceReview(store: store) }.value
+            guard !Task.isCancelled else { return }
+            review = result
+            failed = result == nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .gtMeetingsDidChange).receive(on: RunLoop.main)) { _ in
+            naming = nil
+            requested = nil
+            player.stop()
+            revision += 1
+        }
+        .onChange(of: engine.isRecording) { _, recording in if recording { dismiss() } }
+        .onDisappear(perform: player.stop)
+        .task(id: requested?.id) {
+            guard let source = requested else { return }
+            let clip = await Task.detached(priority: .userInitiated) { [store] in store.voiceSample(source) }.value
+            guard !Task.isCancelled, !engine.isRecording else { return }
+            requested = nil
+            if let clip { player.toggle(source.id, url: clip.url, from: clip.start, to: clip.end, padding: 0) }
+            if player.playing == nil { unavailable = source.id }
+        }
+        .alert("Couldn’t save the name", isPresented: $saveFailed) {
+            Button("OK") {}
+        } message: { Text("Check the meeting and try again. It may have changed since you opened the list.") }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ sources: [VoiceReview.Source], names: [String]) -> some View {
+        if !sources.isEmpty {
+            Section(title) {
+                ForEach(sources) { source in
+                    let active = player.playing == source.id || requested?.id == source.id
+                    HStack(spacing: VoiceIQUI.Spacing.s) {
+                        Button {
+                            player.stop()
+                            unavailable = nil
+                            requested = active ? nil : source
+                        } label: {
+                            Image(systemName: active ? "stop.fill" : "play.fill").frame(width: 24, height: 24)
+                        }
+                        .accessibilityLabel(active ? "Stop sample" : "Play sample")
+                        .help(active ? "Stop" : "Play a short sample")
+                        VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xxs) {
+                            HStack {
+                                SpeakerNamePicker(speaker: source.speaker, name: source.name.isEmpty ? "Name speaker" : source.name,
+                                                  typed: source.typed, known: names, color: VQ.Colors.accent,
+                                                  open: Binding(get: { naming == source.id }, set: { naming = $0 ? source.id : nil })) { name in
+                                    do {
+                                        guard !engine.isBusy(source.meeting.id) else { throw MeetingStore.VoiceReviewError.sourceChanged }
+                                        try store.renameVoice(source, to: name)
+                                    } catch { saveFailed = true; revision += 1 }
+                                }
+                                if !source.typed && !source.name.isEmpty { Text("Suggested") }
+                                if source.short { Text("Too short to learn") }
+                                if unavailable == source.id { Text("Sample unavailable") }
+                            }
+                            Text("\(source.meeting.displayTitle() ?? "Meeting") · \(MeetingSpeaker.defaultName(source.speaker))")
+                                .font(VoiceIQUI.TypeScale.body()).foregroundStyle(VQ.Colors.ink).lineLimit(1)
+                            Text(source.meeting.whenText)
+                        }
+                        .font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(VQ.Colors.ink2)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(engine.isBusy(source.meeting.id))
+                    .padding(.vertical, VoiceIQUI.Spacing.xxs)
+                }
+            }
+        }
+    }
+}
+
 /// The speaker's name; clicking it offers the names this meeting knows and a field for another.
 private struct SpeakerNamePicker: View {
     let speaker: String, name: String
@@ -178,15 +297,16 @@ private struct SpeakerNamePicker: View {
     private var player: AVAudioPlayer?
     private var stopper: Task<Void, Never>?
 
-    func toggle(_ key: String, url: URL, from start: Double, to end: Double) {
+    func toggle(_ key: String, url: URL, from start: Double, to end: Double, padding: Double = 0.2) {
         let again = playing == key
         stop()
         guard !again, let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        player.currentTime = max(0, start - 0.2)
-        player.play()
+        guard start < player.duration else { return }
+        player.currentTime = max(0, start - padding)
+        guard player.play() else { return }
         self.player = player; playing = key
         stopper = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(end - start + 0.4))
+            try? await Task.sleep(for: .seconds(end - start + 2 * padding))
             if !Task.isCancelled { self?.stop() }
         }
     }

@@ -535,6 +535,9 @@ SOFTWARE.
   using Sauce for the active layout and keeping physical key codes.
 - Mac timestamp playback follows `b5e4c284`, `7a9d4519` and `8fd56fda`,
   implemented with VoiceiQ's selectable text view and recording player.
+- Review voices follows the people-first list and samples in
+  [r3dbars/transcripted](https://github.com/r3dbars/transcripted) at
+  `0dde4f53`, `9322daec` and `95440906`. VoiceiQ edits meeting labels directly.
 - Summary length and model credit follow [r3dbars/transcripted, ba02d6cc](https://github.com/r3dbars/transcripted/commit/ba02d6cc).
 
 - `CalendarMeetings.pick` adapts the rule against matching a call to a

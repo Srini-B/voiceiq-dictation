@@ -13,9 +13,8 @@ public struct SpeakerVoice: Codable, Equatable, Sendable {
         self.embedding = embedding; self.seconds = seconds
         self.modelVersion = VoiceEmbeddingModel.current
     }
-    var usable: Bool {
-        (modelVersion ?? VoiceEmbeddingModel.original) == VoiceEmbeddingModel.current && seconds >= SpeakerVoices.minimumSeconds
-    }
+    var isCurrent: Bool { (modelVersion ?? VoiceEmbeddingModel.original) == VoiceEmbeddingModel.current }
+    var usable: Bool { isCurrent && seconds >= SpeakerVoices.minimumSeconds }
 }
 
 /// Voices heard in a meeting, and the names of voices heard in earlier ones.
@@ -351,10 +350,7 @@ public struct KnownVoices: Sendable {
         var meetings: [Meeting] = []
         for meta in store.list() where meta.id != excluding {
             guard let folder = store.folder(for: meta.id) else { continue }
-            let guesses = meta.screenNames?.speakers ?? [:]
-            meetings.append(Meeting(voices: SpeakerVoices.load(folder: folder), typed: meta.speakerNames,
-                                    clues: guesses.filter { !$0.value.isByVoice }.mapValues(\.name),
-                                    byVoice: guesses.filter { $0.value.isByVoice }.mapValues(\.name)))
+            meetings.append(Meeting(meta: meta, folder: folder))
         }
         self.init(newestFirst: meetings)
     }
@@ -447,5 +443,14 @@ public struct KnownVoices: Sendable {
         if best <= strongVoice, runnerUp - best >= strongGap { return 0.15 }
         if best <= solidVoice, runnerUp - best >= solidGap { return 0.05 }
         return nil
+    }
+}
+
+extension KnownVoices.Meeting {
+    init(meta: MeetingMeta, folder: URL) {
+        let guesses = meta.screenNames?.speakers ?? [:]
+        self.init(voices: SpeakerVoices.load(folder: folder), typed: meta.speakerNames,
+                  clues: guesses.filter { !$0.value.isByVoice }.mapValues(\.name),
+                  byVoice: guesses.filter { $0.value.isByVoice }.mapValues(\.name))
     }
 }
