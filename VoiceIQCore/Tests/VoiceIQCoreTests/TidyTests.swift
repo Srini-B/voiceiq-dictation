@@ -192,7 +192,7 @@ final class TidyTests: XCTestCase {
             XCTAssertEqual(tidy(heard, .asSpoken), heard)
         }
         XCTAssertEqual(tidy("Ask Sam- not Sam, Alex."), "Ask Sam, not Sam, Alex.")
-        for kept in ["She said \"Tuesday- not Tuesday, Wednesday.\"", "Check the do-not-disturb sign.",
+        for kept in ["She said \"Meet on Tuesday- not Tuesday, Wednesday.\"", "Check the do-not-disturb sign.",
                      "We need pre- not post-production work.", "The blood type is O- not O+."] {
             XCTAssertEqual(tidy(kept), kept)
         }

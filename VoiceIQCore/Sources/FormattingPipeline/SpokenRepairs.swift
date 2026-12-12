@@ -77,6 +77,16 @@ enum SpokenRepairs {
         var tokens = line.split(separator: " ", omittingEmptySubsequences: false).map { Token(word: String($0)) }
         var index = 0
         while index < tokens.count {
+            // A cut-off before a repeated word ("Tuesday- not Tuesday, Wednesday")
+            // marks a pause. Keep the words: the fallback can't infer the replacement.
+            if index > 0, index + 1 < tokens.count,
+               let mark = tokens[index - 1].word.last, "-—".contains(mark), tokens[index].word.lowercased() == "not" {
+                let word = String(tokens[index - 1].word.dropLast())
+                if word.last?.isLetter == true, tokens[index + 1].word.lowercased() == word.lowercased() + ",",
+                   !insideQuote(tokens, before: index, from: quote) {
+                    tokens[index - 1].word = word + ","
+                }
+            }
             // Most words open no cue; only then is the quotation state read, so
             // a long dictation stays linear. Inside a quotation a cue is reported speech.
             if !cueStarts.contains(tokens[index].bare) || insideQuote(tokens, before: index, from: quote) {
