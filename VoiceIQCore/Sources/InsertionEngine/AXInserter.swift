@@ -172,7 +172,10 @@ public enum AXInserter {
     }
 
     static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
-        if let target = context.targetPID, let pid, pid != target { return false }
+        if let target = context.targetPID, let pid {
+            guard pid == target else { return false }
+            if !isDraft { return true }
+        }
         if let start = context.focusedField?.element { return CFEqual(start, element) }
         return true
     }
