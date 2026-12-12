@@ -30,6 +30,12 @@ final class CalendarMeetingsTests: XCTestCase {
         }
         let meet = CallSource.browser(bundleID: "com.google.Chrome", host: "meet.google.com")
         let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        XCTAssertNil(pick([standup], zoom))
+        XCTAssertNil(pick([vendor], meet))
+        XCTAssertNil(pick([vendor], .browser(bundleID: "net.imput.helium", host: "Google Meet")))
+        XCTAssertEqual(pick([standup], nil), "standup")
+        XCTAssertEqual(pick([("agenda", now, "https://docs.google.com/document/d/abc")], zoom), "agenda")
+        XCTAssertEqual(pick([("both", now, standup.text + " " + vendor.text)], zoom), "both")
         XCTAssertEqual(pick([standup, vendor], meet), "standup")
         XCTAssertEqual(pick([standup, vendor], zoom), "vendor")
         XCTAssertNil(pick([standup, vendor], nil))
@@ -37,6 +43,7 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertEqual(pick([standup, soon], nil), "standup")
         XCTAssertEqual(pick([soon], zoom), "soon")
         let teamsLive: E = ("teams", now.addingTimeInterval(-600), "https://teams.live.com/meet/123")
+        XCTAssertEqual(pick([teamsLive], .browser(bundleID: "com.google.Chrome", host: "teams.microsoft.com")), "teams")
         XCTAssertEqual(pick([vendor, teamsLive], .app(bundleID: "com.microsoft.teams2", name: "Microsoft Teams")), "teams")
         // Two under way and one about to start: none, not the one about to start (Neon).
         XCTAssertNil(pick([standup, vendor, soon], nil))
