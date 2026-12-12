@@ -18,7 +18,7 @@ sources, only the behaviour may be described and rebuilt in our own words
 | [Transcripted](https://github.com/r3dbars/transcripted) | MIT | Mac meeting notes and dictation on device, voiceprints, local Cohere | `194a32b1` (2026-12-12) |
 | [FluidAudio](https://github.com/FluidInference/FluidAudio) | Apache-2.0 | VoiceiQ's single source for speaker separation and voiceprints, and the iPhone's Cohere runtime. Adopt a voice-identification change only after the voice test, before and after on the same audio | `21da845b`, pinned since #357 (2026-12-12) |
 | [audio.cpp](https://github.com/0xShug0/audio.cpp) | Apache-2.0 | Watch only: speech models in C++. transcribe.cpp stays on the Mac and FluidAudio on the iPhone | `5c3becb5` (2026-12-12) |
-| [Superwhisper changelog](https://superwhisper.com/changelog) | Closed, clean room | Mac and iPhone dictation, meetings, keyboard | macOS 3.7.0 (2026-12-12) |
+| [Superwhisper changelog](https://superwhisper.com/changelog) | Closed, clean room | Mac and iPhone dictation, meetings, keyboard | macOS 3.7.0 (2026-12-12); iOS 3.7.1 (2026-12-07) |
 | [Wispr Flow what's new](https://wisprflow.ai/whats-new) | Closed, clean room | Dictation accuracy, Notetaker | 2026-12-10 entry, v2.0.9 (2026-12-12) |
 | [Aqua Voice changelog](https://aquavoice.com/changelog) | Closed, clean room | Dictation, Notetaker, MCP | Mac 0.21.51, iOS 1.1.17 (2026-12-12, nothing new) |
 

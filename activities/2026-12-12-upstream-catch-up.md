@@ -59,6 +59,10 @@ release check" and "Signal when a background rewrite lands".
 
 ## Checks left for cyron on real devices
 
+- The synced keyboard on a real iPhone: fast two-thumb typing, swiping single
+  and doubled letters, its/it's, immediate space, closing quotes and
+  predictions with Smart context. On iPadOS 27, the docked keyboard in Notes
+  clears the shortcut bar.
 - Local Cohere dictation on a real iPhone.
 - Music or Spotify resuming after quitting mid-dictation.
 - A Meet call in Helium, and a Zoom call during a Meet calendar event.
