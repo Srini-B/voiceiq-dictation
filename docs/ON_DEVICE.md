@@ -96,7 +96,7 @@ This check doesn't reserve blocks against writes by other apps.
 | --- | --- | --- | --- |
 | Cohere Transcribe 2 (2B, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-gguf@c5ee570`) | 2,352.4 MB | 14 | Mac; suggested from 16 GB of RAM |
 | Cohere Transcribe 2 Nano (450M, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`) | 527.8 MB | 14 | Mac; suggested below 16 GB |
-| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@dc066bf`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
+| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@98f452ae`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac and iPhone, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
@@ -117,8 +117,8 @@ Cohere's other built-in features, and what VoiceiQ does with them:
   what was said from 7.5% to 8.8% (Nano) and 7.1% to 8.4% (full), dropping
   real words on accented and far-field speech (EdAcc 8.8% to 14.7%, CHiME-6
   21.6% to 27.0%); the writer and the tidy-up remove fillers instead.
-- **Word timestamps**: not available on device. Fluid Inference's Core ML
-  export has no timing heads, so `CoherePipeline` returns text only.
+- **Word timestamps**: `CohereSession` requests text only. VoiceiQ skips
+  the optional alignment head and its tokenizer.
 - **A full window**: a 35 s window holds at most 251 tokens, and fast speech
   can fill it and lose the window's end. A piece whose result reports
   `cappedWindows` is decoded again in pause-aligned chunks of at most 20 s
@@ -161,8 +161,17 @@ prepared copies, and downloads the selected model's GGUF
 (`Models/cohere-transcribe-2-gguf` or `-nano-gguf`) when Dictation is On
 device. A stored `cohereTranscribe2` or `cohereTranscribe2Nano` choice stays
 as it was; a Mac with no stored choice follows the 16 GB line, so a 16 GB Mac
-that used Core ML Nano downloads the 2.35 GB full model. On iPhone and iPad
-only `Models/cohere-transcribe-2` is retired, which was never offered there.
+that used Core ML Nano downloads the 2.35 GB full model.
+
+### Replacing Core ML Nano on iPhone and iPad
+
+The v3 encoder and v4 decoder square inputs with multiplication. The original
+graphs used fp16 `pow`, which can produce repeated apologies or punctuation
+on [some Neural Engines](https://github.com/FluidInference/FluidAudio/issues/1242).
+On launch, VoiceiQ removes `Models/cohere-transcribe-2-nano`. If the old
+download was verified and dictation is set to On device, VoiceiQ downloads
+the replacement into `Models/cohere-transcribe-2-nano-coreml`. The usual
+cellular confirmation applies. A cancelled download needs no replacement.
 
 On iPhone and iPad the model loads in the app's own process, which iOS ends
 past its memory limit. As in Hex, a dictation, a Retry or a warm-up loads Nano
@@ -478,7 +487,7 @@ invoice".
 80 clips of the hard-audio set (`eval/hard-audio`, first 10 per stratum,
 822 s), raw transcripts scored with `wer.py --ondevice --spoken` (WER; CER for
 Tamil). The GGUF columns are what the Mac runs; the Core ML columns are what
-0.12 ran, and Core ML Nano is what iPhone and iPad run.
+0.12 ran, before the v3 encoder and v4 decoder update.
 
 | | Transcribe 2 (GGUF Q8_0, Metal) | Transcribe 2 Nano (GGUF Q8_0, Metal) | Transcribe 2 Nano (Core ML, CPU) | Transcribe 2 (FP16 Core ML, ANE) | Fluid Speech Pro | Fluid Speech Mini |
 | --- | --- | --- | --- | --- | --- | --- |
