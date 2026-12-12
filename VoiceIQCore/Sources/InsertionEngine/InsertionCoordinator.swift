@@ -5,9 +5,7 @@ import VoiceIQBridge
 
 /// The 3-tier ladder with the two guards that fix Wispr's most-reported bugs:
 ///
-///   guard 1: frontmost app changed since dictation started, or focus moved to
-///            another text field of it → NEVER paste blind (text goes to the
-///            clipboard; the HUD offers it — F17)
+///   guard 1: another app has focus → offer the result on the clipboard (F17)
 ///   guard 2: a password field is focused → refuse entirely, no clipboard
 ///            leak (F18)
 ///
@@ -97,8 +95,7 @@ public struct InsertionCoordinator: TextInserting {
         let returnTarget = ReturnAfterPaste.isWanted(for: context) ? ReturnAfterPaste.focusedElement() : nil
 
         // Tier 1: AX direct insertion.
-        switch await AXInserter.insert(text, targetPID: context.targetPID, bundleID: context.targetAppBundleID,
-                                       startField: context.focusedField?.element) {
+        switch await AXInserter.insert(text, context: context, isDraft: !announcesMiss) {
         case .landed:
             Log.insertion.info("inserted via AX")
             // The write doesn't scroll the field to the new text as typing does.

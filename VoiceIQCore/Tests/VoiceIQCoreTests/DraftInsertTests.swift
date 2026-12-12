@@ -523,6 +523,19 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertNil(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 560, width: 0, height: 16), in: field))
     }
 
+    func testWrittenTextFollowsFocusWithinTheStartingAppButDraftsStayPut() {
+        let start = NSObject()
+        let other = NSObject()
+        let capture = FocusedFieldCapture()
+        capture.set(start, surroundingText: nil)
+        let context = DictationContext(targetPID: 42, focusedField: capture)
+
+        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 73, context: context, isDraft: false))
+        XCTAssertTrue(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: false))
+        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: true))
+        XCTAssertTrue(AXInserter.acceptsFocus(start, pid: 42, context: context, isDraft: true))
+    }
+
     /// A draft whose app is no longer in front goes nowhere, and leaves the
     /// user's clipboard as it was: its written text comes next.
     func testADraftForAnAppNoLongerInFrontLeavesTheClipboard() async throws {

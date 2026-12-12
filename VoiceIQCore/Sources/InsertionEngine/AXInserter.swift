@@ -16,9 +16,7 @@ public enum AXInserter {
         case landed
         /// AX couldn't do it here — the paste tier is still appropriate.
         case notPossible
-        /// PROVEN focus theft: the focused element belongs to a different app,
-        /// or is a different field of the same app than the one dictation
-        /// started in. A blind ⌘V would paste the transcript into the thief.
+        /// Another app owns focus, or a draft would go to another field.
         case focusElsewhere
         /// Focus is on a control that never takes text (a button, a menu, a
         /// slider), so a ⌘V would do nothing and the words would look pasted.
@@ -173,8 +171,14 @@ public enum AXInserter {
         return (text as? String)?.isEmpty == true
     }
 
-    public static func insert(_ text: String, targetPID: pid_t?, bundleID: String?, startField: AnyObject? = nil) async -> Result {
-        if let bundleID, AppQuirks.forcePaste.contains(bundleID) {
+    static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
+        if let target = context.targetPID, let pid, pid != target { return false }
+        if let start = context.focusedField?.element { return CFEqual(start, element) }
+        return true
+    }
+
+    static func insert(_ text: String, context: DictationContext, isDraft: Bool) async -> Result {
+        if let bundleID = context.targetAppBundleID, AppQuirks.forcePaste.contains(bundleID) {
             return .notPossible
         }
         // The Chromium a11y wake now happens at session START (AccessibilityWaker),
@@ -202,17 +206,10 @@ public enum AXInserter {
 
         // The system-wide focused element must belong to the app the user was
         // dictating into — not whatever stole focus a frame ago (audit L24).
-        if let targetPID {
-            var elementPID: pid_t = 0
-            if AXUIElementGetPid(element, &elementPID) == .success, elementPID != targetPID {
-                Log.insertion.info("AXInserter: focused element belongs to a different app — chip, never blind paste")
-                return .focusElsewhere
-            }
-        }
-        // Same app, different text field: the user clicked elsewhere while
-        // the words were being written up.
-        if let startField, !CFEqual(startField as CFTypeRef, element) {
-            Log.insertion.info("AXInserter: focus moved to another field since dictation started — chip, never blind paste")
+        var elementPID: pid_t = 0
+        let pid = AXUIElementGetPid(element, &elementPID) == .success ? elementPID : nil
+        guard acceptsFocus(element, pid: pid, context: context, isDraft: isDraft) else {
+            Log.insertion.info("AXInserter: focus outside the insertion target")
             return .focusElsewhere
         }
 
