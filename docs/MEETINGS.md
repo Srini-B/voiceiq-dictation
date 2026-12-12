@@ -736,6 +736,24 @@ vouches only for the one person it can be. An answer about someone else
 two voices answered, is nobody's. Voices already known, the window's and the
 user's, count among those who answered.
 
+## Review voices on the Mac
+
+Choose **Meetings > Review voices** to see speakers across all folders.
+Each row shows one meeting and speaker. Known names come first, followed
+by other labels and unnamed speakers. **Suggested** means you haven't
+confirmed the name. A voice with less than five seconds of speech can
+have a name in that meeting but won't teach VoiceiQ to recognize it.
+
+Press Play to hear up to eight seconds from a timed turn. VoiceiQ reads
+the recording only when you ask. A meeting without local audio still
+lets you edit the name. Select the name or **Name speaker**, then choose
+or type a name. **Reset** removes your edit and restores any suggestion.
+
+Changing a name edits only that meeting. To fix a wrong match, correct
+the example that taught VoiceiQ the name. Correcting a voice suggestion
+also suspends the old name until you confirm it in a later meeting.
+Existing transcripts in other meetings keep their labels.
+
 ## Names from voices
 
 Names from the call window depend on the call app, and names from the

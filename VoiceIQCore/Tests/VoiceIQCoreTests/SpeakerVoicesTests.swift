@@ -86,6 +86,56 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(correct, 500)
     }
 
+    func testReviewCorrectsOnlyTheSourceAndChangesLaterMatches() throws {
+        let alex = voice([1, 0]), bo = voice([0, 1])
+        let first = try meeting(["s1": alex], names: ["s1": "Alex"], daysAgo: 2)
+        let guess = ScreenNames(seen: [], speakers: ["s1": .init(name: "Alex", seen: 0, of: 0, byVoice: true)])
+        let second = try meeting(["s1": alex, "s2": bo], names: [:], screen: guess)
+        let review = try VoiceReview(store: store)
+        XCTAssertEqual(review.known.map(\.meeting.id), [second, first])
+        XCTAssertEqual(review.known.map(\.typed), [false, true])
+        XCTAssertEqual(review.unnamed.map(\.speaker), ["s2"])
+        let wrong = try XCTUnwrap(review.known.first)
+        try store.renameVoice(wrong, to: "Chris")
+        XCTAssertThrowsError(try store.renameVoice(wrong, to: "Stale"))
+        XCTAssertEqual(store.list().last?.speakerNames["s1"], "Alex")
+        let corrected = try VoiceReview(store: store)
+        XCTAssertEqual(corrected.names, ["Chris"])
+        XCTAssertEqual(corrected.other.map(\.meeting.id), [first])
+        try store.renameVoice(XCTUnwrap(corrected.unnamed.first), to: "Bo")
+        let later = SpeakerVoices.named(nil, voices: ["x": alex, "y": bo], known: KnownVoices(store: store).people, typed: [:])
+        XCTAssertEqual(later?.speakers.mapValues(\.name), ["x": "Chris", "y": "Bo"])
+        let updated = try VoiceReview(store: store)
+        try store.renameVoice(XCTUnwrap(updated.known.first { $0.name == "Chris" }), to: "")
+        XCTAssertEqual(try VoiceReview(store: store).names, ["Alex", "Bo"])
+    }
+
+    func testReviewUsesOnlyCurrentGuestPrintsAndSamplesTheRightTurn() throws {
+        XCTAssertTrue(try VoiceReview(store: store).names.isEmpty)
+        let foreign = try JSONDecoder().decode(SpeakerVoice.self, from: Data(#"{"embedding":[1,0],"seconds":10,"modelVersion":"other"}"#.utf8))
+        let legacy = try JSONDecoder().decode(SpeakerVoice.self, from: Data(#"{"embedding":[1,0],"seconds":10}"#.utf8))
+        let id = try meeting(["you": voice([0, 1]), "s1": legacy, "s2": foreign, "s3": voice([1, 0], seconds: 4)], names: ["s1": "Kim"])
+        let review = try VoiceReview(store: store)
+        XCTAssertEqual(review.known.map(\.speaker), ["s1"])
+        XCTAssertEqual(review.unnamed.map(\.speaker), ["s3"])
+        XCTAssertTrue(try XCTUnwrap(review.unnamed.first).short)
+        let source = try XCTUnwrap(review.known.first)
+        try store.save(transcript: [
+            .init(speaker: "s2", text: "Other", chunkIndex: 0, start: 0, end: 20),
+            .init(speaker: "s1", text: "Short", chunkIndex: 0, start: 21, end: 22),
+            .init(speaker: "s1", text: "Long", chunkIndex: 0, start: 25, end: 40)
+        ], id: id)
+        XCTAssertNil(store.voiceSample(source))
+        let folder = try store.requiredFolder(id)
+        try Data().write(to: folder.appendingPathComponent("mic.caf"))
+        let sample = try XCTUnwrap(store.voiceSample(source))
+        XCTAssertEqual(sample.start, 25)
+        XCTAssertEqual(sample.end, 33)
+        SpeakerVoices.save(["s1": voice([0, 1])], folder: folder)
+        XCTAssertThrowsError(try store.renameVoice(source, to: "Wrong speaker"))
+        XCTAssertNil(store.voiceSample(source))
+    }
+
     func testANamedVoiceNamesTheClosestUnnamedSpeakerOnce() throws {
         try meeting(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 1, 0, 0]), "s3": voice([0, 0, 1, 0])],
                     names: ["s1": "Priya Raman", "s2": "Arun", "s3": ""])
