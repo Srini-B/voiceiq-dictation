@@ -19,6 +19,7 @@ public final class DictationCoordinator: ObservableObject {
     /// session is warming, or recording on an engine whose first buffer has not
     /// arrived; the iPhone says "Starting…" rather than that it is listening.
     @Published public private(set) var audioFlowing = false
+    @Published public private(set) var toneReady = false
     @Published public private(set) var lastResult: String?
     /// The transcript is in the field as a draft and the writing model is
     /// rewriting it; the pill shows the writing animation.
@@ -281,6 +282,7 @@ public final class DictationCoordinator: ObservableObject {
         insertedNotice = nil
         pendingLockIn = false // never inherit a stale latch from a dead session
         audioFlowing = false
+        toneReady = false
         firstAudioWhileWarming = false
         apply(.hotkeyBegin)
 
@@ -324,6 +326,12 @@ public final class DictationCoordinator: ObservableObject {
                     } else {
                         self.audioFlowing = true
                     }
+                }
+            }
+            capture.onToneReady = { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.session?.id == id, self.capture != nil else { return }
+                    self.toneReady = true
                 }
             }
             capture.onDeviceChange = { [weak self] message in
@@ -515,6 +523,7 @@ public final class DictationCoordinator: ObservableObject {
         capture = nil
         micRMS = 0
         audioFlowing = false
+        toneReady = false
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
@@ -968,6 +977,7 @@ public final class DictationCoordinator: ObservableObject {
         live = nil
         micRMS = 0
         audioFlowing = false
+        toneReady = false
         coachingHint = hint // feedback is immediate; the bookkeeping can wait
 
         // Teardown is async (it drains the HAL tail), so the keep-or-discard

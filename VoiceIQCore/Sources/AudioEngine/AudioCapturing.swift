@@ -44,6 +44,8 @@ public protocol AudioCapturing: AnyObject, Sendable {
     /// Fired once per start, when the first buffer of audio arrives. `start`
     /// returning is not that moment: on a Bluetooth route it can be seconds earlier.
     var onFirstAudio: (@Sendable () -> Void)? { get set }
+    /// May follow the first buffer while a Bluetooth input switches profiles.
+    var onToneReady: (@Sendable () -> Void)? { get set }
     /// Fired when the input device changed mid-recording (informational).
     var onDeviceChange: (@Sendable (String) -> Void)? { get set }
     /// Fired once when disk writes fail persistently (F22) — captured audio up to
