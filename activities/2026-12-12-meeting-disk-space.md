@@ -14,3 +14,11 @@ reserve applies once across the downloads. iPhone behavior is unchanged.
 Regression checks use synthetic capacities and write errors. The signed app
 uses the isolated [test folder](../docs/MEETINGS.md#low-disk-space-on-mac).
 Reverting the PR needs no data migration. Older builds can retry these meetings.
+
+On `2164b223`, removing the protections produced seven assertion failures in
+five tests. All five passed with the fixes. The Mac mini suite ran 656 tests
+with one skip and no failures. Both unsigned builds passed. In signed test
+mode, the warning stayed visible on hover at 75 MB. At 40 MB, both recordings
+stopped on the next check and showed Retry. All four tracks decoded. Nano
+asked for 1.6 GB and wrote no model files. We didn't run paid transcription.
+The Mac mini returned to build 100 with its original settings.
