@@ -40,6 +40,7 @@ public struct SpeechSourceSection<Header: View>: View {
             Picker("Cloud provider", selection: Binding(get: { provider }, set: {
                 provider = $0
                 settings.setCloudProvider($0)
+                outputScript = settings.availableOutputScript
             })) {
                 ForEach(CloudProvider.allCases) { Text($0.displayName).tag($0) }
             }
@@ -48,6 +49,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
                     geminiMode = $0
                     settings.setGeminiDictationMode($0)
+                    outputScript = settings.availableOutputScript
                 })) {
                     ForEach(GeminiDictationMode.allCases) { Text($0.displayName).tag($0) }
                 }
@@ -67,18 +69,20 @@ public struct SpeechSourceSection<Header: View>: View {
             TranscriptionSourcePicker("Dictation", selection: Binding(get: { dictationSource }, set: {
                 dictationSource = $0
                 settings.setDictationSource($0)
+                outputScript = settings.availableOutputScript
             }))
             if anyOnDevice {
                 Picker("Writing rules", selection: Binding(get: { cleanupSource }, set: {
                     cleanupSource = $0
                     settings.setCleanupSource($0)
+                    outputScript = settings.availableOutputScript
                 })) {
                     ForEach(CleanupSource.allCases) { Text($0.displayName).tag($0) }
                 }
                 .sourcePickerStyle()
             }
             if let script = outputScript {
-                Picker("Output script", selection: Binding(get: { script }, set: {
+                Picker("Output script", selection: Binding(get: { outputScript ?? script }, set: {
                     outputScript = $0
                     settings.setOutputScript($0)
                 })) {
@@ -113,7 +117,10 @@ public struct SpeechSourceSection<Header: View>: View {
             }
             .foregroundStyle(VQ.Colors.muted)
         }
-        .onChange(of: localModel) { _, model in settings.setLocalSpeechModel(model) }
+        .onChange(of: localModel) { _, model in
+            settings.setLocalSpeechModel(model)
+            outputScript = settings.availableOutputScript
+        }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             // An unchosen source follows whether a key is stored.

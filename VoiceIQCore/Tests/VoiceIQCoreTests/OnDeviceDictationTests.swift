@@ -90,18 +90,37 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setOutputScript(.roman)
         for code in ["ta", "en", "es", "auto", "ja", "ta"] {
             settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == code }))
-            XCTAssertEqual(DictationContext().outputScript, code == "ta" || code == "ja" ? .roman : .native, code)
+            let expected: OutputScript? = code == "ta" || code == "ja" ? .roman : nil
+            XCTAssertEqual(settings.availableOutputScript, expected, code)
+            XCTAssertEqual(DictationContext().outputScript, expected ?? .native, code)
         }
         settings.setCloudProvider(.gemini)
         settings.setGeminiDictationMode(.smart)
+        XCTAssertNil(settings.availableOutputScript)
         XCTAssertEqual(DictationContext().outputScript, .native)
         settings.setGeminiDictationMode(.writer)
         XCTAssertEqual(DictationContext().outputScript, .roman)
+    }
+
+    func testCohereOutputScriptUsesModelLanguageAndRequiresWriterKey() throws {
+        let settings = SettingsStore()
         settings.setDictationSource(.onDevice)
-        if settings.localTranscriptionEnabled {
-            settings.setLocalSpeechLanguage("ja-JP")
-            settings.setCleanupSource(.none)
-            XCTAssertEqual(DictationContext().outputScript, .native)
+        try XCTSkipUnless(settings.localTranscriptionEnabled)
+        settings.setCleanupSource(.cloud)
+        settings.setDictationLanguage(.english)
+        settings.setLocalSpeechLanguage("el-GR")
+        XCTAssertEqual(settings.availableOutputScript(hasModelKey: true), .native)
+        settings.setOutputScript(.roman)
+        XCTAssertEqual(settings.availableOutputScript(hasModelKey: true), .roman)
+        XCTAssertNil(settings.availableOutputScript(hasModelKey: false))
+        settings.setCleanupSource(.none)
+        XCTAssertNil(settings.availableOutputScript(hasModelKey: true))
+        XCTAssertEqual(DictationContext().outputScript, .native)
+        settings.setCleanupSource(.cloud)
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
+        for code in ["auto", "en-US", "es-ES"] {
+            settings.setLocalSpeechLanguage(code)
+            XCTAssertNil(settings.availableOutputScript(hasModelKey: true), code)
         }
     }
 
