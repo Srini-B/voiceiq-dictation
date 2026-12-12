@@ -390,6 +390,8 @@ SOFTWARE.
   provider is fetched first (`ios/HEXMobile/HexWords/HexInbox.swift`), in the
   Granola import (`VoiceIQCore/Sources/MeetingEngine/GranolaImport.swift`) and
   the iPhone Dictionary CSV import (`iOS/App/Sources/Views/DictionaryView.swift`)
+- `AudioCaptureEngine` follows Hex `1edde116` in padding Bluetooth input
+  gaps through 500 ms with silence.
 - License: MIT
 
 ```
@@ -486,7 +488,13 @@ SOFTWARE.
 - Source: [VoiceArenaAI/AMEND](https://github.com/VoiceArenaAI/AMEND),
   Apache-2.0.
 
-### Blurt (AssemblyAI key check, User-Agent)
+### Transcripted (calendar matching)
+
+- `CalendarMeetings.pick` adapts the rule against matching a call to a
+  different service's event from [r3dbars/transcripted](https://github.com/r3dbars/transcripted/commit/a00353e3).
+- Copyright (c) 2026 r3dbars. The MIT License text under Hex above applies.
+
+### Blurt (AssemblyAI key check, User-Agent, media playback)
 
 - `AssemblyAIClient.keyCheck` adapts which statuses reject an API key
   (`Sources/AssemblyAI/APIKeyValidator.swift`), and `AssemblyAIClient.userAgent`
@@ -497,12 +505,17 @@ SOFTWARE.
 - `MicrophoneAccess.pressBlocker` follows its refusal of a press while the
   microphone is denied (`43f6b51`, "Route a denied microphone to setup"). The
   behaviour only; no code was used.
+- `MediaPause` adapts the bounded wait for playback on quit from `c204494`.
+  The MIT License text under Hex above applies.
 - Source: [AssemblyAI/blurt](https://github.com/AssemblyAI/blurt) at
   `264d0ccb`, MIT License, Copyright (c) 2026 Alex Kroman.
 
 ## Behaviour studied, no code used
 
 ### FluidVoice (dictation and meetings behaviours)
+
+Helium call detection follows the behaviour described for `39b49777`.
+Only the browser's bundle ID was needed.
 
 [altic-dev/FluidVoice](https://github.com/altic-dev/FluidVoice) is GPL-3.0,
 so under the clean-room rule in `CONTRIBUTING.md` none of its code is copied,
