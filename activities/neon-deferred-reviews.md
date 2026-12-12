@@ -6,7 +6,8 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
-| [#366 Meeting summaries](https://github.com/Srini-B/voiceiq-dictation/pull/366) | Squash of #366 | 2026-12-12 | Weekly quota exhausted. CI green, no open bot threads, [red and green tests and signed Mac checks](2026-12-12-meeting-summary-length.md). | | |
+| [#367 Meeting activity](https://github.com/Srini-B/voiceiq-dictation/pull/367) | Squash of #367 | 2026-12-12 | Weekly quota exhausted. CI green on 928704f9, no open bot threads, [negative tests, API suite and signed Mac checks](2026-12-12-agent-meeting-activity.md). | | |
+| [#366 Meeting summaries](https://github.com/Srini-B/voiceiq-dictation/pull/366) | bc18d96c | 2026-12-12 | Weekly quota exhausted. CI green, no open bot threads, [red and green tests and signed Mac checks](2026-12-12-meeting-summary-length.md). | | |
 | [#370 Mac same-app paste](https://github.com/Srini-B/voiceiq-dictation/pull/370) | Squash of #370 | 2026-12-12 | Weekly quota exhausted. [Mac mini regression and package tests](2026-12-12-mac-same-app-dictation.md). See the PR for CI and bot checks. | | |
 | [#368 Bluetooth start tone](https://github.com/Srini-B/voiceiq-dictation/pull/368) | Squash of #368 | 2026-12-12 | Weekly quota exhausted. See PR for gate results. | | |
 | [#365 Transcript playback, shortcut labels and weights](https://github.com/Srini-B/voiceiq-dictation/pull/365) | Squash of #365 | 2026-12-12 | Weekly quota exhausted. [Mac mini regression tests and signed checks](2026-12-12-upstream-watch.md). All three tests failed without their fixes. CI passed on 42222fbe. No unresolved bot findings. CodeRabbit was rate-limited. | | |
