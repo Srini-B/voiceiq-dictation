@@ -10,6 +10,9 @@ final class OnDeviceDictationTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "dictionaryEntries")
         UserDefaults.standard.removeObject(forKey: "cleanupSource")
         UserDefaults.standard.removeObject(forKey: "outputScript")
+        for key in ["dictationLanguage", "transcriptionSource", "cloudProvider", "geminiDictationMode"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         UserDefaults.standard.removeObject(forKey: "tidyStyle")
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechLanguage")
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
@@ -80,12 +83,37 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
-    func testOutputScriptChangesOnlyOneWriterRule() {
+    func testOutputScriptFollowsSelectedLanguageAndWriter() throws {
+        let settings = SettingsStore()
+        settings.setDictationSource(.cloud)
+        settings.setCloudProvider(.assemblyAI)
+        settings.setOutputScript(.roman)
+        for code in ["ta", "en", "es", "auto", "ja", "ta"] {
+            settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == code }))
+            XCTAssertEqual(DictationContext().outputScript, code == "ta" || code == "ja" ? .roman : .native, code)
+        }
+        settings.setCloudProvider(.gemini)
+        settings.setGeminiDictationMode(.smart)
+        XCTAssertEqual(DictationContext().outputScript, .native)
+        settings.setGeminiDictationMode(.writer)
+        XCTAssertEqual(DictationContext().outputScript, .roman)
+        settings.setDictationSource(.onDevice)
+        if settings.localTranscriptionEnabled {
+            settings.setLocalSpeechLanguage("ja-JP")
+            settings.setCleanupSource(.none)
+            XCTAssertEqual(DictationContext().outputScript, .native)
+        }
+    }
+
+    func testOutputScriptChangesOnlyOneWriterRule() throws {
         let raw = "நாளை meeting இருக்கு."
         let original = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,
                         PromptV1.transcriptSection(raw), PromptV1.answerFormat].joined(separator: "\n\n")
         XCTAssertEqual(Array(PromptV1.dictationPrompt(transcript: raw).utf8), Array(original.utf8))
         let settings = SettingsStore()
+        settings.setDictationSource(.cloud)
+        settings.setCloudProvider(.assemblyAI)
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
         XCTAssertEqual(settings.outputScript, .native)
         let native = service.dictationPrompt(context: DictationContext(), transcript: raw)
         settings.setOutputScript(.roman)
