@@ -210,6 +210,11 @@ extension RecordedAudio: Transferable {
         }
     }
 
+    public func play(_ audio: RecordedAudio, from seconds: TimeInterval) {
+        seek(to: seconds)
+        if state == .idle || state == .paused { playPause(audio) }
+    }
+
     /// Moves to `seconds`, playing on from there if it was playing.
     public func seek(to seconds: TimeInterval) {
         let seconds = max(0, seconds)

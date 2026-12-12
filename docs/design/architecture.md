@@ -80,6 +80,7 @@ Deliberately **not** dependencies: LaunchAtLogin (use native `SMAppService.mainA
 - `TapHealthMonitor`: re-enable on `kCGEventTapDisabledByTimeout/ByUserInput` inside the callback + 5s `CGEvent.tapIsEnabled` poll; logs re-enables (silent tap death is the #1 field failure).
 - `FnUsageAdvisor`: reads `defaults read com.apple.HIToolbox AppleFnUsageType`; if ≠ 0, onboarding/banner deep-links to System Settings → Keyboard → "Press 🌐 key to" → Do Nothing. Also detects Karabiner-Elements presence (bundle scan) and warns.
 - `GlobalShortcutEngine`: a dedicated CGEventTap for editable combo shortcuts. It records key-down and key-up, consumes matched events, and uses raw device flags to distinguish left and right modifiers.
+- Mac Settings reads the unmodified character from Sauce and refreshes shortcut labels when the input source changes. Switching from US to German changes ⌘Y to ⌘Z on key code 16. The stored code and modifier sides stay the same.
 - `ShortcutCapture`: a process-wide flag set while a Settings row records a shortcut (`ShortcutRecorderRow`, `DictationKeySection`). Both taps pass every key event through while it is set, so pressing the dictation key or an action combo to record it reaches the row's local `NSEvent` monitor instead of starting a session. Beginning a capture posts `voiceIQShortcutCaptureDidBegin`, which ends any other row's capture; Reset, the cancel button, Esc, and leaving the pane end it too.
 
 ### AudioEngine
@@ -326,6 +327,12 @@ Modules that shipped after this plan was written. The code is authoritative.
   - **Meetings** go to pre-recorded STT-3.7 per track, with speaker labels where voices must be told apart (`AssemblyAIClient.transcribeSpeakers`); notes and chat use the writing model on the LLM Gateway.
   - **Upgrade:** `SettingsStore.removeRetiredSettingsOnce` also deletes the Gemini key and the `endpointOverride`, `transcribeModelOverride` and `cleanupModelOverride` settings once (`didRemoveGemini`). `TranscriptionSource` and `CleanupSource` keep the stored raw value `gemini` for `.assemblyAI`, so a choice carries over.
   - **Cost:** speech is booked per hour with its cost, gateway calls per token, under `assemblyai/<model>` (`CostSource.assemblyAI`). About ₹0.24 for a 20 s dictation with GPT-6 Luna, about ₹28 per hour of meeting speech.
+
+### Dictation output script
+
+In **Settings → Dictation → Speech**, choose **Output script** on each device. **Native script** keeps the original writer prompt. **Roman letters** asks the writer to spell non-Latin words as people text them, keep English words and translate nothing. For example, `நாளை meeting` could become `naalai meeting`.
+
+`DictationContext` captures the choice when dictation starts. Both writer providers use the same `PromptV1` rule, including a retry without field text. The picker hides when writing is off or Gemini uses Transcription alone. Transcripts, local tidy-up, writer failure fallbacks and meetings do not use the rule.
 
 ### Dictation spelling evidence
 

@@ -14,6 +14,7 @@ struct MeetingTranscriptColumn: View {
     let meeting: MeetingMeta
     let notes: MeetingNotes?
     let transcript: [TranscriptSegment]
+    let play: ((TimeInterval) -> Void)?
     /// Nil while the meeting is recording or being redone, which would overwrite the change.
     let edit: ((TranscriptSegment.ID, String) -> Void)?
     let delete: ((TranscriptSegment.ID) -> Void)?
@@ -56,7 +57,9 @@ struct MeetingTranscriptColumn: View {
             } else {
                 // One text view for the whole transcript. A SwiftUI Text per segment with
                 // selection enabled froze the window on scroll at twenty minutes of speech.
-                RichTextView(text: text, inset: Self.inset, menuItems: menuItems)
+                RichTextView(text: text, inset: Self.inset, menuItems: menuItems, openLink: { url in
+                    if let start = TimeInterval(url.lastPathComponent) { play?(start) }
+                })
             }
         }
         .onChange(of: meeting.id) { _, _ in editing = nil }
@@ -134,6 +137,20 @@ struct MeetingTranscriptColumn: View {
         let nameFont = GTFont.nsFlex(12, weight: 600), asideNameFont = GTFont.nsFlex(VQ.TypeScale.caption.size, weight: VQ.TypeScale.caption.weight)
         let body = GTFont.nsFlex(14, weight: 400)
         let time = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        let hours = transcript.contains { ($0.start ?? 0) >= 3600 }
+        func timestamp(_ segment: TranscriptSegment, style: NSParagraphStyle) -> NSAttributedString {
+            guard let start = segment.start else { return NSAttributedString(string: "") }
+            var clock = MeetingNotesPrompt.clock(start)
+            if hours && start < 3600 { clock = "0:" + clock }
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: time, .foregroundColor: NSColor(VQ.Colors.muted), .paragraphStyle: style, Self.segmentKey: segment.id,
+            ]
+            if play != nil {
+                attributes[.link] = URL(string: "voiceiq-play:/\(start)")
+                attributes[.toolTip] = "Play from \(clock)"
+            }
+            return NSAttributedString(string: clock, attributes: attributes)
+        }
         let head = NSMutableParagraphStyle()
         head.paragraphSpacing = 3
         // Lines of one turn sit close; a new speaker starts after a gap.
@@ -171,10 +188,9 @@ struct MeetingTranscriptColumn: View {
                 .font: nameFont, .foregroundColor: SpeakerPalette.color(turn.speaker, order: order), .paragraphStyle: head,
                 Self.segmentKey: first.id,
             ]))
-            if let start = first.start {
-                out.append(NSAttributedString(string: "  " + MeetingNotesPrompt.clock(start), attributes: [
-                    .font: time, .foregroundColor: NSColor(VQ.Colors.muted), .paragraphStyle: head, Self.segmentKey: first.id,
-                ]))
+            if first.start != nil {
+                out.append(NSAttributedString(string: "  ", attributes: [.font: time, .paragraphStyle: head]))
+                out.append(timestamp(first, style: head))
             }
             out.append(NSAttributedString(string: "\n", attributes: [.font: nameFont, .paragraphStyle: head, Self.segmentKey: first.id]))
             for (index, entry) in turn.lines.enumerated() {
@@ -182,6 +198,10 @@ struct MeetingTranscriptColumn: View {
                 let isLast = index == turn.lines.count - 1
                 let style = entry.aside ? (isLast ? asideLast : aside) : (isLast ? last : line)
                 let words = NSMutableAttributedString()
+                if segment.id != first.id, segment.start != nil {
+                    words.append(timestamp(segment, style: style))
+                    words.append(NSAttributedString(string: "  ", attributes: [.font: time, .paragraphStyle: style]))
+                }
                 // Someone else's short reply stays in the run under a small muted name, unlike a heading;
                 // the run's speaker is named again where they go on after it.
                 if entry.aside {

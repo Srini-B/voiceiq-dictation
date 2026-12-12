@@ -7,6 +7,23 @@ import VoiceIQSpeech
 // github.com/anomalyco/hex at db515bda: ios/HEXMobileTests/TranscriptCleanupTests.swift
 // and CustomVocabularyTests.swift); see THIRD_PARTY_NOTICES.md.
 final class SpokenNumbersTests: XCTestCase {
+    func testOnlyNormalizedEnglishRewritesClearWeights() {
+        let heard = "It weighs £30 and costs £30. We ordered twenty boxes."
+        let result = EnglishText.output(heard, options: .init(language: "en-GB"))
+        XCTAssertEqual(result.original, heard)
+        XCTAssertEqual(result.normalized, "It weighs 30 pounds and costs £30. We ordered 20 boxes.")
+        XCTAssertEqual(SpokenNumbers.digits(in: "Weighed about £1,200.5, now weighs £1!", language: "en-US"),
+                       "Weighed about 1,200.5 pounds, now weighs 1 pound!")
+        for text in ["I lost £30 and gained £5.", "Weighs. £30", "Weighs\n£30", "Weighs £30/kg", "Weighs £30m"] {
+            XCTAssertEqual(SpokenNumbers.digits(in: text, language: "en-US"), text)
+        }
+        for term in ["£30", "WEIGHS £30"] {
+            let options = LocalSpeechOptions(vocabulary: [.init(text: term)])
+            XCTAssertEqual(EnglishText.output("It weighs £30.", options: options).normalized, "It weighs £30.")
+        }
+        XCTAssertEqual(SpokenNumbers.digits(in: heard, language: "ta"), heard)
+    }
+
     /// Where `written` joins a digit to a number word of the same number and `heard` didn't:
     /// "a hundred and 50", "one point 21", "oh 472". All of a number goes into digits or none.
     private static func newNumberSplits(_ heard: String, _ written: String) -> [String] {

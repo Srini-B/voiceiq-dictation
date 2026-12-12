@@ -329,6 +329,8 @@ SOFTWARE.
   `VoiceIQCore/Sources/MeetingEngine/CallDetector.swift`, from
   `src/accessibility.rs`, `src/microphone_activity.rs` and
   `src/meeting/detection.rs`)
+- From Hex `9872f26a`, adapted for explicit weight phrases only:
+  `SpokenNumbers` corrects pound signs without a region-wide rewrite.
 - Also, from Hex at `db515bda`: `VoiceIQCore/Speech/SpokenNumbers.swift`
   (numbers as digits, from `ios/HEXShared/Formatting/SpokenNumbers.swift`,
   added in `06ac30af` and `339a5caa`) and
@@ -522,14 +524,22 @@ SOFTWARE.
 - Source: [VoiceArenaAI/AMEND](https://github.com/VoiceArenaAI/AMEND),
   Apache-2.0.
 
-### Transcripted (calendar matching)
+### Transcripted (calendar matching, transcript playback and shortcut labels)
+
+- Mac shortcut labels follow `98820fba`, `098b47dd` and `ada497b5`,
+  using Sauce for the active layout and keeping physical key codes.
+- Mac timestamp playback follows `b5e4c284`, `7a9d4519` and `8fd56fda`,
+  implemented with VoiceiQ's selectable text view and recording player.
 
 - `CalendarMeetings.pick` adapts the rule against matching a call to a
   different service's event from [r3dbars/transcripted](https://github.com/r3dbars/transcripted/commit/a00353e3).
 - Copyright (c) 2026 r3dbars. The MIT License text under Hex above applies.
 
-### Blurt (AssemblyAI key check, User-Agent, media playback)
+### Blurt (AssemblyAI key check, User-Agent, media playback, output script)
 
+- The output script choice follows `334090d`. `PromptV1.romanScriptRule`
+  adapts the GEPA rule in `Sources/BlurtAssemblyAI/CleanupInstruction.swift`
+  at `2c08bae`. The MIT License text under Hex above applies.
 - `AssemblyAIClient.keyCheck` adapts which statuses reject an API key
   (`Sources/AssemblyAI/APIKeyValidator.swift`), and `AssemblyAIClient.userAgent`
   follows its User-Agent (`Sources/BlurtAssemblyAI/UserAgent.swift`).
