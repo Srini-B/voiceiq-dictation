@@ -95,6 +95,7 @@ public enum DictionaryTermGuard {
                 searchedFrom = at + name.count
             }
         }
+        guard heard.count >= 2, !notes.contains(where: { $0.span.overlaps(heard[1].range) }) else { return output }
         return correctingGreeting(output, transcript: transcript, terms: terms)
     }
 

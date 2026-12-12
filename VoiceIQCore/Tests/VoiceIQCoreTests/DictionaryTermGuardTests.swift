@@ -26,6 +26,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             XCTAssertEqual(DictionaryTermGuard.apply(text, transcript: text, terms: ["Ezhil", "Karan"]), text)
         }
         XCTAssertEqual(DictionaryTermGuard.apply(raw, transcript: raw, terms: ["Ezhil", "Easel"]), raw)
+        XCTAssertEqual(DictionaryTermGuard.apply("Hi Easel, welcome.", transcript: "Hi Easel, spelled E A S E L, welcome.",
+                                                 terms: ["Ezhil"]), "Hi Easel, welcome.")
     }
 
     /// 0.10.0 pass 2 (TextEdit, empty document, Dictionary "VoiceiQ"): the writer wrote the
