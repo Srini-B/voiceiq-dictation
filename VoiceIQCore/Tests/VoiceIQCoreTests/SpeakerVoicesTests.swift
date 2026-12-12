@@ -133,10 +133,27 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(KnownVoices(newestFirst: [again, corrected]).people.first { $0.name == "Priya" }?.prints, [priya.embedding])
     }
 
+    func testLegacyVoicesStillMatchButAnotherModelCannotTeachOrName() throws {
+        let legacy = try JSONDecoder().decode(SpeakerVoice.self, from: Data(#"{"embedding":[1,0],"seconds":10}"#.utf8))
+        let foreign = try JSONDecoder().decode(SpeakerVoice.self, from: Data(#"{"embedding":[1,0],"seconds":10,"modelVersion":"other"}"#.utf8))
+        let id = try meeting(["s1": legacy, "s2": foreign, "you": foreign], names: ["s1": "Alex", "s2": "Lee"])
+        let saved = try XCTUnwrap(store.synced(id: id)?.voices)
+        XCTAssertEqual(saved["s2"]?.modelVersion, "other")
+        let encoded = try JSONEncoder().encode(saved["s1"])
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("modelVersion"))
+        let known = KnownVoices(store: store)
+        XCTAssertNil(known.owner)
+        XCTAssertEqual(known.people.map(\.name), ["Alex"])
+        XCTAssertNil(SpeakerVoices.named(nil, voices: ["s3": foreign], known: known.people, typed: [:]))
+        let names = SpeakerVoices.named(nil, voices: ["s3": voice([1, 0])], known: known.people, typed: [:])
+        XCTAssertEqual(names?.speakers["s3"]?.name, "Alex")
+    }
+
     /// A speaker named on one device is known by voice on the other.
     func testVoicesTravelWithTheMeeting() throws {
         let id = try meeting(["s1": voice([1, 0, 0, 0])], names: ["s1": "Priya Raman"])
         let sent = try XCTUnwrap(store.synced(id: id))
+        XCTAssertEqual(sent.voices?["s1"]?.modelVersion, "wespeaker@df2625ac79a7ac6b65ad868fee6d80f320da4232")
         let other = MeetingStore(root: root.appendingPathComponent("other-device", isDirectory: true))
         other.applyFromCloud(sent, systemFields: Data())
         XCTAssertEqual(KnownVoices(store: other).people.map(\.name), ["Priya Raman"])

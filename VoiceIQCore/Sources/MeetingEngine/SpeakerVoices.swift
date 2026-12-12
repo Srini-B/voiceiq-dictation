@@ -6,7 +6,15 @@ import VoiceIQSpeech
 public struct SpeakerVoice: Codable, Equatable, Sendable {
     public var embedding: [Float]
     public var seconds: Double
-    public init(embedding: [Float], seconds: Double) { self.embedding = embedding; self.seconds = seconds }
+    /// Preserve a missing tag on decode so old meetings keep their iCloud digest.
+    public let modelVersion: String?
+    public init(embedding: [Float], seconds: Double) {
+        self.embedding = embedding; self.seconds = seconds
+        self.modelVersion = VoiceEmbeddingModel.current
+    }
+    var usable: Bool {
+        (modelVersion ?? VoiceEmbeddingModel.original) == VoiceEmbeddingModel.current && seconds >= SpeakerVoices.minimumSeconds
+    }
 }
 
 /// Voices heard in a meeting, and the names of voices heard in earlier ones.
@@ -45,7 +53,7 @@ public enum SpeakerVoices {
             }
         }
         var sums: [String: (sum: [Float], chunks: Int)] = [:]
-        for voice in voices {
+        for voice in voices where voice.isCurrent {
             guard let owner = votes[voice.speaker]?.max(by: { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) })?.key else { continue }
             var entry = sums[owner] ?? ([Float](repeating: 0, count: voice.embedding.count), 0)
             for index in entry.sum.indices where index < voice.embedding.count {
@@ -150,7 +158,8 @@ public enum SpeakerVoices {
         guard let voices = heard.voices else { return nil }
         var talk: [Int: Double] = [:]
         for segment in heard.segments { talk[segment.speaker, default: 0] += segment.end - segment.start }
-        return voices.max { (talk[$0.speaker] ?? 0) < (talk[$1.speaker] ?? 0) }?.embedding
+        let largest = voices.max { (talk[$0.speaker] ?? 0) < (talk[$1.speaker] ?? 0) }
+        return largest?.isCurrent == true ? largest?.embedding : nil
     }
 
     static func unit(_ vector: [Float]) -> [Float]? {
@@ -207,7 +216,7 @@ public enum SpeakerVoices {
         let named = Set(screen?.speakers.keys.map { $0 } ?? []).union(typed.keys)
         let taken = Set(((screen?.speakers.values.map(\.name) ?? []) + typed.values).map { $0.lowercased() })
         var pairs: [(id: String, name: String, distance: Float)] = []
-        for (id, voice) in voices where id != MeetingSpeaker.you && !named.contains(id) && voice.seconds >= minimumSeconds {
+        for (id, voice) in voices where id != MeetingSpeaker.you && !named.contains(id) && voice.usable {
             let ranked = known.map { ($0.name, $0.distance(to: voice.embedding)) }.sorted { $0.1 < $1.1 }
             guard let best = ranked.first, best.1 <= sameVoice, !taken.contains(best.0.lowercased()) else { continue }
             if ranked.count > 1, ranked[1].1 - best.1 < margin { continue }
@@ -259,7 +268,7 @@ public enum SpeakerVoices {
     /// say so (a room, or a call whose mic also heard the room).
     static func owner(_ voices: [String: SpeakerVoice], known: [Float]?) -> String? {
         guard let known else { return nil }
-        let ranked = voices.filter { $0.key != MeetingSpeaker.you && $0.value.seconds >= minimumSeconds }
+        let ranked = voices.filter { $0.key != MeetingSpeaker.you && $0.value.usable }
             .map { ($0.key, distance(known, $0.value.embedding)) }
             .sorted { $0.1 < $1.1 }
         guard let best = ranked.first, best.1 <= sameVoice else { return nil }
@@ -340,7 +349,7 @@ public struct KnownVoices: Sendable {
     }
 
     init(newestFirst meetings: [Meeting]) {
-        let mine = meetings.compactMap { $0.voices[MeetingSpeaker.you] }.filter { $0.seconds >= SpeakerVoices.minimumSeconds }
+        let mine = meetings.compactMap { $0.voices[MeetingSpeaker.you] }.filter(\.usable)
             .prefix(Self.printsPerPerson).map(\.embedding)
         owner = mine.first.flatMap { first in SpeakerVoices.unit(mine.dropFirst().reduce(first) { zip($0, $1).map { $0 + $1 } }) }
         // A local, so the closures below don't capture self before `people` is set.
@@ -367,7 +376,7 @@ public struct KnownVoices: Sendable {
                 known.map { ($0, before[$0]!.distance(to: voice)) }.sorted { $0.distance < $1.distance }
             }
             let heard = meeting.voices.sorted { $0.key < $1.key }.filter { speaker, voice in
-                speaker != MeetingSpeaker.you && voice.seconds >= SpeakerVoices.minimumSeconds
+                speaker != MeetingSpeaker.you && voice.usable
                     && ownerVoice.map { SpeakerVoices.distance($0, voice.embedding) > SpeakerVoices.sameVoice } ?? true
             }
             // Each person learns from one speaker per meeting: the typed one first.
