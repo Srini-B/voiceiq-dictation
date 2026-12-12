@@ -185,6 +185,19 @@ final class TidyTests: XCTestCase {
         }
     }
 
+    func testTakeBackAfterACutOffWord() {
+        for mark in ["-", "—"] {
+            let heard = "Let's meet on Tuesday\(mark) not Tuesday, Wednesday."
+            XCTAssertEqual(tidy(heard), "Let's meet on Tuesday, not Tuesday, Wednesday.")
+            XCTAssertEqual(tidy(heard, .asSpoken), heard)
+        }
+        XCTAssertEqual(tidy("Ask Sam- not Sam, Alex."), "Ask Sam, not Sam, Alex.")
+        for kept in ["She said \"Meet on Tuesday- not Tuesday, Wednesday.\"", "Check the do-not-disturb sign.",
+                     "We need pre- not post-production work.", "The blood type is O- not O+."] {
+            XCTAssertEqual(tidy(kept), kept)
+        }
+    }
+
     /// "I mean" is left to `SpokenRepairs`, which resolves only a like-for-like
     /// correction, and quoted words are kept as said.
     func testIMeanAndQuotedWordsStayAsSaid() {

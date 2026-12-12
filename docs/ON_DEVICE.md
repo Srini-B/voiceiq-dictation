@@ -409,6 +409,10 @@ styles, MIT):
      minutes", which may say how long flight 101 is). Not names: "I met John, I
      mean, Seriously." has a capital that is no name. The cues
      are "no wait", "wait no", "I mean", "make that" and "or rather".
+     When "not" repeats the word after a cut-off, the tidy-up keeps both
+     words and fixes the punctuation: "Tuesday- not Tuesday, Wednesday"
+     becomes "Tuesday, not Tuesday, Wednesday". This also applies when
+     the cloud writer fails. **As spoken** keeps the original mark.
      Everything else stays as said, cue included: "scratch that", "actually",
      a restated clause ("I want, I mean, I need"), a list item or a new
      clause could each drop a word the speaker meant ("We met on Friday, I
