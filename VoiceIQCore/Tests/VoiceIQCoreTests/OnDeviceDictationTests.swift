@@ -243,25 +243,31 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(left, ["cohere-transcribe-2-gguf", "cohere-transcribe-2-nano-gguf", "speaker-diarization-community-1"])
         XCTAssertFalse(FileLayout.removeRetiredModels(), "a second launch finds nothing to replace")
 
-        #if os(macOS)
-        // 0.12's Core ML builds on the Mac: the 4.26 GB full model (32 GB
-        // Macs) and Nano (smaller Macs) are replaced by the GGUFs. Either
-        // one verified copy owes a download.
+        let nano = LocalModelManifest.cohereTranscribe2NanoCoreML
+        try make(nano.directoryName)
+        let kept = (left + [nano.directoryName]).sorted()
         for downloaded in ["cohere-transcribe-2", "cohere-transcribe-2-nano"] {
             LocalModelStore.replacementDue = false
             try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
             FileManager.default.createFile(atPath: models.appendingPathComponent("\(downloaded)/rev/.verified").path, contents: Data())
             XCTAssertTrue(FileLayout.removeRetiredModels(), downloaded)
             XCTAssertTrue(LocalModelStore.replacementDue, downloaded)
-            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), left)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), kept)
         }
-        #else
-        // iPhone and iPad keep Core ML Nano; the full model never reached them.
-        try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
-        FileManager.default.createFile(atPath: models.appendingPathComponent("cohere-transcribe-2-nano/rev/.verified").path, contents: Data())
+        LocalModelStore.replacementDue = false
         XCTAssertFalse(FileLayout.removeRetiredModels())
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: models.path).sorted(), (left + ["cohere-transcribe-2-nano"]).sorted())
-        #endif
+        XCTAssertFalse(LocalModelStore.replacementDue)
+    }
+
+    func testNanoDownloadsNeuralEngineSafeExports() {
+        let nano = LocalModelManifest.cohereTranscribe2NanoCoreML
+        let paths = nano.files.map { nano.remoteURL(for: $0).path }
+        let prefix = "/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/98f452ae43451bd13c66d9a9ef697f439c5e8a61/q8/"
+        let parts = ["analytics/coremldata.bin", "coremldata.bin", "metadata.json", "model.mil", "weights/weight.bin"]
+        let bundles = ["cohere_encoder_v3.mlmodelc", "cohere_decoder_cache_external_v4.mlmodelc"]
+        let expected = bundles.flatMap { bundle in parts.map { prefix + bundle + "/" + $0 } }
+        XCTAssertEqual(paths.sorted(), (expected + [prefix + "vocab.json"]).sorted())
+        XCTAssertEqual(nano.totalBytes, 529_766_194)
     }
 
     #if os(macOS)
@@ -283,7 +289,7 @@ final class OnDeviceDictationTests: XCTestCase {
     /// reads as Nano.
     func testIOSUsesCoreMLNano() {
         XCTAssertEqual(LocalSpeechModel.available, [.cohereTranscribe2Nano])
-        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2Nano.manifest.directoryName, "cohere-transcribe-2-nano")
+        XCTAssertEqual(LocalSpeechModel.cohereTranscribe2Nano.manifest.directoryName, LocalModelManifest.cohereTranscribe2NanoCoreML.directoryName)
         UserDefaults.standard.set("cohereTranscribe2", forKey: "onDeviceSpeechModel")
         XCTAssertEqual(SettingsStore().localSpeechModel, .cohereTranscribe2Nano)
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")

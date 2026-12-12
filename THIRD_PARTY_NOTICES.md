@@ -30,7 +30,7 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
 |---|---|
 | [Sauce](https://github.com/Clipy/Sauce) (Clipy) | MIT |
 | [GRDB.swift](https://github.com/groue/GRDB.swift) (Gwendal Roué) | MIT |
-| [FluidAudio](https://github.com/FluidInference/FluidAudio) at `c95fd7a2b744a70d6c58631093d5b6f8eabc81cd` (Fluid Inference, 0.18.6), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
+| [FluidAudio](https://github.com/FluidInference/FluidAudio) at `21da845be254c736aa7f02e68e0b5e129f8deb6f` (Fluid Inference), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) (from M8) | Sparkle License (permissive, MIT-style) |
 
 ## Vendored libraries
@@ -51,7 +51,8 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
   checkpoints; weights unchanged except for precision.
 - iPhone and iPad: Nano's Core ML conversion by Fluid Inference (INT8
   encoder): https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml,
-  revision `dc066bf4cafdb54044d0584666a125deb5859087`, folder `q8/`.
+  revision `98f452ae43451bd13c66d9a9ef697f439c5e8a61`, folder `q8/`
+  (v3 encoder, v4 decoder, and vocabulary).
 - License: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), for the
   original models and both conversions. No model card adds terms beyond it.
 - VoiceiQ downloads the files unmodified, on explicit request or to replace a
