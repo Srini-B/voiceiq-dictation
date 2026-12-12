@@ -27,6 +27,8 @@ ios/HEXShared/InputModeListTouch.swift     iOS/Keyboard/Hex/Support/InputModeLis
 ios/HEXShared/KeyboardsOnScreen.swift      iOS/Keyboard/Hex/Support/KeyboardsOnScreen.swift
 ios/HEXShared/Spelling/HexWordList.swift   iOS/Keyboard/Hex/Support/HexWordList.swift
 ios/HEXShared/TypingLog                    iOS/Keyboard/Hex/TypingLog
+# Offline log analysis only. Neither the app nor the keyboard runs Hex's replay scorecard.
+exclude ios/HEXShared/TypingLog/TypingReplayScorecard.swift
 ios/HEXShared/DictationEditInference.swift iOS/Keyboard/Hex/Dictation/DictationEditInference.swift
 ios/HEXShared/DictationCorrections.swift   iOS/Keyboard/Hex/Dictation/DictationCorrections.swift
 ios/HEXShared/DictationEditTracker.swift   iOS/Keyboard/Hex/Dictation/DictationEditTracker.swift

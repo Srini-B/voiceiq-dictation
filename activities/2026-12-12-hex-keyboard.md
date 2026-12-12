@@ -12,5 +12,15 @@ a loop, so the test uses a 348° arc and checks both separate and merged ends.
 `0024` still requires both timestamp arrays. Space, learning and closing
 quotes retain `0016`, `0025` and `0027` unchanged.
 
+The first test run exposed two differences from Hex's test host. Patch `0001`
+now finds `never-suggest.tsv` in the embedded keyboard, like `en.hextm`.
+The apostrophe test seeds an in-memory journal because space reloads learning
+from the journal after each word.
+
+The PR review found that Hex's offline replay scorecard overwrites the left
+space bar's centre with the right one on split keyboards. VoiceiQ has no
+caller for this analysis tool, so the manifest excludes it. The keyboard's
+touch handling and adaptive learning do not use the scorecard.
+
 `bash scripts/sync-hex-keyboard.sh --check` reported `49feaee907cb` current.
 Running the pinned sync again produced no diff against the staged keyboard.
