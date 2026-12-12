@@ -6,6 +6,8 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
+| [#374 Voiceprint matching](https://github.com/Srini-B/voiceiq-dictation/pull/374) | 58831acd | 2026-12-12 | Weekly quota at reserve. [CI passed](https://github.com/Srini-B/voiceiq-dictation/actions/runs/48962070553), no open review threads. [Mac cutoff tests, audio replay and scan benchmark](2026-12-12-voiceprint-matching.md). | | |
+| [#375 Review voices](https://github.com/Srini-B/voiceiq-dictation/pull/375) | Squash of #375 | 2026-12-12 | Weekly quota at reserve. [Mac tests, audio replay and signed app check](2026-12-12-review-voices.md). See the PR for final CI and bot checks. | | |
 | [#367 Meeting activity](https://github.com/Srini-B/voiceiq-dictation/pull/367) | Squash of #367 | 2026-12-12 | Weekly quota exhausted. CI green on 928704f9, no open bot threads, [negative tests, API suite and signed Mac checks](2026-12-12-agent-meeting-activity.md). | | |
 | [#366 Meeting summaries](https://github.com/Srini-B/voiceiq-dictation/pull/366) | bc18d96c | 2026-12-12 | Weekly quota exhausted. CI green, no open bot threads, [red and green tests and signed Mac checks](2026-12-12-meeting-summary-length.md). | | |
 | [#370 Mac same-app paste](https://github.com/Srini-B/voiceiq-dictation/pull/370) | 0508c338 | 2026-12-12 | Weekly quota exhausted. [Mac mini regression and package tests](2026-12-12-mac-same-app-dictation.md). See the PR for CI and bot checks. | | |
