@@ -6,6 +6,7 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
+| [#378 Dictation provider label](https://github.com/Srini-B/voiceiq-dictation/pull/378) | Pending | 2026-12-12 | Weekly quota below reserve. The hosted picker test reproduced a stale Gemini label on `3f816f42`. See PR for CI, bot checks and Apple UI results. | | |
 | [#377 Output script](https://github.com/Srini-B/voiceiq-dictation/pull/377), `d0b7819d..0b568a28` | 5cfe3d03 | 2026-12-12 | Weekly quota fell to 2%, below the 3.15% reserve. Neon scored `d0b7819d` 93/100. Recheck the three Low fixes. [CI passed](https://github.com/Srini-B/voiceiq-dictation/actions/runs/48974175572). See PR for Mac and bot checks. | | |
 | [#374 Voiceprint matching](https://github.com/Srini-B/voiceiq-dictation/pull/374) | 58831acd | 2026-12-12 | Weekly quota at reserve. [CI passed](https://github.com/Srini-B/voiceiq-dictation/actions/runs/48962070553), no open review threads. [Mac cutoff tests, audio replay and scan benchmark](2026-12-12-voiceprint-matching.md). | | |
 | [#375 Review voices](https://github.com/Srini-B/voiceiq-dictation/pull/375) | Squash of #375 | 2026-12-12 | Weekly quota at reserve. [Mac tests, audio replay and signed app check](2026-12-12-review-voices.md). See the PR for final CI and bot checks. | | |

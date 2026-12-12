@@ -17,27 +17,31 @@ dictation.
 
 ## Settings
 
-Settings → Dictation → Speech has these choices, each saved on its own:
+On Mac and iPhone, changing **Cloud provider** immediately renames the cloud
+option in **Dictation** and **Writing rules** to AssemblyAI or Gemini.
+The Speech section saves each choice separately. Switching providers keeps
+an explicit **On device** or **Off** selection.
 
 | Row | Values | Key | Default |
 | --- | --- | --- | --- |
-| Dictation | AssemblyAI, On device | `transcriptionSource` | AssemblyAI with a key stored, On device without one |
-| Writing rules | AssemblyAI, Off | `cleanupSource` | AssemblyAI with a key in use, Off without one |
+| Dictation | Selected provider, On device | `transcriptionSource` | Selected provider with a key in use, On device without one |
+| Writing rules | Selected provider, Off | `cleanupSource` | Selected provider with a key in use, Off without one |
 | Tidy dictation | Sentences, Messages, Lists, As spoken | `tidyStyle` | Sentences |
 
-The second row shows only when Dictation is On device; the third only when
-writing is also Off, or is AssemblyAI with no key in use (then it is tidied too). The second decides who writes an on-device transcript:
+**Writing rules** appears only for on-device dictation. **Tidy dictation**
+appears when writing is off or the selected provider has no key in use.
+The writing choice decides who writes an on-device transcript:
 
-- **AssemblyAI**: the transcript goes to the writing model on AssemblyAI's
-  LLM Gateway as text, never as audio, with the
+- **AssemblyAI or Gemini**: the transcript goes to the selected provider's
+  writing model as text, never as audio, with the
   built-in writing rules, your custom rules, dictionary and regional spelling
   (`PromptV1.transcriptSection`). If the writing model fails, the account has
   no gateway balance, or there is no key, the dictation is tidied on the
   device as with Off; when the writing model failed, the pill says so.
 - **Off**: no writing step for an on-device transcript; it never goes to
-  AssemblyAI as text. Dictations are tidied on the device (see
+  the provider as text. Dictations are tidied on the device (see
   [Tidy dictation](#tidy-dictation)), with the Dictionary's replacements.
-  A recording the on-device model could not transcribe still goes to AssemblyAI
+  A recording the on-device model could not transcribe still goes to the selected provider with a key in use
   (see below). As with every dictation, the finished text syncs to
   your own iCloud when History sync is on (see PRIVACY.md).
 
