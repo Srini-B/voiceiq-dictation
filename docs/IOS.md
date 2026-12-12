@@ -1110,6 +1110,21 @@ VoiceiQ adds no row.
     Access as before.
   - Learn how I type is always on (`0025`); `0004` (a kept word held for the
     session only with it off) is gone with the switch.
+- Since Hex `49feaee9`:
+  - A low tap on **i** can still give “that is” for “that js”. Fast taps near
+    a key border use the preceding letters. Two thumbs can overlap without
+    starting a swipe as easily. A turn in a swipe needs a tighter loop to
+    count as a double letter.
+  - The strip keeps its previous suggestions visible while it works out new
+    ones. It ignores taps on stale suggestions. Smart context uses the same
+    downloaded model for next words and completions. Without it, the strip
+    uses the bundled model.
+  - Repeated fixes of “its” to “it's” count alongside context. One undo
+    reduces that preference without blocking the correction.
+  - The docked iPad keyboard reserves 44 pt for the shortcut bar on iPadOS
+    26 and drops that space on 27. Floating keyboards keep their size.
+  - Row-one digits, hiding the comma, extra punctuation on a held period,
+    emoji favourites and holding space to dictate stay off.
 - The edit panel (`EditPanel`, `EditController`), in place of the keys, in
   three rows of one height: line start, previous word, left and right chevrons
   that repeat while held, next word and line end; then copy, cut, paste (Full

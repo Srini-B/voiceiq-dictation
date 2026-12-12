@@ -1,0 +1,16 @@
+# Hex keyboard sync, 12 December 2026
+
+Synced `0866310d` to `49feaee9` with all 26 patches. The English resources
+did not change. VoiceiQ still omits `en.hxkg`, so the tests use the stock
+swipe spreads and omit Hex's check for that file.
+
+Rebased `0009` around the new correction checks. Kept the empty-field retype
+fix and the repeated-key tie in `0014`. Hex now visits the end of a loop on
+the next iteration. In `0018` the start keeps its own departure until `push`
+merges coincident points. The old seven-eighths arc no longer qualifies as
+a loop, so the test uses a 348° arc and checks both separate and merged ends.
+`0024` still requires both timestamp arrays. Space, learning and closing
+quotes retain `0016`, `0025` and `0027` unchanged.
+
+`bash scripts/sync-hex-keyboard.sh --check` reported `49feaee907cb` current.
+Running the pinned sync again produced no diff against the staged keyboard.

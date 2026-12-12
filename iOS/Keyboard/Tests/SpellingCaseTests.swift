@@ -404,6 +404,12 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertTrue(TypingJournalSettings(defaults: defaults).isEnabled, "learning")
         XCTAssertTrue(FullKeyboardSettings(defaults: defaults).adaptiveTouchHitTest, "Shift key targets")
         XCTAssertTrue(FullKeyboardSettings(defaults: defaults).smartContextAutocorrect, "Smart context")
+        let options = FullKeyboardSettings(defaults: defaults)
+        XCTAssertFalse(options.rowOneNumbers)
+        XCTAssertFalse(options.noCommaKey)
+        XCTAssertFalse(options.periodPunctuation)
+        XCTAssertFalse(options.emojiFavourites)
+        XCTAssertFalse(options.holdSpaceDictates)
     }
 
     /// Smart context autocorrect with the real typing model (HexTypingLM-38M), through the real
@@ -477,21 +483,31 @@ final class SpellingCaseTests: XCTestCase {
     /// A loop whose end is not back on its start point: the start point's departure stays
     /// before the next point's arrival (`0018-voiceiq-loop-times.patch`).
     func testALoopLeavesItsStartBeforeTheNextPointArrives() {
-        // From (0, 0), seven eighths of a turn around (0, 0.2) in pitches, then straight right.
+        // A 348° arc clears Hex's 5.2 radian turn threshold but leaves two distinct ends.
         var raw = [SwipeDecoder.Vec(x: 0, y: 0)]
-        for k in 1...7 {
-            let t = -Double.pi / 2 + Double(k) * Double.pi / 4
+        for k in 1...12 {
+            let t = -Double.pi / 2 + Double(k) * 29 * Double.pi / 180
             raw.append(SwipeDecoder.Vec(x: 0.2 * cos(t), y: 0.2 + 0.2 * sin(t)))
         }
-        for k in 1...7 { raw.append(SwipeDecoder.Vec(x: raw[7].x + 0.3 * Double(k), y: raw[7].y)) }
+        for k in 1...7 { raw.append(SwipeDecoder.Vec(x: raw[12].x + 0.3 * Double(k), y: raw[12].y)) }
         let arrivals = raw.indices.map { 0.05 * Double($0) }
         let departures = arrivals.map { $0 + 0.02 }
         let out = SwipeDecoder.extractLoops(raw, arrivals: arrivals, departures: departures)
         XCTAssertEqual(out.loops.count, 1)
+        XCTAssertEqual(out.departures.first, departures.first)
+        XCTAssertEqual(out.arrivals.dropFirst().first, arrivals[12])
         XCTAssertEqual(out.clean.count, out.departures.count)
         for k in 1..<out.clean.count {
             XCTAssertLessThanOrEqual(out.departures[k - 1], out.arrivals[k], "point \(k - 1)")
         }
+
+        raw[12] = raw[0]
+        let merged = SwipeDecoder.extractLoops(raw, arrivals: arrivals, departures: departures)
+        XCTAssertEqual(merged.departures.first, departures[12])
+        XCTAssertEqual(merged.arrivals.dropFirst().first, arrivals[13])
+        let untimed = SwipeDecoder.extractLoops(raw, arrivals: arrivals, departures: [])
+        XCTAssertEqual(untimed.clean, merged.clean)
+        XCTAssertTrue(untimed.arrivals.isEmpty && untimed.departures.isEmpty)
     }
 
     /// The swipe decoder credits a loop or hold on a doubled letter's key even when that key is
@@ -514,7 +530,7 @@ final class SpellingCaseTests: XCTestCase {
         let keys = try given ?? engine(field)
         let plane = KeyboardKeyPlaneView(engine: keys)
         plane.swipe = SwipeTyping(engine: keys, model: try XCTUnwrap(keys.letterOdds))
-        let points = swipePath(word, keys: keys.swipeKeys)
+        let points = SwipePath.through(word, keys: keys.swipeKeys)
         plane.began(id: 50, sample: TypingLogTouchSample(point: points[0], timestamp: 0))
         for point in points.dropFirst() { plane.moved(id: 50, sample: TypingLogTouchSample(point: point, timestamp: 0)) }
         plane.ended(id: 50, sample: TypingLogTouchSample(point: points[points.count - 1], timestamp: 0))
@@ -555,10 +571,12 @@ final class SpellingCaseTests: XCTestCase {
         keys.touchBegan(id: 1, at: at)
         keys.touchEnded(id: 1, at: at)
     }
+}
 
+enum SwipePath {
     /// Hex's SwipePath.through (ios/HEXMobileTests/SwipeDecoderTests.swift, MIT): straight
     /// lines between the word's key centres, a point every 6 pt.
-    private func swipePath(_ word: String, keys: TypingDecoder.Keys) -> [CGPoint] {
+    static func through(_ word: String, keys: TypingDecoder.Keys) -> [CGPoint] {
         var centres: [CGPoint] = []
         for letter in word {
             guard let centre = keys.centres[letter] else { continue }
@@ -578,7 +596,7 @@ final class SpellingCaseTests: XCTestCase {
 
 /// A text field that capitalises sentences, as most do.
 @MainActor
-private final class Field: KeyboardTextTarget {
+final class Field: KeyboardTextTarget {
     private(set) var text: String
     private var cursor: Int
     let keyboardAppearance: UIKeyboardAppearance? = nil
