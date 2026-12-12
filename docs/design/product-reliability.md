@@ -299,7 +299,7 @@ Bar: Wispr markets <700 ms p99 but users report 1–2 s real-world; ≤0.9 s p50
 9. Turn Wi-Fi off, dictate → calm "saved to History"; Wi-Fi on → it lands by itself.
 10. Hold Shift on release → verbatim, ums and all.
 11. Dictate over a password field → polite refusal, no leak to clipboard.
-12. Switch apps mid-dictation → asked before inserting anywhere unexpected.
+12. Before the first insert, visit two apps and return to another text field in the starting app. The result goes there once. Repeat but stay in another app until the ⌘V prompt. Returning then must not paste automatically.
 13. Earcons: start/insert/error are distinct, quiet, unmistakably Google (G-major family); zero sounds anywhere else.
 14. The pill's listening → processing → inserted morph never stutters; Esc always cancels instantly.
 15. A privacy-skeptical engineer reads PRIVACY.md + Little Snitch output and finds exactly one host.

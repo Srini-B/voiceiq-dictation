@@ -168,7 +168,7 @@ public final class FieldDraft: TextDraft {
         }
         // A withdraw while Accessibility was tried stops the paste after it.
         attemptStartedAt = Date()
-        let insert = await inserter.insertReportingTier(fitted, context: context, announcesMiss: false,
+        let insert = await inserter.insertReportingTier(fitted, context: context, isDraft: true,
                                                         stillWanted: { [weak self] in
                                                             self.map { !$0.stopped && !$0.ended } ?? false
                                                         })
