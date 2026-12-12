@@ -64,7 +64,11 @@ public final class SystemAudioTap: @unchecked Sendable {
     /// Bumped by each new rebuild; read and written on `control` only.
     private var rebuildGeneration = 0
 
-    public init(url: URL, processes: [AudioObjectID] = []) { self.url = url; self.processes = processes; tapped = processes }
+    private let failure: MeetingWriteFailure
+
+    init(url: URL, processes: [AudioObjectID] = [], failure: MeetingWriteFailure) {
+        self.url = url; self.processes = processes; tapped = processes; self.failure = failure
+    }
     public let sound = SoundClock()
 
     public func start() throws {
@@ -249,7 +253,7 @@ public final class SystemAudioTap: @unchecked Sendable {
         lastBufferAt = now
         sound.hear(output)
         do { try writer.write(output); frames += Int64(output.frameLength) }
-        catch { Log.meeting.error("system write failed: \(String(describing: error), privacy: .public)") }
+        catch { failure.report(error) }
         let quiet = output.int16ChannelData.map { SystemTapWatch.isQuiet(UnsafeBufferPointer(start: $0[0], count: Int(output.frameLength))) } ?? false
         if silence.hear(seconds: seconds, quiet: quiet) {
             control.async { [weak self] in self?.silenceStalled() }
@@ -263,7 +267,7 @@ public final class SystemAudioTap: @unchecked Sendable {
         gap.frameLength = AVAudioFrameCount(count)
         samples.update(repeating: 0, count: count)
         do { try writer.write(gap); frames += Int64(count) }
-        catch { Log.meeting.error("system gap write failed: \(String(describing: error), privacy: .public)") }
+        catch { failure.report(error); return }
         Log.meeting.notice("system track padded \(count) frames across the tap rebuild")
     }
 

@@ -146,10 +146,11 @@ struct PillView: View {
                 MeetingPromptContent(name: name)
             }
 
-        case let .meetingRecording(since, micMuted):
+        case let .meetingRecording(since, micMuted, lowDiskSpace):
             // As wide as its content: at a fixed 340 pt the label clipped to "Recording m…" (live-call probe).
             pillSurface(collapsible: true) {
-                MeetingRecordingContent(since: since, micMuted: micMuted, expanded: expanded, levels: model.meetingLevels)
+                MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
+                                        expanded: expanded, levels: model.meetingLevels)
             }
 
         case .meetingEnding(let until):
@@ -290,8 +291,8 @@ struct PillView: View {
         case .notice(let message): return message
         case .error(let message): return "Error — \(message)"
         case .meetingPrompt(let name): return "Meeting detected in \(name)"
-        case .meetingRecording(_, true): return "Recording meeting — mic muted"
-        case .meetingRecording: return "Recording meeting"
+        case let .meetingRecording(_, muted, low):
+            return "Recording meeting" + (muted ? ", mic muted" : "") + (low ? ", low disk space, recording may stop" : "")
         case .meetingEnding: return "Meeting ended — stopping the recording soon"
         case .meetingNotes: return "Making meeting notes"
         }

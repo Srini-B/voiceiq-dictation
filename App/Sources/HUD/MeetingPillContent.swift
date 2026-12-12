@@ -129,6 +129,7 @@ struct MeetingRecordingContent: View {
     let since: Date
     /// Mute my mic in the Meetings window: only the far side is recorded.
     let micMuted: Bool
+    let lowDiskSpace: Bool
     /// The pointer is on the pill: show the time and the buttons.
     let expanded: Bool
     /// Read live, not captured: the waveform keeps the closure it started with.
@@ -152,6 +153,12 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var recording: some View {
+        if lowDiskSpace {
+            Text("Low disk space · Recording may stop")
+                .font(VoiceIQUI.TypeScale.label())
+                .foregroundStyle(VoiceIQUI.Colors.error)
+                .fixedSize()
+        }
         if expanded {
             TimelineView(.periodic(from: since, by: 1)) { context in
                 Text(Self.clock(context.date.timeIntervalSince(since)))
@@ -159,12 +166,14 @@ struct MeetingRecordingContent: View {
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
             }
         }
-        LiveWaveBars { [levels] in
-            let level = levels() ?? (0, 0)
-            return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
+        if !lowDiskSpace || !expanded {
+            LiveWaveBars { [levels] in
+                let level = levels() ?? (0, 0)
+                return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
+            }
+            // 20 whole bars on a 5 pt pitch span 98 pt; 102 centres them with the left guard.
+            .frame(width: 102, height: 32)
         }
-        // 20 whole bars on a 5 pt pitch span 98 pt; 102 centres them with the left guard.
-        .frame(width: 102, height: 32)
         if expanded { controls } else if micMuted {
             // Not colour alone: grey dots on your side read much like a quiet mic.
             Image(systemName: "mic.slash.fill")

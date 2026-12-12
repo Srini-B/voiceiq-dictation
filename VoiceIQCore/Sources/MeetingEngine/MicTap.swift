@@ -62,7 +62,11 @@ public final class MicTap: @unchecked Sendable {
     private var padFrom: TimeInterval?
 
 
-    public init(url: URL, device: AudioDeviceID? = nil) { self.url = url; preferred = device }
+    private let failure: MeetingWriteFailure
+
+    init(url: URL, device: AudioDeviceID? = nil, failure: MeetingWriteFailure) {
+        self.url = url; preferred = device; self.failure = failure
+    }
     public let sound = SoundClock()
 
     /// Writes silence in place of the mic while set, so the track keeps its
@@ -236,7 +240,7 @@ public final class MicTap: @unchecked Sendable {
         lastBufferAt = now
         sound.hear(output)
         do { try writer.write(output); frames += Int64(output.frameLength) }
-        catch { Log.meeting.error("mic write failed: \(String(describing: error), privacy: .public)") }
+        catch { failure.report(error) }
     }
 
     private func writeSilence(frames count: Int, to writer: CAFWriter) {
@@ -245,7 +249,7 @@ public final class MicTap: @unchecked Sendable {
         gap.frameLength = AVAudioFrameCount(count)
         samples.update(repeating: 0, count: count)
         do { try writer.write(gap); frames += Int64(count) }
-        catch { Log.meeting.error("mic gap write failed: \(String(describing: error), privacy: .public)") }
+        catch { failure.report(error); return }
         Log.meeting.notice("mic track padded \(count) frames across a device move")
     }
 
