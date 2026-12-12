@@ -329,6 +329,8 @@ SOFTWARE.
   `VoiceIQCore/Sources/MeetingEngine/CallDetector.swift`, from
   `src/accessibility.rs`, `src/microphone_activity.rs` and
   `src/meeting/detection.rs`)
+- From Hex `9872f26a`, adapted for explicit weight phrases only:
+  `SpokenNumbers` corrects pound signs without a region-wide rewrite.
 - Also, from Hex at `db515bda`: `VoiceIQCore/Speech/SpokenNumbers.swift`
   (numbers as digits, from `ios/HEXShared/Formatting/SpokenNumbers.swift`,
   added in `06ac30af` and `339a5caa`) and

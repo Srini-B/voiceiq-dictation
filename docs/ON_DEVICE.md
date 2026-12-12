@@ -276,7 +276,9 @@ Two fixes from Hex (MIT) apply to the on-device transcript:
   dictation: the text inserted with writing Off and the transcript the
   AssemblyAI writing step receives. "Ten to fifteen percent" → "10 to
   15%", "five dollars" → "$5", while "No one came", "I work nine to five" and
-  "four ninety nine" stay as said. Text that already has digits keeps them.
+  "four ninety nine" stay as said. In normalized English, "weighs £30"
+  becomes "weighs 30 pounds" in every region. Prices, ambiguous phrases
+  such as "lost £30", Dictionary terms and the raw transcript stay intact.
   It replaced FluidAudio's NeMo inverse normalization, which got 32 of Hex's
   110 number cases right ("Ten to fifteen percent" → "14:50 %"), so the
   `NemoTextProcessing` trait is no longer linked.
