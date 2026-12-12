@@ -346,7 +346,9 @@ Tidy dictation uses the same spelling evidence when the writer fails or is off. 
 
 ### Background draft feedback
 
-When a draft finishes in the background on Mac, `DictationCoordinator` gives the reason for a kept or unseen draft priority over any insertion notice. Either notice takes the place of a highlight. `PillHUDController` shows the message above the active pill immediately for four seconds. Only VoiceOver waits for the microphone to close. The foreground dictation keeps its controls and timing.
+`DictationCoordinator` tells you when the field kept the draft and why, even if the writer also reported a problem. If VoiceiQ can't confirm the text is there, the pill says "Couldn't see the text land" instead. **Paste last** and History still have the final text. A successful swap keeps any writer warning.
+
+On Mac, a background notice takes the place of a highlight. `PillHUDController` shows the notice above the active pill immediately for four seconds. The foreground dictation keeps its controls and timing. VoiceOver waits until every capture has returned from `stop()`. The pill can show that recording ended while the audio engine still drains, even after a cancellation.
 
 After a swap without a notice, `FieldDraft` checks focus and reads the replacement at the swap location. `DraftOverlay` highlights the visible lines for 850 ms without intercepting clicks. If focus moved, the field no longer confirms the same text, or no usable line bounds are visible, the HUD shows **Previous dictation written**.
 

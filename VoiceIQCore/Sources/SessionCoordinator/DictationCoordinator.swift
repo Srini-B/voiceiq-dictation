@@ -20,6 +20,9 @@ public final class DictationCoordinator: ObservableObject {
     /// arrived; the iPhone says "Starting…" rather than that it is listening.
     @Published public private(set) var audioFlowing = false
     @Published public private(set) var toneReady = false
+    /// A cancelled capture may still be draining when its successor starts.
+    /// Speech is safe only after every capture has returned from stop().
+    @Published public private(set) var capturesInFlight = 0
     @Published public private(set) var lastResult: String?
     /// The transcript is in the field as a draft and the writing model is
     /// rewriting it; the pill shows the writing animation.
@@ -28,9 +31,6 @@ public final class DictationCoordinator: ObservableObject {
     private var drafting: Set<UUID> = [] {
         didSet { if writingDraft != !drafting.isEmpty { writingDraft = !drafting.isEmpty } }
     }
-    /// The pill's note when the draft stayed as heard in the field
-    /// (`KeptDraft.heard` set); the written text is in History and Paste last.
-    nonisolated static let keptDraftNotice = "Kept as heard. Paste last has the written text"
     /// The pill's note when the field may not hold the transcript
     /// (`KeptDraft.heard` nil: a paste it never showed, a draft deleted, an
     /// unreadable field, a swap that changed the field otherwise).
@@ -307,6 +307,7 @@ public final class DictationCoordinator: ObservableObject {
 
             let capture = audioFactory()
             self.capture = capture
+            capturesInFlight += 1
             // The model loads while the user speaks. Its usage is booked against this dictation.
             let start = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: id.uuidString)) {
                 localFactory(FileLayout.audioCAF(in: folder))
@@ -449,7 +450,10 @@ public final class DictationCoordinator: ObservableObject {
             apply(.engineFailed(failure))
             // Release the failed engine + its open CAF handle (audit L19).
             if let failed = self.capture {
-                Task.detached(priority: .utility) { _ = await failed.stop() }
+                Task(priority: .utility) { [weak self] in
+                    _ = await failed.stop()
+                    self?.capturesInFlight -= 1
+                }
             }
             self.capture = nil
             discardSessionArtifacts()
@@ -527,10 +531,11 @@ public final class DictationCoordinator: ObservableObject {
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
-        let stop = Task { @MainActor in
+        let stop = Task { @MainActor [weak self] in
             await prior?.value
             let startError = await start?.value ?? nil
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+            if engine != nil { self?.capturesInFlight -= 1 }
             // The tail is streamed; a warm engine reused later must not feed this stream.
             engine?.onSamples = nil
             return (result, startError)
@@ -740,11 +745,6 @@ public final class DictationCoordinator: ObservableObject {
         // written text; only a draft that never went in leaves the insert to
         // the ladder.
         let insertionOutcome: InsertionOutcome
-        // Set when the written text did not go in: it is in Paste last.
-        var draftNotice: String?
-        // Whether that note comes before the writer's own ("Inserted as
-        // heard"), which would say the text is in the field.
-        var draftNoticeFirst = false
         // The draft stayed in the field instead of the written text: History says so.
         var kept: KeptDraft?
         switch shown {
@@ -763,14 +763,12 @@ public final class DictationCoordinator: ObservableObject {
             draft?.end()
             insertionOutcome = await insertion.insert(outcome.inserted, context: job.context)
         }
-        if let kept {
-            // As History words it: the transcript is in the field only while
-            // `heard` says so; otherwise neither text may be there.
-            draftNotice = kept.heard == nil ? Self.unseenDraftNotice : Self.keptDraftNotice
-            draftNoticeFirst = kept.heard == nil
+        let draftNotice = kept.map { kept in
+            let title = kept.heard == nil ? "Couldn't see the text land" : "Kept as heard"
+            Log.insertion.notice("draft: \(String(describing: shown), privacy: .public), \(kept.reason, privacy: .public)")
+            if kept.heard == nil, session?.id == sessionID { return Self.unseenDraftNotice }
+            return "\(title): \(kept.reason). Paste last has it"
         }
-        if draftNotice != nil { Log.insertion.info("draft kept as it was: the written text has no safe place to go") }
-        let notice = draftNoticeFirst ? draftNotice : outcome.notice ?? draftNotice
         let insertedAt = now()
         let pipelineSeconds = insertedAt.timeIntervalSince(startedAt)
         // From the text being ready, so saving it to History counts here too.
@@ -790,20 +788,18 @@ public final class DictationCoordinator: ObservableObject {
         lastResult = outcome.cleanedTranscript
         if session?.id == sessionID {
             // Set before the state changes, so observers of the state read it.
-            // The insertion's own notice (clipboard, secure field) comes first,
-            // except after an unseen paste.
+            // A writer warning can't tell the user which text stayed in the field.
             if case .inserted = insertionOutcome {
-                insertedNotice = notice
+                insertedNotice = draftNotice ?? outcome.notice
             }
             apply(event)
             session = nil
         } else {
             endDetached(sessionID)
-            if let kept {
-                let title = kept.heard == nil ? "Couldn't see the text land" : "Kept as heard"
-                onDetachedResult?(.draftNotice("\(title): \(kept.reason). Paste last has it"))
+            if let draftNotice {
+                onDetachedResult?(.draftNotice(draftNotice))
             } else if shown == .shown, let draft {
-                if let notice {
+                if let notice = outcome.notice {
                     onDetachedResult?(.draftNotice(notice))
                 } else if !draft.draft.highlightReplacement() {
                     onDetachedResult?(.draftNotice("Previous dictation written"))
@@ -811,7 +807,7 @@ public final class DictationCoordinator: ObservableObject {
                     onDetachedResult?(.outcome(result))
                 }
             } else if case .inserted = insertionOutcome,
-               let notice {
+               let notice = outcome.notice {
                 onDetachedResult?(.insertedWithNotice(notice))
             } else {
                 onDetachedResult?(.outcome(result))
@@ -994,6 +990,7 @@ public final class DictationCoordinator: ObservableObject {
                 await prior?.value
                 _ = await start?.value
                 let result = await engine.stop()
+                self?.capturesInFlight -= 1
                 engine.onSamples = nil
                 self?.completeCancel(cancelled, result: result)
             }

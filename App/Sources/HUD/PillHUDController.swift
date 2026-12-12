@@ -13,13 +13,18 @@ final class PillHUDController {
     /// speech is never captured into it.
     var dictationMicIsOpen = false {
         didSet {
-            guard !dictationMicIsOpen, !pendingDraftAnnouncements.isEmpty else { return }
-            let message = pendingDraftAnnouncements.joined(separator: ". ")
-            pendingDraftAnnouncements.removeAll()
-            announce(message)
+            guard !dictationMicIsOpen, !pendingAnnouncements.isEmpty else { return }
+            // Let the stop key and output unmute finish. A new capture keeps the queue.
+            Task { @MainActor [weak self] in
+                guard let self, !self.dictationMicIsOpen, !self.pendingAnnouncements.isEmpty else { return }
+                let message = pendingAnnouncements.joined(separator: ". ")
+                pendingAnnouncements.removeAll()
+                announce(message)
+                Log.session.notice("pill: posted deferred VoiceOver announcement after capture stopped")
+            }
         }
     }
-    private var pendingDraftAnnouncements: [String] = []
+    private var pendingAnnouncements: [String] = []
     private var lastState: PillState?
     private var dismissDraftNotice: Task<Void, Never>?
     private let panel: NSPanel
@@ -73,11 +78,7 @@ final class PillHUDController {
     func showDraftNotice(_ message: String) {
         dismissDraftNotice?.cancel()
         model.draftNotice = message
-        if dictationMicIsOpen {
-            pendingDraftAnnouncements.append(message)
-        } else {
-            announce(message)
-        }
+        announce(message)
         dismissDraftNotice = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.model.draftNotice = nil }
@@ -92,8 +93,9 @@ final class PillHUDController {
         let text: String
         switch state {
         case .notice(let message), .error(let message): text = message
-        case .meetingPrompt(let name): text = "Record this meeting? \(name). Nothing is recording yet."
-        case .meetingEnding(let until):
+        case .meetingPrompt(let name) where !dictationMicIsOpen:
+            text = "Record this meeting? \(name). Nothing is recording yet."
+        case .meetingEnding(let until) where !dictationMicIsOpen:
             let seconds = max(1, Int(until.timeIntervalSinceNow.rounded()))
             text = "Meeting ended. The recording stops in \(seconds) seconds unless you keep recording."
         default: return
@@ -102,7 +104,11 @@ final class PillHUDController {
     }
 
     private func announce(_ text: String) {
-        guard !dictationMicIsOpen else { return }
+        if dictationMicIsOpen {
+            pendingAnnouncements.append(text)
+            Log.session.notice("pill: deferred VoiceOver announcement during capture")
+            return
+        }
         NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
             .announcement: text,
             .priority: NSAccessibilityPriorityLevel.high.rawValue,

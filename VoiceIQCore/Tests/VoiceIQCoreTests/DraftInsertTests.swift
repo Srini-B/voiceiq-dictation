@@ -133,9 +133,9 @@ final class DraftInsertTests: XCTestCase {
     func testALostDraftIsNeitherReplacedNorInsertedAgain() async {
         let draft = FakeDraft(shows: .lost)
         let inserter = DraftingInserter(draft: draft)
-        let c = await dictate(into: inserter)
+        let c = await dictate(into: inserter, notice: "Inserted as heard: no balance")
         XCTAssertEqual(inserter.inserted, [])
-        XCTAssertEqual(c.insertedNotice, DictationCoordinator.keptDraftNotice)
+        XCTAssertEqual(c.insertedNotice, "Kept as heard: the draft couldn't be found again. Paste last has it")
         XCTAssertEqual(c.lastResult, "Written words.")
         XCTAssertEqual(savedMeta()?.keptDraft,
                        KeptDraft(reason: "the draft couldn't be found again", heard: "raw words"))
@@ -208,11 +208,19 @@ final class DraftInsertTests: XCTestCase {
     /// holds the written text.
     func testAnEditedDraftStaysWithANote() async {
         let draft = FakeDraft(shows: .shown, replaces: false)
+        draft.keptReason = "the draft was edited before the swap"
         let inserter = DraftingInserter(draft: draft)
-        let c = await dictate(into: inserter)
+        let c = await dictate(into: inserter, notice: "Inserted as heard: no balance")
         XCTAssertEqual(inserter.inserted, [])
-        XCTAssertEqual(c.insertedNotice, DictationCoordinator.keptDraftNotice)
+        XCTAssertEqual(c.insertedNotice, "Kept as heard: the draft was edited before the swap. Paste last has it")
         XCTAssertEqual(c.lastResult, "Written words.")
+    }
+
+    func testSuccessfulSwapKeepsTheWriterWarning() async {
+        let draft = FakeDraft(shows: .shown)
+        let c = await dictate(into: DraftingInserter(draft: draft), notice: "Inserted as heard: no balance")
+        XCTAssertEqual(c.insertedNotice, "Inserted as heard: no balance")
+        XCTAssertNil(savedMeta()?.keptDraft)
     }
 
     /// Hears a transcript, then the writer finds no speech in it.

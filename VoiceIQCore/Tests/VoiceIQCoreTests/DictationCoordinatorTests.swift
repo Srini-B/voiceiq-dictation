@@ -331,8 +331,9 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.cancel)
         await pump()
         XCTAssertEqual(capture.stopCount, 0, "the stop waits for the start")
+        XCTAssertEqual(c.capturesInFlight, 1, "VoiceOver must wait even though the pill says cancelled")
         gate.signal()
-        await waitUntil { capture.stopCount == 1 }
+        await waitUntil { c.capturesInFlight == 0 }
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertFalse(capture.stoppedWhileStarting)
         XCTAssertNotEqual(c.state, .recording(locked: false), "a cancelled session never starts recording")
@@ -356,8 +357,10 @@ final class DictationCoordinatorTests: XCTestCase {
         fakeNow = fakeNow.addingTimeInterval(1.0)
         await pump()
         XCTAssertEqual(capture.stopCount, 0, "the stop waits for the start")
+        XCTAssertEqual(c.capturesInFlight, 1, "finalizing is too early for speech")
         gate.signal()
         await waitUntil { c.state.isTerminal }
+        XCTAssertEqual(c.capturesInFlight, 0)
         XCTAssertEqual(c.state, .done(.silent))
         XCTAssertFalse(capture.stoppedWhileStarting)
     }
@@ -412,8 +415,10 @@ final class DictationCoordinatorTests: XCTestCase {
         // The second start must wait for the first, still held here.
         await pump()
         XCTAssertFalse(made.count > 1 && (made[1].isStarting || made[1].started), "the second start waits")
+        XCTAssertEqual(c.capturesInFlight, 2)
         gate.signal()
         await waitUntil { c.state == .recording(locked: false) }
+        XCTAssertEqual(c.capturesInFlight, 1, "the first stop must not release speech into the second recording")
         XCTAssertEqual(c.state, .recording(locked: false))
         XCTAssertEqual(made.count, 2)
         XCTAssertEqual(made.first?.stopCount, 1)
@@ -605,6 +610,8 @@ final class DictationCoordinatorTests: XCTestCase {
         // Honest taxonomy: no input device ≠ "mic didn't start"; and zero frames
         // means nothing storable — no dead-end Failed row (production pass 2).
         XCTAssertEqual(c.state, .failed(.noMicrophone))
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(capture.stopCount, 1)
         XCTAssertNotNil(discarded)
     }
 
