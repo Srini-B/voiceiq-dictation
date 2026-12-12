@@ -32,6 +32,60 @@ final class SpeakerVoicesTests: XCTestCase {
         return meta.id
     }
 
+    func testWeSpeakerPairsOnBothSidesOfNamingAndLearningCutoffs() {
+        let query = [Float](repeating: 1 / 16, count: 256)
+        func at(_ distance: Float) -> [Float] {
+            let dot = 1 - distance, side = (1 - dot * dot).squareRoot()
+            return query.indices.map { (dot + ($0 < 128 ? side : -side)) / 16 }
+        }
+        func check(_ first: Float, _ second: Float, named: Bool, weight: Float?) {
+            let a = at(first), b = at(second)
+            let voices = ["a": SpeakerVoice(embedding: a, seconds: 10), "b": SpeakerVoice(embedding: b, seconds: 10)]
+            XCTAssertEqual(SpeakerVoices.owner(voices, known: query), named ? "a" : nil)
+            let people = [KnownVoices.Person(name: "Ann", average: at(1), prints: [a]),
+                          KnownVoices.Person(name: "Bo", average: b, prints: [])]
+            let result = SpeakerVoices.named(nil, voices: ["s": SpeakerVoice(embedding: query, seconds: 10)], known: people, typed: [:])
+            XCTAssertEqual(result?.speakers["s"]?.name, named ? "Ann" : nil)
+            let best = people[0].distance(to: query), next = people[1].distance(to: query)
+            XCTAssertEqual(best, 1 - zip(query, a).reduce(Float.zero) { $0 + $1.0 * $1.1 })
+            XCTAssertEqual(KnownVoices.weight(best: best, runnerUp: next), weight)
+        }
+        for delta: Float in [-0.00001, 0.00001] {
+            check(0.3 + delta, 0.8, named: delta < 0, weight: delta < 0 ? 0.05 : nil)
+            check(0.2 + delta, 0.8, named: true, weight: delta < 0 ? 0.15 : 0.05)
+            check(0.15, 0.25 + delta, named: delta > 0, weight: nil)
+            check(0.25, 0.45 + delta, named: true, weight: delta > 0 ? 0.05 : nil)
+            check(0.15, 0.45 + delta, named: true, weight: delta > 0 ? 0.15 : 0.05)
+        }
+    }
+
+    func testVoiceLibraryScan() {
+        guard ProcessInfo.processInfo.environment["VOICE_BENCH"] == "1" else { return }
+        var seed: UInt64 = 42
+        func vector() -> [Float] {
+            voice((0..<256).map { _ in
+                seed = seed &* 6364136223846793005 &+ 1
+                return Float(Int32(truncatingIfNeeded: seed >> 32))
+            }).embedding
+        }
+        let library = (0..<100).map { i in
+            let mean = vector()
+            let prints = (0..<8).map { _ in voice(zip(mean, vector()).map { $0 + 0.5 * $1 }).embedding }
+            return KnownVoices.Person(name: "Person \(i)", average: mean, prints: prints)
+        }
+        let queries = [3, 25, 51, 99].map { SpeakerVoice(embedding: library[$0].prints[7], seconds: 10) }
+        let voices = Dictionary(uniqueKeysWithValues: queries.enumerated().map { (String($0.offset), $0.element) })
+        let start = ContinuousClock.now
+        var correct = 0
+        for _ in 0..<500 {
+            let names = SpeakerVoices.named(nil, voices: voices, known: library, typed: [:])?.speakers
+            if names?["0"]?.name == "Person 3", names?["1"]?.name == "Person 25",
+               names?["2"]?.name == "Person 51", names?["3"]?.name == "Person 99" { correct += 1 }
+        }
+        print("Voice library: \(correct) correct scans in \(ContinuousClock.now - start)")
+        XCTAssertEqual(correct, 500)
+    }
+
     func testANamedVoiceNamesTheClosestUnnamedSpeakerOnce() throws {
         try meeting(["s1": voice([1, 0, 0, 0]), "s2": voice([0, 1, 0, 0]), "s3": voice([0, 0, 1, 0])],
                     names: ["s1": "Priya Raman", "s2": "Arun", "s3": ""])

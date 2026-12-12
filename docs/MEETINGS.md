@@ -743,6 +743,11 @@ notes model on what was said. A voice does not, so this works for every
 meeting: any call app, a browser, a phone call, or a room, on the Mac and
 the iPhone, whichever model transcribed it (`SpeakerVoices`).
 
+Accelerate compares each pair of 256-value unit vectors. For distances
+up to 0.501, VoiceiQ repeats the sum in its original order. That preserves
+ties, naming thresholds and learning margins even when the vector sum
+rounds differently. The largest distance that can affect learning is 0.5.
+
 - **Each speaker's voice.** After transcription, `SpeakerVoices.keep` runs
   the on-device speaker model (pyannote community-1) and saves each
   transcript speaker's voice in the meeting's `speaker-voices.json`: a

@@ -529,6 +529,8 @@ SOFTWARE.
 
 ### Transcripted (calendar matching, meeting summaries, transcript playback and shortcut labels)
 
+- Voiceprint comparison adapts the Accelerate dot product from
+  [r3dbars/transcripted, 8e4e55de](https://github.com/r3dbars/transcripted/commit/8e4e55de).
 - Mac shortcut labels follow `98820fba`, `098b47dd` and `ada497b5`,
   using Sauce for the active layout and keeping physical key codes.
 - Mac timestamp playback follows `b5e4c284`, `7a9d4519` and `8fd56fda`,
