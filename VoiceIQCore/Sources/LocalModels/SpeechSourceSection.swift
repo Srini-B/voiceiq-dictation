@@ -66,7 +66,7 @@ public struct SpeechSourceSection<Header: View>: View {
 
         Section {
             // Saved only on a user change, not when a setting reads differently.
-            TranscriptionSourcePicker("Dictation", selection: Binding(get: { dictationSource }, set: {
+            TranscriptionSourcePicker("Dictation", provider: provider, selection: Binding(get: { dictationSource }, set: {
                 dictationSource = $0
                 settings.setDictationSource($0)
                 outputScript = settings.availableOutputScript
@@ -77,7 +77,7 @@ public struct SpeechSourceSection<Header: View>: View {
                     settings.setCleanupSource($0)
                     outputScript = settings.availableOutputScript
                 })) {
-                    ForEach(CleanupSource.allCases) { Text($0.displayName).tag($0) }
+                    ForEach(CleanupSource.allCases) { Text($0.displayName(for: provider)).tag($0) }
                 }
                 .sourcePickerStyle()
             }

@@ -11,9 +11,9 @@ public enum TranscriptionSource: String, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    public var displayName: String {
+    public func displayName(for provider: CloudProvider) -> String {
         switch self {
-        case .cloud: return SettingsStore().cloudProvider.displayName
+        case .cloud: return provider.displayName
         case .onDevice: return "On device"
         }
     }
@@ -29,9 +29,9 @@ public enum CleanupSource: String, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    public var displayName: String {
+    public func displayName(for provider: CloudProvider) -> String {
         switch self {
-        case .cloud: return SettingsStore().cloudProvider.displayName
+        case .cloud: return provider.displayName
         case .none: return "Off"
         }
     }
