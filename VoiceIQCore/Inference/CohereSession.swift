@@ -28,7 +28,8 @@ actor CohereSession: LocalSpeechSession {
             try Task.checkCancellation()
             return try await CoherePipeline.loadModels(
                 encoderDir: directory, decoderDir: directory, vocabDir: directory,
-                model: .transcribe2Nano, encoderComputeUnits: DictationCompute.encoderUnits
+                model: .transcribe2Nano, decoderVariant: .v4,
+                encoderComputeUnits: DictationCompute.encoderUnits, wordTimestamps: false
             )
         }
         loading = task
