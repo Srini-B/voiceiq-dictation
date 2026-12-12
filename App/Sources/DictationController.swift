@@ -910,10 +910,6 @@ final class DictationController {
     }
 
     private func transition(to state: DictationState) {
-        switch state {
-        case .warming, .recording: hud.dictationMicIsOpen = true
-        default: hud.dictationMicIsOpen = false
-        }
         if case .recording = state {
             let settings = SettingsStore()
             // The mute silences the earcons too: with the start tone to come
@@ -932,6 +928,10 @@ final class DictationController {
             deferredMute = nil
             outputMute.unmute()
             mediaPause.resume()
+        }
+        switch state {
+        case .warming, .recording: hud.dictationMicIsOpen = true
+        default: hud.dictationMicIsOpen = false
         }
         // A session the key started can end elsewhere (the pill's stop or
         // cancel). Without this the grammar still thinks it is recording and

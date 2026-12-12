@@ -11,7 +11,15 @@ final class PillHUDController {
     let model = PillModel()
     /// Set by DictationController while a dictation records, so VoiceOver
     /// speech is never captured into it.
-    var dictationMicIsOpen = false
+    var dictationMicIsOpen = false {
+        didSet {
+            guard !dictationMicIsOpen, !pendingDraftAnnouncements.isEmpty else { return }
+            let message = pendingDraftAnnouncements.joined(separator: ". ")
+            pendingDraftAnnouncements.removeAll()
+            announce(message)
+        }
+    }
+    private var pendingDraftAnnouncements: [String] = []
     private var lastState: PillState?
     private var dismissDraftNotice: Task<Void, Never>?
     private let panel: NSPanel
@@ -65,7 +73,11 @@ final class PillHUDController {
     func showDraftNotice(_ message: String) {
         dismissDraftNotice?.cancel()
         model.draftNotice = message
-        announce(message)
+        if dictationMicIsOpen {
+            pendingDraftAnnouncements.append(message)
+        } else {
+            announce(message)
+        }
         dismissDraftNotice = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.model.draftNotice = nil }

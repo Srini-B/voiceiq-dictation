@@ -50,6 +50,19 @@ final class KeyboardDraftTests: XCTestCase {
         XCTAssertFalse(draft.isMarked)
     }
 
+    func testBackgroundPreviewUsesTheCasingThatWentIntoTheField() throws {
+        let field = HostField("Ready and")
+        let draft = try XCTUnwrap(type("waiting", into: field))
+        draft.overlappedRecording = true
+        let result = draft.replace(draft.parts[0].id, with: "Waiting.", in: field) { text, _, _ in
+            " " + text.lowercased()
+        }
+        field.endTurn()
+        XCTAssertEqual(result, .replaced(" waiting."))
+        XCTAssertEqual(field.string, "Ready and waiting.")
+        XCTAssertEqual(draft.replacementPreview, "waiting.")
+    }
+
     /// The case that lost text in Messages: a dictation, typed text, then a
     /// second dictation. The second swap replaces its own draft and leaves
     /// the first dictation and the typed text as they are.
