@@ -565,12 +565,12 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     // MARK: - Buffer path (I/O thread → write queue)
 
     /// Dropouts up to this long are filled with silence so the words on either
-    /// side stay apart; a Bluetooth input often skips ~140 ms as it starts.
+    /// side stay apart. Bluetooth can skip ~285 ms restarting in call mode.
     /// Longer ones are logged and left alone. The approach (50 ms tolerance,
-    /// 250 ms limit) follows Hex, MIT licence, Copyright (c) 2026 Christopher
+    /// 500 ms limit) follows Hex, MIT licence, Copyright (c) 2026 Christopher
     /// Langton (github.com/anomalyco/hex, src/dictation.rs).
     static let gapTolerance: TimeInterval = 0.05
-    static let maxPaddedGap: TimeInterval = 0.25
+    static let maxPaddedGap: TimeInterval = 0.5
 
     /// The frames of silence to write for audio that should have started at
     /// `expected` but started at `actual` (host times in ns): none for a step
