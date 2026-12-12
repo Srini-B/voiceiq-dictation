@@ -336,9 +336,11 @@ For joined words such as “wmirweb with 2 Bs docwest”, `withShownSpellings` n
 
 ### Background draft feedback
 
-When another dictation owns the Mac pill, `DictationCoordinator` asks the earlier draft to highlight its replacement. `FieldDraft` checks focus and the text at the original swap location, then clips the new line bounds to the visible field. `DraftOverlay` keeps these click-through highlights for 850 ms after the underline disappears. If the field has no usable bounds, the HUD shows **Previous dictation written**.
+When a draft finishes in the background on Mac, `DictationCoordinator` gives the reason for a kept or unseen draft priority over any insertion notice. Either notice takes the place of a highlight. `PillHUDController` shows the message above the active pill immediately for four seconds. Only VoiceOver waits for the microphone to close. The foreground dictation keeps its controls and timing.
 
-`PillHUDController` shows a kept or unseen reason above the active pill immediately for four seconds. Only VoiceOver waits for the microphone to close. The foreground dictation keeps its controls and timing. On [iPhone](../IOS.md), the keyboard displays the fitted words in its own strip.
+After a swap without a notice, `FieldDraft` checks focus and reads the replacement at the swap location. `DraftOverlay` highlights the visible lines for 850 ms without intercepting clicks. If focus moved, the field no longer confirms the same text, or no usable line bounds are visible, the HUD shows **Previous dictation written**.
+
+On [iPhone](../IOS.md), the keyboard previews the fitted words of an overlapping draft in its own strip when available. If a line break prevents the keyboard from marking the joined text, that part gets no preview while it waits for the other parts.
 
 ## RISKS
 - Gemini transcribe endpoint behaviour to confirm: real request-size cap, FLAC-in-inline_data acceptance, SSE chunk shape, and rate limits must be empirically probed at M3; the ChunkPlanner math (20MB inline cap ⇒ ~7.5 min WAV / ~14 min FLAC) is inferred from general Gemini inline limits, not confirmed for this model.
