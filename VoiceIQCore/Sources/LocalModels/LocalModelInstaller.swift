@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import VoiceIQSpeech
 
 enum LocalModelInstallError: LocalizedError {
@@ -11,7 +12,11 @@ enum LocalModelInstallError: LocalizedError {
         switch self {
         case .insufficientSpace(let required):
             let size = ByteCountFormatter.string(fromByteCount: required, countStyle: .file)
+            #if os(macOS)
+            return "Free up space and try again. Allow \(size) for downloads and recording."
+            #else
             return "Not enough free storage. The model needs \(size)."
+            #endif
         case .httpStatus(let code):
             return "The server returned HTTP \(code)."
         case .corrupted(let path):
@@ -41,6 +46,9 @@ enum LocalModelInstallError: LocalizedError {
 /// Each manifest has its own root folder, so models never touch each other's files.
 enum LocalModelInstaller {
     private static let stagingPrefix = ".staging-"
+    #if os(macOS)
+    private static let downloads = OSAllocatedUnfairLock<[URL: LocalModelManifest]>(initialState: [:])
+    #endif
 
     /// Cheap readiness check: the marker matches the pinned revision and every
     /// file has its pinned size. Hashes are checked once, before publishing.
@@ -126,7 +134,17 @@ enum LocalModelInstaller {
         defer { downloader.invalidate() }
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+            #if os(macOS)
+            // Each model has its own store. Two simultaneous starts must not
+            // both count the same free bytes, even before the first file arrives.
+            try downloads.withLock { active in
+                try checkFreeSpace(at: root, for: [manifest] + active.values)
+                active[staging] = manifest
+            }
+            defer { downloads.withLock { $0[staging] = nil } }
+            #else
             try checkFreeSpace(at: root, required: manifest.totalBytes)
+            #endif
             var completed: Int64 = 0
             for file in manifest.files {
                 try Task.checkCancellation()
@@ -154,6 +172,17 @@ enum LocalModelInstaller {
         }
     }
 
+    #if os(macOS)
+    static func checkFreeSpace(at url: URL, for models: [LocalModelManifest],
+                               read: (URL) throws -> Int64? = RecordingSpace.available) throws {
+        let full = models.contains { $0.directoryName == LocalModelManifest.cohereTranscribe2GGUF.directoryName }
+        let reserve: Int64 = full ? 2_147_483_648 : 1_073_741_824
+        let required = models.reduce(reserve) { $0 + $1.totalBytes }
+        guard let available = try read(url), available >= required else {
+            throw LocalModelInstallError.insufficientSpace(required: required)
+        }
+    }
+    #else
     private static func checkFreeSpace(at url: URL, required: Int64) throws {
         let values = try url.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
@@ -165,6 +194,7 @@ enum LocalModelInstaller {
             throw LocalModelInstallError.insufficientSpace(required: required)
         }
     }
+    #endif
 
     private static func verify(_ url: URL, against file: LocalModelManifest.File) throws {
         let size = (try FileManager.default.attributesOfItem(atPath: url.path))[.size] as? Int64

@@ -128,6 +128,16 @@ public final class MeetingStore: @unchecked Sendable {
         try? load([ScreenNameSample].self, from: requiredFolder(id).appendingPathComponent("screen-names.json"))
     }
 
+    /// Give Retry metadata first claim on the remaining space. Even if that
+    /// write fails, launch recovery can use any samples that fit.
+    func saveForRetry(_ meta: MeetingMeta, reason: String, samples: [ScreenNameSample]?) throws {
+        defer { if let samples { try? save(screenSamples: samples, id: meta.id) } }
+        var interrupted = meta
+        interrupted.status = .failed(reason)
+        interrupted.failedStep = .transcript
+        try save(meta: interrupted)
+    }
+
     public struct ExportParts: OptionSet, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }

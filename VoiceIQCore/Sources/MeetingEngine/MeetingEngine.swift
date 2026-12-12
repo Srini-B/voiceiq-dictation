@@ -44,6 +44,9 @@ import VoiceIQSpeech
     #if os(macOS)
     private var screenNames: ScreenNameSampler?
     private var following: Task<Void, Never>?
+    private var spaceWatch: Task<Void, Never>?
+    private var writeFailure: MeetingWriteFailure?
+    @Published public private(set) var lowDiskSpace = false
 
     /// A call app can start a helper mid-call (Chrome's audio service after a
     /// crash) or move to another mic; every few seconds the recording follows.
@@ -331,8 +334,12 @@ import VoiceIQSpeech
             let folder = try store.create(meta: meta)
             #if os(macOS)
             let call = source.flatMap(CallDetector.processes(for:))
-            let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice)
-            let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [])
+            let failure = MeetingWriteFailure { [weak self] in
+                guard let self, currentMeta?.id == id else { return }
+                stopRecording()
+            }
+            let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice, failure: failure)
+            let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"))
@@ -348,6 +355,14 @@ import VoiceIQSpeech
             self.mic = mic; self.system = system
             currentFolder = folder; currentMeta = meta
             #if os(macOS)
+            writeFailure = failure
+            spaceWatch = RecordingSpace.watch(folder) { [weak self] space in
+                guard let self, currentMeta?.id == id else { return }
+                switch space {
+                case .normal, .low: lowDiskSpace = space == .low
+                case .critical: finishRecording(diskFull: true)
+                }
+            }
             screenNames = ScreenNameSampler(source: source, joining: joining?.bundleIDs); screenNames?.start()
             if let source {
                 // A call that already ended before the offer was accepted has
@@ -366,8 +381,13 @@ import VoiceIQSpeech
     }
 
     public func stopRecording() {
+        finishRecording(diskFull: false)
+    }
+
+    private func finishRecording(diskFull: Bool) {
         guard case let .recording(id, _) = phase, let folder = currentFolder, var meta = currentMeta else { return }
         #if os(macOS)
+        spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false
         following?.cancel(); following = nil
         endWatch?.cancel(); endWatch = nil
         micMuted = false
@@ -375,11 +395,28 @@ import VoiceIQSpeech
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
-        #if os(macOS)
-        if let samples = screenNames?.stop() { try? store.save(screenSamples: samples, id: id) }
-        screenNames = nil
-        #endif
         meta.endedAt = Date(); meta.durationSeconds = max(micDuration, systemDuration)
+        #if os(macOS)
+        let samples = screenNames?.stop()
+        screenNames = nil
+        let writeFailed = writeFailure?.occurred == true
+        writeFailure = nil
+        if diskFull || writeFailed {
+            let reason = writeFailed ? "Recording stopped because VoiceiQ couldn’t write audio. Some audio may be missing."
+                                     : "Recording stopped because disk space was low."
+            do {
+                try store.saveForRetry(meta, reason: reason + " Free up space, then press Retry to transcribe the recording.",
+                                       samples: samples)
+                phase = .idle
+                onNotice?(writeFailed ? "Recording stopped · Couldn’t write audio" : "Recording stopped · Low disk space")
+            } catch {
+                phase = .idle
+                onNotice?("Recording stopped · Free up space and reopen VoiceiQ")
+            }
+            return
+        }
+        if let samples { try? store.save(screenSamples: samples, id: id) }
+        #endif
         try? mark(&meta, .transcribing)
         phase = .idle
         Task { await UsageMeter.$scope.withValue(UsageScope(activity: .meeting, sessionID: id.uuid.uuidString)) {
@@ -394,6 +431,7 @@ import VoiceIQSpeech
     public func discardRecording() {
         guard case let .recording(id, _) = phase, var meta = currentMeta else { return }
         #if os(macOS)
+        spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false; writeFailure = nil
         following?.cancel(); following = nil
         endWatch?.cancel(); endWatch = nil
         micMuted = false

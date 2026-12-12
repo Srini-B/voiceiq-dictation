@@ -39,7 +39,9 @@ final class MeetingHUDController {
     /// The pill state that stands in for the idle dot while a meeting records.
     var restingState: PillState? {
         if let until = meetings.endingAt { return .meetingEnding(until: until) }
-        if case let .recording(_, since) = meetings.phase { return .meetingRecording(since: since, micMuted: meetings.micMuted) }
+        if case let .recording(_, since) = meetings.phase {
+            return .meetingRecording(since: since, micMuted: meetings.micMuted, lowDiskSpace: meetings.lowDiskSpace)
+        }
         if !meetings.processing.isEmpty { return .meetingNotes }
         return nil
     }
@@ -52,14 +54,9 @@ final class MeetingHUDController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] phase in self?.phaseChanged(phase) }
             .store(in: &cancellables)
-        meetings.$endingAt
+        meetings.$endingAt.combineLatest(meetings.$micMuted, meetings.$lowDiskSpace)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] until in self?.endingChanged(until) }
-            .store(in: &cancellables)
-        meetings.$micMuted
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] muted in self?.micMutedChanged(muted) }
+            .sink { [weak self] _ in self?.refreshRecording() }
             .store(in: &cancellables)
         meetings.$processing
             .map(\.isEmpty)
@@ -132,16 +129,10 @@ final class MeetingHUDController {
         if case .meetingPrompt = hud.model.state { setPill(restingPill()) }
     }
 
-    /// The recorded call ended (a countdown), or the countdown was kept or the call came back.
-    private func endingChanged(_ until: Date?) {
-        guard !dictationIsActive(), case let .recording(_, since) = meetings.phase else { return }
-        setPill(until.map { .meetingEnding(until: $0) } ?? .meetingRecording(since: since, micMuted: meetings.micMuted))
-    }
-
-    private func micMutedChanged(_ muted: Bool) {
-        guard !dictationIsActive(), case let .recording(_, since) = meetings.phase, meetings.endingAt == nil else { return }
+    private func refreshRecording() {
+        guard !dictationIsActive(), meetings.isRecording, let state = restingState else { return }
         if case .notice = hud.model.state { return }
-        setPill(.meetingRecording(since: since, micMuted: muted))
+        setPill(state)
     }
 
     /// Notes started or finished. Saved notes replace "Making notes…" with the
@@ -161,14 +152,13 @@ final class MeetingHUDController {
 
     private func phaseChanged(_ phase: MeetingPhase) {
         switch phase {
-        case let .recording(_, since):
+        case .recording:
             // Recording from the Meetings window or a calendar card never
             // showed the pill without Accessibility; it needs its Stop.
             hud.show()
             // A notice posted as recording starts (the On device one) keeps its
             // seconds; its dismissal lands on the recording pill.
-            if case .notice = hud.model.state { return }
-            if !dictationIsActive() { setPill(.meetingRecording(since: since, micMuted: meetings.micMuted)) }
+            refreshRecording()
         case .idle, .failed:
             // Notes are made in the background; the pill is free at once and
             // shows the check only when they are saved.
