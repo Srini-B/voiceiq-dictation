@@ -835,6 +835,11 @@ final class DictationController {
 
     private func bind() {
         coordinator.onDetachedResult = { [weak self] result in self?.reportDetached(result) }
+        coordinator.$capturesInFlight
+            .map { $0 > 0 }
+            .removeDuplicates()
+            .sink { [weak self] open in self?.hud.dictationMicIsOpen = open }
+            .store(in: &cancellables)
         coordinator.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
@@ -929,10 +934,6 @@ final class DictationController {
             deferredMute = nil
             outputMute.unmute()
             mediaPause.resume()
-        }
-        switch state {
-        case .warming, .recording: hud.dictationMicIsOpen = true
-        default: hud.dictationMicIsOpen = false
         }
         // A session the key started can end elsewhere (the pill's stop or
         // cancel). Without this the grammar still thinks it is recording and
