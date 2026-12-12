@@ -13,6 +13,7 @@ struct RichTextView: NSViewRepresentable {
     /// Items put above the text view's own right-click menu, given the
     /// attributes of the character clicked.
     var menuItems: (@MainActor ([NSAttributedString.Key: Any]) -> [MenuItem])? = nil
+    var openLink: (@MainActor (URL) -> Void)? = nil
 
     struct MenuItem {
         let title: String
@@ -38,12 +39,14 @@ struct RichTextView: NSViewRepresentable {
         ]
         view.textStorage?.setAttributedString(text)
         context.coordinator.menuItems = menuItems
+        context.coordinator.openLink = openLink
         view.delegate = context.coordinator
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.menuItems = menuItems
+        context.coordinator.openLink = openLink
         guard let view = scroll.documentView as? NSTextView,
               view.textStorage?.isEqual(to: text) == false else { return }
         view.textStorage?.setAttributedString(text)
@@ -52,7 +55,14 @@ struct RichTextView: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var menuItems: (@MainActor ([NSAttributedString.Key: Any]) -> [MenuItem])?
+        var openLink: (@MainActor (URL) -> Void)?
         private var actions: [@MainActor () -> Void] = []
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let openLink, let url = link as? URL else { return false }
+            openLink(url)
+            return true
+        }
 
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
             guard let menuItems, let storage = view.textStorage, charIndex < storage.length else { return menu }

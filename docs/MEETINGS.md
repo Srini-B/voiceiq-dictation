@@ -132,6 +132,10 @@ of overlapping "yeah" and "okay".
 A speaker's turn that runs past 20 s ends at its next sentence end, so a long
 answer reads as paragraphs (`MeetingTranscriber.paragraphSeconds`). The
 transcript views show them under one heading with the turn's first time.
+On Mac, click the heading time or a later line's time to play from that
+line. The waveform and transcript control the same player. A second click
+while the audio loads changes the starting point. Without audio the times
+stay plain text. You can still select text across lines.
 
 ## Call detection
 

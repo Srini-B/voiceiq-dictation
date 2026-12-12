@@ -522,7 +522,10 @@ SOFTWARE.
 - Source: [VoiceArenaAI/AMEND](https://github.com/VoiceArenaAI/AMEND),
   Apache-2.0.
 
-### Transcripted (calendar matching)
+### Transcripted (calendar matching and transcript playback)
+
+- Mac timestamp playback follows `b5e4c284`, `7a9d4519` and `8fd56fda`,
+  implemented with VoiceiQ's selectable text view and recording player.
 
 - `CalendarMeetings.pick` adapts the rule against matching a call to a
   different service's event from [r3dbars/transcripted](https://github.com/r3dbars/transcripted/commit/a00353e3).
