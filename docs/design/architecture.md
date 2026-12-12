@@ -80,6 +80,7 @@ Deliberately **not** dependencies: LaunchAtLogin (use native `SMAppService.mainA
 - `TapHealthMonitor`: re-enable on `kCGEventTapDisabledByTimeout/ByUserInput` inside the callback + 5s `CGEvent.tapIsEnabled` poll; logs re-enables (silent tap death is the #1 field failure).
 - `FnUsageAdvisor`: reads `defaults read com.apple.HIToolbox AppleFnUsageType`; if ≠ 0, onboarding/banner deep-links to System Settings → Keyboard → "Press 🌐 key to" → Do Nothing. Also detects Karabiner-Elements presence (bundle scan) and warns.
 - `GlobalShortcutEngine`: a dedicated CGEventTap for editable combo shortcuts. It records key-down and key-up, consumes matched events, and uses raw device flags to distinguish left and right modifiers.
+- Mac Settings reads the unmodified character from Sauce and refreshes shortcut labels when the input source changes. Switching from US to German changes ⌘Y to ⌘Z on key code 16. The stored code and modifier sides stay the same.
 - `ShortcutCapture`: a process-wide flag set while a Settings row records a shortcut (`ShortcutRecorderRow`, `DictationKeySection`). Both taps pass every key event through while it is set, so pressing the dictation key or an action combo to record it reaches the row's local `NSEvent` monitor instead of starting a session. Beginning a capture posts `voiceIQShortcutCaptureDidBegin`, which ends any other row's capture; Reset, the cancel button, Esc, and leaving the pane end it too.
 
 ### AudioEngine
