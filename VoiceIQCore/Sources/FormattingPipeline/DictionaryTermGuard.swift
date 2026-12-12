@@ -68,6 +68,7 @@ public enum DictionaryTermGuard {
                 guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
                       !places.flatMap(\.runs).contains(where: { run in
                           if spelled(run, as: term) { return true }
+                          if run.count == 1, isDistinctName(run.startIndex, in: heard, transcript: transcript, term: term) { return false }
                           // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
                           // run's tail says it; words inside a run ("her how" for "Jorge") don't.
                           return run.indices.contains { i in
@@ -94,7 +95,46 @@ public enum DictionaryTermGuard {
                 searchedFrom = at + name.count
             }
         }
-        return output
+        guard heard.count >= 2, !notes.contains(where: { $0.span.overlaps(heard[1].range) }) else { return output }
+        return correctingGreeting(output, transcript: transcript, terms: terms)
+    }
+
+    // A vowel alone can distinguish two people (Karan and Kiran, Harsh and Harish).
+    private static func isDistinctName(_ index: Int, in heard: [Token], transcript: String, term: String) -> Bool {
+        func name(_ i: Int) -> Bool {
+            guard heard.indices.contains(i) else { return false }
+            let word = transcript[heard[i].range]
+            return word.first?.isUppercase == true && word.dropFirst().allSatisfy(\.isLowercase)
+        }
+        guard name(index), term.first?.isUppercase == true, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
+        let previous = index > 0 ? heard[index - 1].key : nil
+        let addressed = previous.map { ["ask", "call", "tell", "email", "ping", "hi", "hello", "dear"].contains($0) } ?? false
+        guard heard.count == 1 || addressed || name(index + 1)
+                || (name(index + 2) && heard[index + 1].key == "and")
+                || (previous == "and" && name(index - 2)) else { return false }
+        let consonants = { (word: String) in word.lowercased().filter { !"aeiou".contains($0) } }
+        let key = consonants(heard[index].key)
+        return key.count >= 2 && key == consonants(term)
+    }
+
+    // In a one-name salutation, a speech engine can hear a romanized zh as s (Ezhil → Easel).
+    // Require the same greeting in the transcript and answer, and a unique phonetic match.
+    private static func correctingGreeting(_ output: String, transcript: String, terms: [String]) -> String {
+        let pattern = #"^(?i:hi|hello|dear|hey) +[A-Za-z]{4,}(?=,)"#
+        guard let greeting = transcript.range(of: pattern, options: .regularExpression),
+              let written = output.range(of: pattern, options: .regularExpression),
+              transcript[greeting].lowercased() == output[written].lowercased(),
+              let space = output[written].lastIndex(of: " ") else { return output }
+        let range = output.index(after: space)..<written.upperBound
+        let word = output[range].lowercased()
+        guard word.contains("s"), !terms.contains(where: { $0.lowercased() == word }) else { return output }
+        let key = SoundAlikeSpelling.SoundKey(word)
+        let matches = terms.filter { term in
+            term.first?.isUppercase == true && term.dropFirst().allSatisfy(\.isLowercase)
+                && SoundAlikeSpelling.SoundKey(term.lowercased().replacingOccurrences(of: "zh", with: "z")) == key
+        }
+        guard matches.count == 1, let name = matches.first, name.lowercased().contains("zh") else { return output }
+        return output.replacingCharacters(in: range, with: name)
     }
 
     /// Whether the heard words (letters only) sound like `term`: spelled out letter by letter

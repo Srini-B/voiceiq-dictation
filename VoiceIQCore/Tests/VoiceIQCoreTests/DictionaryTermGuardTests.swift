@@ -3,6 +3,33 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testNamesInAListOrWithASurnameKeepTheirVowels() {
+        let raw = "Karan and Harsh will meet Kieran and Aaron."
+        XCTAssertEqual(DictionaryTermGuard.apply("Kiran and Harish will meet Kieran and Aaron.", transcript: raw,
+                                                 terms: ["Kiran", "Harish"]), raw)
+        XCTAssertEqual(DictionaryTermGuard.apply("Vaanya Petrova is presenting.", transcript: "Vanya Petrova is presenting.",
+                                                 terms: ["Vaanya"]), "Vanya Petrova is presenting.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran to join.", transcript: "Ask Karan to join.", terms: ["Kiran"]),
+                       "Ask Karan to join.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Vaanya", transcript: "Vanya", terms: ["Vaanya"]), "Vanya")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Vaanya.", transcript: "Ask Vanya, with two As.", terms: ["Vaanya"]),
+                       "Ask Vaanya.")
+    }
+
+    func testGreetingRecoversAMisheardDictionaryNameOnlyInAddress() {
+        let raw = "Hi Easel, the Centrix pilot starts Monday."
+        let expected = "Hi Ezhil, the Sentrix pilot starts Monday."
+        for answer in ["Hi Easel, the Sentrix pilot starts Monday.", expected] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Ezhil", "Sentrix"]), expected)
+        }
+        for text in ["Bring the easel, please.", "Hi Easel Smith, welcome.", "Hi Karen, welcome."] {
+            XCTAssertEqual(DictionaryTermGuard.apply(text, transcript: text, terms: ["Ezhil", "Karan"]), text)
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply(raw, transcript: raw, terms: ["Ezhil", "Easel"]), raw)
+        XCTAssertEqual(DictionaryTermGuard.apply("Hi Easel, welcome.", transcript: "Hi Easel, spelled E A S E L, welcome.",
+                                                 terms: ["Ezhil"]), "Hi Easel, welcome.")
+    }
+
     /// 0.10.0 pass 2 (TextEdit, empty document, Dictionary "VoiceiQ"): the writer wrote the
     /// one Dictionary term over a name it didn't know.
     func testATermOverAnUnlikeNameGoesBackToTheName() {
