@@ -727,6 +727,7 @@ final class DictationController {
             Log.session.info("terminating — finalizing active dictation")
             coordinator.handle(.finalize)
         }
+        mediaPause.resumeForTermination()
     }
 
     private func registerGlobalShortcuts() {

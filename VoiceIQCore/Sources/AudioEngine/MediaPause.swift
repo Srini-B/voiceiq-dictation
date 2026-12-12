@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import os
 
 /// Pauses Music and Spotify while the user dictates and plays again only the
 /// ones it paused. Muting silences the speaker but the song runs on; pausing
@@ -29,52 +30,57 @@ public final class MediaPause {
     /// play after one dictation can never land after the next one's pause.
     nonisolated private static let scripts = DispatchQueue(label: "io.blue.voiceiq.media-pause", qos: .userInitiated)
 
-    /// Players this paused, to play again on resume.
-    private var paused: [Player] = []
-    private var holding = false
+    // The pause result must reach the queued play without a main-actor hop:
+    // the main thread may already be waiting for playback before exit.
+    private var pendingPause: OSAllocatedUnfairLock<[Player]>?
+    private let playback = DispatchGroup()
 
-    public init() {}
+    private let runningPlayers: () -> [Player]
+    private let run: @Sendable (String) -> String?
+
+    public convenience init() {
+        self.init(runningPlayers: Self.runningPlayers, run: Self.run)
+    }
+
+    init(runningPlayers: @escaping () -> [Player], run: @escaping @Sendable (String) -> String?) {
+        self.runningPlayers = runningPlayers
+        self.run = run
+    }
 
     public func pause() {
-        guard !holding else { return }
-        holding = true
-        let running = Self.runningPlayers()
+        guard pendingPause == nil else { return }
+        let running = runningPlayers()
         guard !running.isEmpty else { return }
+        let result = OSAllocatedUnfairLock(initialState: [Player]())
+        pendingPause = result
         let script = Self.pauseScript(for: running)
-        Self.scripts.async {
-            let output = Self.run(script) ?? ""
+        Self.scripts.async { [run] in
+            let output = run(script) ?? ""
             let players = output.split(separator: ",")
                 .compactMap { Player(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            Task { @MainActor in self.adopt(players) }
+            guard !players.isEmpty else { return }
+            result.withLock { $0 = players }
+            Log.audio.info("paused \(players.map(\.rawValue).joined(separator: ", "), privacy: .public) while dictating")
         }
     }
 
     public func resume() {
-        holding = false
-        let players = paused
-        paused = []
-        Self.play(players)
-    }
-
-    private func adopt(_ players: [Player]) {
-        guard !players.isEmpty else { return }
-        Log.audio.info("paused \(players.map(\.rawValue).joined(separator: ", "), privacy: .public) while dictating")
-        // A script from an earlier dictation may answer during this one: what
-        // it paused stays paused until this one ends.
-        guard holding else {
-            Self.play(players)
-            return
-        }
-        paused += players
-    }
-
-    private static func play(_ players: [Player]) {
+        guard let result = pendingPause else { return }
+        pendingPause = nil
         let running = Set(runningPlayers())
-        let script = players.filter(running.contains)
-            .map { "try\n  tell application \"\($0.rawValue)\" to play\nend try" }
-            .joined(separator: "\n")
-        guard !script.isEmpty else { return }
-        scripts.async { _ = run(script) }
+        Self.scripts.async(group: playback) { [run] in
+            let script = result.withLock { $0 }.filter(running.contains)
+                .map { "try\n  tell application \"\($0.rawValue)\" to play\nend try" }
+                .joined(separator: "\n")
+            if !script.isEmpty { _ = run(script) }
+        }
+    }
+
+    public func resumeForTermination() {
+        resume()
+        if playback.wait(timeout: .now() + .milliseconds(750)) == .timedOut {
+            Log.audio.notice("Timed out resuming media before quit")
+        }
     }
 
     nonisolated static func pauseScript(for players: [Player]) -> String {
