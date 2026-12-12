@@ -332,7 +332,9 @@ Modules that shipped after this plan was written. The code is authoritative.
 
 In **Settings → Dictation → Speech**, choose **Output script** on each device. **Native script** keeps the original writer prompt. **Roman letters** asks the writer to spell non-Latin words as people text them, keep English words and translate nothing. For example, `நாளை meeting` could become `naalai meeting`.
 
-`DictationContext` captures the choice when dictation starts. Both writer providers use the same `PromptV1` rule, including a retry without field text. The picker hides when writing is off or Gemini uses Transcription alone. Transcripts, local tidy-up, writer failure fallbacks and meetings do not use the rule.
+The picker appears only for a selected non-Latin language with writing on. AssemblyAI and Gemini use **Language**. Cohere uses the language under the selected on-device model. Detect, Latin-script languages, writing off and Gemini's Transcription alone hide the picker and use Native without clearing the saved choice.
+
+`DictationContext` captures the effective script when dictation starts. Both writer providers use the same `PromptV1` rule, including a retry without field text. Transcripts, local tidy-up, writer failure fallbacks and meetings do not use the rule.
 
 ### Dictation spelling evidence
 

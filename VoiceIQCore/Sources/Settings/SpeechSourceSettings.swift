@@ -38,6 +38,24 @@ public enum CleanupSource: String, CaseIterable, Sendable, Identifiable {
 }
 
 public extension SettingsStore {
+    /// Nil hides the picker without changing the saved choice.
+    var availableOutputScript: OutputScript? {
+        availableOutputScript(hasModelKey: KeychainStore.hasModelKey)
+    }
+
+    internal func availableOutputScript(hasModelKey: @autoclosure () -> Bool) -> OutputScript? {
+        let local = localTranscriptionEnabled
+        let code = local ? localSpeechLanguage.cohereCode : dictationLanguage.code
+        guard let code, ["ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "kn", "ko",
+                         "ml", "mr", "pa", "ru", "ta", "te", "ur", "zh"].contains(code) else { return nil }
+        if local {
+            guard cleanupSource == .cloud, hasModelKey() else { return nil }
+        } else if cloudProvider == .gemini, geminiConfig.dictation == .smart {
+            return nil
+        }
+        return outputScript
+    }
+
     var outputScript: OutputScript {
         Self.defaults.string(forKey: "outputScript").flatMap(OutputScript.init(rawValue:)) ?? .native
     }
