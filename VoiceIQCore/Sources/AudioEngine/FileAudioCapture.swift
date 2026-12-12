@@ -12,6 +12,7 @@ public final class FileAudioCapture: AudioCapturing, @unchecked Sendable {
 
     public var onRMS: (@Sendable (Float) -> Void)?
     public var onFirstAudio: (@Sendable () -> Void)?
+    public var onToneReady: (@Sendable () -> Void)?
     public var onDeviceChange: (@Sendable (String) -> Void)?
     public var onWriteFailure: (@Sendable () -> Void)?
     public var onEngineDied: (@Sendable (String) -> Void)?
@@ -119,7 +120,10 @@ public final class FileAudioCapture: AudioCapturing, @unchecked Sendable {
         }
         let first = framesWritten == 0
         framesWritten += Int64(Self.chunk)
-        if first { onFirstAudio?() }
+        if first {
+            onFirstAudio?()
+            onToneReady?()
+        }
         onSamples?(chunk)
         let meanSquare = chunk.reduce(Float(0)) { $0 + Float($1) * Float($1) } / Float(Self.chunk)
         let rms = meanSquare.squareRoot() / 32_768
