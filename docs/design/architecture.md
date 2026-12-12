@@ -334,6 +334,14 @@ For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `w
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
+### Background draft feedback
+
+When a draft finishes in the background on Mac, `DictationCoordinator` gives the reason for a kept or unseen draft priority over any insertion notice. Either notice takes the place of a highlight. `PillHUDController` shows the message above the active pill immediately for four seconds. Only VoiceOver waits for the microphone to close. The foreground dictation keeps its controls and timing.
+
+After a swap without a notice, `FieldDraft` checks focus and reads the replacement at the swap location. `DraftOverlay` highlights the visible lines for 850 ms without intercepting clicks. If focus moved, the field no longer confirms the same text, or no usable line bounds are visible, the HUD shows **Previous dictation written**.
+
+On [iPhone](../IOS.md), the keyboard previews the fitted words of an overlapping draft in its own strip when available. If a line break prevents the keyboard from marking the joined text, that part gets no preview while it waits for the other parts.
+
 ## RISKS
 - Gemini transcribe endpoint behaviour to confirm: real request-size cap, FLAC-in-inline_data acceptance, SSE chunk shape, and rate limits must be empirically probed at M3; the ChunkPlanner math (20MB inline cap ⇒ ~7.5 min WAV / ~14 min FLAC) is inferred from general Gemini inline limits, not confirmed for this model.
 - fn-key capture cannot block the IOHID-layer system action (emoji picker/system Dictation); if a user leaves 'Press Globe key to' at its default, double-tap conflicts persist — onboarding mitigation is a prompt, not a fix, and Karabiner-Elements conflicts remain unfixable on our side.
