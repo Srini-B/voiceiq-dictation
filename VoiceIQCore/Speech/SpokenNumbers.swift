@@ -44,7 +44,7 @@ public enum SpokenNumbers {
     public static func digits(in text: String, language: String?, protectedTerms: [String] = []) -> String {
         guard language?.lowercased().hasPrefix("en") == true, !text.isEmpty else { return text }
         let tokens = protect(tokenize(text), terms: protectedTerms)
-        guard tokens.contains(where: { isNumberish($0) || isOrdinal($0.word) }) else { return text }
+        guard text.contains("£") || tokens.contains(where: { isNumberish($0) || isOrdinal($0.word) }) else { return text }
         var edits: [(range: Range<String.Index>, text: String)] = []
         var index = 0
         while index < tokens.count {
@@ -141,7 +141,7 @@ public enum SpokenNumbers {
         for term in terms {
             let wanted = words(term)
             guard !wanted.isEmpty, wanted.count <= flat.count,
-                  wanted.contains(where: { kind($0) != nil || ordinals[$0] != nil || $0 == "oh" }) else { continue }
+                  wanted.contains(where: { kind($0) != nil || ordinals[$0] != nil || $0 == "oh" || $0.first?.isNumber == true }) else { continue }
             for start in 0...(flat.count - wanted.count)
             where (0..<wanted.count).allSatisfy({ flat[start + $0].word == wanted[$0] }) {
                 for offset in 0..<wanted.count { result[flat[start + offset].token].protected = true }
@@ -258,8 +258,25 @@ public enum SpokenNumbers {
 
     // MARK: Matching
 
+    private static func weight(_ tokens: [Token], at index: Int) -> Outcome {
+        let amount = tokens[index]
+        guard index > 0, !amount.startsSentence, !amount.protected,
+              amount.core.wholeMatch(of: /(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?/) != nil,
+              amount.trail.allSatisfy({ ".,;:!?)]”\"".contains($0) }) else { return .none }
+        var verb = index - 1
+        if ["about", "around", "roughly", "approximately", "nearly", "over", "under"].contains(tokens[verb].word) {
+            guard verb > 0, !tokens[verb].startsSentence, tokens[verb].lead.isEmpty, tokens[verb].trail.isEmpty else { return .none }
+            verb -= 1
+        }
+        guard ["weigh", "weighs", "weighed", "weighing"].contains(tokens[verb].word),
+              tokens[verb].trail.isEmpty else { return .none }
+        let unit = amount.core.wholeMatch(of: /1(?:\.0+)?/) == nil ? "pounds" : "pound"
+        return .edit(index, index, amount.core + " " + unit + amount.trail)
+    }
+
     private static func match(_ t: [Token], at i: Int) -> Outcome {
         let token = t[i]
+        if token.lead == "£" { return weight(t, at: i) }
         guard !token.hasDigit, !token.protected else { return .none }
         // "November twenty second", "July fourth": "May" and "March" only with a capital.
         if months.contains(token.word), token.open,

@@ -862,10 +862,12 @@ final class DictationController {
 
         coordinator.$audioFlowing
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] flowing in
-                self?.hud.model.micReady = flowing
-                if flowing { self?.playStartToneOnFirstAudio() }
-            }
+            .sink { [weak self] flowing in self?.hud.model.micReady = flowing }
+            .store(in: &cancellables)
+
+        coordinator.$toneReady
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] ready in if ready { self?.playStartToneIfReady() } }
             .store(in: &cancellables)
 
         coordinator.$coachingHint
@@ -877,10 +879,8 @@ final class DictationController {
             .store(in: &cancellables)
     }
 
-    /// Plays the start tone once the session is recording and its audio flows,
-    /// whichever comes second; `startTone.firstAudio()` lets it play once.
-    private func playStartToneOnFirstAudio() {
-        guard coordinator.audioFlowing, case .recording = coordinator.state,
+    private func playStartToneIfReady() {
+        guard coordinator.toneReady, case .recording = coordinator.state,
               let pressedAt = startTone.firstAudio() else { return }
         let session = startTone.session
         let elapsed = ProcessInfo.processInfo.systemUptime - pressedAt
@@ -924,7 +924,7 @@ final class DictationController {
                 outputMute.mute()
             }
             // Audio that flowed while warming had no tone yet.
-            playStartToneOnFirstAudio()
+            playStartToneIfReady()
             if settings.pauseMediaWhileDictating, !meetingIsRecording {
                 mediaPause.pause()
             }
@@ -976,7 +976,7 @@ final class DictationController {
 
         case .warming:
             sessionStartedAt = Date()
-            // The tone plays on the first audio ($audioFlowing), still no
+            // The tone plays on $toneReady, still no
             // sooner than chordGrace after the press.
             startTone.warming(pressedAt: ProcessInfo.processInfo.systemUptime, soundsOn: earcons.enabled)
             hud.repositionToActiveScreen() // follow the dictation display (audit L14)

@@ -1,6 +1,10 @@
 import Foundation
 import VoiceIQBridge
 
+public enum OutputScript: String, Sendable {
+    case native, roman
+}
+
 /// The dictation prompt — a load-bearing source file (CONTRIBUTING: changes
 /// require running the eval set). The writing model (GPT-6 Luna on the
 /// AssemblyAI LLM Gateway) gets the transcript and writes the text by the
@@ -20,6 +24,7 @@ public enum PromptV1 {
         screenText: [String] = [],
         surroundingText: SurroundingText? = nil,
         place: DictationPlace? = nil,
+        outputScript: OutputScript = .native,
         transcript: String
     ) -> String {
         var sections = sharedSections(vocabulary: vocabulary, spellings: spellings, customRules: customRules,
@@ -34,9 +39,15 @@ public enum PromptV1 {
         }
         let context = (place.flatMap(placeContext) ?? "") + (field ?? "") + (screenContext(screenText, spoken: transcript) ?? "")
         if !context.isEmpty { sections.append(context.trimmingCharacters(in: .newlines)) }
+        if outputScript == .roman { sections.append(romanScriptRule) }
         sections.append(answerFormat)
         return sections.joined(separator: "\n\n")
     }
+
+    // Blurt 2c08bae: without an explicit override the writer can preserve the original script.
+    private static let romanScriptRule = """
+    Transliterate CLEAN into Roman letters. This overrides keeping words exactly as spoken, writing each language in its own script and the ban on transliteration. Even if the text needs no other edits, spell each non-Latin word by sound, the casual way people type it in chat, without accents or diacritics. Keep the words in order and keep the punctuation. Keep English words in English as spoken. Never translate any word into English or another language.
+    """
 
     /// Model output meaning "the recording has no speech".
     public static let noSpeechToken = "<<NO_SPEECH>>"

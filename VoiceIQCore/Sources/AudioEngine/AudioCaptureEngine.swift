@@ -24,6 +24,8 @@ import VoiceIQObjC
 public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     public var onRMS: (@Sendable (Float) -> Void)?
     public var onFirstAudio: (@Sendable () -> Void)?
+    public var onToneReady: (@Sendable () -> Void)?
+    private var toneGate = StartToneGate.finished
     public var onDeviceChange: (@Sendable (String) -> Void)?
     public var onWriteFailure: (@Sendable () -> Void)?
     public var onEngineDied: (@Sendable (String) -> Void)?
@@ -175,6 +177,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         queue.sync {
             levelWindow = RMSWindow()
             writtenWindow = RMSWindow()
+            toneGate = .firstBuffer
         }
         startedClock = startClock
 
@@ -194,7 +197,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         if isPrewarmed, let engine, prewarmedDevice == sessionDevice {
             isPrewarmed = false
             do {
-                try engine.start()
+                try startGraph(engine)
                 observeConfigurationChanges(of: engine)
                 Log.audio.info("AudioCaptureEngine: engine running (warm start)")
                 armFirstBufferWatchdog(generation: generation)
@@ -381,6 +384,20 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
 
     // MARK: - Engine plumbing
 
+    private func startGraph(_ engine: AVAudioEngine) throws {
+        let transport = AudioDeviceQuery.transportDescription()
+        let graph = withStateLock { graphGeneration }
+        // Queue before start: even a buffer delivered inside start sees this graph's input.
+        queue.async { [weak self] in self?.toneGate.replaceInput(transport: transport) }
+        try engine.start()
+        guard transport.hasPrefix("bluetooth") else { return }
+        queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
+            guard let self else { return }
+            let current = self.withStateLock { graph == self.graphGeneration && !self.stopped && !self.stopping }
+            if current, self.toneGate.timeout() { self.onToneReady?() }
+        }
+    }
+
     private func buildAndStartEngine(reason: String) throws {
         do {
             try buildEngine(reason: reason, start: true)
@@ -461,7 +478,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         var startError: Error?
         try Self.catchingException("start") {
-            do { try engine.start() } catch { startError = error }
+            do { try self.startGraph(engine) } catch { startError = error }
         }
         if let startError { throw CaptureError.engineStart(String(describing: startError)) }
 
@@ -692,7 +709,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// it genuinely cannot read a buffer, says so exactly once instead of
     /// pretending the room was quiet.
     private func meterLevel(of buffer: AVAudioPCMBuffer) {
-        guard buffer.frameLength > 0, let rms = Self.meanSquareRoot(of: buffer) else {
+        guard buffer.frameLength > 0 else { return }
+        let measured = Self.meanSquareRoot(of: buffer)
+        if toneGate.receive(rms: measured) { onToneReady?() }
+        guard let rms = measured else {
             reportMeteringBlind(buffer)
             return
         }
@@ -796,6 +816,39 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         case engineStart(String)
         /// AVFAudio raised while the input device was changing.
         case deviceChanging(String)
+    }
+}
+
+/// Write queue only. A timeout can waive the level threshold, never the first buffer.
+enum StartToneGate {
+    case firstBuffer, bluetooth, silent, finished
+
+    static let cap: TimeInterval = 2.5
+    private static let minimumRMS = Float(pow(10.0, -70.0 / 20))
+
+    init(transport: String) {
+        self = transport.hasPrefix("bluetooth") ? .bluetooth : .firstBuffer
+    }
+
+    mutating func replaceInput(transport: String) {
+        if self != .finished { self = StartToneGate(transport: transport) }
+    }
+
+    mutating func receive(rms: Float?) -> Bool {
+        guard self != .finished else { return false }
+        if self != .firstBuffer, (rms ?? 0) < Self.minimumRMS {
+            self = .silent
+            return false
+        }
+        self = .finished
+        return true
+    }
+
+    mutating func timeout() -> Bool {
+        if self == .bluetooth { self = .firstBuffer }
+        guard self == .silent else { return false }
+        self = .finished
+        return true
     }
 }
 

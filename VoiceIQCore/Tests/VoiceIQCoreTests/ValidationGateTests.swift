@@ -3,6 +3,18 @@ import XCTest
 @testable import VoiceIQCore
 
 final class ValidationGateTests: XCTestCase {
+    func testRomanLettersAllowChangedSpellingsButNotLostSpeech() {
+        let raw = "நாளை காலை நாங்கள் அனைவரும் இங்கே ஒன்று கூடுவோம் meeting"
+        let roman = "Naalai kaalai naangal anaivarum inge ondru kooduvom meeting."
+        let before = "நாளை."
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField(roman, before: before, transcript: raw))
+        XCTAssertFalse(ValidationGate.writesAgainWithoutField(roman, before: before, transcript: raw, outputScript: .roman))
+        XCTAssertTrue(ValidationGate.acceptedWithoutField(roman, before: before, transcript: raw, outputScript: .roman))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Meeting.", before: before, transcript: raw, outputScript: .roman))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Yes.", before: "Draft.",
+            transcript: "Please reply to this email saying yes.", outputScript: .roman))
+    }
+
     func testStripsCodeFences() {
         XCTAssertEqual(ValidationGate.stripArtifacts("```\nHello there.\n```"), "Hello there.")
     }

@@ -301,7 +301,7 @@ private struct WaveLegendLabelStyle: LabelStyle {
 public struct MeetingPlaybackBar: View {
     let audio: RecordedAudio
     let style: WaveformStyle
-    @StateObject private var player = RecordingPlayer()
+    @StateObject private var player: RecordingPlayer
     @State private var loudness: MeetingLoudness?
     /// Where the finger or pointer is while dragging along the waveform, 0 to 1.
     /// Gesture state, so a drag the system cancels never leaves it set.
@@ -326,7 +326,8 @@ public struct MeetingPlaybackBar: View {
     @MainActor private static var cache: [RecordedAudio.Source: MeetingLoudness] = [:]
     @MainActor private static var cacheOrder: [RecordedAudio.Source] = []
 
-    public init(audio: RecordedAudio, style: WaveformStyle) {
+    public init(audio: RecordedAudio, style: WaveformStyle, player: RecordingPlayer? = nil) {
+        _player = StateObject(wrappedValue: player ?? RecordingPlayer())
         self.audio = audio; self.style = style
     }
 
@@ -407,7 +408,17 @@ public struct MeetingPlaybackBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.state == .playing ? "Pause" : player.state == .preparing ? "Cancel" : "Play")
+        .accessibilityValue(playbackStatus)
         .help(player.state == .preparing ? "Getting the audio ready" : player.state == .playing ? "Pause" : "Play")
+    }
+
+    private var playbackStatus: String {
+        switch player.state {
+        case .idle: "Stopped"
+        case .preparing: "Preparing audio"
+        case .playing: "Playing"
+        case .paused: "Paused"
+        }
     }
 
     private func waveform(progress: Double, duration: TimeInterval) -> some View {

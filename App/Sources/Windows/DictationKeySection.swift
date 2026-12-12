@@ -25,8 +25,12 @@ struct DictationKeySection: View {
         Section {
             LabeledContent("Press to start and stop") {
                 HStack(spacing: 8) {
-                    Button(isRecording ? "Press a key or middle-click…" : trigger.displayName) {
+                    Button {
                         isRecording ? stopRecording() : startRecording()
+                    } label: {
+                        if isRecording { Text("Press a key or middle-click…") }
+                        else if case .combo(let shortcut) = trigger { ShortcutLabel(shortcut: shortcut) }
+                        else { Text(trigger.displayName) }
                     }
                     .buttonStyle(.bordered)
                     .clipShape(Capsule())

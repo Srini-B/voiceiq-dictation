@@ -41,6 +41,26 @@ final class RecordingPlayerTests: XCTestCase {
         XCTAssertEqual(player.state, .idle)
     }
 
+    func testTranscriptJumpsPlayFromTheLatestLineEvenDuringPreparation() async throws {
+        let player = RecordingPlayer()
+        defer { player.stop() }
+        let audio = RecordedAudio.dictation(folder: folder, startedAt: Date())
+        player.play(audio, from: 1)
+        XCTAssertEqual(player.state, .preparing)
+        player.play(audio, from: 2.5)
+        XCTAssertEqual(player.state, .preparing)
+        XCTAssertEqual(player.position, 2.5)
+        try await started(player)
+        XCTAssertGreaterThanOrEqual(player.position, 2.43)
+        player.play(audio, from: 0.5)
+        XCTAssertEqual(player.state, .playing)
+        XCTAssertEqual(player.position, 0.5, accuracy: 0.1)
+        player.playPause(audio)
+        player.play(audio, from: 2)
+        XCTAssertEqual(player.state, .playing)
+        XCTAssertEqual(player.position, 2, accuracy: 0.1)
+    }
+
     func testPauseHoldsThePlaceAndPlayResumesFromIt() async throws {
         let player = RecordingPlayer()
         let audio = RecordedAudio.dictation(folder: folder, startedAt: Date())

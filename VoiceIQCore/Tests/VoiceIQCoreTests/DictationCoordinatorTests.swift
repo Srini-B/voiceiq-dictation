@@ -20,6 +20,7 @@ final class DictationCoordinatorTests: XCTestCase {
     final class FakeCapture: AudioCapturing, @unchecked Sendable {
         var onRMS: (@Sendable (Float) -> Void)?
         var onFirstAudio: (@Sendable () -> Void)?
+        var onToneReady: (@Sendable () -> Void)?
         var onDeviceChange: (@Sendable (String) -> Void)?
         var onWriteFailure: (@Sendable () -> Void)?
         var onEngineDied: (@Sendable (String) -> Void)?
@@ -303,8 +304,13 @@ final class DictationCoordinatorTests: XCTestCase {
         capture.onFirstAudio?()
         await waitUntil { c.audioFlowing }
         XCTAssertTrue(c.audioFlowing)
+        XCTAssertFalse(c.toneReady)
+        capture.onToneReady?()
+        await waitUntil { c.toneReady }
+        XCTAssertTrue(c.toneReady)
 
         c.handle(.finalize)
+        XCTAssertFalse(c.toneReady)
         XCTAssertFalse(c.audioFlowing)
         await settle()
         c.handle(.begin)

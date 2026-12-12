@@ -12,6 +12,7 @@ import VoiceIQCore
 final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
     var onRMS: (@Sendable (Float) -> Void)?
     var onFirstAudio: (@Sendable () -> Void)?
+    var onToneReady: (@Sendable () -> Void)?
     var onDeviceChange: (@Sendable (String) -> Void)?
     var onWriteFailure: (@Sendable () -> Void)?
     var onEngineDied: (@Sendable (String) -> Void)?
@@ -52,7 +53,10 @@ final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
         levelIndex = 0
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            if levelIndex == 0 { onFirstAudio?() }
+            if levelIndex == 0 {
+                onFirstAudio?()
+                onToneReady?()
+            }
             onRMS?(levels[levelIndex % levels.count])
             levelIndex += 1
         }

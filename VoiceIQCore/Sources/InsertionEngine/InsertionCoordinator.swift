@@ -5,9 +5,7 @@ import VoiceIQBridge
 
 /// The 3-tier ladder with the two guards that fix Wispr's most-reported bugs:
 ///
-///   guard 1: frontmost app changed since dictation started, or focus moved to
-///            another text field of it → NEVER paste blind (text goes to the
-///            clipboard; the HUD offers it — F17)
+///   guard 1: another app has focus → offer the result on the clipboard (F17)
 ///   guard 2: a password field is focused → refuse entirely, no clipboard
 ///            leak (F18)
 ///
@@ -60,14 +58,14 @@ public struct InsertionCoordinator: TextInserting {
 
     /// `insert`, saying whether the text went in by Accessibility (tier 1),
     /// which was then verified, or by a paste or typing. With
-    /// `announcesMiss` false, a paste the field never shows is neither
+    /// `isDraft` true, a paste the field never shows is neither
     /// copied nor announced (a draft's caller handles that itself), and
     /// the pasted text never stays on the clipboard. When
     /// `stillWanted` turns false while Accessibility was tried, nothing more
     /// is typed or pasted, and nothing is copied.
     @MainActor
     public func insertReportingTier(_ text: String, context: DictationContext,
-                                    announcesMiss: Bool = true,
+                                    isDraft: Bool = false,
                                     stillWanted: @MainActor () -> Bool = { true }) async
         -> (outcome: InsertionOutcome, byAccessibility: Bool) {
         // Before the guards, so the frontmost app and the field they check
@@ -76,7 +74,7 @@ public struct InsertionCoordinator: TextInserting {
         // A draft's text that misses stays off the clipboard: its written
         // text comes next, and the user's clipboard is theirs.
         func copy(_ text: String) {
-            if announcesMiss { paster.copyOnly(text) }
+            if !isDraft { paster.copyOnly(text) }
         }
         // Guard 2: a password field — the transcript stays in History only.
         if PasswordField.isFocused {
@@ -97,8 +95,7 @@ public struct InsertionCoordinator: TextInserting {
         let returnTarget = ReturnAfterPaste.isWanted(for: context) ? ReturnAfterPaste.focusedElement() : nil
 
         // Tier 1: AX direct insertion.
-        switch await AXInserter.insert(text, targetPID: context.targetPID, bundleID: context.targetAppBundleID,
-                                       startField: context.focusedField?.element) {
+        switch await AXInserter.insert(text, context: context, isDraft: isDraft) {
         case .landed:
             Log.insertion.info("inserted via AX")
             // The write doesn't scroll the field to the new text as typing does.
@@ -174,9 +171,9 @@ public struct InsertionCoordinator: TextInserting {
         // read back afterwards (PasteCheck) and a certain miss is copied.
         let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
         let before = drawsOwnText ? nil : PasteCheck.focusedReading()
-        // A draft's paste (`announcesMiss` false) never leaves its text on
+        // A draft's paste never leaves its text on
         // the clipboard, so only a dictation's waits for the read.
-        if await paster.paste(text, waitsForRead: announcesMiss) {
+        if await paster.paste(text, waitsForRead: !isDraft) {
             Log.insertion.info("⌘V posted")
             guard let before else {
                 // Where the field never shows the paste, nothing proves it
@@ -190,12 +187,12 @@ public struct InsertionCoordinator: TextInserting {
             // it as late as `PasteInserter.readDeadline`: one more read after
             // that, so a late paste isn't called a miss (which would replace
             // the clipboard the read is about to restore) before it lands.
-            let laterReads = announcesMiss
+            let laterReads = !isDraft
                 ? [PasteInserter.readDeadline + PasteInserter.afterReadDelay + 0.1] : []
             let check = Task { @MainActor [paster] () -> PasteCheck.Verdict in
                 await PasteCheck.watch(element: before.element, before: before.reading, text: text,
                                        postedAt: postedAt, laterReads: laterReads) {
-                    guard announcesMiss else { return }
+                    guard !isDraft else { return }
                     Log.insertion.info("paste missed — text copied instead")
                     copy(text)
                     NotificationCenter.default.post(name: .voiceIQPasteMissed, object: text)

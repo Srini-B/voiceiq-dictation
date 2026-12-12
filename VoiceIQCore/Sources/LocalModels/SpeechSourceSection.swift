@@ -18,6 +18,7 @@ public struct SpeechSourceSection<Header: View>: View {
     private let settings = SettingsStore()
     @State private var dictationSource = SettingsStore().dictationSource
     @State private var cleanupSource = SettingsStore().cleanupSource
+    @State private var outputScript = SettingsStore().outputScript
     @State private var tidyStyle = SettingsStore().tidyStyle
     @State private var localModel = SettingsStore().localSpeechModel
     @State private var hasKey = KeychainStore.hasModelKey
@@ -76,6 +77,16 @@ public struct SpeechSourceSection<Header: View>: View {
                 }
                 .sourcePickerStyle()
             }
+            if usesWriter {
+                Picker("Output script", selection: Binding(get: { outputScript }, set: {
+                    outputScript = $0
+                    settings.setOutputScript($0)
+                })) {
+                    Text("Native script").tag(OutputScript.native)
+                    Text("Roman letters").tag(OutputScript.roman)
+                }
+                .sourcePickerStyle()
+            }
             if tidies {
                 Picker("Tidy dictation", selection: Binding(get: { tidyStyle }, set: {
                     tidyStyle = $0
@@ -88,7 +99,10 @@ public struct SpeechSourceSection<Header: View>: View {
         } header: {
             header("Speech")
         } footer: {
-            Group {
+            VStack(alignment: .leading, spacing: 6) {
+                if usesWriter, outputScript == .roman {
+                    Text("The writing model spells words in Roman letters the way people text them, without translating them.")
+                }
                 if !LocalModelSupport.isAvailable {
                     Text(LocalModelSupport.requirement)
                 } else if !dictationLocal, !hasKey {
@@ -112,6 +126,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 provider = settings.cloudProvider
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "cleanupSource": cleanupSource = settings.cleanupSource
+            case "outputScript": outputScript = settings.outputScript
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "onDeviceSpeechModel": localModel = settings.localSpeechModel
             default: break
@@ -147,6 +162,9 @@ public struct SpeechSourceSection<Header: View>: View {
     }
 
     private var dictationLocal: Bool { dictationSource == .onDevice }
+    private var usesWriter: Bool {
+        dictationLocal ? !tidies : !(provider == .gemini && geminiMode == .smart)
+    }
     private var anyOnDevice: Bool { dictationLocal }
     /// An on-device dictation goes in without a writing step, so it is tidied.
     /// Without a key a cloud choice is tidied too.

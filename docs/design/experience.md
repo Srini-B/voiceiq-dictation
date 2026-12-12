@@ -98,14 +98,14 @@ Philosophy (Pixel sound team): simple, human, playful; short (<400ms), rounded a
 
 | Event | Musical spec | Envelope | Bootstrap file (CC-BY Material pack) |
 |---|---|---|---|
-| **start** (key down; Mac: on the mic's first audio, at least 40 ms after the press) | D5 grace → G5 rise (4th up, tonic landing — "Super G" lineage) | 160ms; attack 8ms, decay 220ms tail | `navigation_forward-selection-minimal` |
+| **start** (key down; Mac: when the mic is ready, at least 40 ms after the press) | D5 grace → G5 rise (4th up, tonic landing — "Super G" lineage) | 160ms; attack 8ms, decay 220ms tail | `navigation_forward-selection-minimal` |
 | **stop** (release → processing) | G5 → D5 fall (mirror of start) | 140ms | `navigation_backward-selection-minimal` |
 | **success** (text inserted) | Bright G5 tap over soft G4 octave undertone | 180ms | `state-change_confirm-up` |
 | **cancel** (Esc) | Single muted D4, felt-piano damp, −20¢ bend | 120ms | `navigation_cancel` / backward-selection |
 | **error** | F♯4+G4 semitone dyad, muted, dull | 150ms | `alert_error-01` (quietest of the 3) |
 | **celebration** (onboarding only) | G-major flourish | <1.2s | `hero_simple-celebration-01` |
 
-- Implementation notes for the spec: preloaded `AVAudioPlayer` instances (`prepareToPlay`) for <10ms trigger latency; earcon fires on the same state-machine transition tick that starts the matching animation (Pixel's frame-sync principle; the exception is the Mac start sound, which waits for the microphone's first audio so it never says "speak" before capture runs: on the first buffer from the mic, which is later on a Bluetooth mic, and never earlier than the 40 ms chord grace; success chime peak ≈ check-draw completion). Respect System Settings "Play user interface sound effects" (route/flag per macos-architecture.md `kAudioServicesPropertyIsUISound` note). Single Settings toggle "Sounds" + volume slider. No lock sound (removed 2026-12-01): every Mac session now starts locked, so it played on every dictation, right after the start tone.
+- Implementation notes for the spec: preloaded `AVAudioPlayer` instances (`prepareToPlay`) for <10ms trigger latency; earcon fires on the same state-machine transition tick that starts the matching animation (Pixel's frame-sync principle; the exception is the Mac start sound, which waits for the microphone's first audio so it never says "speak" before capture runs: on the first buffer, with Bluetooth waiting for −70 dBFS RMS or a 2.5-second timeout as well, and never earlier than the 40 ms chord grace; success chime peak ≈ check-draw completion). Respect System Settings "Play user interface sound effects" (route/flag per macos-architecture.md `kAudioServicesPropertyIsUISound` note). Single Settings toggle "Sounds" + volume slider. No lock sound (removed 2026-12-01): every Mac session now starts locked, so it played on every dictation, right after the start tone.
 - Ship plan: v1.0 uses the Material pack files (with CC-BY 4.0 attribution in About + `CREDITS.md`); v1.x replaces with original recordings to the musical spec above (same filenames/keys so it's a drop-in).
 - Known consideration: the start chime can bleed into the built-in mic recording; keep it short/quiet and note in the steering prompt that a brief chime may precede speech.
 
