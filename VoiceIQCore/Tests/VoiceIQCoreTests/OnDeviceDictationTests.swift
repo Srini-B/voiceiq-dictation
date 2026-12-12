@@ -17,6 +17,52 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testTidyKeepsDistinctNames() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setLocalSpeechLanguage("en-US")
+        for term in ["Kiran", "Vaanya"] { _ = DictionaryStore().add(term: term, misspelling: nil) }
+        for text in ["Karan and Harsh will meet Vanya Petrova.", "Ask Karen and Vanya to join.", "Ask Karan and Vanya to join."] {
+            let input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "cohere-transcribe-2-local")
+            let result = try await service.write(input, context: DictationContext())
+            XCTAssertEqual(result.cleanedTranscript, text)
+        }
+    }
+
+    func testTidyReadsNormalizedStackedNotes() async throws {
+        let settings = SettingsStore()
+        settings.setCleanupSource(.none)
+        settings.setLocalSpeechLanguage("en-US")
+        let raw = "Ask Hannah with two ends without the H to join."
+        let digits = SpokenNumbers.digits(in: raw, language: "en")
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: digits, modelID: "cohere-transcribe-2-local")
+        let result = try await service.write(input, context: DictationContext())
+        XCTAssertEqual(result.cleanedTranscript, "Ask Hanna to join.")
+        XCTAssertEqual(result.rawTranscript, raw)
+        settings.setTidyStyle(.asSpoken)
+        let literal = try await service.write(input, context: DictationContext())
+        XCTAssertEqual(literal.cleanedTranscript, digits)
+    }
+
+    func testTidyReadsScreenPhraseAcrossPauses() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setScreenContextEnabled(true)
+        let station = "WMIR Webb Dock West"
+        let context = DictationContext(screen: ScreenTextCapture([station, "KXLU Webb Harbor East"]))
+        for text in ["wmirweb with 2 Bs, .west.", "wmirweb with 2 Bs dot west.", "wmir, web with 2 Bs, .west.",
+                     "WMIR, web with 2 Bs, dot west.", "wmirweb with 2 Bs, doc West.", "WMIR Web with two B's Doc West."] {
+            let input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "cohere-transcribe-2-local")
+            let result = try await service.write(input, context: context)
+            XCTAssertEqual(result.cleanedTranscript, station + ".", text)
+        }
+        let raw = "wmirweb with 2 Bs, .west."
+        for shown in [["KXLU Webb Harbor East"], [station, "WMIR Webb Dot West"], ["WMIR Webb", "Dock West"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), raw)
+        }
+        for text in ["Spell wmirweb with 2 Bs, .west.", "wmirweb with 2 Bs, .west.com", "wmiweb with 2 Bs dot west."] {
+            XCTAssertEqual(PromptV1.withShownSpellings(text, shown: [station]), text)
+        }
+    }
+
     /// With AssemblyAI writing off, an on-device transcript is tidied on the
     /// device, never sent to the network, and the Dictionary still fixes it,
     /// sound-alike spellings included.
