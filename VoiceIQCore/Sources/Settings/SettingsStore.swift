@@ -303,6 +303,14 @@ public struct SettingsStore: Sendable {
         Self.set(enabled, forKey: "meetingDetection")
     }
 
+    public var meetingSummaryLength: MeetingSummaryLength {
+        Self.defaults.string(forKey: "meetingSummaryLength").flatMap(MeetingSummaryLength.init(rawValue:)) ?? .detailed
+    }
+
+    public func setMeetingSummaryLength(_ length: MeetingSummaryLength) {
+        Self.set(length.rawValue, forKey: "meetingSummaryLength")
+    }
+
     /// The note owner's name in meeting notes, which are shared, so the owner
     /// is never "You" there. The Mac defaults to the account's full name.
     public var meetingOwnerName: String {

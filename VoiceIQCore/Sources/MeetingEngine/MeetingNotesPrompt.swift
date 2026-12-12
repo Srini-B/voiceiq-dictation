@@ -54,7 +54,8 @@ public enum MeetingNotesPrompt {
     /// owner is never "You" in them.
     static let ownerPlaceholder = "Note owner"
 
-    public static func build(transcript: [TranscriptSegment], context: Context) -> String {
+    public static func build(transcript: [TranscriptSegment], context: Context,
+                             summaryLength: MeetingSummaryLength = .detailed) -> String {
         let names = context.labels
         let lines = transcript.map { segment in
             let time = segment.start.map { "[\(clock($0))] " } ?? ""
@@ -87,7 +88,7 @@ public enum MeetingNotesPrompt {
         let output = outputLanguage(transcript, preferred: context.languageCode)
         let language = "OUTPUT LANGUAGE: \(output). Write every field in \(output)."
         return """
-        \(rules)
+        \(rules(summaryLength))
 
         MEETING TYPES
         Decide the type first: pick the one whose description fits most of the meeting. Use "general" only when none fits. Then fill that type's sections in "sections", in this order, with these titles written in the output language. Leave out a section that has nothing in the transcript. Sections never repeat a decision or action item.
@@ -158,9 +159,10 @@ public enum MeetingNotesPrompt {
     /// Decodes the model's JSON; an unknown type falls back to general.
     /// `labels`: the speaker labels the prompt showed ("Speaker 2"); any of
     /// them left in the notes text is replaced (`withoutLabels`).
-    public static func parse(_ text: String, labels: Set<String> = []) throws -> MeetingNotes {
+    public static func parse(_ text: String, labels: Set<String> = [], writingModel: String? = nil) throws -> MeetingNotes {
         let json = firstObject(AssemblyAIClient.stripFences(text))
         var notes = try JSONDecoder().decode(MeetingNotes.self, from: flattened(Data(json.utf8)))
+        notes.writingModel = writingModel
         if let type = notes.type, MeetingKind(rawValue: type) == nil { notes.type = MeetingKind.general.rawValue }
         notes.sections = notes.sections?.filter { !$0.items.isEmpty }
         // A label "named" as itself is no name (Fable on #165).
@@ -308,7 +310,12 @@ public enum MeetingNotesPrompt {
         }.joined(separator: "\n")
     }
 
-    static let rules = """
+    private static func rules(_ length: MeetingSummaryLength) -> String {
+        let summary = switch length {
+        case .short: "In one or two sentences, give the main topic and outcome. Skip the discussion history."
+        case .detailed: "Start with one or two sentences on what the meeting was about and what came out of it. Then add short paragraphs covering the discussion in order. Merge repeated points. Skip greetings, small talk, filler, and false starts. Give longer meetings more detail. Fit the length to the meeting: a call of a few minutes gets a summary of one to three sentences and only the sections that hold something not already in decisions or actions."
+        }
+        return """
     Return ONLY JSON matching this shape exactly:
     {"glossary":[{"term":"","heard":[]}],"type":"general","title":"","summary":"","sections":[{"title":"","items":[]}],"decisions":[],"actions":[{"text":"","owner":null,"deadline":null}],"notes":[],"speakers":[{"label":"","name":null,"evidence":null}],"participants":[]}
 
@@ -349,11 +356,12 @@ public enum MeetingNotesPrompt {
       - deadline: the deadline exactly as spoken for that task, such as "by Friday" or "end of Q3". Use null when none was spoken. Never compute or infer a date, and never carry one task's deadline to another. When the speaker points back to a time just said ("send it Friday and I'll sign off then"), both tasks get that time.
       - recaps: a closing recap that restates tasks ("so the draft by Tuesday, and Sam books the room") creates no new action. Match each recapped task to the commitment made earlier in the meeting and give that action the deadline the recap states for it. A task the recap gives a named person or role for the first time is a new action for that person or role. A recapped phrase that names no person or role and matches no earlier commitment is not an action.
     - notes: open questions (with the answer if one was given), risks, problems, blockers, dependencies, important numbers, dates, links, and constraints that are not already a decision, an action, or in a section. Keep every problem or concern someone raised. Write only what someone said: a risk nobody voiced is your inference and is left out.
-    - State each fact once across all fields.
+    - State each fact once across all fields, except that the summary may mention decisions and actions listed separately.
     - Keep disagreement and each person's reasons separate. Do not merge objections unless the transcript says they are shared.
 
     SUMMARY AND TITLE
-    - summary: start with one or two sentences on what the meeting was about and what came out of it. Then add short paragraphs covering the discussion in order. Merge repeated points. Skip greetings, small talk, filler, and false starts. Give longer meetings more detail. Fit the length to the meeting: a call of a few minutes gets a summary of one to three sentences and only the sections that hold something not already in decisions or actions.
+    - summary: \(summary)
+    - The length limit applies only to summary. Keep every decision in decisions and every action item in actions, including each stated owner and deadline.
     - title: the main topic in 1 to 8 words, in the output language. Use a specific topic, not a generic title. No date, no quotes, no trailing punctuation.
 
     SPEAKER NAMES
@@ -375,7 +383,8 @@ public enum MeetingNotesPrompt {
     - No price, cost, budget, or target that nobody doubted or called a problem sits under a risks section.
     - Every important name, number, and date is preserved, and no secret is repeated.
     - Every person and term is spelled as in "glossary", and no participant is called "you".
-    - No fact appears in more than one field.
+    - No fact appears in more than one field except decisions and actions mentioned in the summary.
     Return valid JSON with every key exactly as shown, and no markdown or extra text. Every entry in "decisions", "notes", and a section's "items" is a plain string. "glossary" comes first.
     """
+    }
 }

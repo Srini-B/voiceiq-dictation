@@ -32,7 +32,12 @@ struct MeetingNotesColumn<Live: View>: View {
                 if !speakers.isEmpty { people }
             }
             if let notes {
-                section("Summary") { Text(notes.summary) }
+                section("Summary") {
+                    Text(notes.summary)
+                    if let model = notes.writingModel {
+                        Text("Written by \(model)").font(VoiceIQUI.TypeScale.labelSmall()).foregroundStyle(VQ.Colors.muted)
+                    }
+                }
                 ForEach(Array((notes.sections ?? []).enumerated()), id: \.offset) { _, part in
                     bullets(part.title, part.items)
                 }
