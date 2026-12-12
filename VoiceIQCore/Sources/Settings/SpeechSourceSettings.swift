@@ -38,6 +38,14 @@ public enum CleanupSource: String, CaseIterable, Sendable, Identifiable {
 }
 
 public extension SettingsStore {
+    var outputScript: OutputScript {
+        Self.defaults.string(forKey: "outputScript").flatMap(OutputScript.init(rawValue:)) ?? .native
+    }
+
+    func setOutputScript(_ script: OutputScript) {
+        Self.set(script.rawValue, forKey: "outputScript")
+    }
+
     /// Who transcribes dictation. On a device without local models it reads
     /// as AssemblyAI.
     var dictationSource: TranscriptionSource { source(forKey: "transcriptionSource") }

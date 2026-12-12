@@ -528,8 +528,11 @@ SOFTWARE.
   different service's event from [r3dbars/transcripted](https://github.com/r3dbars/transcripted/commit/a00353e3).
 - Copyright (c) 2026 r3dbars. The MIT License text under Hex above applies.
 
-### Blurt (AssemblyAI key check, User-Agent, media playback)
+### Blurt (AssemblyAI key check, User-Agent, media playback, output script)
 
+- The output script choice follows `334090d`. `PromptV1.romanScriptRule`
+  adapts the GEPA rule in `Sources/BlurtAssemblyAI/CleanupInstruction.swift`
+  at `2c08bae`. The MIT License text under Hex above applies.
 - `AssemblyAIClient.keyCheck` adapts which statuses reject an API key
   (`Sources/AssemblyAI/APIKeyValidator.swift`), and `AssemblyAIClient.userAgent`
   follows its User-Agent (`Sources/BlurtAssemblyAI/UserAgent.swift`).

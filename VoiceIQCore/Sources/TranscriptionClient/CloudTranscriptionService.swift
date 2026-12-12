@@ -420,6 +420,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             screenText: settings.screenContextEnabled ? context.screen?.texts ?? [] : [],
             surroundingText: field ? context.focusedField?.surroundingText : nil,
             place: place,
+            outputScript: context.outputScript,
             transcript: transcript
         )
     }
