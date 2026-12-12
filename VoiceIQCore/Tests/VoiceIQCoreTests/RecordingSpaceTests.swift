@@ -5,6 +5,19 @@ import XCTest
 @testable import VoiceIQCore
 
 final class RecordingSpaceTests: XCTestCase {
+    func testStorageStopKeepsSpeakerEvidenceForRetry() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MeetingStore(root: root)
+        let meta = MeetingMeta(id: MeetingID(), startedAt: Date())
+        _ = try store.create(meta: meta)
+        let samples = [ScreenNameSample(time: 5, names: ["Maya Patel"])]
+        try store.saveForRetry(meta, reason: "Low disk space", samples: samples)
+        XCTAssertEqual(store.list().first?.status, .failed("Low disk space"))
+        XCTAssertEqual(store.list().first?.failedStep, .transcript)
+        XCTAssertEqual(store.loadScreenSamples(id: meta.id), samples)
+    }
+
     @MainActor func testWarnsUntilSpaceRecoversAndStopsAtCriticalSpace() async {
         let folder = URL(fileURLWithPath: "/synthetic/meeting")
         let readings = OSAllocatedUnfairLock<[Int64?]>(initialState: [100_000_000, 99_999_999, nil, 50_000_000, 100_000_000, 49_999_999])

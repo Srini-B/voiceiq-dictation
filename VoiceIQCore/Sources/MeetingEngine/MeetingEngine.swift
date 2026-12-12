@@ -404,10 +404,9 @@ import VoiceIQSpeech
         if diskFull || writeFailed {
             let reason = writeFailed ? "Recording stopped because VoiceiQ couldn’t write audio. Some audio may be missing."
                                      : "Recording stopped because disk space was low."
-            meta.status = .failed(reason + " Free up space, then press Retry to transcribe the recording.")
-            meta.failedStep = .transcript
             do {
-                try store.save(meta: meta)
+                try store.saveForRetry(meta, reason: reason + " Free up space, then press Retry to transcribe the recording.",
+                                       samples: samples)
                 phase = .idle
                 onNotice?(writeFailed ? "Recording stopped · Couldn’t write audio" : "Recording stopped · Low disk space")
             } catch {
