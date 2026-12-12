@@ -10,6 +10,7 @@ struct MeetingsPane: View {
     @FocusState private var listFocused: Bool
     @State private var notes: MeetingNotes?
     @State private var transcript: [TranscriptSegment] = []
+    @State private var player = RecordingPlayer()
     /// Side by side: the transcript column is shown. Narrow: the transcript replaces the notes.
     @State private var hidesTranscript = false
     @State private var narrowShowsTranscript = false
@@ -280,7 +281,7 @@ struct MeetingsPane: View {
             if meeting.speakersUnsplit == true, meeting.status == .done, !engine.isBusy(meeting.id) { unsplitWarning(meeting) }
             // Above both columns, so it keeps playing whichever of notes and transcript is shown.
             if audio.isAvailable {
-                MeetingPlaybackBar(audio: audio, style: .voiceIQ)
+                MeetingPlaybackBar(audio: audio, style: .voiceIQ, player: player)
                     .padding(.horizontal, VQ.Spacing.page)
                     .padding(.top, VoiceIQUI.Spacing.m)
                     // Room for the capsule's shadow above the columns.
@@ -307,6 +308,7 @@ struct MeetingsPane: View {
                         } else {
                             let editable = !engine.isBusy(meeting.id)
                             MeetingTranscriptColumn(meeting: meeting, notes: notes, transcript: transcript,
+                                                    play: audio.isAvailable ? { player.play(audio, from: $0) } : nil,
                                                     edit: editable ? { segment, text in
                                                         try? store.editTranscriptSegment(segment, text: text, meeting: meeting.id)
                                                         loadSelection()

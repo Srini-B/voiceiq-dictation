@@ -2,6 +2,19 @@ import AppKit
 import VoiceIQCore
 import SwiftUI
 
+struct ShortcutLabel: View {
+    let shortcut: KeyShortcut
+    @State private var label = ""
+
+    var body: some View {
+        Text(label)
+            .onChange(of: shortcut, initial: true) { label = shortcut.displayString }
+            .onReceive(NotificationCenter.default.publisher(for: KeyShortcut.layoutDidChange)) { _ in
+                label = shortcut.displayString
+            }
+    }
+}
+
 struct ShortcutRecorderRow: View {
     let title: String
     let action: ShortcutAction
@@ -23,8 +36,10 @@ struct ShortcutRecorderRow: View {
     var body: some View {
         LabeledContent(title) {
             HStack(spacing: 8) {
-                Button(isRecording ? "Press keys…" : shortcut.displayString) {
+                Button {
                     isRecording ? stopRecording() : startRecording()
+                } label: {
+                    if isRecording { Text("Press keys…") } else { ShortcutLabel(shortcut: shortcut) }
                 }
                 .buttonStyle(.bordered)
                 .clipShape(Capsule())

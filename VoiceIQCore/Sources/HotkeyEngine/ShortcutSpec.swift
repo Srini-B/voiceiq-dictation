@@ -1,5 +1,8 @@
 import CoreGraphics
 import Foundation
+#if os(macOS)
+import Sauce
+#endif
 
 public struct KeyShortcut: Codable, Equatable, Sendable {
     public enum Modifier: String, Codable, CaseIterable, Hashable, Sendable {
@@ -68,10 +71,30 @@ public struct KeyShortcut: Codable, Equatable, Sendable {
     /// (FluidVoice accepts them the same way, altic-dev/FluidVoice).
     public static let standaloneKeyCodes: Set<UInt16> = [105, 107, 113, 106, 64, 79, 80]
 
+    #if os(macOS)
+    public static let layoutDidChange = Notification.Name.SauceSelectedKeyboardInputSourceChanged
+    #endif
+
     public var displayString: String {
+        #if os(macOS)
+        // The event tap also logs this label off the main thread. TIS is main-thread only.
+        if Thread.isMainThread { return displayString { Sauce.shared.character(for: $0) } }
+        #endif
+        return displayString { _ in nil }
+    }
+
+    func displayString(character: (Int) -> String?) -> String {
         let prefix = side == .either ? "" : "\(side.displayName) "
         let ordered: [Modifier] = [.control, .option, .shift, .command]
         let modifierSymbols = ordered.filter(modifiers.contains).map(\.symbol).joined()
+        #if os(macOS)
+        let code = Int(keyCode)
+        if TypingInserter.characterKeyCodes.contains(code), let key = character(code), key.count == 1,
+           key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil {
+            let upper = key.uppercased()
+            return prefix + modifierSymbols + (upper.count == 1 ? upper : key)
+        }
+        #endif
         return prefix + modifierSymbols + Self.keyLabel(for: keyCode)
     }
 

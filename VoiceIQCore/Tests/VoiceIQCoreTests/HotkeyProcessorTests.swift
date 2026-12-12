@@ -65,6 +65,16 @@ final class HotkeyProcessorTests: XCTestCase {
         XCTAssertFalse(processor.isSessionActive)
     }
 
+    func testGermanShortcutLabelKeepsPhysicalKeyAndSide() {
+        let shortcut = KeyShortcut(keyCode: 16, modifiers: [.command], side: .left)
+        XCTAssertEqual(shortcut.displayString { $0 == 16 ? "z" : nil }, "Left ⌘Z")
+        XCTAssertEqual(shortcut.displayString { _ in nil }, "Left ⌘Y")
+        XCTAssertTrue(shortcut.matches(rawFlags: 0x10_0008, keyCode: 16))
+        XCTAssertFalse(shortcut.matches(rawFlags: 0x10_0008, keyCode: 6))
+        XCTAssertEqual(KeyShortcut(keyCode: 49, modifiers: [.option]).displayString { _ in "␣" }, "⌥Space")
+        XCTAssertEqual(KeyShortcut(keyCode: 27, modifiers: [.shift]).displayString { _ in "ß" }, "⇧ß")
+    }
+
     func testBareF13IsAShortcutButABareLetterIsNot() {
         let f13 = KeyShortcut(keyCode: 105, modifiers: [])
         XCTAssertEqual(f13.displayString, "F13")
