@@ -9,6 +9,11 @@ final class DictionaryTermGuardTests: XCTestCase {
                                                  terms: ["Kiran", "Harish"]), raw)
         XCTAssertEqual(DictionaryTermGuard.apply("Vaanya Petrova is presenting.", transcript: "Vanya Petrova is presenting.",
                                                  terms: ["Vaanya"]), "Vanya Petrova is presenting.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran to join.", transcript: "Ask Karan to join.", terms: ["Kiran"]),
+                       "Ask Karan to join.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Vaanya", transcript: "Vanya", terms: ["Vaanya"]), "Vanya")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Vaanya.", transcript: "Ask Vanya, with two As.", terms: ["Vaanya"]),
+                       "Ask Vaanya.")
     }
 
     func testGreetingRecoversAMisheardDictionaryNameOnlyInAddress() {

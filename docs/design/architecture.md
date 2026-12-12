@@ -326,6 +326,14 @@ Modules that shipped after this plan was written. The code is authoritative.
   - **Upgrade:** `SettingsStore.removeRetiredSettingsOnce` also deletes the Gemini key and the `endpointOverride`, `transcribeModelOverride` and `cleanupModelOverride` settings once (`didRemoveGemini`). `TranscriptionSource` and `CleanupSource` keep the stored raw value `gemini` for `.assemblyAI`, so a choice carries over.
   - **Cost:** speech is booked per hour with its cost, gateway calls per token, under `assemblyai/<model>` (`CostSource.assemblyAI`). About ₹0.24 for a 20 s dictation with GPT-6 Luna, about ₹28 per hour of meeting speech.
 
+### Dictation spelling evidence
+
+Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a note could remove either of two letters, the writer sees both notes rather than a guessed spelling.
+
+For joined words such as “wmirweb with 2 Bs docwest”, `withShownSpellings` needs one continuous screen phrase. Its initialism and the corrected word must match the first token together. Its last two words must match the second token together, allowing `ck` for `c`. Different matching spellings cancel the correction.
+
+`DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
+
 ## RISKS
 - Gemini transcribe endpoint behaviour to confirm: real request-size cap, FLAC-in-inline_data acceptance, SSE chunk shape, and rate limits must be empirically probed at M3; the ChunkPlanner math (20MB inline cap ⇒ ~7.5 min WAV / ~14 min FLAC) is inferred from general Gemini inline limits, not confirmed for this model.
 - fn-key capture cannot block the IOHID-layer system action (emoji picker/system Dictation); if a user leaves 'Press Globe key to' at its default, double-tap conflicts persist — onboarding mitigation is a prompt, not a fix, and Karabiner-Elements conflicts remain unfixable on our side.

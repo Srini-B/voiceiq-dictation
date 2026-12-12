@@ -1,0 +1,22 @@
+# 2026-12-12: Names and spelling notes after #351
+
+The same English audio can support two readings. “The Prague team” can name the office in Prague. The Dictionary alone cannot establish that the speaker meant Prayag. We kept Dictionary keyterms off and did not change the writer's instructions or run paid prompt evals.
+
+## Speech checks
+
+Six synthetic Indian English clips went through `eval/dictation/prerecorded.py` with `language_code=en`, no keyterms and `fast=True`. All six returned `assemblyai-stt-3-7`.
+
+The Mac mini ran the same clips through `OnDeviceEval` with the pinned Cohere Transcribe 2 Q8_0 model, transcribe.cpp v0.6.0, Metal, English, verbatim.
+
+| Spoken | AssemblyAI | Cohere 2 |
+|---|---|---|
+| The Prayag team | The Prague team | The Prayag team |
+| Hi Ezhil, the Sentrix pilot | Hi Easel, the Centrix pilot | Hi Easel, the Centrix pilot |
+| Karan and Harsh will meet Kieran and Aaron | Karan and Harsh will meet Kieran and Aryan | Karan and Harsh will meet Kieran and Aaron |
+| Vanya Petrova | Vanya Petrova | Vanya Patrover |
+| Ask Hannah with two Ns without the H | Ask Hannah with two N's without the H | Ask Hannah with two ends without the H |
+| WMIR web with two Bs Dock West | WMIR Web with 2 Bs doc west | WMIR Web with two B's Doc West |
+
+The name swaps in #351 happened after speech recognition. The tests replay the writer's substitutions against the transcript. They do not infer the original audio from a different name such as Aryan.
+
+Both engines separated the station name this time. The joined regression uses the reported text. The screen must supply the whole phrase in one place, with no competing match. Cohere's “two ends” needs both a double N in the name and a second note that names a letter in it. “Without the age” remains prose.
