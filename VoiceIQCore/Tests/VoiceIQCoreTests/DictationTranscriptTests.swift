@@ -112,6 +112,7 @@ final class DictationTranscriptTests: XCTestCase {
         // Worked out by the code, heard spelled already, a possessive, a lowercase note.
         XCTAssertEqual(kept([("Smyth", "Smith"), ("Jira", "JIRA")], "Ask Smith, with a Y, to review."), ["Jira"])
         XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smyth, with a Y, to review."), [])
+        XCTAssertEqual(kept([("Hanna", "Anna")], "Ask Hannah with two Ns without the H."), [])
         XCTAssertEqual(kept([("Smyth", "Smith")], "Ask Smith's, with a Y, team to review."), [])
         XCTAssertEqual(kept([("Smyth's", "Smith's")], "Ask Smith, with a Y, about Smith's PR."), [])
         XCTAssertEqual(kept([("kiran", "Kiran")], "Her handle is Kiran, with a lowercase k."), [])

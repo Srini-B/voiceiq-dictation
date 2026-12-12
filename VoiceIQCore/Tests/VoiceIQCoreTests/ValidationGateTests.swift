@@ -1094,10 +1094,10 @@ final class ValidationGateTests: XCTestCase {
                                 ("Book it under Web, with two\nBs, for Friday.", #""Web" with "with two Bs" is written "Webb""#),
                                 ("It's named, A D A M.", #"the letters "A D A M": write the one word or name they spell in their place, with its usual capitals"#),
                                 // Two notes on one word are one stretch (Neon on 0.11.0).
-                                ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two Ns without the H.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two N's without the H.", #""Hannah" with "with two N's, without the H": write "Hannah" spelled the way the notes say"#),
-                                ("Ask Hannah with two ends without the H.", #""Hannah" with "with two Ns, without the H": write "Hannah" spelled the way the notes say"#),
+                                ("Ask Hannah, with two Ns, without the H, please.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two Ns without the H.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two N's without the H.", #""Hannah" with "with two N's, without the H" is written "Hanna""#),
+                                ("Ask Hannah with two ends without the H.", #""Hannah" with "with two Ns, without the H" is written "Hanna""#),
                                 ("Ask Sara with two Rs with a capital S.", #""Sara" with "with two Rs, with a capital S" is written "Sarra""#),
                                 // As pre-recorded STT-3.7 writes them: a hesitation, and a pause as a cut-off.
                                 ("Ask Smith, uh, spelled with a Y, to call me.", #""Smith" with "with a Y" is written "Smyth""#),
@@ -1112,7 +1112,7 @@ final class ValidationGateTests: XCTestCase {
         // it is applied before the writer, which then gets no note to keep.
         let stations = ["Stations\nWMIR Webb Dock West"]
         for (raw, applied) in [("Open the WMIR web with 2B Stock West report.", "Open the WMIR Webb Stock West report."),
-                               ("Open the WMIR web with 2B's Doc West report.", "Open the WMIR Webb Doc West report."),
+                               ("Open the WMIR web with 2B's Doc West report.", "Open the WMIR Webb Dock West report."),
                                ("WMIR web with two Bs Dock West.", "WMIR Webb Dock West.")] {
             XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: stations), applied)
             XCTAssertNil(line(raw), raw)

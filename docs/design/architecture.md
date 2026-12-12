@@ -328,9 +328,9 @@ Modules that shipped after this plan was written. The code is authoritative.
 
 ### Dictation spelling evidence
 
-Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a note could remove either of two letters, the writer sees both notes rather than a guessed spelling.
+Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.
 
-For joined words such as “wmirweb with 2 Bs docwest”, `withShownSpellings` needs one continuous screen phrase. Its initialism and the corrected word must match the first token together. Its last two words must match the second token together, allowing `ck` for `c`. Different matching spellings cancel the correction.
+For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `withShownSpellings` uses one continuous screen phrase. The initialism, corrected word and both following words must match, allowing `ck` for `c`. If the transcript has spaces, the word boundaries must match too. Competing matches leave the tail alone. A separate “Web” can still become “Webb” if the screen shows that word.
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
