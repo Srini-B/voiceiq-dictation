@@ -327,6 +327,12 @@ Modules that shipped after this plan was written. The code is authoritative.
   - **Upgrade:** `SettingsStore.removeRetiredSettingsOnce` also deletes the Gemini key and the `endpointOverride`, `transcribeModelOverride` and `cleanupModelOverride` settings once (`didRemoveGemini`). `TranscriptionSource` and `CleanupSource` keep the stored raw value `gemini` for `.assemblyAI`, so a choice carries over.
   - **Cost:** speech is booked per hour with its cost, gateway calls per token, under `assemblyai/<model>` (`CostSource.assemblyAI`). About ₹0.24 for a 20 s dictation with GPT-6 Luna, about ₹28 per hour of meeting speech.
 
+### Dictation output script
+
+In **Settings → Dictation → Speech**, choose **Output script** on each device. **Native script** keeps the original writer prompt. **Roman letters** asks the writer to spell non-Latin words as people text them, keep English words and translate nothing. For example, `நாளை meeting` could become `naalai meeting`.
+
+`DictationContext` captures the choice when dictation starts. Both writer providers use the same `PromptV1` rule, including a retry without field text. The picker hides when writing is off or Gemini uses Transcription alone. Transcripts, local tidy-up, writer failure fallbacks and meetings do not use the rule.
+
 ### Dictation spelling evidence
 
 Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.

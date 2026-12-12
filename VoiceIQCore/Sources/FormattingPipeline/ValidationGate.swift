@@ -212,9 +212,10 @@ public enum ValidationGate {
     /// what was said, and the app inserts the transcript tidied.
     /// Seen 2026-12-03 (0.10.0 pass 2, TextEdit): with an email in the
     /// field, "reply to this email saying yes" came back "Yes." both times.
-    public static func acceptedWithoutField(_ again: String, before: String, transcript: String) -> Bool {
+    public static func acceptedWithoutField(_ again: String, before: String, transcript: String,
+                                            outputScript: OutputScript = .native) -> Bool {
         let text = stripArtifacts(again)
-        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript)
+        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript)
     }
 
     /// The writer let the field's text change what was said, so the app asks
@@ -227,7 +228,8 @@ public enum ValidationGate {
     /// ends with. MEASURED 2026-12-01 (eval/dictation/fidelity.py, R9, R13,
     /// C5, C12): with field text the writer did these in 5 to 10 of 10 calls;
     /// without the field, 0 of 4 each.
-    public static func writesAgainWithoutField(_ written: String, before: String, transcript: String) -> Bool {
+    public static func writesAgainWithoutField(_ written: String, before: String, transcript: String,
+                                               outputScript: OutputScript = .native) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
         // A spelling note and the word it spells become one word in the answer
@@ -401,7 +403,21 @@ public enum ValidationGate {
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let distinct = Set(kept.map { said[$0] })
-        if distinct.count >= 6, distinct.filter(found.contains).count * 2 < distinct.count { return true }
+        func changesScript(_ word: String) -> Bool {
+            outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
+        }
+        if distinct.count >= 6 {
+            let missing = distinct.subtracting(found)
+            if missing.count * 2 > distinct.count {
+                // A new Latin spelling can account for one missing non-Latin word, never a missing English word.
+                let eligible = missing.filter(changesScript).count
+                guard eligible > 0 else { return true }
+                let replacements = Set(output).subtracting(said).filter {
+                    $0.range(of: #"\p{Latin}"#, options: .regularExpression) != nil
+                }
+                if (missing.count - min(eligible, replacements.count)) * 2 > distinct.count { return true }
+            }
+        }
         // A finished sentence, or a line of its own, ends the field.
         let ending = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let trimmed = ending.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -409,11 +425,11 @@ public enum ValidationGate {
         let first = output.drop(while: { fillers.contains($0) }).first
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
            let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
-           first != said[opening], !respelled(said[opening], as: first) { return true }
+           first != said[opening], !changesScript(said[opening]), !respelled(said[opening], as: first) { return true }
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
             && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
-            && !restart.contains(token.word) && !found.contains(token.word) {
+            && !restart.contains(token.word) && !found.contains(token.word) && !changesScript(token.word) {
             return true
         }
         return false

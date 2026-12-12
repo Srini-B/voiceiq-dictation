@@ -9,6 +9,7 @@ final class OnDeviceDictationTests: XCTestCase {
     override func setUp() {
         UserDefaults.standard.removeObject(forKey: "dictionaryEntries")
         UserDefaults.standard.removeObject(forKey: "cleanupSource")
+        UserDefaults.standard.removeObject(forKey: "outputScript")
         UserDefaults.standard.removeObject(forKey: "tidyStyle")
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechLanguage")
         UserDefaults.standard.removeObject(forKey: "onDeviceSpeechModel")
@@ -16,6 +17,38 @@ final class OnDeviceDictationTests: XCTestCase {
     }
 
     override func tearDown() { setUp() }
+
+    func testOutputScriptChangesOnlyOneWriterRule() {
+        let raw = "நாளை meeting இருக்கு."
+        let original = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,
+                        PromptV1.transcriptSection(raw), PromptV1.answerFormat].joined(separator: "\n\n")
+        XCTAssertEqual(Array(PromptV1.dictationPrompt(transcript: raw).utf8), Array(original.utf8))
+        let settings = SettingsStore()
+        XCTAssertEqual(settings.outputScript, .native)
+        let native = service.dictationPrompt(context: DictationContext(), transcript: raw)
+        settings.setOutputScript(.roman)
+        let roman = DictationContext()
+        settings.setOutputScript(.native)
+        XCTAssertEqual(Array(service.dictationPrompt(context: DictationContext(), transcript: raw).utf8), Array(native.utf8))
+        let rule = "Transliterate CLEAN into Roman letters. This overrides keeping words exactly as spoken, writing each language in its own script and the ban on transliteration. Even if the text needs no other edits, spell each non-Latin word by sound, the casual way people type it in chat, without accents or diacritics. Keep the words in order and keep the punctuation. Keep English words in English as spoken. Never translate any word into English or another language."
+        let expected = native.replacingOccurrences(of: PromptV1.answerFormat, with: rule + "\n\n" + PromptV1.answerFormat)
+        for field in [true, false] {
+            let prompt = service.dictationPrompt(context: roman, transcript: raw, field: field)
+            XCTAssertTrue(prompt.utf8.elementsEqual(expected.utf8), "Expected only the Roman letters rule before the answer format")
+        }
+    }
+
+    func testRomanLettersDoNotRewriteWithWritingOff() async throws {
+        let settings = SettingsStore()
+        settings.setCleanupSource(.none)
+        let raw = "நாளை meeting இருக்கு."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
+        let native = try await service.write(input, context: DictationContext())
+        settings.setOutputScript(.roman)
+        let roman = try await service.write(input, context: DictationContext())
+        XCTAssertEqual(roman.cleanedTranscript, native.cleanedTranscript)
+        XCTAssertTrue(roman.cleanedTranscript.contains("நாளை"))
+    }
 
     /// With AssemblyAI writing off, an on-device transcript is tidied on the
     /// device, never sent to the network, and the Dictionary still fixes it,
