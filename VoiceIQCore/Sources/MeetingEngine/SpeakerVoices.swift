@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import VoiceIQSpeech
 
@@ -171,6 +172,14 @@ public enum SpeakerVoices {
     /// Cosine distance between two unit-length voices.
     static func distance(_ a: [Float], _ b: [Float]) -> Float {
         guard a.count == b.count, !a.isEmpty else { return 2 }
+        // Even the runner-up can affect learning up to 0.2 + 0.3 or
+        // 0.3 + 0.2. Keep scalar rounding for that entire range (ties too).
+        // For 256 unit-vector terms, two Float summations differ by less
+        // than 0.0001. Leave extra room and screen only WeSpeaker prints.
+        if a.count == 256 {
+            let estimate = 1 - vDSP.dot(a, b)
+            if estimate > 0.501 { return estimate }
+        }
         return 1 - zip(a, b).reduce(0) { $0 + $1.0 * $1.1 }
     }
 
@@ -307,7 +316,9 @@ public struct KnownVoices: Sendable {
         /// Voices the user named, newest first.
         public var prints: [[Float]]
         func distance(to embedding: [Float]) -> Float {
-            ([average] + prints).map { SpeakerVoices.distance($0, embedding) }.min() ?? 2
+            prints.reduce(SpeakerVoices.distance(average, embedding)) { best, print in
+                min(best, SpeakerVoices.distance(print, embedding))
+            }
         }
     }
 
