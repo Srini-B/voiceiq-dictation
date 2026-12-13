@@ -149,8 +149,8 @@ public enum PromptV1 {
         return out
     }
 
-    /// RAW with each note said mid-phrase whose spelling the screen shows
-    /// applied: "WMIR web with 2B Dock West" with "WMIR Webb Dock West" on
+    /// Apply notes that need screen confirmation before writing RAW:
+    /// "WMIR web with 2B Dock West" with "WMIR Webb Dock West" on
     /// screen (cyron, 2026-12-02) is "WMIR Webb Dock West". The writer and
     /// every check get this RAW: given the note as a SPELLING NOTES line, the
     /// writer kept it beside the spelling ("web with 2B's Webb Dock West") in
@@ -306,14 +306,15 @@ public enum PromptV1 {
                 }
                 if !cued && onScreen == nil {
                     let kind = Set(spaced(note).lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
-                    let changes = spelling(of: w, by: note).map { $0 != w } ?? false
+                    let spelled = spelling(of: w, by: note)
+                    let changes = spelled.map { $0 != w } ?? false
                     let letter = note.replacingOccurrences(of: #"(\p{L})['’]?s$"#, with: "$1", options: .regularExpression).last.map { String($0).lowercased() } ?? ""
                     let negated = !kind.isDisjoint(with: ["without", "no"])
                     let counted = !kind.isDisjoint(with: ["two", "double", "2", "one", "single"])
                     let modified = !kind.isDisjoint(with: ["capital", "uppercase", "lowercase", "small"])
                     let saidBefore = wordStart.map { head[..<$0].range(of: "\\b" + NSRegularExpression.escapedPattern(for: w) + "\\b", options: [.regularExpression, .caseInsensitive]) != nil } ?? false
                     let named: Bool
-                    if followedByNote && !opensSentence && capitalized && spelling(of: w, by: note) != nil {
+                    if followedByNote && !opensSentence && capitalized && spelled != nil {
                         named = true
                     } else if opensSentence {
                         named = endsSentence && !openers.contains(w.lowercased()) && (apart ? capitalized : (!negated && !counted && !modified && changes))
@@ -334,7 +335,11 @@ public enum PromptV1 {
                     } else {
                         named = changes
                     }
-                    if !named { continue }
+                    if !named {
+                        guard !followedByNote, !shown.isEmpty, let spelled, spelled.lowercased() != w.lowercased(),
+                              let match = shownWord(spelled, in: shown) else { continue }
+                        onScreen = match
+                    }
                 }
             }
             // Where the note's stretch of RAW starts: at the word it spells, if any.

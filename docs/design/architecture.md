@@ -338,6 +338,8 @@ The picker appears only for a selected non-Latin language with writing on. Assem
 
 ### Dictation spelling evidence
 
+If the name rules reject a clause-end note, `PromptV1` applies it before writing only when the note changes more than capitalization and the screen shows the result as a whole word. “Book it with Web with two Bs.” becomes “Book it with Webb.” with “Webb” on screen. “Webbing” does not count. Notes the name rules already accept still go to the writer.
+
 Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.
 
 For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `withShownSpellings` uses one continuous screen phrase. The initialism and corrected word must match, even when the engine puts a comma between them. The ending can run together or keep both word boundaries. “Doc”, “dot” and a detached period can stand for “Dock” only when the final word also matches. Competing matches leave the ending alone. A separate “Web” can still become “Webb” if the screen shows that word.
