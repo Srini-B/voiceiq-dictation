@@ -221,11 +221,21 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Priya about the file, I mean, Notion.", "Ask Notion about the file."),
             ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for three thirty p m."),
             ("Meet at 3 PM, I mean 4 PM.", "Meet at 4 PM."),
+            ("Meet on Monday morning, I mean on Tuesday.", "Meet on Tuesday."),
+            ("Meet Monday afternoon, I mean Tuesday.", "Meet Tuesday."),
+            ("Meet Monday 3 PM, I mean 4 PM.", "Meet Monday 4 PM."),
+            ("Meet Monday at 3 PM, I mean 4 PM.", "Meet Monday at 4 PM."),
             ("Test on the Mac Mini, I mean on the laptop.", "Test on the laptop."),
             ("Ask Priya to call Arun, scratch that, ask Devika to email Morgan.", "ask Devika to email Morgan."),
             ("Ask Priya, I mean Arun, I mean Devika.", "Ask Devika.")
         ] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
+        }
+        for quoted in [
+            #"The example is "Send it to Priya, scratch that, send it to Arun.""#,
+            "She said “Call Priya,\nI mean Arun.”"
+        ] {
+            XCTAssertEqual(TakebackResolver.resolve(quoted).text, quoted)
         }
         for (raw, written) in [
             ("Rely on Priya Shah, I mean, her.", "Rely on her."),

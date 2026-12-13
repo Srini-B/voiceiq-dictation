@@ -55,12 +55,12 @@ enum SpokenRepairs {
     }
 
     /// Which quotation marks are open.
-    private struct Quote {
+    fileprivate struct Quote {
         var straight = false
         var curly = 0
         var isOpen: Bool { straight || curly > 0 }
 
-        mutating func read(_ text: String) {
+        mutating func read(_ text: some StringProtocol) {
             for c in text {
                 switch c {
                 case "\"": straight.toggle()
@@ -328,8 +328,14 @@ enum TakebackResolver {
             return next
         }
 
+        var quote = SpokenRepairs.Quote()
+        var cursor = text.startIndex
         for at in spoken.indices where at > 0 && spoken[at].startsClause {
             guard let (phrase, cue) = corrections.first(where: { said[at...].starts(with: $0.0) }) else { continue }
+            let marker = spoken[at].original.startIndex
+            quote.read(text[cursor..<marker])
+            cursor = marker
+            guard !quote.isOpen else { continue }
             var next = at + phrase.count
             let inside = spoken[(at + 1)..<next]
             guard !inside.contains(where: \.startsSentence), commaInside.contains(phrase) || !inside.contains(where: \.startsClause) else { continue }
@@ -384,7 +390,12 @@ enum TakebackResolver {
                 cut = end - 1
                 if previous == "m" { cut -= 1 }
                 while cut > start, ValidationGate.numberLike(said[cut - 1]) { cut -= 1 }
-                if cut > start, said[cut - 1] == replacement.first { cut -= 1 }
+                if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
+                    cut = anchor
+                } else if cut > start, ["morning", "afternoon", "evening", "noon", "midnight"].contains(previous),
+                          ValidationGate.calendarWords.contains(said[cut - 1]) {
+                    cut -= 1
+                }
             } else if let anchor, articlesAndPrepositions.contains(said[anchor]),
                       let boundary = anchoredEnd(said, names: names, anchor: anchor, end: end, replacement: replacement,
                                                  negation: cue == .negation ? said[(at + 1)..<next] : nil) {
