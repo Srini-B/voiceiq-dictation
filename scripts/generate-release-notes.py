@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes release notes for the version in project.yml from the changes since
-the previous version, with an OpenAI model reading the commits and the diff.
+the previous version, with Claude reading the commits and the diff.
 
-    OPENAI_API_KEY=... scripts/generate-release-notes.py [output-dir]
+    ANTHROPIC_API_KEY=... scripts/generate-release-notes.py [output-dir]
     scripts/generate-release-notes.py --base   # print the previous version and its commit
 
 The previous release is the newest earlier version with a tag v<version>
@@ -18,17 +18,19 @@ release-notes/<version>.notice.md, when present, holds bullets a person wrote
 for something users must do themselves (such as removing a browser extension
 by hand). They go first in all three outputs, word for word.
 
-RELEASE_NOTES_MODEL overrides the model (default gpt-6-luna). See docs/UPDATES.md.
+RELEASE_NOTES_MODEL overrides the model (default claude-sonnet-5-5). See docs/UPDATES.md.
 """
 
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
-MODEL = os.environ.get("RELEASE_NOTES_MODEL", "gpt-6-luna")
+MODEL = os.environ.get("RELEASE_NOTES_MODEL", "claude-sonnet-5-5")
 DIFF_LIMIT = 150_000
 DIFF_PATHS = ["App", "iOS", "VoiceIQCore/Sources", "project.yml"]
 VERSION_LINE = re.compile(r'^\s*MARKETING_VERSION:\s*"?([^"\s]+)"?', re.M)
@@ -108,25 +110,51 @@ SCHEMA = {
 
 
 def ask_model(version, previous, material):
-    key = os.environ.get("OPENAI_API_KEY")
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
-        sys.exit("error: OPENAI_API_KEY is not set")
+        sys.exit("error: ANTHROPIC_API_KEY is not set")
+    if not re.fullmatch(r"[!-~]+", key):
+        sys.exit("error: invalid ANTHROPIC_API_KEY format")
     body = {
         "model": MODEL,
+        "max_tokens": 8192,
+        "system": INSTRUCTIONS,
         "messages": [
-            {"role": "system", "content": INSTRUCTIONS},
             {"role": "user", "content": f"Release {version}, changes since {previous or 'the first commit'}:\n\n{material}"},
         ],
-        "response_format": {"type": "json_schema", "json_schema": {"name": "release_notes", "strict": True, "schema": SCHEMA}},
+        "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
     }
     request = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions",
+        "https://api.anthropic.com/v1/messages",
         data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={"anthropic-version": "2023-06-01", "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=300) as response:
-        reply = json.load(response)
-    return json.loads(reply["choices"][0]["message"]["content"])
+    request.add_unredirected_header("x-api-key", key)
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            reply = json.load(response)
+        reason = reply["stop_reason"]
+        if reason in ("max_tokens", "refusal", "model_context_window_exceeded"):
+            sys.exit(f"error: Claude stopped before completing the notes: {reason}")
+        if reason != "end_turn" or not isinstance(reply["content"], list):
+            sys.exit("error: invalid Claude response")
+        notes = json.loads("".join(block["text"] for block in reply["content"] if block["type"] == "text"))
+    except urllib.error.HTTPError as error:
+        diagnostic = f"error: Anthropic HTTP {error.code}"
+        try:
+            kind = json.loads(error.read(8192))["error"]["type"]
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, RecursionError):
+            sys.exit(diagnostic)
+        if isinstance(kind, str) and re.fullmatch(r"[a-z_]{1,64}_error", kind) and key not in kind:
+            diagnostic += f" {kind}"
+        sys.exit(diagnostic)
+    except (ValueError, KeyError, TypeError):
+        sys.exit("error: invalid Claude response or release notes JSON")
+    if not isinstance(notes, dict) or notes.keys() != SCHEMA["properties"].keys() or not all(
+        isinstance(items, list) and all(isinstance(item, str) for item in items) for items in notes.values()
+    ):
+        sys.exit("error: invalid release notes schema")
+    return notes
 
 
 def bullets(items):

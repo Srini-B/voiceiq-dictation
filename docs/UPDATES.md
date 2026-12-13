@@ -2,7 +2,7 @@
 
 A release ships the Mac and iPhone apps together, with one version number.
 Pushing a change to `MARKETING_VERSION` in `project.yml` to `main` starts it;
-GitHub Actions builds both apps, writes the release notes with OpenAI, uploads
+GitHub Actions builds both apps, writes the release notes with Claude Sonnet 5.5, uploads
 the iPhone app to TestFlight, and publishes the Mac app on GitHub Releases,
 where installed copies update themselves with [Sparkle 2](https://sparkle-project.org).
 
@@ -25,7 +25,7 @@ plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, What to Test, 
   `MARKETING_VERSION` and the tag `v<version>` does not exist, and fails if the
   build number is not above the previous version's.
 - **notes** (`scripts/generate-release-notes.py`) finds the previous version's
-  commit, sends the commit messages and code diff since then to `gpt-6-luna`,
+  commit, sends the commit messages and code diff since then to `claude-sonnet-5-5` through Anthropic's Messages API,
   and writes three files: `github.md` (the release body), `mac.md` (Sparkle's
   update alert) and `ios.txt` (TestFlight's What to Test). Bullets in
   `release-notes/<version>.notice.md`, for something users must do by hand,
@@ -62,7 +62,8 @@ last public release. Without any tag, it is the commit that set
 
 ```bash
 python3 scripts/generate-release-notes.py --base   # previous version, commit, build
-OPENAI_API_KEY=… python3 scripts/generate-release-notes.py /tmp/notes
+# With ANTHROPIC_API_KEY in the environment:
+python3 scripts/generate-release-notes.py /tmp/notes
 ```
 
 ### Notes for users several versions behind
@@ -110,7 +111,7 @@ Mac mini's release setup on 2026-09-29:
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY_B64` | App Store Connect key "VoiceiQ release" (`~/.asc` on the Mac mini). Signs asc calls, downloads profiles, notarizes. |
 | `SIGNING_P12_B64`, `SIGNING_P12_PASSWORD` | Apple Distribution and Developer ID Application identities, exported from the Mac mini's release keychain. The export and its password are in `~/.voiceiq-signing/ci/` there. |
 | `SPARKLE_ED_PRIVATE_KEY` | Sparkle update signing key (below). |
-| `OPENAI_API_KEY` | Release notes. |
+| `ANTHROPIC_API_KEY` | Release notes. |
 
 Provisioning profiles are not secrets: `scripts/ci-import-signing.sh`
 downloads them by name with asc on every run. To replace a secret:
