@@ -148,6 +148,11 @@ public enum DictionaryTermGuard {
         var result = Alignment()
         var from = 0, to = 0
         for (i, j) in zip(source, target) {
+            // In “Hanna, Hannah” → “Hannah, Hannah”, either copy can match the genuine
+            // Hannah. Align the repeated words together between their distinct neighbours.
+            if j < written.count,
+               (j > 0 && written[j - 1].key == written[j].key)
+                || (j + 1 < written.count && written[j + 1].key == written[j].key) { continue }
             let run = withoutHesitations(withoutCommands(heard[from..<i]))
             if run.count == j - to {
                 for (a, b) in zip(run.indices, to..<j) {
