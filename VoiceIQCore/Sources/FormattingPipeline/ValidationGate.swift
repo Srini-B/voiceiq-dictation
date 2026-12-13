@@ -274,11 +274,11 @@ public enum ValidationGate {
         func replaced(after at: Int) -> Int? {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
             let phrase = said[(at + 1)..<next]
-            if !phrase.isEmpty, phrase.allSatisfy(["this", "that", "one", "it"].contains) { return next }
+            if phrase.elementsEqual(["one"]) { return next }
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) }
             let earlier = Set(withDigits(said[..<at]))
             guard !negated.isEmpty,
-                  negated.allSatisfy({ ["this", "that", "it"].contains($0) || earlier.contains($0) }) else { return nil }
+                  negated.allSatisfy({ ["this", "that", "one", "it"].contains($0) || earlier.contains($0) }) else { return nil }
             return next
         }
         var taken = Set<Int>()
@@ -557,7 +557,10 @@ public enum ValidationGate {
         var rest = words, result: [String] = []
         while let word = rest.first {
             if numberLike(word), let number = openingNumber(Array(rest)) {
-                result.append(String(number.value))
+                // "That one for the meeting" points back. "Room one" and
+                // "that one hundred" still name numbers.
+                let pointsBack = word == "one" && number.count == 1 && (result.last == "that" || result.last == "this")
+                result.append(pointsBack ? word : String(number.value))
                 rest = rest.dropFirst(number.count)
             } else {
                 result.append(word)

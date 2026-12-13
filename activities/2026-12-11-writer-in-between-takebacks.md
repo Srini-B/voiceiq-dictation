@@ -73,3 +73,5 @@ Codex found that the join rejected "build 5" for "build five". Both that example
 On `a87401e4`, adding a missing article in either half of the correction broke the match. Both cases now pass. The comparison allows the small grammatical insertions in `PromptV1` but still catches a missing Devika when the answer adds both "the" and "her".
 
 On `639953a5`, Codex found that correcting agreement earlier in the sentence still broke the match. The gate now checks the last meaningful word before the replacement instead of matching the entire prefix. It also compares spoken and written numbers on both sides of "not", after recognizing references such as "that one". The agreement, tense and mixed-number cases failed before the fix and passed afterward. A contrast between room five and room 6 still catches a dropped Priya.
+
+On `88dd17b6`, "not that one for the meeting" and "not this one for 5 people" failed because the gate read "one" as 1. Both now pass. The gate still checks the modifier and still treats "room one" as a number, so neither an unrelated Monday nor a different room hides a dropped name.
