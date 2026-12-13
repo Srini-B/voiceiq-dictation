@@ -19,10 +19,12 @@ with its audio and is sent when AssemblyAI can be reached ([ON_DEVICE.md](ON_DEV
 and the notes prompt, are covered in
 [PRIVACY.md](PRIVACY.md) and [design/meeting-prompt-rulebook.md](design/meeting-prompt-rulebook.md).
 
-## Summary length on this Mac
+## Summary length on Mac
 
 In Settings → Dictation → Meeting summary, choose Short for one or two
 sentences or Detailed (the default) for a recap that follows the discussion.
+Open settings windows follow the saved choice. With iCloud sync on, your
+other Macs share it too.
 The choice applies when VoiceiQ writes or regenerates notes. Both prompts
 ask for every decision and action item, including owners and deadlines.
 Changing the setting leaves saved notes alone. The credit below Summary

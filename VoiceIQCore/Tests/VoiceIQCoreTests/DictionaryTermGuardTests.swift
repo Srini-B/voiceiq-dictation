@@ -3,6 +3,50 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testDictionaryCorrectionsRespectNameAndSentenceBoundaries() {
+        for (raw, answer, term) in [("Ask Stacy to join.", "Ask Stacey to join.", "Stacey"),
+                                    ("Call Neil tomorrow.", "Call Anil tomorrow.", "Anil"),
+                                    ("We met Karan. Tomorrow we leave.", "We met Kiran. Tomorrow we leave.", "Kiran")] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), answer)
+        }
+    }
+
+    func testWriterCannotUndoResolvedSpellings() {
+        for (raw, answer, term, expected) in [
+            ("Ask Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Hannah", "Ask Hanna to join."),
+            ("wmirweb with 2 Bs docwest.", "WMIR Web Dock West.", "Web", "WMIR Webb Dock West."),
+            ("Ask Hannah with two Ns without the H to call Hannah.", "Ask Hannah to call Hannah.", "Hannah", "Ask Hanna to call Hannah.")
+        ] {
+            let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term],
+                                                     protected: resolved.protected), expected)
+        }
+    }
+
+    func testResolvedNameAcrossHesitationsAndCompetingPlaces() {
+        let answer = "Ask Hanna to review it, and ask Hannah to approve it."
+        let raw = "Ask Hannah with two Ns without the H to review it, and ask uh you know well Hannah to approve it."
+        for (input, written, expected) in [
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Ask Hanna to join."),
+            ("Check Hannah with two Ns without the H, uh, schedule.", "Check Hannah’s schedule.", "Check Hanna’s schedule."),
+            (raw, answer, answer)
+        ] {
+            let resolved = PromptV1.resolvedSpellings(input, shown: [])
+            XCTAssertEqual(DictionaryTermGuard.apply(written, transcript: resolved.text, terms: ["Hannah"],
+                                                     protected: resolved.protected), expected)
+        }
+    }
+
+    func testResolvedNameKeepsTheWritersPossessive() {
+        for (term, suffix) in [("Hanna", "’s"), ("Hannah", "'s"), ("Hannah", "’s")] {
+            let answer = "Check \(term)\(suffix) schedule."
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Check Hanna schedule.",
+                                                     terms: [term], protected: ["Hanna"]), "Check Hanna\(suffix) schedule.")
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Check Hannah’s schedule.", transcript: "Check Hanna's schedule.",
+                                                 terms: ["Hannah"], protected: ["Hanna"]), "Check Hanna’s schedule.")
+    }
+
     func testNamesInAListOrWithASurnameKeepTheirVowels() {
         let raw = "Karan and Harsh will meet Kieran and Aaron."
         XCTAssertEqual(DictionaryTermGuard.apply("Kiran and Harish will meet Kieran and Aaron.", transcript: raw,

@@ -106,10 +106,10 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 // The transcript the app's writer and checks get: a spelling note said
 // mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
-var transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
+var (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
     let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
-                                            terms: spec.vocabulary ?? [])
+                                            terms: spec.vocabulary ?? [], protected: protected)
     let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: transcript, start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -163,7 +163,7 @@ var screen = spec.screenText ?? []
 if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
     screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
                         readSeconds: spec.readSeconds ?? 0.8)
-    transcript = PromptV1.withShownSpellings(spec.transcript ?? "", shown: screen)
+    (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: screen)
 }
 if spec.captures == true {
     print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")

@@ -1578,8 +1578,8 @@ Shared (`SharedSetting`):
 - both apps: tidy style and dictation language;
 - Mac only, between the user's Macs: the resting dot, hiding the pill from
   screen sharing, sounds and their volume, muting other audio, Press Return
-  after paste and its apps, copying recovered text, meeting detection and the
-  meeting owner's name;
+  after paste and its apps, copying recovered text, meeting detection, the
+  meeting owner's name and meeting summary length;
 - iPhone only, between the user's iPhones and iPads: how long the mic stays
   ready, the Live Activity, and the keyboard's switches (auto-correction,
   auto-capitalization, slide to type, haptics, number row, learning how you
@@ -1608,6 +1608,10 @@ Also per device: the microphone, the dictation key and shortcuts,
 the pill's place, settings that need a permission on that device (calendar,
 screen text, pausing media), the Markdown folder, agent access, onboarding
 progress, AssemblyAI consent (in the Keychain) and debug switches.
+
+When a Mac first shares a previously local preference such as summary length,
+its old choice starts at `distantPast` unless the Mac recorded a pending edit.
+This keeps an upgrade from overwriting a newer choice on another Mac.
 
 `SettingsSync` keeps a record of the last reconcile in the app's defaults
 (`settingsSync.ledger`). A shared setting whose stored value differs from the
