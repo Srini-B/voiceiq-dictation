@@ -3,6 +3,39 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testRepeatedAnchorsKeepResolvedSpellings() {
+        for (raw, answer, term, expected) in [
+            ("Send the draft to John, and send the invite to Hannah with two Ns without the H tomorrow.",
+             "Send the draft to John, and send the invite to Hannah tomorrow.", "Hannah",
+             "Send the draft to John, and send the invite to Hanna tomorrow."),
+            ("Open the WMIR portal and check wmirweb with 2 Bs docwest.",
+             "Open the WMIR portal and check WMIR Web Dock West.", "Web",
+             "Open the WMIR portal and check WMIR Webb Dock West."),
+            ("Ask Hannah with two Ns without the H to review it, and ask John about the entire quarterly budget to approve it.",
+             "Ask Hannah to review it, and ask John about the entire quarterly budget to approve it.", "Hannah",
+             "Ask Hanna to review it, and ask John about the entire quarterly budget to approve it.")
+        ] {
+            let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
+            XCTAssertEqual(resolved.text, expected)
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term],
+                                                     protected: resolved.protected), expected)
+        }
+    }
+
+    func testResolvedSpellingPreservesCaseAndDiacritics() {
+        for term in ["WEBB", "Wébb"] {
+            XCTAssertEqual(DictionaryTermGuard.apply("WMIR \(term) Dock West.", transcript: "WMIR Webb Dock West.",
+                                                     terms: [term], protected: ["WMIR Webb Dock West"]), "WMIR Webb Dock West.")
+        }
+    }
+
+    func testPossessiveDoesNotHideADistinctName() {
+        for suffix in ["'s", "’s"] {
+            let raw = "Ask Karan\(suffix) team to join."
+            XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran\(suffix) team to join.", transcript: raw, terms: ["Kiran"]), raw)
+        }
+    }
+
     func testDictionaryCorrectionsRespectNameAndSentenceBoundaries() {
         for (raw, answer, term) in [("Ask Stacy to join.", "Ask Stacey to join.", "Stacey"),
                                     ("Call Neil tomorrow.", "Call Anil tomorrow.", "Anil"),
