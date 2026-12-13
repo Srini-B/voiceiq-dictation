@@ -127,6 +127,33 @@ final class GeminiClientTests: XCTestCase {
         XCTAssertTrue(server.requests.contains { $0.line == "DELETE /v1beta/interactions/v1_meeting123" })
     }
 
+    func testPollDeadlinePreservesOfflineForReconnect() async {
+        do {
+            _ = try await GeminiClient.poll(until: Date().addingTimeInterval(5)) { _ in
+                throw TranscriptionError.offline
+            }
+            XCTFail("An offline poll cannot finish the job")
+        } catch {
+            XCTAssertEqual(error as? TranscriptionError, .offline)
+        }
+    }
+
+    func testPollDoesNotAskAgainBeforeRetryAfter() async throws {
+        let server = try ScriptedServer(route: { line in
+            if line.hasPrefix("POST") { return (200, #"{"id":"job","status":"queued"}"#, [:]) }
+            return (429, "{}", ["Retry-After": "60"])
+        })
+        defer { server.stop() }
+        let client = GeminiClient(apiKey: { "test-key" }, endpoint: server.url)
+        do {
+            _ = try await client.transcribeSpeakers(audio: Data([1]), seconds: 700, speakerLabels: true, deadline: 10)
+            XCTFail("Throttled job succeeded")
+        } catch {
+            XCTAssertEqual(error as? TranscriptionError, .timeout)
+        }
+        XCTAssertEqual(server.requests.filter { $0.line.hasPrefix("GET") }.count, 1)
+    }
+
     /// Each documented refusal reads as what the user must do: a wrong key,
     /// no billing, a day's quota spent, or a minute's limit that clears.
     func testRefusalsMapToWhatTheUserMustDo() async throws {
@@ -186,6 +213,29 @@ final class GeminiClientTests: XCTestCase {
         let usage = TokenUsage(audioIn: 500, textOut: 60)
         XCTAssertEqual(try XCTUnwrap(PriceBook.cost(model: "gemini-transcribe-1-smart", usage: usage)), 0.001075, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(PriceBook.cost(model: "gemini-transcribe-1", usage: usage)), 0.001075, accuracy: 1e-9)
+    }
+
+    func testGeminiWindowsFitWithSilenceAndReferenceClips() throws {
+        let regions = (0..<1200).map { index -> ClosedRange<Double> in
+            let start = Double(index * 3)
+            return start...(start + 1)
+        }
+        let windows = MeetingTranscriber(client: CloudClients.keyless.gemini).windows(regions)
+        XCTAssertEqual(windows.flatMap { $0 }, regions)
+        func samples(_ range: ClosedRange<Double>) -> [Int16] {
+            Array(repeating: 0, count: Int((range.upperBound - range.lowerBound) * TrackAudio.sampleRate))
+        }
+        for (index, window) in windows.enumerated() {
+            var request = AssembledAudio()
+            if index > 0 {
+                for speaker in 0..<7 {
+                    try request.appendAnchor(id: "s\(speaker)", clips: [0...20], source: samples)
+                }
+            }
+            try request.appendBody(window, source: samples)
+            XCTAssertLessThanOrEqual(request.duration, 900)
+        }
+        XCTAssertEqual(MeetingTranscriber(client: CloudClients.keyless.assemblyAI).windows(regions).count, 1)
     }
 
     /// A Gemini request holds at most 8 voices (docs, Speaker diarization),

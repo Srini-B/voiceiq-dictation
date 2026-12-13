@@ -76,7 +76,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard on its own track and merged back by time, as FluidVoice does.
     private func transcribeTracks(audio: CallAudio, cache: URL, remote: Int?,
                                   budget: inout TimeInterval) async throws -> [TimedWord] {
-        let micWindows = Self.windows(audio.mic.activeRegions(), speech: windowSpeech)
+        let micWindows = windows(audio.mic.activeRegions())
         let owner = try await cachedWindows(micWindows, cache: cache, prefix: "mic-") { index, regions, _ in
             try await requestWords(regions, known: [], speakerLabels: false, label: "mic \(index + 1)/\(micWindows.count)", budget: &budget) { (part: [ClosedRange<Double>], _: [TimedWord]) throws -> AssembledAudio in
                 var request = AssembledAudio()
@@ -89,7 +89,7 @@ public struct MeetingTranscriber: Sendable {
                 }
             }
         }
-        let farWindows = Self.windows(audio.system.activeRegions(), speech: windowSpeech)
+        let farWindows = windows(audio.system.activeRegions())
         let far = try await cachedWindows(farWindows, cache: cache, prefix: "far-") { index, regions, known in
             try await transcribe(window: regions, track: .far, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "far side \(index + 1)/\(farWindows.count)")
@@ -166,7 +166,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard from the mic alone.
     private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
-        let windows = Self.windows(audio.activeRegions(), speech: windowSpeech)
+        let windows = self.windows(audio.activeRegions())
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
             try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "window \(index + 1)/\(windows.count)")
@@ -398,7 +398,7 @@ public struct MeetingTranscriber: Sendable {
     }
 
     /// Consecutive speech regions grouped into requests of about `windowSpeech` seconds each.
-    static func windows(_ regions: [ClosedRange<Double>], speech windowSpeech: Double) -> [[ClosedRange<Double>]] {
+    func windows(_ regions: [ClosedRange<Double>]) -> [[ClosedRange<Double>]] {
         var out: [[ClosedRange<Double>]] = [], current: [ClosedRange<Double>] = [], total = 0.0
         for region in regions {
             if total + (region.upperBound - region.lowerBound) > windowSpeech, !current.isEmpty {
