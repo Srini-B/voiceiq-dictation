@@ -252,6 +252,10 @@ final class ValidationGateTests: XCTestCase {
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean on the laptop, and it froze."),
             ("The app crashes on the office laptop.", "Devices: Mac Mini.", "The app crash on the Mac Mini, I mean on the office laptop."),
             ("The app ran on the office laptop.", "Devices: Mac Mini.", "The app runned on the Mac Mini, I mean on the office laptop."),
+            ("I tested it on the office laptop that runs Linux.", "Devices: Mac Mini.",
+             "I tested it on the Mac Mini, I mean on the office laptop that run Linux."),
+            ("I tested it on the laptops that run Linux.", "Devices: Mac Mini.",
+             "I tested it on the Mac Mini, I mean on the laptop that run Linux."),
             ("I tested build 5 on the laptop, and it froze.", "Devices: Mac Mini.",
              "I tested build five on the Mac Mini, I mean on the laptop, and it froze."),
             ("I tested build 25 on the laptop, and it froze.", "Devices: Mac Mini.",
@@ -330,6 +334,7 @@ final class ValidationGateTests: XCTestCase {
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("I spoke to her, to be honest it went well.", "I spoke to Devika, I mean, to be honest it went well."),
+                                ("I spoke to her, to be honest the app runs well.", "I spoke to Devika, I mean, to be honest the app run well."),
                                 ("I sent the test to her, to be honest it went well.", "I sent test to Devika, I mean, to be honest it went well."),
                                 ("Ship the build for her, the tests are already green.", "Ship the build for Devika, I mean, the tests are already green."),
                                 ("Ship the build for her, tests on Arun's branch are already green.",

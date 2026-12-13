@@ -400,30 +400,31 @@ public enum ValidationGate {
                         // "tell"), so its words were taken back.
                         let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
                         if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
-                        // A repeated opener alone can be a pause ("to Devika, I
-                        // mean, to be honest"). Look for the replacement joined
-                        // to the kept prefix, which may extend past that opener
-                        // ("move the meeting from Monday, I mean, the Tuesday slot").
                         if marks, replacedFrom > clauseStart {
+                            // "On the Mac Mini, I mean on the office laptop that
+                            // run Linux" loses the old tail and one "on", even
+                            // if the writer repairs "run". "To Devika, I mean,
+                            // to be honest" keeps both uses of "to".
+                            let tailOnly = said[replacedFrom..<clauseEnd].filter {
+                                !said[..<replacedFrom].contains($0) && !said[index...].contains($0)
+                            }
+                            let opener = said[start]
+                            if !tailOnly.isEmpty, !tailOnly.contains(where: found.contains),
+                               count([opener], in: output) == 1,
+                               said[(start + 1)..<stop].contains(where: found.contains) {
+                                taken.formUnion(replacedFrom..<index)
+                                continue
+                            }
+                            // The first "the" stays in "move the meeting from
+                            // Monday, I mean, the Tuesday slot". Check where
+                            // the writer actually joined the replacement.
                             let answer = withDigits(output[...]).filter { !grammarWords.contains($0) }
                             let replacement = withDigits(said[start..<stop]).filter { !grammarWords.contains($0) }
                             guard !replacement.isEmpty else { continue }
-                            let joins = answer.ranges(of: replacement).map(\.lowerBound)
                             for split in (replacedFrom..<clauseEnd).reversed() {
-                                let prefix = withDigits(said[clauseStart..<split].drop(while: fillers.contains))
-                                    .filter { !grammarWords.contains($0) }
-                                guard let last = prefix.last else { continue }
-                                // "App crash on" can become "app crashes on".
-                                // A verb repair replaces one word, not an extra
-                                // pronoun after a retained verb ("spoke to her").
-                                if joins.contains(where: { join in
-                                    if join > 0, answer[join - 1] == last { return true }
-                                    guard split == replacedFrom, join >= 2, prefix.count >= 2,
-                                          answer[join - 2] == prefix[prefix.count - 2] else { return false }
-                                    let repaired = answer[join - 1]
-                                    return !numberLike(last) && !numberLike(repaired) && !subjects.contains(repaired)
-                                        && !["her", "him", "them", "me", "us"].contains(repaired)
-                                }) {
+                                let prefix = said[clauseStart..<split].drop(while: fillers.contains)
+                                if let last = withDigits(prefix).last(where: { !grammarWords.contains($0) }),
+                                   contains(answer, [last] + replacement) {
                                     taken.formUnion(split..<index)
                                     break
                                 }
