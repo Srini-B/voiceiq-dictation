@@ -5,3 +5,33 @@ Neon scored the dictation review 82. Two Medium findings concerned the Dictionar
 On the Mac mini, `swift test --package-path VoiceIQCore --filter DictionaryTermGuardTests` failed five assertions on b5336c46. The guard returned Stacy instead of Stacey, Neil instead of Anil and Karan instead of Kiran before a new sentence. It also let the writer undo Hanna and Webb. The app and `eval/promptdump` now pass the resolved phrases to the same check.
 
 For the signed check, compare the transcript and insertion with both engines. Check “Ask Stacy” with Stacey listed and “Call Neil” with Anil listed. Keep Karan in “Ask Karan” and Vanya in “Vanya Petrova”. List Hannah and Web, dictate the two spelling notes for Hanna and show “WMIR Webb Dock West” for the station. A transcript that already has the target spelling does not exercise a correction.
+
+## Post-merge review of #379
+
+I merged 4fb5baa4 without confirming quota. Neon had 89% of the weekly allowance left. The release owner queued the review after merge and now requires the green head SHA before merge. The BlueLobster review `voiceiq-c54f-379.json` scored 82/100. It used 153,654 tokens: 108,309 input and 45,345 output, including 42,888 thinking tokens. Cache reads were 372,775. Weekly quota went from 89% to 88%, and five-hour quota from 55% to 51%.
+
+[PR #388](https://github.com/Srini-B/voiceiq-dictation/pull/388) covers the remaining Medium and two Lows. Run `DictionaryTermGuardTests` on 3274e6c3 and the fix. Repeat “to” before the notes for Hanna and “WMIR” before the station. Check that Webb keeps its case and accents and that “Ask Karan’s team” keeps Karan with either apostrophe.
+
+## Repeated words after a second edit
+
+Neon scored #388 at 2a29a451 76/100. Both Lows closed. Two Mediums remained: long spans counted “and” and “we” as evidence for a name, and short spans with the same neighbours hid the resolved spelling. `voiceiq-c54f-388.json` recorded 158,672 tokens (115,318 input, 43,354 output including 40,591 thinking), 488,492 cache reads, weekly quota 84% to 84% and five-hour quota 38% to 34%.
+
+On the Mac mini, 04466a53 failed five assertions in two tests. The writer kept Hannah three times and Web twice. Matching “ask … to” alone gave both John and Hanna as candidates. Aligning the words in order separated the name change from the dropped “Uh” and the valid Neil to Anil correction. We switched resolved spellings to token alignment and kept phonetic checks for ordinary Dictionary substitutions.
+
+## When repeated names are ambiguous
+
+Neon scored 9e899b10 82/100 after all 66 focused tests and CI passed. All seven earlier findings closed. `voiceiq-c54f-388c.json` recorded 151,432 tokens (103,303 input, 48,129 output including 43,925 thinking), 328,387 cache reads, weekly quota 79% to 78% and five-hour quota 18% to 14%.
+
+On the Mac mini, 38ae2575 failed 30 assertions in six tests. Nine of twelve connector cases failed. The “vs.” example needed a trailing “uh” to reproduce, while “/” and “&” failed in both orders with or without it. The guard also lost spelling after filler removal, changed the wrong duplicate, lowercased Hanna and accepted Kiran after a hesitation. Four time phrases left the stacked note unresolved. The release owner chose to keep the writer's words whenever the guard cannot pair the duplicates reliably.
+
+## Reject the answer instead of repairing a name
+
+Neon scored 01405611 82/100 after CI and 72 focused tests passed. Ten earlier findings closed, but edits beside a name and hesitations still caused mistakes. `voiceiq-c54f-388d.json` recorded 168,205 tokens (114,806 input, 53,399 output including 49,313 thinking), 574,188 cache reads, weekly quota 78% to 77% and five-hour quota 14% to 10%.
+
+Cyron chose the tidied transcript over a polished answer with an uncertain name. The guard now checks the entire protected spelling without patching any part of it. The writer can add a possessive when the spelling and its neighbours still match. The normal Dictionary check still runs for unrelated words. On the Mac mini, 36a0a4ec failed 19 assertions in four tests, including all 12 whole-answer rejection cases. The PR records the replay and final checks.
+
+## Keep resolved names after rejection in As spoken
+
+edeaef08 passed 76 Mac checks and CI. Both 01405611 and edeaef08 kept all seven recorded replies from four synthetic prompts. Neon scored edeaef08 84/100 and closed 17 of 18 earlier findings. `voiceiq-c54f-388e.json` recorded 240,046 tokens (173,609 input and 66,437 output), weekly quota 76% to 75% and five-hour quota 100% to 94%.
+
+As spoken used the original notes on rejection even when the writer had received the resolved name. Only writing off should do that. The regression supplies a writer answer without a key or network call and checks both engine paths with a conflicting Hanna → Hannah replacement. The guard also used to strip uppercase and repeated possessive endings. It now strips at most one lowercase possessive.

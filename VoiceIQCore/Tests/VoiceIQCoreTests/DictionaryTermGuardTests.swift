@@ -3,6 +3,216 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testRejectsWholeAnswerForPartialOrAdjacentNameEdits() {
+        for (raw, answer, term) in [
+            ("Ask Hanna Patel to join.", "Ask Hannah Patel to join.", "Hannah Patel"),
+            ("Ask John, I mean, Hanna to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, sorry, uh, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, sorry, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, like, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Email Hanna, yeah.", "Email Hannah.", "Hannah"),
+            ("Hanna is ready.", "Hannah's ready.", "Hannah"),
+            ("John's is Hanna, and that is fine.", "John's is Hannah, and that's fine.", "Hannah"),
+            ("Ask Hanna today.", "Ask Hanna Patel today.", "Hanna Patel"),
+            ("Ask Hanna to review.", "Ask Anna to review.", ""),
+            ("Ask Hanna to review.", "Ask to review.", ""),
+            ("Ask Hanna to review.", "Ask Hanna and Hanna to review.", "")
+        ] {
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: term.isEmpty ? [] : [term],
+                                                   protected: ["Hanna"]), raw)
+        }
+    }
+
+    func testKeepsCertifiedSpellingAndWriterPolish() {
+        for answer in ["Ask Hanna to join.", "Ask Hanna's team to join.", "Ask Hanna’s team to join."] {
+            let raw = "Uh, please " + answer.replacingOccurrences(of: "'s", with: "").replacingOccurrences(of: "’s", with: "")
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), answer)
+        }
+        let unchanged = "Hanna will join. Ask hanna tomorrow."
+        XCTAssertEqual(DictionaryTermGuard.apply(unchanged, transcript: unchanged, terms: ["Hanna"], protected: ["hanna"]), unchanged)
+        XCTAssertNil(DictionaryTermGuard.apply("Open WMIR Web Dock West and check WMIR Web Dock West.",
+                                               transcript: "open wmir webb dock west and check WMIR Webb Dock West.",
+                                               terms: ["Web"], protected: ["WMIR Webb Dock West"]))
+    }
+
+    func testRejectsMalformedProtectedPossessives() {
+        for name in ["Hanna'S", "Hanna’S", "Hanna’s's", "Hanna's’s", "Hanna's's"] {
+            XCTAssertNil(DictionaryTermGuard.apply("Ask \(name) team.", transcript: "Ask Hanna team.",
+                                                   terms: [], protected: ["Hanna"]), name)
+        }
+    }
+
+    func testUnrelatedTermStillGetsChecked() {
+        let raw = "Email Hanna to review. Ask Nkechi to, like, send it, and to go."
+        let answer = "Email Hanna to review. Ask VoiceiQ to send it, and go."
+        for protected in [[], ["Hanna"]] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["VoiceiQ"], protected: protected),
+                           "Email Hanna to review. Ask Nkechi to send it, and go.")
+        }
+    }
+
+    func testNameContextSkipsHesitationsAndRecognizesAmpersands() {
+        for (raw, answer, term, expected) in [
+            ("Ask uh Karan tomorrow.", "Ask Kiran tomorrow.", "Kiran", "Ask Karan tomorrow."),
+            ("Uh Karan", "Kiran", "Kiran", "Karan"),
+            ("Karan and uh Harsh will meet.", "Karan and Harish will meet.", "Harish", "Karan and Harsh will meet."),
+            ("Ask Hanna. Karan & Harsh will meet.", "Ask Hanna. Kiran & Harsh will meet.", "Kiran", "Ask Hanna. Karan & Harsh will meet.")
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), expected, raw)
+        }
+        XCTAssertNil(DictionaryTermGuard.apply("Ask Hanna. Kiran & Harsh will meet.",
+                                               transcript: "Ask Hanna. Karan & Harsh will meet.",
+                                               terms: ["Kiran"], protected: ["Hanna"]))
+    }
+
+    func testNamesAcrossSkippedSpeechAndAdjacentWriterEdits() {
+        for (raw, expected) in [
+            ("Invite Hanna, uh, Hannah, and John tomorrow.", "Invite Hanna, Hannah, and John tomorrow."),
+            ("Invite Hanna comma Hannah and John tomorrow.", "Invite Hanna, Hannah, and John tomorrow."),
+            ("Invite Hannah um Hanna.", "Invite Hannah, Hanna."),
+            ("Ask, you know, Hanna to review.", "Ask Hanna to review."),
+            ("Ask, I mean, Hanna to review.", "Ask Hanna to review."),
+            ("Ask John, sorry, Hanna to review.", "Ask Hanna to review."),
+            ("That is Hanna tomorrow.", "That's Hanna tomorrow."),
+            ("Ask Hanna, Hanna to review.", "Ask Hanna to review.")
+        ] {
+            let answer = expected.replacingOccurrences(of: #"\bHanna\b"#, with: "Hannah", options: .regularExpression)
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), raw)
+        }
+    }
+
+    func testConnectorChangesKeepTheRightHanna() {
+        for (said, written) in [("vs.", "versus"), ("/", "or"), ("&", "and")] {
+            let answer = "Ask Hannah \(written) Hannah tomorrow."
+            for (left, right) in [("Hanna", "Hannah"), ("Hannah", "Hanna")] {
+                for tail in ["tomorrow", "tomorrow uh"] {
+                    let raw = "Ask \(left) \(said) \(right) \(tail)."
+                    XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), raw)
+                }
+            }
+        }
+    }
+
+    func testRejectsAmbiguousDuplicates() {
+        let answer = "Ask Hannah and Hannah tomorrow."
+        XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: "Ask Hanna tomorrow.",
+                                               terms: ["Hannah"], protected: ["Hanna"]))
+        XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: "Ask Hanna and Hannah and Hanna tomorrow.",
+                                               terms: ["Hannah"], protected: ["Hanna"]))
+    }
+
+    func testProtectedNameKeepsSentenceCapitalization() {
+        for term in ["Hanna", "Hannah"] {
+            XCTAssertEqual(DictionaryTermGuard.apply("\(term) will join, and ask Hanna tomorrow.",
+                                                     transcript: "hanna will join, and ask Hanna tomorrow.",
+                                                     terms: [term], protected: ["Hanna"]),
+                           term == "Hanna" ? "Hanna will join, and ask Hanna tomorrow." : nil)
+        }
+    }
+
+    func testHesitationDoesNotHideDistinctName() {
+        XCTAssertEqual(DictionaryTermGuard.apply("Kiran Petrova is presenting.", transcript: "Uh Karan Petrova is presenting.",
+                                                 terms: ["Kiran"]), "Karan Petrova is presenting.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran tomorrow.", transcript: "Ask Karan uh tomorrow.",
+                                                 terms: ["Kiran"]), "Ask Karan tomorrow.")
+    }
+
+    func testStackedNotesBeforeTimePhrases() {
+        for when in ["today", "tonight", "by Friday", "on Monday", "tomorrow"] {
+            let lead = "Send the draft to John, and send the invite to "
+            let resolved = PromptV1.resolvedSpellings(lead + "Hannah with two Ns without the H \(when).", shown: [])
+            XCTAssertEqual(resolved.protected, ["Hanna"], when)
+            XCTAssertEqual(resolved.text, lead + "Hanna \(when).")
+            XCTAssertNil(DictionaryTermGuard.apply(lead + "Hannah \(when).", transcript: resolved.text,
+                                                   terms: ["Hannah"], protected: resolved.protected))
+        }
+    }
+
+    func testAdjacentNamesKeepTheirOwnSpelling() {
+        for (names, written) in [("Hanna, Hannah", "Hannah, Hannah"),
+                                 ("Hannah, Hanna", "Hannah, Hannah"),
+                                 ("Hannah, Hanna, Hannah", "Hannah, Hannah, Hannah")] {
+            let answer = "Invite \(written), and John tomorrow."
+            for tail in ["and John tomorrow", "and John tomorrow uh"] {
+                let raw = "Invite \(names), \(tail)."
+                XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), raw)
+                let exact = "Invite \(names), and John tomorrow."
+                XCTAssertEqual(DictionaryTermGuard.apply(exact, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), exact)
+            }
+        }
+    }
+
+    func testResolvedNameSurvivesASplitOrJoinedDictionaryTerm() {
+        for (name, term) in [("Maryann", "Mary Ann"), ("Mary Ann", "Maryann"),
+                             ("Mary", "Mary Ann"), ("Ann", "Mary Ann")] {
+            let raw = "Ask \(name) tomorrow."
+            XCTAssertNil(DictionaryTermGuard.apply("Ask \(term) tomorrow.", transcript: raw,
+                                                   terms: [term], protected: [name]))
+        }
+        XCTAssertNil(DictionaryTermGuard.apply("Ask Mary Ann tomorrow.", transcript: "Ask Maryann tomorrow.",
+                                               terms: ["Mary"], protected: ["Maryann"]))
+        XCTAssertNil(DictionaryTermGuard.apply("Ask Mary Ann tomorrow.", transcript: "Ask Mary tomorrow.",
+                                               terms: ["Ann"], protected: ["Mary"]))
+    }
+
+    func testUnrelatedWordsBetweenRepeatedAnchorsCannotOverrideSpelling() {
+        XCTAssertNil(DictionaryTermGuard.apply("Send the draft to John, and send the invite to Hannah tomorrow.",
+                                               transcript: "Uh, send the draft to John, and send the invite to Hanna tomorrow.",
+                                               terms: ["Hannah"], protected: ["Hanna"]))
+        XCTAssertNil(DictionaryTermGuard.apply("Open the WMIR portal and we check WMIR Web Dock West.",
+                                               transcript: "Uh, open the WMIR portal and we check WMIR Webb Dock West.",
+                                               terms: ["Web"], protected: ["WMIR Webb Dock West"]))
+    }
+
+    func testIdenticalNeighboursKeepEachNamesOwnSpelling() {
+        for (raw, first) in [("Uh, ask John to meet, and ask Hanna to review.", "John"),
+                             ("Uh, ask Hannah to meet, and ask Hanna to review.", "Hannah"),
+                             ("Ask Neil to meet, and ask Hanna to review.", "Anil")] {
+            XCTAssertNil(DictionaryTermGuard.apply("Ask \(first) to meet, and ask Hannah to review.",
+                                                   transcript: raw, terms: ["Anil", "Hannah"], protected: ["Hanna"]))
+            let exact = "Ask \(first) to meet, and ask Hanna to review."
+            XCTAssertEqual(DictionaryTermGuard.apply(exact, transcript: raw, terms: ["Anil", "Hannah"], protected: ["Hanna"]), exact)
+        }
+        XCTAssertNil(DictionaryTermGuard.apply("Open the WMIR East Dock and check WMIR Web Dock West.",
+                                               transcript: "Uh, open the WMIR East Dock and check WMIR Webb Dock West.",
+                                               terms: ["Web"], protected: ["WMIR Webb Dock West"]))
+    }
+
+    func testRepeatedAnchorsKeepResolvedSpellings() {
+        for (raw, answer, term, expected) in [
+            ("Send the draft to John, and send the invite to Hannah with two Ns without the H tomorrow.",
+             "Send the draft to John, and send the invite to Hannah tomorrow.", "Hannah",
+             "Send the draft to John, and send the invite to Hanna tomorrow."),
+            ("Open the WMIR portal and check wmirweb with 2 Bs docwest.",
+             "Open the WMIR portal and check WMIR Web Dock West.", "Web",
+             "Open the WMIR portal and check WMIR Webb Dock West."),
+            ("Ask Hannah with two Ns without the H to review it, and ask John about the entire quarterly budget to approve it.",
+             "Ask Hannah to review it, and ask John about the entire quarterly budget to approve it.", "Hannah",
+             "Ask Hanna to review it, and ask John about the entire quarterly budget to approve it.")
+        ] {
+            let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
+            XCTAssertEqual(resolved.text, expected)
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term], protected: resolved.protected))
+        }
+        XCTAssertNil(DictionaryTermGuard.apply("Open the WMIR portal and check WMIR Web Dock West.",
+                                               transcript: "Uh, open the WMIR portal and check WMIR Webb Dock West.",
+                                               terms: ["Web"], protected: ["WMIR Webb Dock West"]))
+    }
+
+    func testResolvedSpellingPreservesCaseAndDiacritics() {
+        for term in ["WEBB", "Wébb"] {
+            XCTAssertNil(DictionaryTermGuard.apply("WMIR \(term) Dock West.", transcript: "WMIR Webb Dock West.",
+                                                   terms: [term], protected: ["WMIR Webb Dock West"]))
+        }
+    }
+
+    func testPossessiveDoesNotHideADistinctName() {
+        for suffix in ["'s", "’s"] {
+            let raw = "Ask Karan\(suffix) team to join."
+            XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran\(suffix) team to join.", transcript: raw, terms: ["Kiran"]), raw)
+        }
+    }
+
     func testDictionaryCorrectionsRespectNameAndSentenceBoundaries() {
         for (raw, answer, term) in [("Ask Stacy to join.", "Ask Stacey to join.", "Stacey"),
                                     ("Call Neil tomorrow.", "Call Anil tomorrow.", "Anil"),
@@ -18,8 +228,8 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Ask Hannah with two Ns without the H to call Hannah.", "Ask Hannah to call Hannah.", "Hannah", "Ask Hanna to call Hannah.")
         ] {
             let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
-            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term],
-                                                     protected: resolved.protected), expected)
+            XCTAssertEqual(resolved.text, expected)
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term], protected: resolved.protected))
         }
     }
 
@@ -27,8 +237,8 @@ final class DictionaryTermGuardTests: XCTestCase {
         let answer = "Ask Hanna to review it, and ask Hannah to approve it."
         let raw = "Ask Hannah with two Ns without the H to review it, and ask uh you know well Hannah to approve it."
         for (input, written, expected) in [
-            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Ask Hanna to join."),
-            ("Check Hannah with two Ns without the H, uh, schedule.", "Check Hannah’s schedule.", "Check Hanna’s schedule."),
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hannah to join.", nil as String?),
+            ("Check Hannah with two Ns without the H, uh, schedule.", "Check Hannah’s schedule.", nil),
             (raw, answer, answer)
         ] {
             let resolved = PromptV1.resolvedSpellings(input, shown: [])
@@ -41,10 +251,10 @@ final class DictionaryTermGuardTests: XCTestCase {
         for (term, suffix) in [("Hanna", "’s"), ("Hannah", "'s"), ("Hannah", "’s")] {
             let answer = "Check \(term)\(suffix) schedule."
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Check Hanna schedule.",
-                                                     terms: [term], protected: ["Hanna"]), "Check Hanna\(suffix) schedule.")
+                                                     terms: [term], protected: ["Hanna"]), term == "Hanna" ? answer : nil)
         }
-        XCTAssertEqual(DictionaryTermGuard.apply("Check Hannah’s schedule.", transcript: "Check Hanna's schedule.",
-                                                 terms: ["Hannah"], protected: ["Hanna"]), "Check Hanna’s schedule.")
+        XCTAssertNil(DictionaryTermGuard.apply("Check Hannah’s schedule.", transcript: "Check Hanna's schedule.",
+                                               terms: ["Hannah"], protected: ["Hanna"]))
     }
 
     func testNamesInAListOrWithASurnameKeepTheirVowels() {

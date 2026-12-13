@@ -107,20 +107,27 @@ let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.re
 // The transcript the app's writer and checks get: a spelling note said
 // mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
 var (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
-func postProcessed(_ output: String, start: LineStart = .sameLine) -> String {
-    let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
-                                            terms: spec.vocabulary ?? [], protected: protected)
+func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
+    guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
+                                                  terms: spec.vocabulary ?? [], protected: protected) else { return nil }
     let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: transcript, start: start)
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
     let numbered = ValidationGate.restoringListNumber(continued,
                                                       before: spec.before ?? "", transcript: transcript)
-    return ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: spec.customRules ?? ""),
-                                                  transcript: transcript)
+    let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: spec.customRules ?? ""),
+                                                      transcript: transcript)
+    return DictionaryTermGuard.preservesSpellings(protected, in: text, transcript: transcript) ? text : nil
+}
+func tidied(_ raw: String, protecting phrases: [String]) -> String {
+    let spoken = Tidy.spoken(raw, style: .sentences, language: "en")
+    let ranges = ReplacementEngine.protectedRanges(phrases, in: spoken)
+    let corrected = SoundAlikeSpelling.apply(spec.vocabulary ?? [], to: spoken, language: "en", protected: ranges)
+    return Tidy.styled(corrected, style: .sentences, language: "en")
 }
 if let output = spec.output {
-    print(postProcessed(output), terminator: "")
+    print(postProcessed(output) ?? tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
 if let again = spec.again {
@@ -139,22 +146,22 @@ if let accepted = spec.accepted {
     exit(0)
 }
 if let tidy = spec.tidy {
-    let style = TidyStyle.sentences
-    // Dictionary names spelled another way take the Dictionary's spelling, as in the app's tidied().
-    let corrected = SoundAlikeSpelling.apply(spec.vocabulary ?? [], to: Tidy.spoken(tidy, style: style, language: "en"), language: "en")
-    print(Tidy.styled(corrected, style: style, language: "en"), terminator: "")
+    print(tidied(tidy, protecting: []), terminator: "")
     exit(0)
 }
 if let reply = spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let asHeard = spec.asHeard == true
-    let text = asHeard ? answer?.text ?? "" : answer.map { postProcessed($0.text, start: $0.start) } ?? ""
+    let processed = answer.flatMap { spec.asHeard == true ? $0.text : postProcessed($0.text, start: $0.start) }
+    let rejected = answer != nil && processed == nil
+    let asHeard = spec.asHeard == true || rejected
+    let text = processed ?? (rejected ? tidied(transcript, protecting: protected) : "")
     let start = asHeard ? .sameLine : ValidationGate.checkedStart(answer?.start ?? .sameLine, text: text, before: spec.before ?? "",
                                                                   transcript: transcript, customRules: spec.customRules ?? "")
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)
     let result = ["text": text, "start": start.rawValue, "inserted": inserted,
+                  "spellingRejected": rejected ? "yes" : "no", "protected": protected.isEmpty ? "no" : "yes",
                   "field": around.before + inserted + around.after, "parsed": answer == nil ? "no" : "yes"]
     print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self), terminator: "")
     exit(0)
