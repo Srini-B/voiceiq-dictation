@@ -3,6 +3,16 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testResolvedNameSurvivesASplitOrJoinedDictionaryTerm() {
+        for (name, term) in [("Maryann", "Mary Ann"), ("Mary Ann", "Maryann")] {
+            let raw = "Ask \(name) tomorrow."
+            XCTAssertEqual(DictionaryTermGuard.apply("Ask \(term) tomorrow.", transcript: raw,
+                                                     terms: [term], protected: [name]), raw)
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Mary Ann tomorrow.", transcript: "Ask Maryann tomorrow.",
+                                                 terms: ["Mary"], protected: ["Maryann"]), "Ask Mary Ann tomorrow.")
+    }
+
     func testUnrelatedWordsBetweenRepeatedAnchorsCannotOverrideSpelling() {
         XCTAssertEqual(DictionaryTermGuard.apply("Send the draft to John, and send the invite to Hannah tomorrow.",
                                                  transcript: "Uh, send the draft to John, and send the invite to Hanna tomorrow.",
