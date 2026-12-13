@@ -268,6 +268,10 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Priya about the file, I mean, Notion.", "Ask Notion about the file."),
             ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for three thirty p m."),
             ("Meet at 3 PM, I mean 4 PM.", "Meet at 4 PM."),
+            ("Meet at 5 PM, I mean 6.", "Meet at 6 PM."),
+            ("Meet at five a m, I mean six.", "Meet at six a m."),
+            ("Meet at 5 PM, I mean 6 AM.", "Meet at 6 AM."),
+            ("Meet at 5 PM, I mean 18.", "Meet at 18."),
             ("Meet on Monday morning, I mean on Tuesday.", "Meet on Tuesday."),
             ("Meet Monday afternoon, I mean Tuesday.", "Meet Tuesday."),
             ("Meet Monday 3 PM, I mean 4 PM.", "Meet Monday 4 PM."),
@@ -314,6 +318,10 @@ final class ValidationGateTests: XCTestCase {
         let rate = "The rate is 5%, I mean 6."
         XCTAssertEqual(ValidationGate.writerDecision("The rate is 6%.", before: "", transcript: rate), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("The rate is 6.", before: "", transcript: rate), .tidy)
+        let hour = "Meet at 5 PM, I mean 6."
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6 PM.", before: "", transcript: hour), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6.", before: "", transcript: hour), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6 AM.", before: "", transcript: hour), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the balance to \(amount).", before: "",

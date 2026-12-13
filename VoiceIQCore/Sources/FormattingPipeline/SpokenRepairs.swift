@@ -409,6 +409,10 @@ enum TakebackResolver {
                         said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
                 let suffix = ValidationGate.numberLike(previous) ? 0 : (previous == "m" ? 2 : 1)
                 cut = numberStart(said[clause].dropLast(suffix))
+                if ["am", "pm", "m"].contains(previous), cut < end - suffix,
+                   let hour = amount, (1...12).contains(hour), spoken[next].numberPrefix.isEmpty, !spoken[stop - 1].hasPercent {
+                    tail = end - suffix
+                }
                 if start == end - 1, start >= 2, previous.count == 4, Int(previous) != nil,
                    !spoken[start].startsSentence,
                    text[spoken[start - 1].original.endIndex..<spoken[start].original.startIndex].trimmingCharacters(in: .whitespaces) == ",",
