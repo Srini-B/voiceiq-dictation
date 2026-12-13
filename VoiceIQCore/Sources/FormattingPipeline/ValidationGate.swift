@@ -262,12 +262,6 @@ public enum ValidationGate {
             .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
-        let restart = restartFragment(before: before, transcript: transcript)
-        func missingName(_ token: Token) -> Bool {
-            token.capitalized && !token.startsSentence && token.word != "i"
-                && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
-                && !restart.contains(token.word) && !found.contains(token.word) && !changesScript(token.word)
-        }
         func count(_ phrase: [String], in list: [String]) -> Int {
             guard phrase.count <= list.count else { return 0 }
             return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
@@ -281,7 +275,7 @@ public enum ValidationGate {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
             let negated = said[(at + 1)..<next].filter { !articlesAndPrepositions.contains($0) }
             guard !negated.isEmpty,
-                  negated.allSatisfy(["this", "that", "one", "it"].contains) || negated.contains(where: said[..<at].contains) else { return nil }
+                  negated.allSatisfy({ ["this", "that", "one", "it"].contains($0) || said[..<at].contains($0) }) else { return nil }
             return next
         }
         var taken = Set<Int>()
@@ -371,23 +365,11 @@ public enum ValidationGate {
                 if cue == .aside, phrase == ["i", "mean"] || !dropped {
                     let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
                     let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
-                    let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
                     if start < sentenceEnd, !subjects.contains(said[start]),
                        let from = said[clauseStart..<clauseEnd].lastIndex(of: said[start]) {
                         replacedFrom = from
                     }
-                    // "I spoke to Devika, I mean, to be honest …" keeps both
-                    // occurrences of "to". A tail swap ("on the Mac Mini … on
-                    // the laptop") keeps one. Words before the swap stay either way.
-                    let replaced = spoken[replacedFrom..<clauseEnd]
-                    if marks, replaced.contains(where: missingName) {
-                        if start < stop, span.contains(said[start]),
-                           count([said[start]], in: output) >= count([said[start]], in: said) { continue }
-                        let newName = spoken[start..<stop].contains {
-                            $0.capitalized && $0.word != "i" && !span.contains($0.word) && found.contains($0.word)
-                        }
-                        if !newName, replaced.contains(where: { found.contains($0.word) && !said[start..<stop].contains($0.word) }) { continue }
-                    }
+                    let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
@@ -401,7 +383,17 @@ public enum ValidationGate {
                         // "tell"), so its words were taken back.
                         let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
                         if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
-                        if marks, replacedFrom > clauseStart { taken.formUnion(replacedFrom..<index) }
+                        // A repeated opener alone can be a pause ("to Devika, I
+                        // mean, to be honest"). Look for the replacement joined
+                        // to the kept prefix, which may extend past that opener
+                        // ("move the meeting from Monday, I mean, the Tuesday slot").
+                        if marks, replacedFrom > clauseStart,
+                           let from = (replacedFrom..<clauseEnd).last(where: { split in
+                               let prefix = said[clauseStart..<split].drop(while: fillers.contains)
+                               return !prefix.isEmpty && contains(output, Array(prefix + said[start..<stop]))
+                           }) {
+                            taken.formUnion(from..<index)
+                        }
                         continue
                     }
                 }
@@ -413,6 +405,7 @@ public enum ValidationGate {
         // continuation), or a new sentence lost its first word because the
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
+        let restart = restartFragment(before: before, transcript: transcript)
         let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
@@ -443,7 +436,13 @@ public enum ValidationGate {
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
            let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
            first != said[opening], !changesScript(said[opening]), !respelled(said[opening], as: first) { return true }
-        return spoken.indices.dropFirst().contains { !taken.contains($0) && missingName(spoken[$0]) }
+        for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
+            && !token.startsSentence && token.word != "i"
+            && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
+            && !restart.contains(token.word) && !found.contains(token.word) && !changesScript(token.word) {
+            return true
+        }
+        return false
     }
 
     /// Where a correction cue must stand to take back the clause before it.

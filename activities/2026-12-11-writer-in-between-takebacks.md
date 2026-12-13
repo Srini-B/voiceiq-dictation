@@ -63,3 +63,7 @@ Neon's review of 0.14.0 found two cases where #350 let the writer drop a name al
 Both new assertions failed against `84ed6aff` and passed with the fix, along with every existing row in `testCuesStayInsideTheirSentence`. The Linux SwiftPM run used an English-only recognizer and an explicit tuple type in the scratch copy of `SpokenWords`. Only the two Spanish echo assertions failed on both runs outside the cue test. We skipped the unrelated Roman-script test. No writer calls or prompt changes.
 
 Codex caught a regression in #384. The gate rejected "I tested it on the laptop" because the writer kept "I tested it" when replacing "on the Mac Mini". The gate now checks only the part the speaker corrected. The laptop case failed on `b0f24510` and passed after the change, alongside both dropped-name cases.
+
+Neon scored `2cfae6bd` 74/100. Three Medium findings showed that counting words across the answer and looking for capitalized replacements rejected genuine corrections and missed a dropped Devika before an unrelated Arun or CI. A Low showed that "next" alone could link "not next Monday" to "next Tuesday". All 12 examples failed on that head. The fix checks the actual join in longer tail corrections, leaves short substitutions alone, and requires all significant negated words to refer back. All 12 now pass in the Linux cue test.
+
+Review cost from `voiceiq-c54f-384.json`: 112,368 tokens (66,046 input, 46,322 output including 43,321 thinking), 215,866 cache reads. Weekly quota went from 87% to 86%, five-hour quota from 48% to 44%.
