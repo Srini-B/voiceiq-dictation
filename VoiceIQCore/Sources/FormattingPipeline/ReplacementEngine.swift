@@ -15,6 +15,21 @@ public enum ReplacementEngine {
         }
     }
 
+    /// Don't undo a spoken spelling ("Smith, with a Y" → "Smyth"). If only
+    /// the writer can resolve it, don't rewrite the answer to the heard word.
+    static func rules(_ rules: [Rule], sparing transcript: String) -> [Rule] {
+        func base(_ word: String) -> String {
+            let word = word.lowercased()
+            return word.hasSuffix("'s") || word.hasSuffix("’s") ? String(word.dropLast(2)) : word
+        }
+        var spelled = Set<String>(), workedOut = Set<String>()
+        for note in PromptV1.spelledWords(transcript) {
+            if let word = note.spelled ?? note.word { spelled.insert(base(word)) }
+            if note.spelled == nil, let word = note.word { workedOut.insert(base(word)) }
+        }
+        return rules.filter { !spelled.contains(base($0.wrong)) && !workedOut.contains(base($0.right)) }
+    }
+
     static func protectedRanges(_ phrases: [String], in text: String) -> [Range<String.Index>] {
         phrases.flatMap { phrase -> [Range<String.Index>] in
             let pattern = "(?<!\\w)" + NSRegularExpression.escapedPattern(for: phrase) + "(?!\\w)"

@@ -242,7 +242,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             try await clients.gemini.transcribe(audio: try Self.trimmedFLAC(audioURL), seconds: durationSeconds,
                                                 request: request, deadline: deadline, stage: .transcribe)
         }
-        let text = ReplacementEngine.apply(Self.rules(DictionaryStore().replacementRules(), sparing: transcript.text),
+        let text = ReplacementEngine.apply(ReplacementEngine.rules(DictionaryStore().replacementRules(), sparing: transcript.text),
                                            to: transcript.text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
         var result = TranscriptionResult(rawTranscript: transcript.text, cleanedTranscript: text, modelID: transcript.model)
@@ -330,61 +330,43 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let attempt: @Sendable () async throws -> (text: String, start: LineStart) = {
                 try await writer(prompt, model, 15)
             }
-            var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
+            let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
             let terms = DictionaryStore().entries().map(\.term)
-            let writerRules = Self.rules(rules, sparing: original)
-            func decision(_ text: String) -> ValidationGate.WriterDecision {
-                ValidationGate.writerDecision(text, before: before, transcript: raw, outputScript: context.outputScript,
-                                              terms: terms, protected: protected, rules: writerRules)
+            let writerRules = ReplacementEngine.rules(rules, sparing: original)
+            let vocabulary = DictionaryStore().sanitizedVocabulary()
+            func process(_ text: String, _ line: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
+                ValidationGate.processedAnswer(text, start: line, before: before, transcript: raw, outputScript: context.outputScript,
+                                               terms: terms, vocabulary: vocabulary, protected: protected, rules: writerRules,
+                                               customRules: settings.customWritingRules)
             }
             try Task.checkCancellation()
-            switch decision(ValidationGate.stripArtifacts(written)) {
+            var answer = process(written, start)
+            switch answer.decision {
             case .keep: break
             case .tidy: return try tidied(notice: Self.changedNotice)
             case .retry:
                 let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
-                guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
-                                                                     outputScript: context.outputScript, terms: terms,
-                                                                     protected: protected, rules: writerRules) else {
+                guard let again else { return try tidied(notice: Self.changedNotice) }
+                answer = process(again.text, again.start == .sameLine ? start : again.start)
+                guard answer.decision == .keep, !answer.text.isEmpty else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
                     return try tidied(notice: Self.changedNotice)
                 }
                 Log.transcription.info("writer: written again without the field")
-                written = again.text
-                if again.start != .sameLine { start = again.start }
             }
             try Task.checkCancellation()
-            // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
-            guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
-                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
-                return try tidied(notice: Self.changedNotice)
-            }
-            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
-            let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
-            let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
-            // After the email layout: a spoken "new line" wins over it.
-            let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: settings.customWritingRules),
-                                                              transcript: raw)
-            if text != ValidationGate.stripArtifacts(written), decision(text) == .tidy {
-                return try tidied(notice: Self.changedNotice)
-            }
             // "" is the writer's no-speech answer; an answer that was only
             // artifacts ("CLEAN:") is a writer failure, tidied below.
-            if text.isEmpty {
+            if answer.text.isEmpty {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(writerRules, to: text, protected: protected),
+                                             cleanedTranscript: answer.text,
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
-            if result.cleanedTranscript != guarded,
-               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {
-                return try tidied(notice: Self.changedNotice)
-            }
-            result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
-                                                           transcript: raw, customRules: settings.customWritingRules)
+            result.lineStart = answer.start
             return result
         } catch TranscriptionError.emptyTranscript {
             throw TranscriptionError.emptyTranscript
@@ -393,28 +375,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             Log.transcription.error("Writing rules skipped: \(String(describing: error), privacy: .public)")
             return try tidied(notice: Self.notice(for: error, provider: provider))
         }
-    }
-
-    /// The Dictionary's rules without those that would undo a word the
-    /// speaker spelled out in `transcript`. Kept as spelled: a spelling the
-    /// code works out ("Smith, with a Y" is "Smyth": no rule turns "Smyth"
-    /// back), a word heard spelled already ("Smyth, with a Y"), and a
-    /// lowercase note ("kiran, with a lowercase k"). When the writer works the
-    /// spelling out ("Chris, with a K" may be "Kris"), the answer's spelling
-    /// is unknown, so no rule may write the heard word ("Kris" → "Chris").
-    /// Possessives count by their base word, on either side and with either
-    /// apostrophe.
-    static func rules(_ rules: [ReplacementEngine.Rule], sparing transcript: String) -> [ReplacementEngine.Rule] {
-        func base(_ word: String) -> String {
-            let word = word.lowercased()
-            return word.hasSuffix("'s") || word.hasSuffix("’s") ? String(word.dropLast(2)) : word
-        }
-        var spelled = Set<String>(), workedOut = Set<String>()
-        for note in PromptV1.spelledWords(transcript) {
-            if let word = note.spelled ?? note.word { spelled.insert(base(word)) }
-            if note.spelled == nil, let word = note.word { workedOut.insert(base(word)) }
-        }
-        return rules.filter { !spelled.contains(base($0.wrong)) && !workedOut.contains(base($0.right)) }
     }
 
     /// The pill's note when the writer changed what was said or how a name was spelled.

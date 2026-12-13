@@ -193,12 +193,98 @@ final class ValidationGateTests: XCTestCase {
     /// the `alone` cues reach into the sentence before.
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for before in ["", "Hi Devika, thanks for the draft.", "Owner: Priya."] {
+            let explanations = ["with", "from", "by", "about"].map {
+                ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
+            }
+            for (raw, written) in explanations + [
+                ("Ask Devika about the report, I mean, the budget.", "Ask the budget."),
+                ("Ask Devika directly about the report, I mean about the budget.", "Ask about the budget."),
+                ("Ask Devika to review it on Monday, I mean, on Tuesday.", "Ask on Tuesday."),
+                ("Ask Priya about the draft. Not that one, the slides.", "The slides."),
+                ("Ask Priya about the draft. Not that one, the slides.", "Ask the slides."),
+                ("Ask Priya about the blue room, not that one, the green room.", "Ask the green room."),
+                ("Email Priya Morgan, I mean Arun.", "Email Arun morgan."),
+                ("Email Priya: Priya will approve it.", "Email Priya: she will approve it."),
+                ("Ask Priya, Priya has the key.", "Ask Priya, she has the key."),
+                ("Ask Priya - Priya has the key.", "Ask Priya - she has the key."),
+                ("Meet with Devika, I mean, it's urgent.", "Meet with it's urgent."),
+                ("Meet with Devika, I mean, her.", "Meet with her.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: raw), .tidy, raw)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(written, before: before, transcript: raw), raw)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Send Arun voiceiq.", before: before,
+                transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
+            for (raw, written) in [
+                ("Ask Priya to review it on Monday, I mean Arun.", "Ask Arun to review it on Monday."),
+                ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
+                ("Book the Blue Room for Monday, I mean, the Green Room.", "Book the Green Room for Monday."),
+                ("Send Priya the deck, not that one, the slides.", "Send Priya the slides."),
+                ("Tell Priya we're running late, sorry, I hit traffic on the highway.", "Tell Priya we're running late, sorry, I hit traffic on the highway."),
+                ("We should ship it on Monday, I mean, Friday is too late.", "We should ship it on Monday, Friday is too late."),
+                ("Send it to Priya, I mean to Arun, I mean to Devika.", "Send it to Devika."),
+                ("Book the Blue Room, I mean the Green Room, I mean the Red Room.", "Book the Red Room."),
+                ("Ask Priya, I mean, Arun, no, I mean, Devika.", "Ask Devika."),
+                ("So Priya should call Arun, scratch that, ask Devika to email Morgan.", "So ask Devika to email Morgan."),
+                ("Okay Priya should call Arun, scratch that, ask Devika to email Morgan.", "Okay ask Devika to email Morgan.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: raw), .keep, raw)
+                XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: before, transcript: raw), raw)
+            }
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("Use the old key, use the new key.", before: "Sounds good.",
+            transcript: "Use the old key, sorry, use the new key."), .retry)
+        for (raw, written, before) in [
+            ("standup at nine", "Stand-up at 9.", ""),
+            ("Let's meet tomorrow standup at nine", "Let's meet tomorrow. Stand-up at 9.", ""),
+            ("Tomorrow. Standup at nine.", "Tomorrow, stand-up at 9.", ""),
+            ("Standup at nine.", "stand-up at 9.", "We should have a")
+        ] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: raw,
+                terms: ["stand-up"], rules: [.init(wrong: "standup", right: "stand-up")]), .keep, raw)
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("Run NPM install.", before: "", transcript: "Run EN PEE EM install.",
+            rules: [.init(wrong: "NPM", right: "npm"), .init(wrong: "en pee em", right: "npm")]), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Privet Moskva zavtra.", before: "", transcript: "Привет москва завтра",
+            outputScript: .roman, terms: ["москва"]), .tidy)
+        for before in ["", "Draft."] {
+            let answer = ValidationGate.processedAnswer("Open VoiceiQ.", start: .sameLine, before: before,
+                transcript: "Open Slack, I mean, VQ.", terms: ["VoiceiQ"], vocabulary: ["VoiceiQ"],
+                rules: [.init(wrong: "VQ", right: "VoiceiQ")])
+            XCTAssertEqual(answer.decision, .keep)
+            XCTAssertEqual(answer.text, "Open VoiceiQ.")
+        }
+        let mail = "Hi Sam, follow-up is ready. Best, Dana"
+        let item = "Two, rent a car."
+        XCTAssertEqual(ValidationGate.writerDecision(item, before: "1. Item two.", transcript: item), .keep)
+        XCTAssertEqual(ValidationGate.processedAnswer(item, start: .sameLine, before: "1. Item two.",
+                                                       transcript: item, vocabulary: []).decision, .retry)
+        let laidOut = ValidationGate.processedAnswer(mail, start: .sameLine, before: "", transcript: mail,
+                                                     terms: ["follow-up"], vocabulary: ["follow-up"])
+        XCTAssertEqual(laidOut.text, "Hi Sam,\n\nFollow-up is ready.\n\nBest,\nDana")
+        for label in ["everyone", "the team", "all of us", "the group", "twenty five", "25"] {
+            XCTAssertEqual(ValidationGate.writerDecision("Ask \(label).", before: "", transcript: "Ask Priya, I mean, \(label)."), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("Ask \(label).", before: "", transcript: "Ask Priya about it, I mean, \(label)."), .tidy)
+        }
+        let screen = PromptV1.resolvedSpellings("Open Web and ask web with two Bs for it.", shown: ["webb"])
+        XCTAssertEqual(screen.text, "Open Web and ask webb for it.")
+        XCTAssertEqual(screen.protected, ["webb"])
         for (raw, written) in [
+            ("Tell Devika Priya has the key, I mean Arun has the key.", "Tell Arun has the key."),
+            ("Call Priya: Priya has the key.", "Call Priya: she has the key."),
+            ("I spoke to Devika. I mean, we can ship it today.", "We can ship it today."),
+            ("I spoke to Devika. I mean, I can ship it today.", "I can ship it today."),
+            ("I spoke to Devika. I mean, we can ship it to you.", "We can ship it to you."),
+            ("I spoke to Devika, I mean, we can ship it today.", "We can ship it today."),
             ("Check the report for Devika, I mean, the team needs it today.", "Check the report the team needs it today."),
             ("Ship the build for Devika, I mean, the tests are already green.", "Ship the build and the tests are already green."),
             ("Ask Devika, I mean, the team.", "Ask and the team."),
             ("Ask Devika to contact Priya, I mean Arun.", "Ask Arun."),
             ("Ask Devika and Priya, I mean Arun.", "Ask Arun."),
+            ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for 3:30 AM."),
+            ("Schedule it for Monday, I mean, three thirty a m.", "Schedule it for 3:45 AM."),
+            ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for 3:30."),
             ("Ask Priya, I mean Arun, I mean Devika.", "Ask Arun."),
             ("Ask Priya, I mean Arun, I mean Devika.", "Ask her. Devika."),
             ("Ask Morgan to call Priya, I mean Arun, I mean Devika.", "Ask her to call Devika."),
@@ -223,6 +309,11 @@ final class ValidationGateTests: XCTestCase {
         }
         for (raw, written) in [
             ("Send it to Devika, I mean Arun.", "Send it to Arun."),
+            ("Tell Devika Priya has the key, I mean Arun has the key.", "Tell Devika Arun has the key."),
+            ("Call Priya Priya for the key.", "Call Priya for the key."),
+            ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for 3:30 PM."),
+            ("Schedule it for Monday, I mean, three thirty a m.", "Schedule it for 3:30 AM."),
+            ("Schedule it for Monday, I mean, nine a m.", "Schedule it for 9 AM."),
             ("Ask Priya, I mean Arun, I mean Devika.", "Ask Devika."),
             ("Ask Priya, I mean, Arun, sorry, Devika, I mean Morgan.", "Ask Morgan."),
             ("Ask Morgan to call Priya, I mean Arun, I mean Devika.", "Ask Morgan to call Devika."),
@@ -244,6 +335,8 @@ final class ValidationGateTests: XCTestCase {
             }
         }
         for (term, raw, written) in [
+            ("Dana Smith", "Ask dana Smith, with a Y.", "Ask Dana Smyth."),
+            ("Priya Shah", "Tell Priya Shah has the key, I mean Arun has the key.", "Tell Arun has the key."),
             ("Priya Shah", "Ask Priya Shah, I mean Patel, to review it.", "Ask Priya Patel to review it."),
             ("Lee-Ann Shah", "Ask lee-ann Shah, I mean Patel, to review it.", "Ask Lee-Ann Patel to review it.")
         ] {
@@ -253,6 +346,10 @@ final class ValidationGateTests: XCTestCase {
         for written in ["Ask Lee Ann Patel to review it.", "Ask lee-ann Patel to review it.", "Ask Lee-Ann to review it."] {
             XCTAssertEqual(ValidationGate.writerDecision(written, before: field,
                 transcript: "Ask lee-ann Shah, I mean Patel, to review it.", terms: ["Lee-Ann Shah"]), .tidy, written)
+        }
+        for written in ["Ask Smyth.", "Ask dana Smyth.", "Ask Dana Smith."] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: "Ask dana Smith, with a Y.",
+                                                         terms: ["Dana Smith"]), .tidy, written)
         }
         // Known conservative fallbacks: split terms, multi-token spelling notes and transliteration.
         XCTAssertEqual(ValidationGate.writerDecision("Shah to review it.", before: "Ask Priya",

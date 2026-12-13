@@ -26,10 +26,9 @@ import argparse
 import concurrent.futures
 import json
 import re
-import subprocess
 from pathlib import Path
 
-from writer import written
+from writer import post, written
 
 HERE = Path(__file__).parent
 DIGITS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
@@ -96,12 +95,7 @@ def run(case: dict, round_: int, args) -> dict:
     request = {"app": "Notes", "window": "Notes", "before": case["before"], "after": "",
                "transcript": case["transcript"], "screenText": ["Notes\n" + case["before"]]}
     _, seconds, usage = written(args.promptdump, request, args.model, args.prompt_from)
-    post = {"reply": usage["content"], "before": case["before"], "after": "", "transcript": case["transcript"],
-            "kind": "document"}
-    if usage.get("as_heard"):  # the tidied transcript goes in fitted, without the writer's post-processing
-        post["asHeard"] = True
-    out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
-                                    check=True).stdout.decode())
+    out = post(args.promptdump, dict(request, kind="document"), usage)
     return {"id": case["id"], "round": round_, "inserted": out["inserted"], "field": out["field"],
             "right": right(case, out["inserted"]), "dropped": dropped(case["transcript"], out["inserted"]),
             "seconds": round(seconds, 3), "usd": usage["writer_usd"], "reply": usage["content"]}

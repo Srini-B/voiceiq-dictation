@@ -106,7 +106,7 @@ final class DictationTranscriptTests: XCTestCase {
     /// A Dictionary rule never undoes a word spelled out in the dictation.
     func testDictionaryRulesSpareSpelledWords() {
         func kept(_ rules: [(String, String)], _ transcript: String) -> [String] {
-            CloudTranscriptionService.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)
+            ReplacementEngine.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)
                 .map(\.wrong)
         }
         // Worked out by the code, heard spelled already, a possessive, a lowercase note.

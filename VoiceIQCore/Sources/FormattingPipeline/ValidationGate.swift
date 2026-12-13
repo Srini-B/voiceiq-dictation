@@ -215,9 +215,9 @@ public enum ValidationGate {
     public static func acceptedWithoutField(_ again: String, before: String, transcript: String,
                                             outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = [],
                                             rules: [ReplacementEngine.Rule] = []) -> Bool {
-        let text = stripArtifacts(again)
-        return !text.isEmpty && writerDecision(text, before: before, transcript: transcript, outputScript: outputScript,
-                                               terms: terms, protected: protected, rules: rules) == .keep
+        let answer = processedAnswer(again, start: .sameLine, before: before, transcript: transcript,
+                                     outputScript: outputScript, terms: terms, vocabulary: terms, protected: protected, rules: rules)
+        return answer.decision == .keep && !answer.text.isEmpty
     }
 
     /// The writer let the field's text change what was said, so the app asks
@@ -236,13 +236,48 @@ public enum ValidationGate {
 
     enum WriterDecision { case keep, retry, tidy }
 
+    /// Both writer attempts pass through the same checks, including edits
+    /// made after the answer came back. Only the first attempt can retry.
+    static func processedAnswer(_ answer: String, start: LineStart, before: String, transcript: String,
+                                outputScript: OutputScript = .native, terms: [String] = [], vocabulary: [String],
+                                protected: [String] = [], rules: [ReplacementEngine.Rule] = [], customRules: String = "")
+        -> (decision: WriterDecision, text: String, start: LineStart) {
+        func check(_ text: String) -> WriterDecision {
+            writerDecision(text, before: before, transcript: transcript, outputScript: outputScript,
+                           terms: terms, protected: protected, rules: rules)
+        }
+        let stripped = stripArtifacts(answer)
+        let initial = check(stripped)
+        guard initial == .keep else { return (initial, "", start) }
+        let heard = ruleCorrected(transcript, protected: protected, rules: rules)
+        guard let guarded = DictionaryTermGuard.apply(stripped, transcript: heard, terms: vocabulary, protected: protected)
+        else { return (.tidy, "", start) }
+        let unechoed = droppingEcho(guarded, before: before, transcript: transcript, start: start)
+        let continued = continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
+        let numbered = restoringListNumber(continued, before: before, transcript: transcript)
+        let text = keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: customRules), transcript: transcript)
+        if text != stripped {
+            let final = check(text)
+            guard final == .keep else { return (final, "", start) }
+        }
+        let result = ReplacementEngine.apply(rules, to: text, protected: protected)
+        guard result == guarded || DictionaryTermGuard.preservesSpellings(protected, in: result, transcript: transcript)
+        else { return (.tidy, "", start) }
+        return (.keep, result, checkedStart(start, text: text, before: before, transcript: transcript, customRules: customRules))
+    }
+
+    private static func ruleCorrected(_ raw: String, protected: [String], rules: [ReplacementEngine.Rule]) -> String {
+        guard !rules.isEmpty else { return raw }
+        let notes = PromptV1.spelledWords(raw).map { String(raw[$0.span]) }
+        return ReplacementEngine.apply(rules, to: raw, protected: protected + notes)
+    }
+
     static func writerDecision(_ answerText: String, before: String, transcript raw: String,
                                outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = [],
                                rules: [ReplacementEngine.Rule] = []) -> WriterDecision {
         // Compare the spelling that will be inserted, whether the writer
         // applied the Dictionary rule itself or left it to ReplacementEngine.
-        let notes = rules.isEmpty ? [] : PromptV1.spelledWords(raw).map { String(raw[$0.span]) }
-        let corrected = ReplacementEngine.apply(rules, to: raw, protected: protected + notes)
+        let corrected = ruleCorrected(raw, protected: protected, rules: rules)
         let written = ReplacementEngine.apply(rules, to: answerText, protected: protected)
         let hasField = !words(before).isEmpty
         var retry = false
@@ -268,17 +303,22 @@ public enum ValidationGate {
         let output = answer.map(\.word)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
-        var names = Set(spoken.indices.filter { spoken[$0].capitalized && !spoken[$0].startsSentence && said[$0] != "i" })
+        var names = Set(spoken.indices.filter {
+            spoken[$0].capitalized && !spoken[$0].startsSentence && said[$0] != "i" && !calendarWords.contains(said[$0])
+        })
         names.formUnion(spellings.keys)
         var matchesByRange: [Range<String.Index>: (term: String, indices: [Int])] = [:]
         for term in protected + rules.map(\.right) + terms where !term.isEmpty {
             guard transcript.range(of: term, options: .caseInsensitive) != nil else { continue }
             for range in ReplacementEngine.protectedRanges([term], in: transcript) where matchesByRange[range] == nil {
                 let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
+                guard let first = indices.first else { continue }
                 names.formUnion(indices)
-                let expected = rules.first { $0.right == term && !protected.contains(term) }.map { rule in
-                    ReplacementEngine.propagateCase(from: String(transcript[range]), to: term, wrong: rule.wrong)
-                } ?? term
+                let heard = String(transcript[range])
+                let propagated = !protected.contains(term) && term == term.lowercased() && rules.contains {
+                    $0.right == term && ReplacementEngine.propagateCase(from: heard, to: term, wrong: $0.wrong) == heard
+                }
+                let expected = propagated && (!spoken[first].startsSentence || heard == heard.uppercased()) ? heard : term
                 matchesByRange[range] = (expected, indices)
             }
         }
@@ -288,7 +328,7 @@ public enum ValidationGate {
         // Room"), when the words "not" negates were said just before or point
         // back at them ("not that one", "not this"). "On Tuesday, not Monday,
         // to plan" replaces nothing.
-        func negation(at: Int, in clause: Range<Int>) -> Range<Int>? {
+        func negation(at: Int, in clause: Range<Int>) -> Int? {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
             let local = said[clause]
             var phrase = said[(at + 1)..<next]
@@ -306,12 +346,12 @@ public enum ValidationGate {
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
             let earlier = normalizedWords(local)
             let references = ["this", "that", "it"]
-            guard let first = negated.first,
+            guard !negated.isEmpty,
                   negated.allSatisfy({ word in references.contains(word) || earlier.contains { $0.word == word } }) else { return nil }
-            let from = earlier.last { $0.word == first }?.index ?? clause.lowerBound
-            return from..<next
+            return next
         }
         var taken = Set<Int>()
+        var tails: [Int: Range<Int>] = [:]
         // Resolve the last correction first. In "Priya, I mean Arun, I mean
         // Devika", the answer must contain Devika in Priya's slot, not Arun.
         var resolved: [Int: (from: Int, final: ArraySlice<String>)] = [:]
@@ -368,13 +408,13 @@ public enum ValidationGate {
                     clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
+                let priorCue = corrections.first { said[clauseStart..<clauseEnd].starts(with: $0.0) }
+                if let priorCue, priorCue.0.count < clauseEnd - clauseStart { clauseStart += priorCue.0.count }
                 let clause = clauseStart..<clauseEnd
                 var replacement = index
-                var earliest = clauseStart
                 if cue == .negation {
-                    guard let range = negation(at: at, in: clause) else { continue }
-                    earliest = range.lowerBound
-                    replacement = range.upperBound
+                    guard let next = negation(at: at, in: clause) else { continue }
+                    replacement = next
                 }
                 if said[replacement...].starts(with: ["i", "meant"]) { replacement += 2 }
                 let stop = spoken[replacement...].dropFirst().firstIndex(where: \.startsClause) ?? spoken.count
@@ -382,37 +422,91 @@ public enum ValidationGate {
                 var after = said[replacement..<stop]
                 // Asking again about a retained retraction is separate from
                 // authorizing a deletion. A kept aside can be ordinary prose.
+                let repeatedOpening = span.prefix(2).elementsEqual(after.prefix(2)) && span.last == after.last
+                let nameSwap = names.contains(span.endIndex - 1) && after.indices.contains(where: names.contains)
+                let dateSwap = span.last.map(calendarWords.contains) == true && after.contains(where: calendarWords.contains)
+                    && after.first.map(span.contains) == true
                 if retracts, span.count >= 2, !after.starts(with: span),
                    span.indices.allSatisfy({ aligned[$0] != nil }),
-                   cue != .aside || (spoken[clause].dropFirst().contains(where: \.capitalized) &&
-                                    spoken[replacement..<stop].contains(where: \.capitalized)) {
+                   cue != .aside || repeatedOpening || nameSwap || dateSwap {
                     retry = true
                 }
                 guard marks, dropped, !after.isEmpty, !clause.isEmpty else { continue }
-                if let next = resolved[stop], next.from <= replacement, after.indices.allSatisfy(names.contains) {
+                if let next = resolved[stop], next.from <= replacement {
                     after = next.final
                 }
-                let left = (0..<clauseStart).last { aligned[$0] != nil }.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
+                var left = (0..<clauseStart).last { aligned[$0] != nil }.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
                 let right = (after.endIndex..<spoken.count).first { aligned[$0] != nil }.flatMap { aligned[$0] } ?? output.count
-                guard left < right, let from = withdrawal(in: spoken[clause], replacement: after,
-                                                         written: answer[left..<right]) else { continue }
-                let start = max(earliest, from)
-                let original = Array(said[start..<clauseEnd])
+                if priorCue != nil, right >= after.count, output[..<right].suffix(after.count).elementsEqual(after) {
+                    left = right - after.count
+                }
+                guard left < right, let edit = replacementSlot(in: spoken[clause], replacement: after,
+                                                               written: answer[left..<right]) else { continue }
+                let end = clauseEnd - edit.tail
+                guard end > edit.start else { continue }
+                let source = clauseStart..<end
+                let whole = (cue == .firm || cue == .alone) && edit.start == clauseStart
+                let anchor = source.last { said[$0] == after.first }
+                let start: Int
+                if whole {
+                    start = clauseStart
+                } else if let anchor {
+                    // A repeated opener bounds the edit even if the writer
+                    // also omitted words before it. A longer repeated phrase
+                    // can contain another copy of its own first word.
+                    let earlier = said[..<edit.start].last == after.first && edit.start > clauseStart ? edit.start - 1 : edit.start
+                    let repeated = earlier < anchor && said[earlier] == after.first && after.dropFirst().contains(said[anchor])
+                    let negated = cue == .negation && earlier < anchor && said[(at + 1)..<replacement].starts(with: said[earlier...anchor])
+                    start = repeated || negated ? earlier : anchor
+                } else {
+                    let target = source.last(where: names.contains)
+                    if let target, target == end - 1 || names.contains(after.startIndex) {
+                        var first = target
+                        while first > clauseStart && names.contains(first - 1) { first -= 1 }
+                        start = max(first, edit.start)
+                    } else {
+                        start = end - 1
+                    }
+                }
+                guard start < end else { continue }
+                let original = Array(said[start..<end])
                 let repeated = DictionaryTermGuard.alignedWords(original, Array(after))
                 // "Scratch that" and "No, wait" can discard the entire
                 // instruction. A partial edit must still preserve other names.
-                let wholeClause = start == clauseStart && (cue == .firm || cue == .alone)
                 let lost = original.indices.filter { names.contains(start + $0) && repeated[$0] == nil }
-                if !wholeClause, let first = lost.first, let last = lost.last {
+                if !whole, let first = lost.first, let last = lost.last {
                     guard (first...last).allSatisfy({ names.contains(start + $0) }) else { continue }
+                    // Adjacent capitals can be separate people ("Tell Devika
+                    // Priya has ..."). A matched term or an introduced noun
+                    // phrase ("on the Mac Mini") identifies a single target.
+                    if first != last {
+                        let begin = start + first
+                        let oneTerm = matchesByRange.values.contains { $0.indices.contains(begin) && $0.indices.contains(start + last) }
+                        guard oneTerm || (begin > clauseStart && ["a", "an", "the", "on"].contains(said[begin - 1])) else { continue }
+                    }
                     // In a repeated opener, a deletion between two unchanged
                     // neighbors has no corresponding replacement words.
                     let leftAnchor = first == 0 ? -1 : repeated[first - 1]
                     let rightAnchor = last + 1 == original.count ? after.count : repeated[last + 1]
                     if let leftAnchor, rightAnchor == leftAnchor + 1 { continue }
+                    let slot = after.startIndex + (leftAnchor ?? -1) + 1
+                    let replacementName = slot < after.endIndex && names.contains(slot)
+                    let adjacent = start + last == clauseEnd - 1
+                    let introduced = first != last && start + first > clauseStart && ["the", "on"].contains(said[start + first - 1])
+                    let label = collectiveRecipients.contains(Array(after)) || withDigits(after).allSatisfy { Int($0) != nil }
+                    let restart = edit.start == clauseStart && after.count >= 3 && names.contains(after.endIndex - 1)
+                        && said[source].dropLast().suffix(2).elementsEqual(after.dropLast().suffix(2))
+                    if anchor == nil, !adjacent, after.count > 1 {
+                        let rest = said[(start + last + 1)..<end]
+                        guard after.dropFirst().elementsEqual(rest) || edit.start == clauseStart else { continue }
+                    }
+                    guard replacementName || (introduced && (anchor != nil || after.count == 1)) || (adjacent && label) || restart ||
+                            (adjacent && after.first == "the" && names.contains(after.startIndex + 1)) else { continue }
                 }
-                taken.formUnion(start..<replacement)
-                resolved[at] = (start, after)
+                taken.formUnion(start..<end)
+                taken.formUnion(clauseEnd..<replacement)
+                if end < clauseEnd { tails[after.endIndex] = end..<clauseEnd }
+                resolved[clauseEnd] = (start, after)
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -426,7 +520,13 @@ public enum ValidationGate {
             !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
-        let remaining = said.indices.filter { !taken.contains($0) }
+        var remaining = said.indices.filter { !taken.contains($0) }
+        for stop in tails.keys.sorted() {
+            guard let tail = tails[stop] else { continue }
+            remaining.removeAll(where: tail.contains)
+            let position = remaining.firstIndex { $0 >= stop } ?? remaining.endIndex
+            remaining.insert(contentsOf: tail.filter { !taken.contains($0) }, at: position)
+        }
         let matches = taken.isEmpty && spellings.isEmpty ? aligned : DictionaryTermGuard.alignedWords(remaining.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
         var retained = Dictionary(uniqueKeysWithValues: matches.map { (remaining[$0.key], $0.value) })
         // One written copy covers a stutter or immediate restart, but
@@ -437,8 +537,9 @@ public enum ValidationGate {
             guard let start = previous.updateValue(i, forKey: said[i]) else { continue }
             let first = start..<i, second = i..<(i + first.count)
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
+                  first.count > 1 || !spoken[i].startsClause,
                   said[first].elementsEqual(said[second]),
-                  !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(";") else { continue }
+                  !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(where: ";:".contains) else { continue }
             for (a, b) in zip(first, second) {
                 if retained[b] == nil { retained[b] = retained[a] }
                 if retained[a] == nil { retained[a] = retained[b] }
@@ -454,19 +555,23 @@ public enum ValidationGate {
         // Dictionary's case and connectors within each surviving piece.
         var checked = Set<Int>()
         for (term, indices) in matchesByRange.values {
-            guard !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
-                  !indices.contains(where: { spellings[$0] != nil }) else { continue }
+            guard !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }) else { continue }
             let canonical = tokens(term)
             guard canonical.count == indices.count else { return .tidy }
-            for piece in indices.split(whereSeparator: taken.contains) {
-                guard let j = retained[piece[piece.startIndex]],
+            for piece in indices.split(whereSeparator: { taken.contains($0) || spellings[$0] != nil }) {
+                guard let index = piece.first, let j = retained[index],
                       piece.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
                 let first = canonical[piece.startIndex].original.startIndex
                 let lower = piece.startIndex == 0 ? term.startIndex : first
                 let upper = piece.endIndex == indices.count ? term.endIndex : canonical[piece.endIndex - 1].original.endIndex
                 let offset = term.distance(from: lower, to: first)
-                guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
-                      written[start...].hasPrefix(term[lower..<upper]) else { return .tidy }
+                guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex) else { return .tidy }
+                let expected = term[lower..<upper]
+                if !written[start...].hasPrefix(expected) {
+                    guard !protected.contains(term), expected.first?.isLowercase == true, !expected.contains(where: \.isUppercase),
+                          answer[j].startsSentence || spoken[index].startsSentence,
+                          written[start...].hasPrefix(expected.prefix(1).uppercased() + expected.dropFirst()) else { return .tidy }
+                }
                 checked.formUnion(piece)
             }
         }
@@ -530,6 +635,12 @@ public enum ValidationGate {
         case negation
     }
 
+    private static let collectiveRecipients: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
+    private static let calendarWords: Set<String> = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
+    ]
     private static let articlesAndPrepositions: Set<String> = ["a", "an", "the", "on", "at", "in", "to", "of", "for"]
 
     private static let courtesies: Set<String> = ["please", "kindly", "thanks"]
@@ -598,13 +709,13 @@ public enum ValidationGate {
     /// Align the replacement first, then the prefix that remains before it.
     /// This gives a repeated phrase to its corrected copy, even when the
     /// first copy contains several occurrences of the same word.
-    private static func withdrawal(in clause: ArraySlice<Token>, replacement: ArraySlice<String>,
-                                   written: ArraySlice<Token>) -> Int? {
+    private static func replacementSlot(in clause: ArraySlice<Token>, replacement: ArraySlice<String>,
+                                        written: ArraySlice<Token>) -> (start: Int, tail: Int)? {
         func content(_ list: ArraySlice<String>) -> [(index: Int, word: String)] {
             normalizedWords(list).filter { !["a", "an", "the"].contains($0.word) }
         }
         let expected = content(replacement).map(\.word)
-        let words = content(written.map(\.word)[...])
+        let words = content(written.map(\.word)[...]).drop(while: { fillers.contains($0.word) && $0.word != expected.first })
         let actual = words.map(\.word)
         guard !expected.isEmpty, expected.count <= actual.count else { return nil }
         // Match the whole correction, including every digit of a time. A
@@ -616,16 +727,18 @@ public enum ValidationGate {
                 return word == expected[i] || word == expected[i] + "s" || (word == "s" && expected[i] == "is")
             }
         }) else { return nil }
-        let join = written.startIndex + words[slot].index
-        let end = written.startIndex + words[slot + expected.count - 1].index
-        let boundary = slot == 0 ? join + 1 : written.startIndex + words[slot - 1].index + 1
+        let offset = words.startIndex + slot
+        let join = written.startIndex + words[offset].index
+        let end = written.startIndex + words[offset + expected.count - 1].index
+        let boundary = slot == 0 ? join + 1 : written.startIndex + words[offset - 1].index + 1
         guard !written[boundary..<(end + 1)].contains(where: \.startsClause) else { return nil }
         let source = content(clause.map(\.word)[...])
         // A correction can leave an old suffix in place ("for the review"),
         // but it cannot supply a new, unspoken ending.
         let tail = actual[(slot + expected.count)...].drop(while: courtesies.contains)
         guard source.suffix(tail.count).map(\.word).elementsEqual(tail) else { return nil }
-        if slot == 0 { return clause.startIndex }
+        let retained = source.suffix(tail.count).first.map { clause.count - $0.index } ?? 0
+        if slot == 0 { return (clause.startIndex, retained) }
 
         let prefix = DictionaryTermGuard.alignedWords(source.map(\.word), Array(actual[..<slot]))
         guard let last = prefix.keys.max() else { return nil }
@@ -633,12 +746,12 @@ public enum ValidationGate {
         // on ...") is outside the replacement. Anchor on that opener instead.
         if prefix[last] != slot - 1 {
             guard let opener = source[(last + 1)...].last(where: { $0.word == expected[0] }) else { return nil }
-            return clause.startIndex + opener.index
+            return (clause.startIndex + opener.index, retained)
         }
         guard last + 1 < source.count else { return nil }
         let start = source[last + 1]
         guard start.word == expected[0] || !articlesAndPrepositions.contains(start.word) else { return nil }
-        return clause.startIndex + start.index
+        return (clause.startIndex + start.index, retained)
     }
 
     private static func withDigits(_ words: ArraySlice<String>) -> [String] {
@@ -659,6 +772,10 @@ public enum ValidationGate {
             } else if ["st", "nd", "rd", "th"].contains(word.suffix(2)), let ordinal = Int(word.dropLast(2)) {
                 result.append((index, "ordinal\(ordinal)"))
                 rest = rest.dropFirst()
+            } else if word == "a" || word == "p", rest.dropFirst().first == "m",
+                      let previous = result.last, Int(previous.1) != nil {
+                result.append((index, word + "m"))
+                rest = rest.dropFirst(2)
             } else if word == "a" || numberLike(word), let number = openingNumber(Array(rest)) {
                 result.append((index, String(number.value)))
                 rest = rest.dropFirst(number.count)

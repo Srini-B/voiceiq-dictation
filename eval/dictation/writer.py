@@ -43,10 +43,11 @@ def request_for(case: dict, spec: dict, transcript: str) -> dict:
     request = {"vocabulary": spec["dictionary"], "app": spec["screen"]["app"], "window": spec["screen"]["window"],
                "screenText": ["\n".join([spec["screen"]["window"]] + spec["screen"]["lines"])],
                "transcript": transcript}
-    if spec.get("spelling"):
-        request["spelling"] = spec["spelling"]
-    if "before" in case:
-        request["before"] = case["before"]
+    for source in (spec, case):
+        for key in ("spelling", "spellings", "vocabulary", "terms", "customRules", "outputScript", "screenText",
+                    "before", "after", "kind", "page", "app", "window"):
+            if key in source:
+                request[key] = source[key]
     return request
 
 
@@ -54,10 +55,10 @@ def dump(promptdump: str, request: dict) -> str:
     return subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True).stdout.decode()
 
 
-def post(text: str, promptdump: str, before: str = "", transcript: str = "", vocabulary: list | None = None) -> str:
-    """The app's post-processing of the writer's answer (the echo guard and EmailLayout), from its own Swift."""
-    request = {"output": text, "before": before, "transcript": transcript, "vocabulary": vocabulary or []}
-    return dump(promptdump, request)
+def post(promptdump: str, request: dict, usage: dict) -> dict:
+    """Replay the complete reply so the app sees the same line start and context as the gate."""
+    return json.loads(dump(promptdump, dict(request, reply=usage["content"], firstReply=usage.get("first_reply"),
+                                            asHeard=usage.get("as_heard", False))))
 
 
 def written(promptdump: str, request: dict, model: str, prompt_from: str | None = None) -> tuple[str, float, dict]:
@@ -77,7 +78,11 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
 
 def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -> tuple[str, float, dict]:
     _, seconds, usage = first
-    decision = dump(promptdump, dict(request, decision=usage["content"]))
+    # windows.py --as-main runs the historical binary. Each version ignores
+    # the other request key, so the baseline still uses its own gate.
+    decision = dump(promptdump, dict(request, decision=usage["content"], again=usage["content"]))
+    if decision in ("0", "1"):
+        decision = "retry" if request.get("before") and decision == "1" else "keep"
     if decision == "keep":
         return first
     if decision == "retry":
@@ -89,8 +94,8 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
             text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        if dump(promptdump, dict(request, accepted=usage2["content"])) == "1":
-            return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True)
+        if dump(promptdump, dict(request, accepted=usage2["content"], firstReply=usage["content"])) == "1":
+            return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True, first_reply=usage["content"])
         usage = dict(usage, writer_usd=cost, asked_again=True)
     elif decision != "tidy":
         raise ValueError("Unknown gate decision. Rebuild eval/promptdump.")
@@ -177,9 +182,8 @@ def main() -> None:
             return call(dump(args.promptdump, req), args.model, args.effort, args.via)
 
         first = ask(request)
-        text, seconds, usage = gated(args.promptdump, request, first, ask) if args.via == "gateway" else first
-        if not usage.get("as_heard"):
-            text = dump(args.promptdump, dict(request, output=text))
+        _, seconds, usage = gated(args.promptdump, request, first, ask) if args.via == "gateway" else first
+        text = post(args.promptdump, request, usage)["text"]
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
         return {"id": case["id"], "round": round_, "output": text, "seconds": round((s["tail"] or 0) + seconds, 3),

@@ -20,10 +20,9 @@ import argparse
 import concurrent.futures
 import json
 import re
-import subprocess
 from pathlib import Path
 
-from writer import written
+from writer import post, written
 
 HERE = Path(__file__).parent
 MARKER = re.compile(r"^(\[?\d+\]|\d+[.)]|[-•*]|\d{1,2}:\d{2})\s")
@@ -56,10 +55,7 @@ def run(case: dict, model: str, promptdump: str) -> dict:
                "screenText": ["\n".join([case["window"]] + case["lines"])] + ["\n".join(o) for o in case.get("others", [])],
                "transcript": case["transcript"]}
     raw, seconds, usage = written(promptdump, request, model)
-    post = {"output": raw, "before": case["before"], "transcript": case["transcript"]}
-    # The tidied transcript goes in without the writer's post-processing, as in the app.
-    final = raw if usage.get("as_heard") else subprocess.run(
-        [promptdump], input=json.dumps(post).encode(), capture_output=True, check=True).stdout.decode()
+    final = post(promptdump, request, usage)["text"]
     return {"id": case["id"], "raw": raw, "written": final, "echo_raw": echoed(case, raw),
             "echo": echoed(case, final), "usd": usage["writer_usd"]}
 

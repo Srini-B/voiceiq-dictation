@@ -233,9 +233,10 @@ def run(case: dict, round_: int, args) -> dict:
     prompt = prompt_for(case, args)
     # As the app does: asked once more without the field when the field's
     # text changed what was said.
-    text, seconds, usage = written(*request(case, args), args.model)
+    binary, spec = request(case, args)
+    _, seconds, usage = written(binary, spec, args.model)
     # The build that wrote the prompt also checks the answer, as in the app.
-    text = post(text, args.as_main or args.promptdump, case.get("before", ""), case["transcript"])
+    text = post(binary, spec, usage)["text"]
     print(f"{case['id']:<28} r{round_} {seconds:5.2f}s  {text[:90]!r}", flush=True)
     return {"id": case["id"], "round": round_, "output": text, "reach": reach(case, prompt),
             "screen_chars": len(screen_block(prompt)), "seconds": round(seconds, 3),

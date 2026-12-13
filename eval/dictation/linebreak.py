@@ -28,10 +28,9 @@ import argparse
 import concurrent.futures
 import json
 import statistics
-import subprocess
 from pathlib import Path
 
-from writer import written
+from writer import post, written
 
 HERE = Path(__file__).parent
 
@@ -71,12 +70,7 @@ def run(case: dict, round_: int, args) -> dict:
                "before": case["before"], "after": case["after"], "transcript": case["transcript"],
                "screenText": ["\n".join(filter(None, [case["window"], case["before"], case["after"]]))]}
     _, seconds, usage = written(args.promptdump, request, args.model, args.prompt_from)
-    post = {"reply": usage["content"], "before": case["before"], "after": case["after"],
-            "transcript": case["transcript"], "kind": case["kind"]}
-    if usage.get("as_heard"):  # the tidied transcript goes in fitted, without the writer's post-processing
-        post["asHeard"] = True
-    out = json.loads(subprocess.run([args.promptdump], input=json.dumps(post).encode(), capture_output=True,
-                                    check=True).stdout.decode())
+    out = post(args.promptdump, dict(request, kind=case["kind"]), usage)
     start = started(case, out["inserted"])
     print(f"{case['id']:<30} r{round_} {seconds:5.2f}s asked={out['start']:<13} went in={start:<13} "
           f"{out['inserted'][:60]!r}", flush=True)
