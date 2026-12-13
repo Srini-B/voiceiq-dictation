@@ -109,6 +109,9 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ('Ask Smyth.', 'same line', False)
     >>> replay(dict(transcript='Ask Smyth, with a Y, to review.', terms=['Smith'], spellings=[['Smyth', 'Smith']]), 'Ask her to review.')
     ('Ask Smyth, with a Y, to review.', 'same line', True)
+    >>> quoted = "The exact wording was 'Ask Priya, I mean Arun.'"
+    >>> replay(dict(transcript=quoted), "The exact wording was 'Ask Arun.'") == (quoted, 'same line', True)
+    True
     >>> replay(dict(transcript='завтра утром встретимся около новой школы вместе', before='Draft.', outputScript='roman'),
     ...        'zavtra utrom vstretimsya okolo novoy shkoly vmeste')
     ('zavtra utrom vstretimsya okolo novoy shkoly vmeste', 'same line', False)

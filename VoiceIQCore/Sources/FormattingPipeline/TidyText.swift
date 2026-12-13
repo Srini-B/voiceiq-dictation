@@ -159,6 +159,7 @@ enum TidyText {
     /// list's colon), is empty, or is a lone address ("john@gmail.com").
     static func endingSentence(_ line: String) -> String {
         guard let last = line.last else { return line }
+        if "'’".contains(last), let mark = line.dropLast().last, ".!?…。！？।॥۔؟".contains(mark) { return line }
         if #".!?…"”)]:,;。！？」』）।॥۔؟"#.contains(last) || (line.contains("@") && !line.contains(where: \.isWhitespace)) {
             return line
         }
