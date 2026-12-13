@@ -260,9 +260,10 @@ struct PrivacyPane: View {
     @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
     @State private var confirmingDelete = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    private var provider: CloudProvider { settings.cloudProvider }
+    @StateObject private var cloud = CloudProviderSelection()
 
     var body: some View {
+        let provider = cloud.provider
         VStack(spacing: 0) {
             PageHeader(title: "Privacy & Storage", subtitle: "What stays on this Mac, what leaves it, and how long it's kept.")
             Form {

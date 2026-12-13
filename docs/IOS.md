@@ -5,7 +5,13 @@ panel. The keyboard never records or calls a model. It sends
 commands to the VoiceiQ app, which records, transcribes, and hands the text
 back. With no key it transcribes on the device (Cohere Transcribe 2 Nano, a free
 530 MB download); with your own AssemblyAI or Gemini key, that provider does, as on the Mac
-(Settings › Keys, "Use AssemblyAI" or "Use Gemini"). Notes need a key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
+(Settings › Speech model). Notes need a key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
+
+**Agree and use** selects the provider on this device once the key is usable.
+This applies to a new key and a key synced from another device. Declining,
+losing the synced key before agreeing, or failing to save the key leaves the
+previous selection alone. Replacing an already approved key does not switch
+providers.
 
 ## Targets
 

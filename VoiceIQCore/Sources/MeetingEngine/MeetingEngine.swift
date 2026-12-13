@@ -172,13 +172,8 @@ import VoiceIQSpeech
                 guard let self else { return }
                 let cameOnline = path.status == .satisfied && !self.online
                 self.online = path.status == .satisfied
-                // A timer armed before the change would fire offline, or hold
-                // a long backoff past the reset below.
-                if !self.online || cameOnline { self.waitingRetry?.cancel(); self.waitingRetry = nil }
-                if cameOnline {
-                    self.waitingDelay = .seconds(300)
-                    self.transcribeWaiting()
-                }
+                if !self.online { self.waitingRetry?.cancel(); self.waitingRetry = nil }
+                if cameOnline { self.transcribeWaiting() }
             }
         }
         network.start(queue: .main)
@@ -187,12 +182,19 @@ import VoiceIQSpeech
         }
     }
 
+    public func transcribeWaiting() {
+        guard hasKey() else { return }
+        waitingRetry?.cancel()
+        waitingRetry = nil
+        waitingDelay = .seconds(300)
+        retryWaitingSteps()
+    }
+
     /// Sends again every meeting that failed only for want of the cloud provider, from
     /// the step that failed: the notes alone keep transcript edits and work
     /// for a synced meeting without audio; a transcript step (also Redo
     /// transcript and notes) transcribes the recording again.
-    public func transcribeWaiting() {
-        guard hasKey() else { return }
+    private func retryWaitingSteps() {
         for meta in store.list() where !isBusy(meta.id) {
             guard let step = meta.waitsForService else { continue }
             guard case .failed = meta.status else { continue }
@@ -207,10 +209,10 @@ import VoiceIQSpeech
     /// The provider can come back, or a quota reset, while the network stays up,
     /// which no path change reports. So a meeting waiting with a key and a
     /// network goes again after 5 minutes, then 10, 20, up to an hour apart.
-    private var waitingRetry: Task<Void, Never>?
-    private var waitingDelay: Duration = .seconds(300)
+    private(set) var waitingRetry: Task<Void, Never>?
+    private(set) var waitingDelay: Duration = .seconds(300)
 
-    private func scheduleWaitingRetry() {
+    func scheduleWaitingRetry(online: Bool) {
         // Offline, the path change brings the meeting back; a timer would
         // only re-encode the audio and repeat the notice.
         guard waitingRetry == nil, online else { return }
@@ -220,7 +222,7 @@ import VoiceIQSpeech
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.waitingRetry = nil
-            if self.online { self.transcribeWaiting() }
+            if self.online, self.hasKey() { self.retryWaitingSteps() }
         }
     }
 
@@ -639,7 +641,7 @@ import VoiceIQSpeech
         meta.failedStep = step
         try? store.save(meta: meta)
         processing[id] = nil
-        if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry() }
+        if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry(online: online) }
         switch error as? MeetingFailure {
         case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
         case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")

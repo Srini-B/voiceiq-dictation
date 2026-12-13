@@ -18,8 +18,7 @@ struct MeetingsView: View {
     /// separately, since they change without a reload.
     @State private var searchIndex: [MeetingID: String]?
     @State private var indexing: Task<Void, Never>?
-    /// Notes are transcribed only by AssemblyAI, so without a key the list
-    /// says so above the recorder.
+    @StateObject private var cloud = CloudProviderSelection()
     @State private var hasKey = KeychainStore.hasModelKey
     @State private var addingKey = false
 
@@ -31,7 +30,7 @@ struct MeetingsView: View {
                     NextMeetingSection()
                     if !hasKey {
                         Section {
-                            NoKeyCard { addingKey = true }
+                            NoKeyCard(name: cloud.provider.displayName) { addingKey = true }
                                 .listRowInsets(EdgeInsets(top: Theme.Spacing.s, leading: Theme.Spacing.page,
                                                           bottom: 0, trailing: Theme.Spacing.page))
                                 .listRowBackground(Color.clear)
@@ -896,8 +895,8 @@ struct HardTopEdge: ViewModifier {
 
 /// Without a key for the chosen provider: what Notes need, plainly, and where to add it.
 private struct NoKeyCard: View {
+    let name: String
     let addKey: () -> Void
-    private let name = SettingsStore().cloudProvider.displayName
 
     var body: some View {
         Card {

@@ -341,11 +341,32 @@ private struct APIKeyScreen: View {
     /// Replacing a key that is already stored — bug report: a user who saved a
     /// bad key had to UNINSTALL the app to get another chance at this screen.
     @State private var replacing = false
-    /// A saved key completes this step.
-    @State private var storedKeyExists = KeychainStore.hasModelKey
-    private var showingField: Bool { !storedKeyExists || replacing }
+    @State private var storedProvider = APIKeyScreen.activeAccount
+    private static var activeAccount: CloudProvider? {
+        let provider = SettingsStore().cloudProvider
+        return KeychainStore.loadAPIKey(for: provider) == nil ? nil : provider
+    }
+    private var showingField: Bool { storedProvider == nil || replacing }
 
     var body: some View {
+        Group {
+            if storedProvider == .gemini {
+                ScreenScaffold("Your Gemini key is in your Keychain.", "To replace your Gemini key, go to Settings → Advanced after setup.") {
+                    PrimaryButton(title: "Continue", action: onNext)
+                }
+            } else {
+                assemblyAISetup
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if KeychainStore.affectsModelKey(note.object), !validating, key.isEmpty { storedProvider = Self.activeAccount }
+        }
+        .onChange(of: key) { _, value in
+            if value.isEmpty, !validating { storedProvider = Self.activeAccount }
+        }
+    }
+
+    private var assemblyAISetup: some View {
         ScreenScaffold(localModel == nil ? "Use your own AssemblyAI account." : "Use your own AssemblyAI account (optional).", subtitle) {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
@@ -364,7 +385,7 @@ private struct APIKeyScreen: View {
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                 } else {
-                    SecureField("Paste your key", text: $key)
+                    SecureField("Paste your AssemblyAI key", text: $key)
                         .textFieldStyle(.roundedBorder)
                         .font(VoiceIQUI.TypeScale.code)
                         .frame(width: 320)
@@ -409,20 +430,13 @@ private struct APIKeyScreen: View {
                         HStack(spacing: VoiceIQUI.Spacing.s) { skipButton; mainButton }
                         VStack(spacing: VoiceIQUI.Spacing.s) { mainButton; skipButton }
                     }
-                    if showingField, !storedKeyExists, let downloadNote {
+                    if showingField, storedProvider == nil, let downloadNote {
                         Text(downloadNote)
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                 }
             }
-        }
-        // A key that syncs in from the iPhone completes this step too.
-        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if KeychainStore.affectsModelKey(note.object), !validating, key.isEmpty { storedKeyExists = KeychainStore.hasModelKey }
-        }
-        .onChange(of: key) { _, value in
-            if value.isEmpty, !validating { storedKeyExists = KeychainStore.hasModelKey }
         }
     }
 
@@ -452,7 +466,7 @@ private struct APIKeyScreen: View {
 
     private var skipTitle: String {
         // Replacing a stored key: skipping keeps it, and nothing downloads.
-        if storedKeyExists { return "Keep the current key" }
+        if storedProvider != nil { return "Keep the current key" }
         guard let localModel else { return "I'll add it later" }
         return "Skip, dictate on device"
     }
@@ -511,7 +525,7 @@ private struct APIKeyScreen: View {
             }
             // The key this screen asked for is the one dictation uses.
             SettingsStore().setCloudProvider(.assemblyAI)
-            storedKeyExists = true
+            storedProvider = .assemblyAI
             replacing = false
             validating = false
             // An unreachable check still advances — a captive portal must not

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// The cloud account that transcribes and writes dictations and meetings with
@@ -59,6 +60,20 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
         case .gemini:
             return "No live transcript while you speak: the transcript shows a moment after you let go. Meetings tell up to 8 voices apart; with more people, some may come back as new speakers to rename. Free-tier keys let Google use what you send to improve its products; a billed key does not."
         }
+    }
+}
+
+@MainActor
+public final class CloudProviderSelection: ObservableObject {
+    @Published public private(set) var provider = SettingsStore().cloudProvider
+
+    public init() {
+        NotificationCenter.default.publisher(for: .gtSettingDidChange)
+            .filter { KeychainStore.affectsModelKey($0.object) }
+            .receive(on: RunLoop.main)
+            .map { _ in SettingsStore().cloudProvider }
+            .removeDuplicates()
+            .assign(to: &$provider)
     }
 }
 

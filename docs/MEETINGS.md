@@ -71,7 +71,9 @@ choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
   requests, or stops if the next poll would miss the deadline. If the
   connection stays down, the recording waits for reconnect. Switching to
   a provider with a usable key also retries waiting meetings, starting
-  with the step that failed.
+  with the step that failed. A usable key save or provider switch cancels
+  the old retry timer. If the new attempt fails again, the next retry
+  starts at five minutes instead of inheriting a delay of up to an hour.
 - Custom vocabulary carries the Dictionary, up to 1,000 terms ("Custom
   vocabulary").
 

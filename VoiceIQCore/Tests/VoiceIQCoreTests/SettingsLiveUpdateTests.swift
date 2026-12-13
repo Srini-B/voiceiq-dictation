@@ -51,6 +51,22 @@ final class SettingsLiveUpdateTests: XCTestCase {
         XCTAssertEqual(retries, 3)
     }
 
+    @MainActor func testUsableServiceCancelsOldMeetingRetryAndRestartsAtFiveMinutes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for usable in [false, true] {
+            let engine = MeetingEngine(clients: .keyless, store: MeetingStore(root: root), hasKey: { usable })
+            engine.scheduleWaitingRetry(online: true)
+            let pending = try XCTUnwrap(engine.waitingRetry)
+            defer { pending.cancel() }
+            XCTAssertEqual(engine.waitingDelay, .seconds(600))
+            engine.transcribeWaiting()
+            XCTAssertEqual(pending.isCancelled, usable)
+            XCTAssertEqual(engine.waitingRetry == nil, usable)
+            XCTAssertEqual(engine.waitingDelay, .seconds(usable ? 300 : 600))
+        }
+    }
+
     func testMeetingSummaryTracksOtherWindowsAndMacs() throws {
         let key = "meetingSummaryLength"
         let original = UserDefaults.standard.object(forKey: key)
@@ -70,6 +86,21 @@ final class SettingsLiveUpdateTests: XCTestCase {
         expectChange(forKey: "soundsEnabled") { settings.setSoundsEnabled(false) }
         expectChange(forKey: "dictationTrigger") { settings.setDictationTrigger(.modifier(.fn)) }
         expectChange(forKey: "audioRetentionDays") { settings.setAudioRetentionDays(7) }
+    }
+
+    @MainActor func testOpenProviderLabelsFollowSwitchAndSyncedKey() async throws {
+        defer { UserDefaults.standard.removeObject(forKey: "cloudProvider") }
+        settings.setCloudProvider(.assemblyAI)
+        let selection = CloudProviderSelection()
+        XCTAssertEqual(selection.provider, .assemblyAI)
+        settings.setCloudProvider(.gemini)
+        for _ in 0..<50 where selection.provider != .gemini { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(selection.provider, .gemini)
+
+        UserDefaults.standard.set("assemblyai", forKey: "cloudProvider")
+        NotificationCenter.default.post(name: .gtSettingDidChange, object: "geminiApiKey")
+        for _ in 0..<50 where selection.provider != .assemblyAI { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(selection.provider, .assemblyAI)
     }
 }
 
