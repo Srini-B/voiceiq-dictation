@@ -3,6 +3,30 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testUnrelatedWordsBetweenRepeatedAnchorsCannotOverrideSpelling() {
+        XCTAssertEqual(DictionaryTermGuard.apply("Send the draft to John, and send the invite to Hannah tomorrow.",
+                                                 transcript: "Uh, send the draft to John, and send the invite to Hanna tomorrow.",
+                                                 terms: ["Hannah"], protected: ["Hanna"]),
+                       "Send the draft to John, and send the invite to Hanna tomorrow.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Open the WMIR portal and we check WMIR Web Dock West.",
+                                                 transcript: "Uh, open the WMIR portal and we check WMIR Webb Dock West.",
+                                                 terms: ["Web"], protected: ["WMIR Webb Dock West"]),
+                       "Open the WMIR portal and we check WMIR Webb Dock West.")
+    }
+
+    func testIdenticalNeighboursKeepEachNamesOwnSpelling() {
+        for (raw, first) in [("Uh, ask John to meet, and ask Hanna to review.", "John"),
+                             ("Ask Neil to meet, and ask Hanna to review.", "Anil")] {
+            XCTAssertEqual(DictionaryTermGuard.apply("Ask \(first) to meet, and ask Hannah to review.",
+                                                     transcript: raw, terms: ["Anil", "Hannah"], protected: ["Hanna"]),
+                           "Ask \(first) to meet, and ask Hanna to review.")
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Open the WMIR East Dock and check WMIR Web Dock West.",
+                                                 transcript: "Uh, open the WMIR East Dock and check WMIR Webb Dock West.",
+                                                 terms: ["Web"], protected: ["WMIR Webb Dock West"]),
+                       "Open the WMIR East Dock and check WMIR Webb Dock West.")
+    }
+
     func testRepeatedAnchorsKeepResolvedSpellings() {
         for (raw, answer, term, expected) in [
             ("Send the draft to John, and send the invite to Hannah with two Ns without the H tomorrow.",
