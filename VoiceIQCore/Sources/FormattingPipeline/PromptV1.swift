@@ -182,10 +182,13 @@ public enum PromptV1 {
         let ranges = spellingNote.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)).compactMap { Range($0.range, in: raw) }
         // Only a complete second note can end the first. “Without the H badge” is prose.
         var stacked: [String.Index: Range<String.Index>] = [:]
+        var hasFollowingNote: Set<String.Index> = []
         for (first, next) in zip(ranges, ranges.dropFirst()).reversed() {
-            guard raw[first.upperBound..<next.lowerBound].allSatisfy({ $0 == " " || $0 == "\t" }),
-                  raw[next].lowercased().hasPrefix("with"),
+            let gap = raw[first.upperBound..<next.lowerBound]
+            guard gap.allSatisfy({ $0 == "," || $0 == " " || $0 == "\t" }),
                   stacked[next.lowerBound] != nil || clauseEnd.firstMatch(in: raw, options: .anchored, range: NSRange(next.upperBound..., in: raw)) != nil else { continue }
+            hasFollowingNote.insert(first.lowerBound)
+            guard !gap.contains(","), raw[next].lowercased().hasPrefix("with") else { continue }
             stacked[first.lowerBound] = next
         }
         // Where the last note's stretch ends: a note never reaches back into
@@ -336,7 +339,8 @@ public enum PromptV1 {
                         named = changes
                     }
                     if !named {
-                        guard !followedByNote, !shown.isEmpty, let spelled, spelled.lowercased() != w.lowercased(),
+                        guard !shown.isEmpty, !openers.contains(w.lowercased()), !hasFollowingNote.contains(range.lowerBound),
+                              let spelled, spelled.lowercased() != w.lowercased(),
                               let match = shownWord(spelled, in: shown) else { continue }
                         onScreen = match
                     }
