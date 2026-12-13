@@ -273,12 +273,26 @@ public enum ValidationGate {
         // to plan" replaces nothing.
         func replaced(after at: Int) -> Int? {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
-            let phrase = said[(at + 1)..<next]
-            if phrase.elementsEqual(["one"]) { return next }
+            var phrase = said[(at + 1)..<next]
+            // "The Blue one" refers to "Blue Room", but "room one" after
+            // "room five" names a different room. Resolve this before digits.
+            for i in phrase.indices where phrase[i] == "one" {
+                guard openingNumber(Array(phrase[i...]))?.count == 1 else { continue }
+                if phrase.count == 1 { return next }
+                guard let previous = phrase[..<i].last, !numberLike(previous) else { continue }
+                if ["this", "that", "the"].contains(previous) {
+                    phrase[i] = "it"
+                } else if !articlesAndPrepositions.contains(previous),
+                          let match = said[..<at].lastIndex(of: previous), match + 1 < at,
+                          !spoken[match + 1].startsClause, !grammarWords.contains(said[match + 1]),
+                          !numberLike(said[match + 1]) {
+                    phrase[i] = "it"
+                }
+            }
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) }
             let earlier = Set(withDigits(said[..<at]))
             guard !negated.isEmpty,
-                  negated.allSatisfy({ ["this", "that", "one", "it"].contains($0) || earlier.contains($0) }) else { return nil }
+                  negated.allSatisfy({ ["this", "that", "it"].contains($0) || earlier.contains($0) }) else { return nil }
             return next
         }
         var taken = Set<Int>()
@@ -557,10 +571,7 @@ public enum ValidationGate {
         var rest = words, result: [String] = []
         while let word = rest.first {
             if numberLike(word), let number = openingNumber(Array(rest)) {
-                // "That one for the meeting" points back. "Room one" and
-                // "that one hundred" still name numbers.
-                let pointsBack = word == "one" && number.count == 1 && (result.last == "that" || result.last == "this")
-                result.append(pointsBack ? word : String(number.value))
+                result.append(String(number.value))
                 rest = rest.dropFirst(number.count)
             } else {
                 result.append(word)

@@ -243,6 +243,9 @@ final class ValidationGateTests: XCTestCase {
              "Book the Blue Room for the meeting. Not that one for the meeting, the Green Room."),
             ("Book the Green Room for 5 people.", "Rooms: Blue Room, Green Room.",
              "Book the Blue Room for five people. Not this one for 5 people, the Green Room."),
+            ("Book the Green Room.", "Rooms: Blue Room, Green Room.", "Book the Blue Room. Not the Blue one, the Green Room."),
+            ("Book the Green Room for 5 people.", "Rooms: Blue Room, Green Room.",
+             "Book the Blue Room for five people. Not the Blue one for 5 people, the Green Room."),
             ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen."),
             ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean on the laptop, and it froze."),
@@ -276,6 +279,8 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "Ask Priya about room five, not room 6, to confirm."))
         for (written, said) in [("Ask her next Tuesday to review it.", "Ask Priya next Tuesday, not next Monday, to review it."),
                                 ("Ask her about room 5 to confirm.", "Ask Priya about room five, not room one, to confirm."),
+                                ("Ask her about the room 5 booking.", "Ask Priya about the room five booking, not the room one booking, please."),
+                                ("Ask her in the Blue Room to review it.", "Ask Priya in the Blue Room, not the Green one, to review it."),
                                 ("Ask her about the meeting to confirm.", "Ask Priya about the meeting, not that one on Monday, to confirm."),
                                 ("Ask her in the Blue Room to review it.", "Ask Priya in the Blue Room, not the Green Room, to review it."),
                                 ("Ask her this morning to review it.", "Ask Priya this morning, not this afternoon, to review it.")] {
