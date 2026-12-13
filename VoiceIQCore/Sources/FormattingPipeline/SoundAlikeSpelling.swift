@@ -110,15 +110,15 @@ public enum SoundAlikeSpelling {
             best = (term.text, rank)
             tied = false
         }
-        guard !tied, let best else { return nil }
-        // Folding erases vowel length, which can distinguish names like Vanya and Vaanya.
-        let listedName = letters(best.term)
-        if listedName.count != heard.count {
-            let shorter = listedName.count < heard.count ? listedName : heard
-            let longer = listedName.count < heard.count ? heard : listedName
-            if longer.replacingOccurrences(of: #"([aeiou])\1"#, with: "$1", options: .regularExpression) == shorter { return nil }
-        }
+        guard !tied, let best, !differsByVowelLength(heard, letters(best.term)) else { return nil }
         return best.term
+    }
+
+    // Folding erases vowel length, which can distinguish names like Vanya and Vaanya.
+    static func differsByVowelLength(_ a: String, _ b: String) -> Bool {
+        guard a.count != b.count else { return false }
+        let (shorter, longer) = a.count < b.count ? (a, b) : (b, a)
+        return longer.replacingOccurrences(of: #"([aeiou])\1"#, with: "$1", options: .regularExpression) == shorter
     }
 
     // MARK: - Spelling

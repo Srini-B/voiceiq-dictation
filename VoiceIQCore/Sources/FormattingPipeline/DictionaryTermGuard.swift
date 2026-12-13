@@ -16,8 +16,9 @@ public enum DictionaryTermGuard {
     /// Heard words a term may stand in for: a term the speech model split into this many words.
     private static let maxHeardWords = 4
 
-    public static func apply(_ text: String, transcript: String, terms: [String]) -> String {
+    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String {
         let heard = tokens(transcript)
+        let resolved = ReplacementEngine.protectedRanges(protected, in: transcript)
         // Words the speaker spelled out: a run holding one keeps a term the note spells, or any
         // term when the code can't work out the spelling ("Ask Horhay, with a J, to review" with
         // "Jorge" in the Dictionary).
@@ -37,7 +38,9 @@ public enum DictionaryTermGuard {
             && !term.contains(where: \.isNumber)
             && term.allSatisfy({ $0.isLetter || " -'’".contains($0) }) {
             let termWords = tokens(term).map(\.key)
-            guard !termWords.isEmpty, !contains(heard.map(\.key), termWords) else { continue }
+            guard !termWords.isEmpty else { continue }
+            let alreadyHeard = contains(heard.map(\.key), termWords)
+            if alreadyHeard && resolved.isEmpty { continue }
             // Whether the heard words from index i through j sound like the term, worked out once:
             // a dictation that repeats the term's neighbours weighs the same stretches again.
             var heardSounds: [Int: Bool] = [:]
@@ -65,17 +68,23 @@ public enum DictionaryTermGuard {
                 // kept) still keeps the term when it holds words that sound like it ("uh you know voice
                 // IQ"), so another place doesn't look like the only one; it has no shortest run.
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
-                guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1,
-                      !places.flatMap(\.runs).contains(where: { run in
-                          if spelled(run, as: term) { return true }
-                          if run.count == 1, isDistinctName(run.startIndex, in: heard, transcript: transcript, term: term) { return false }
-                          // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
-                          // run's tail says it; words inside a run ("her how" for "Jorge") don't.
-                          return run.indices.contains { i in
-                              saidAsSpelledFar(run[i...].map(\.key), term)
-                                  || (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
-                          }
-                      }) else {
+                guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1 else {
+                    searchedFrom = end
+                    continue
+                }
+                let explicitlySpelled = shortest.allSatisfy { run in
+                    resolved.contains { range in run.allSatisfy { range.overlaps($0.range) } }
+                }
+                if !explicitlySpelled && (alreadyHeard || places.flatMap(\.runs).contains(where: { run in
+                    if spelled(run, as: term) { return true }
+                    if run.count == 1, isDistinctName(run.startIndex, in: heard, transcript: transcript, term: term) { return false }
+                    // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
+                    // run's tail says it; words inside a run ("her how" for "Jorge") don't.
+                    return run.indices.contains { i in
+                        saidAsSpelledFar(run[i...].map(\.key), term)
+                            || (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
+                    }
+                })) {
                     searchedFrom = end
                     continue
                 }
@@ -86,7 +95,7 @@ public enum DictionaryTermGuard {
                 while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
                 var spoken = String(transcript[name.first!.range.lowerBound..<name.last!.range.upperBound])
                 // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
-                if term.first?.isUppercase == true, spoken.first?.isLowercase == true {
+                if !explicitlySpelled, term.first?.isUppercase == true, spoken.first?.isLowercase == true {
                     spoken = spoken.split(separator: " ", omittingEmptySubsequences: false)
                         .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
                 }
@@ -95,26 +104,36 @@ public enum DictionaryTermGuard {
                 searchedFrom = at + name.count
             }
         }
-        guard heard.count >= 2, !notes.contains(where: { $0.span.overlaps(heard[1].range) }) else { return output }
+        guard heard.count >= 2, !resolved.contains(where: { $0.overlaps(heard[1].range) }),
+              !notes.contains(where: { $0.span.overlaps(heard[1].range) }) else { return output }
         return correctingGreeting(output, transcript: transcript, terms: terms)
     }
 
     // A vowel alone can distinguish two people (Karan and Kiran, Harsh and Harish).
     private static func isDistinctName(_ index: Int, in heard: [Token], transcript: String, term: String) -> Bool {
-        func name(_ i: Int) -> Bool {
+        func sameSentence(_ i: Int) -> Bool {
             guard heard.indices.contains(i) else { return false }
+            if i == index { return true }
+            let gap = heard[min(i, index)].range.upperBound..<heard[max(i, index)].range.lowerBound
+            return !transcript[gap].contains { ".!?\n\r".contains($0) }
+        }
+        func name(_ i: Int) -> Bool {
+            guard sameSentence(i) else { return false }
             let word = transcript[heard[i].range]
             return word.first?.isUppercase == true && word.dropFirst().allSatisfy(\.isLowercase)
         }
         guard name(index), term.first?.isUppercase == true, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
-        let previous = index > 0 ? heard[index - 1].key : nil
+        let previous = sameSentence(index - 1) ? heard[index - 1].key : nil
         let addressed = previous.map { ["ask", "call", "tell", "email", "ping", "hi", "hello", "dear"].contains($0) } ?? false
         guard heard.count == 1 || addressed || name(index + 1)
                 || (name(index + 2) && heard[index + 1].key == "and")
                 || (previous == "and" && name(index - 2)) else { return false }
-        let consonants = { (word: String) in word.lowercased().filter { !"aeiou".contains($0) } }
-        let key = consonants(heard[index].key)
-        return key.count >= 2 && key == consonants(term)
+        let word = heard[index].key, listed = SoundAlikeSpelling.letters(term)
+        guard word.first == listed.first, distance(word, listed) == 1 else { return false }
+        let key = word.filter { !"aeiou".contains($0) }
+        guard key.count >= 2, key == listed.filter({ !"aeiou".contains($0) }) else { return false }
+        return SoundAlikeSpelling.differsByVowelLength(word, listed)
+            || SoundAlikeSpelling.folded(word, romanized: true) != SoundAlikeSpelling.folded(listed, romanized: true)
     }
 
     // In a one-name salutation, a speech engine can hear a romanized zh as s (Ezhil → Easel).

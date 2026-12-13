@@ -14,10 +14,12 @@ final class DictionaryTermGuardTests: XCTestCase {
     func testWriterCannotUndoResolvedSpellings() {
         for (raw, answer, term, expected) in [
             ("Ask Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Hannah", "Ask Hanna to join."),
-            ("wmirweb with 2 Bs docwest.", "WMIR Web Dock West.", "Web", "WMIR Webb Dock West.")
+            ("wmirweb with 2 Bs docwest.", "WMIR Web Dock West.", "Web", "WMIR Webb Dock West."),
+            ("Ask Hannah with two Ns without the H to call Hannah.", "Ask Hannah to call Hannah.", "Hannah", "Ask Hanna to call Hannah.")
         ] {
             let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
-            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term]), expected)
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term],
+                                                     protected: resolved.protected), expected)
         }
     }
 
