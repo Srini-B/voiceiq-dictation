@@ -64,6 +64,18 @@ final class RecordingSpaceTests: XCTestCase {
         XCTAssertEqual(stops, 1)
     }
 
+    func testDiskErrorsDuringDownloadIncludeRecordingSpaceOnRetry() {
+        let failures: [Error] = [POSIXError(.ENOSPC), CocoaError(.fileWriteOutOfSpace), URLError(.cannotWriteToFile)]
+        for (model, reserve) in [(LocalModelManifest.cohereTranscribe2NanoGGUF, Int64(1 << 30)),
+                                 (LocalModelManifest.cohereTranscribe2GGUF, Int64(2 << 30))] {
+            for failure in failures {
+                let error = LocalModelInstallError.normalize(failure, for: model)
+                guard case LocalModelInstallError.insufficientSpace(let required) = error else { return XCTFail("\(error)") }
+                XCTAssertEqual(required, model.totalBytes + reserve)
+            }
+        }
+    }
+
     func testMacDownloadsLeaveRoomForRecording() throws {
         let nano = LocalModelManifest.cohereTranscribe2NanoGGUF
         let full = LocalModelManifest.cohereTranscribe2GGUF
