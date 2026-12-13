@@ -372,20 +372,21 @@ public enum ValidationGate {
                     let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
                     let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
                     let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
+                    if start < sentenceEnd, !subjects.contains(said[start]),
+                       let from = said[clauseStart..<clauseEnd].lastIndex(of: said[start]) {
+                        replacedFrom = from
+                    }
                     // "I spoke to Devika, I mean, to be honest …" keeps both
                     // occurrences of "to". A tail swap ("on the Mac Mini … on
-                    // the MacBook") keeps one and supplies a replacement name.
-                    if marks, spoken[clauseStart..<clauseEnd].contains(where: missingName) {
+                    // the laptop") keeps one. Words before the swap stay either way.
+                    let replaced = spoken[replacedFrom..<clauseEnd]
+                    if marks, replaced.contains(where: missingName) {
                         if start < stop, span.contains(said[start]),
                            count([said[start]], in: output) >= count([said[start]], in: said) { continue }
                         let newName = spoken[start..<stop].contains {
                             $0.capitalized && $0.word != "i" && !span.contains($0.word) && found.contains($0.word)
                         }
-                        if !newName, span.contains(where: { found.contains($0) && !said[start..<stop].contains($0) }) { continue }
-                    }
-                    if start < sentenceEnd, !subjects.contains(said[start]),
-                       let from = said[clauseStart..<clauseEnd].lastIndex(of: said[start]) {
-                        replacedFrom = from
+                        if !newName, replaced.contains(where: { found.contains($0.word) && !said[start..<stop].contains($0.word) }) { continue }
                     }
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
