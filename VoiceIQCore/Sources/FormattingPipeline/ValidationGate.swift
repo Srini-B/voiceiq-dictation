@@ -477,7 +477,21 @@ public enum ValidationGate {
             words.append(token.word)
             if let symbol = prefix.last, let currency = currencies[symbol] { words.append(currency) }
         }
-        return withDigits(words[...])
+        var normalized = withDigits(words[...])
+        for i in normalized.indices {
+            switch normalized[i] {
+            case "are": normalized[i] = "is"
+            case "were": normalized[i] = "was"
+            case "have": normalized[i] = "has"
+            case "do": normalized[i] = "does"
+            default:
+                if i > 0, months.contains(normalized[i - 1]), normalized[i].hasPrefix("ordinal"),
+                   let day = Int(normalized[i].dropFirst("ordinal".count)), (1...31).contains(day) {
+                    normalized[i] = String(day)
+                }
+            }
+        }
+        return normalized
     }
 
     static let months: Set<String> = [

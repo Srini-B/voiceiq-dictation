@@ -213,6 +213,8 @@ final class ValidationGateTests: XCTestCase {
         let field = "Raghav and Priya are on call."
         for (raw, expected) in [
             ("Devika, I mean Arun.", "Arun."),
+            ("Dr. Priya, I mean Ms. Devika.", "Ms. Devika."),
+            ("Ask Priya, I mean Devika Rao.", "Ask Devika Rao."),
             ("Ask Priya to call Arun, not Priya, Morgan.", "Ask Morgan to call Arun."),
             ("Tell Priya, scratch that, “Keep both.”", "“Keep both.”"),
             ("Use (Priya), I mean (Arun).", "Use (Arun)."),
@@ -253,6 +255,15 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it.", before: "Owner: \(month).",
                                                                 transcript: "Ask \(month) to review it."))
         }
+        let ambiguous = "Priya Shah, I mean Devika Rao, will attend."
+        XCTAssertEqual(TakebackResolver.resolve(ambiguous).text, ambiguous)
+        XCTAssertEqual(TakebackResolver.resolve(ambiguous, terms: ["Priya Shah"]).text, "Devika Rao, will attend.")
+        let agreement = "The files is ready on Monday, I mean Tuesday."
+        XCTAssertEqual(ValidationGate.writerDecision("The files are ready on Tuesday.", before: "", transcript: agreement), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("The files were ready on Tuesday.", before: "", transcript: agreement), .tidy)
+        let date = "Meet on March fifth, I mean April sixth."
+        XCTAssertEqual(ValidationGate.writerDecision("Meet on April 6.", before: "", transcript: date), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet on April 7.", before: "", transcript: date), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["$5", "$6", "€5", "5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to pay \(amount).", before: "", transcript: payment),

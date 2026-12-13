@@ -413,10 +413,16 @@ enum TakebackResolver {
                        !entry.term.contains("-") || canonical.count > 2 {
                         result.retainedTerms.append(String(entry.term[..<canonical[canonical.count - 2].original.endIndex]))
                     } else { cut = entry.start }
-                } else if cut > start, names.contains(cut - 1) {
-                    guard ValidationGate.honorifics.contains(said[cut - 1]) ||
-                        (cut > start + 1 && ["the", "on"].contains(said[cut - 2])) else { continue }
+                } else if cut > start, ValidationGate.honorifics.contains(said[cut - 1]) {
                     cut -= 1
+                } else if cut > start, names.contains(cut - 1) {
+                    guard cut > start + 1, ["the", "on"].contains(said[cut - 2]) else { continue }
+                    cut -= 1
+                } else if cut == start + 1, spoken[start].startsSentence, spoken[start].capitalized,
+                          name, item.count > 1, !recipientVerbs.contains(said[start]) {
+                    // The first word could belong to the old name. Don't
+                    // splice a full replacement onto a possible first name.
+                    continue
                 }
                 if cut > start, said[cut - 1] == "the", replacement.first == "the" { cut -= 1 }
             } else if let target = targets.last, name, item.count == 1, targets.count == 1, cue != .negation {
@@ -527,6 +533,7 @@ enum TakebackResolver {
     }
 
     private static let correctionOpeners = Set(corrections.compactMap { $0.0.first })
+    private static let recipientVerbs: Set<String> = ["ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping"]
     private static let pronouns: Set<String> = ["him", "her", "them", "it", "us", "me", "you", "that", "this"]
     private static let collectiveRecipients: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
     private static let articlesAndPrepositions: Set<String> = ["a", "an", "the", "on", "at", "in", "to", "of", "for"]
