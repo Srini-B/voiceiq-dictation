@@ -112,6 +112,24 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(plan.upload["dictationLanguage"]?.value, .string("en"))
     }
 
+    func testRelaunchAfterOnboardingStillRestoresAnUnsetSummaryChoice() {
+        let key = "meetingSummaryLength"
+        var original = Device([key: .string("short")], existingInstall: true)
+        sync(&original, at: 1)
+        XCTAssertEqual(cloud[key]?.updatedAt, .distantPast)
+
+        var fresh = Device([key: nil])
+        sync(&fresh, at: 2, seesCloud: false)
+        XCTAssertEqual(fresh.ledger, [:])
+        let launch = Date(timeIntervalSince1970: 3)
+        let restart = SettingsSyncPlan.make(current: fresh.settings, ledger: fresh.ledger, remote: [:], now: launch,
+                                            existingInstall: true, cloudSeen: false, launchedAt: launch,
+                                            previouslyLocal: Set(SharedSetting.mac.filter(\.previouslyLocal).map(\.key)))
+        fresh.ledger = restart.ledger
+        sync(&fresh, at: 4)
+        XCTAssertEqual(fresh.value(key), .string("short"))
+    }
+
     func testUpgradingMacDoesNotReplaceANewerSummaryChoice() {
         let key = "meetingSummaryLength"
         var first = Device([key: .string("detailed")], existingInstall: true)

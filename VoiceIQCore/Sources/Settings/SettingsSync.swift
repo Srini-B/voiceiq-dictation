@@ -175,7 +175,9 @@ struct SettingsSyncPlan: Equatable {
             // Discovering an old preference on upgrade isn't a user edit.
             let previous = ledger?[key]
             if previous == nil, changedAt[key] == nil, ledger == nil || previouslyLocal.contains(key) {
-                if value != nil || existingInstall { local[key] = SyncedSetting(value: value, updatedAt: .distantPast) }
+                if value != nil || (ledger == nil && existingInstall) {
+                    local[key] = SyncedSetting(value: value, updatedAt: .distantPast)
+                }
                 continue
             }
             // A change seen while settling counts even when it ended back at
