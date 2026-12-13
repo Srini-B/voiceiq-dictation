@@ -26,6 +26,8 @@ struct SharedSetting: Sendable {
     let kind: Kind
     /// Kept in the App Group, where the iPhone keyboard reads it.
     var inAppGroup = false
+    /// Older builds could store this preference before they shared it.
+    var previouslyLocal = false
 
     /// Both apps read these. What carries a dictation where (dictation
     /// source, cleanup source, the on-device model and its language, the
@@ -55,7 +57,7 @@ struct SharedSetting: Sendable {
         .init(key: "copyRecoveredToClipboard", kind: .bool),
         .init(key: "meetingDetection", kind: .bool),
         .init(key: "meetingOwnerName", kind: .string),
-        .init(key: "meetingSummaryLength", kind: .string),
+        .init(key: "meetingSummaryLength", kind: .string, previouslyLocal: true),
     ]
 
     /// iPhone preferences, the keyboard's switches among them.
@@ -167,17 +169,15 @@ struct SettingsSyncPlan: Equatable {
     static func make(current: [String: SyncedValue?], ledger: [String: SyncedSetting]?,
                      remote: [String: SyncedSetting], now: Date, existingInstall: Bool,
                      cloudSeen: Bool, launchedAt: Date, changedAt: [String: Date] = [:],
-                     refused: Set<String> = []) -> SettingsSyncPlan {
-        // A key added to the shared list in a later build is stamped as a
-        // change the first time an install with a record sees it set; give it
-        // a baseline of its own before then if that build ships an update.
+                     refused: Set<String> = [], previouslyLocal: Set<String> = []) -> SettingsSyncPlan {
         var local = ledger?.filter { current[$0.key] != nil } ?? [:]
         for (key, value) in current {
-            guard let ledger else {
+            // Discovering an old preference on upgrade isn't a user edit.
+            let previous = ledger?[key]
+            if previous == nil, changedAt[key] == nil, ledger == nil || previouslyLocal.contains(key) {
                 if value != nil || existingInstall { local[key] = SyncedSetting(value: value, updatedAt: .distantPast) }
                 continue
             }
-            let previous = ledger[key]
             // A change seen while settling counts even when it ended back at
             // the recorded value: it is still the latest choice.
             guard changedAt[key] != nil || (previous.map({ $0.value != value }) ?? (value != nil)) else { continue }
@@ -419,9 +419,10 @@ public final class SettingsSync {
             remote[setting.key].map { !setting.accepts($0.value) } ?? false
         }.map(\.key))
         let existingInstall = defaults.bool(forKey: "hasCompletedOnboarding") || defaults.bool(forKey: "mobileOnboardingDone")
+        let previouslyLocal = lastRead.isEmpty ? Set(SharedSetting.here.filter(\.previouslyLocal).map(\.key)) : []
         let plan = SettingsSyncPlan.make(current: current, ledger: ledger, remote: remote, now: Date(),
                                          existingInstall: existingInstall, cloudSeen: cloudSeen, launchedAt: launchedAt,
-                                         changedAt: changedAt, refused: refused)
+                                         changedAt: changedAt, refused: refused, previouslyLocal: previouslyLocal)
         if !changedAt.isEmpty { changedAt = [:] }
 
         for setting in SharedSetting.here {
