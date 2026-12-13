@@ -8,9 +8,11 @@ final class DictionaryTermGuardTests: XCTestCase {
                                  ("Hannah, Hanna", "Hannah, Hannah"),
                                  ("Hannah, Hanna, Hannah", "Hannah, Hannah, Hannah")] {
             let answer = "Invite \(written), and John tomorrow."
-            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Invite \(names), and John tomorrow.",
-                                                     terms: ["Hannah"], protected: ["Hanna"]),
-                           "Invite \(names), and John tomorrow.")
+            for tail in ["and John tomorrow", "and John tomorrow uh"] {
+                let raw = "Invite \(names), \(tail)."
+                XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]),
+                               "Invite \(names), and John tomorrow.", raw)
+            }
         }
     }
 
