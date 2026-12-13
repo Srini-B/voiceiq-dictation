@@ -30,7 +30,7 @@ public enum DictionaryTermGuard {
             }
         }
         var output = text
-        var alignment: [Int: Range<Int>]?
+        var alignment: Alignment?
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
         // letters don't show, and its symbols sit outside the words this compares: left alone.
         // A term with a digit ("GPT-4") is spoken with number words its letters don't show: left alone too,
@@ -60,16 +60,15 @@ public enum DictionaryTermGuard {
                 let end = at + termWords.count
                 if !resolved.isEmpty {
                     if alignment == nil { alignment = align(written, to: heard) }
-                    if let first = alignment?[at], let last = alignment?[end - 1],
-                       resolved.contains(where: { $0.overlaps(heard[first.lowerBound].range)
-                           && $0.overlaps(heard[last.upperBound - 1].range) }) {
-                        let spoken = transcript[heard[first.lowerBound].range.lowerBound..<heard[last.upperBound - 1].stemEnd]
+                    if let first = alignment?.starts[at], let last = alignment?.ends[end - 1],
+                       resolved.contains(where: { $0.overlaps(heard[first].range) && $0.overlaps(heard[last].range) }) {
+                        let spoken = transcript[heard[first].range.lowerBound..<heard[last].stemEnd]
                         let range = written[at].range.lowerBound..<written[end - 1].stemEnd
                         if output[range] != spoken {
                             output.replaceSubrange(range, with: spoken)
                             alignment = nil
                         }
-                        searchedFrom = at + last.upperBound - first.lowerBound
+                        searchedFrom = at + (last - first + 1)
                         continue
                     }
                 }
@@ -128,9 +127,14 @@ public enum DictionaryTermGuard {
         return correctingGreeting(output, transcript: transcript, terms: terms)
     }
 
-    // Unchanged words partition the two sequences into edits. Pair substitutions in order,
-    // but don't assign individual words inside a many-to-many rewrite of different lengths.
-    private static func align(_ written: [Token], to heard: [Token]) -> [Int: Range<Int>] {
+    // Only the whole of a split or joined name has a counterpart: “Mary Ann” maps to
+    // “Maryann”, but neither “Mary” nor “Ann” can claim it alone.
+    private struct Alignment {
+        var starts: [Int: Int] = [:]
+        var ends: [Int: Int] = [:]
+    }
+
+    private static func align(_ written: [Token], to heard: [Token]) -> Alignment {
         let edits = written.map(\.key).difference(from: heard.map(\.key))
         var removed = Set<Int>(), inserted = Set<Int>()
         for edit in edits {
@@ -141,16 +145,23 @@ public enum DictionaryTermGuard {
         }
         let source = heard.indices.filter { !removed.contains($0) } + [heard.count]
         let target = written.indices.filter { !inserted.contains($0) } + [written.count]
-        var result: [Int: Range<Int>] = [:]
+        var result = Alignment()
         var from = 0, to = 0
         for (i, j) in zip(source, target) {
             let run = withoutHesitations(withoutCommands(heard[from..<i]))
             if run.count == j - to {
-                for (a, b) in zip(run.indices, to..<j) { result[b] = a..<(a + 1) }
-            } else if j - to == 1, !run.isEmpty {
-                result[to] = run.indices
+                for (a, b) in zip(run.indices, to..<j) {
+                    result.starts[b] = a
+                    result.ends[b] = a
+                }
+            } else if to < j, !run.isEmpty {
+                result.starts[to] = run.startIndex
+                result.ends[j - 1] = run.endIndex - 1
             }
-            if i < heard.count { result[j] = i..<(i + 1) }
+            if i < heard.count {
+                result.starts[j] = i
+                result.ends[j] = i
+            }
             from = i + 1
             to = j + 1
         }
