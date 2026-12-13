@@ -333,9 +333,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
             let terms = DictionaryStore().entries().map(\.term)
+            let writerRules = Self.rules(rules, sparing: original)
             func decision(_ text: String) -> ValidationGate.WriterDecision {
                 ValidationGate.writerDecision(text, before: before, transcript: raw, outputScript: context.outputScript,
-                                              terms: terms, protected: protected)
+                                              terms: terms, protected: protected, rules: writerRules)
             }
             try Task.checkCancellation()
             switch decision(ValidationGate.stripArtifacts(written)) {
@@ -345,7 +346,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
-                                                                     outputScript: context.outputScript, terms: terms, protected: protected) else {
+                                                                     outputScript: context.outputScript, terms: terms,
+                                                                     protected: protected, rules: writerRules) else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
                     return try tidied(notice: Self.changedNotice)
                 }
@@ -375,7 +377,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(writerRules, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
                !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {

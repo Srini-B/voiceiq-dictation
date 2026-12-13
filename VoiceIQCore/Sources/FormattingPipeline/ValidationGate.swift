@@ -213,10 +213,11 @@ public enum ValidationGate {
     /// Seen 2026-12-03 (0.10.0 pass 2, TextEdit): with an email in the
     /// field, "reply to this email saying yes" came back "Yes." both times.
     public static func acceptedWithoutField(_ again: String, before: String, transcript: String,
-                                            outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = []) -> Bool {
+                                            outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = [],
+                                            rules: [ReplacementEngine.Rule] = []) -> Bool {
         let text = stripArtifacts(again)
-        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript,
-                                                        terms: terms, protected: protected)
+        return !text.isEmpty && writerDecision(text, before: before, transcript: transcript, outputScript: outputScript,
+                                               terms: terms, protected: protected, rules: rules) == .keep
     }
 
     /// The writer let the field's text change what was said, so the app asks
@@ -235,16 +236,22 @@ public enum ValidationGate {
 
     enum WriterDecision { case keep, retry, tidy }
 
-    static func writerDecision(_ written: String, before: String, transcript: String,
-                               outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = []) -> WriterDecision {
+    static func writerDecision(_ answerText: String, before: String, transcript raw: String,
+                               outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = [],
+                               rules: [ReplacementEngine.Rule] = []) -> WriterDecision {
+        // Compare the spelling that will be inserted, whether the writer
+        // applied the Dictionary rule itself or left it to ReplacementEngine.
+        let notes = rules.isEmpty ? [] : PromptV1.spelledWords(raw).map { String(raw[$0.span]) }
+        let corrected = ReplacementEngine.apply(rules, to: raw, protected: protected + notes)
+        let written = ReplacementEngine.apply(rules, to: answerText, protected: protected)
         let hasField = !words(before).isEmpty
         var retry = false
         // A spelling instruction applies only to its own occurrence. Keep the
         // heard words for detecting retractions and align the requested spelling.
         var spellings: [Int: String] = [:]
-        var cursor = transcript.startIndex, position = 0
-        for note in PromptV1.spelledWords(transcript) {
-            position += tokens(String(transcript[cursor..<note.span.lowerBound])).count
+        var cursor = corrected.startIndex, position = 0
+        for note in PromptV1.spelledWords(corrected) {
+            position += tokens(String(corrected[cursor..<note.span.lowerBound])).count
             if let spelled = note.spelled, tokens(note.word ?? spelled).count == 1, tokens(spelled).count == 1 {
                 spellings[position] = spelled
             }
@@ -252,7 +259,7 @@ public enum ValidationGate {
             cursor = note.span.upperBound
         }
         // The comma before a correction cue stays, so the cue still opens its clause.
-        let transcript = PromptV1.withSpellingNotesApplied(transcript) { rest in
+        let transcript = PromptV1.withSpellingNotesApplied(corrected) { rest in
             // Hesitations and chained words ("uh wait", "ok, scratch that") lead into a cue too.
             let next = words(String(rest.prefix(40))).filter { !hesitations.contains($0) }
             return corrections.contains { next.starts(with: $0.0) || next.drop(while: chained.contains).starts(with: $0.0) }
@@ -482,7 +489,9 @@ public enum ValidationGate {
         // A Dictionary entry for "blue sky" does not protect "blue" alone.
         var checked = Set<Int>()
         var checkedRanges = Set<Range<String.Index>>()
-        let candidates = (protected + terms).filter { !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil }
+        let candidates = (protected + rules.map(\.right) + terms).filter {
+            !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil
+        }
         for term in candidates {
             for range in ReplacementEngine.protectedRanges([term], in: transcript) where checkedRanges.insert(range).inserted {
                 let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }

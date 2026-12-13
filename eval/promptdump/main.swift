@@ -111,6 +111,7 @@ if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp 
                         readSeconds: spec.readSeconds ?? 0.8)
 }
 let (transcript, protected) = PromptV1.resolvedSpellings(spec.tidy ?? spec.transcript ?? "", shown: screen)
+let rules = (spec.spellings ?? []).compactMap { $0.count == 2 ? ReplacementEngine.Rule(wrong: $0[0], right: $0[1]) : nil }
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
     guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
                                                   terms: spec.vocabulary ?? [], protected: protected) else { return nil }
@@ -138,7 +139,7 @@ if let reply = spec.decision {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)?.text ?? reply
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
     let decision = ValidationGate.writerDecision(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
-                                                 transcript: transcript, terms: spec.vocabulary ?? [], protected: protected)
+                                                 transcript: transcript, terms: spec.vocabulary ?? [], protected: protected, rules: rules)
     print(decision, terminator: "")
     exit(0)
 }
@@ -146,7 +147,7 @@ if let accepted = spec.accepted {
     let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
     print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript,
-                                              terms: spec.vocabulary ?? [], protected: protected) ? "1" : "0",
+                                              terms: spec.vocabulary ?? [], protected: protected, rules: rules) ? "1" : "0",
           terminator: "")
     exit(0)
 }
@@ -180,7 +181,7 @@ let surrounding = (spec.before != nil || spec.after != nil)
 let place = DictationPlace(appName: spec.app, windowTitle: spec.window, pageURL: spec.page)
 let prompt = PromptV1.dictationPrompt(
     vocabulary: spec.vocabulary ?? [],
-    spellings: (spec.spellings ?? []).compactMap { $0.count == 2 ? (wrong: $0[0], right: $0[1]) : nil },
+    spellings: rules.map { (wrong: $0.wrong, right: $0.right) },
     customRules: spec.customRules,
     spelling: spec.spelling,
     screenText: screen,

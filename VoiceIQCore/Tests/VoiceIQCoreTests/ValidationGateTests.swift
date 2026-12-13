@@ -15,6 +15,23 @@ final class ValidationGateTests: XCTestCase {
             transcript: "Please reply to this email saying yes.", outputScript: .roman))
     }
 
+    func testWriterHonorsExplicitDictionaryReplacements() {
+        let rules = [ReplacementEngine.Rule(wrong: "Voice IQ", right: "VoiceiQ"),
+                     ReplacementEngine.Rule(wrong: "Laxmi", right: "Lakshmi")]
+        for (raw, written) in [("Please open Voice IQ and send the summary.", "Please open VoiceiQ and send the summary."),
+                               ("Ask Laxmi to review the draft.", "Ask Lakshmi to review the draft.")] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: raw, terms: rules.map(\.right)), .tidy)
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: raw, terms: rules.map(\.right), rules: rules), .keep)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: "Draft.", transcript: raw, terms: rules.map(\.right), rules: rules))
+            XCTAssertEqual(ValidationGate.writerDecision(raw, before: "", transcript: raw, terms: rules.map(\.right), rules: rules), .keep)
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("Ask her to review the draft.", before: "",
+                                                     transcript: "Ask Laxmi to review the draft.", rules: rules), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Lakshmi.", before: "", transcript: "Ask Laxmi.",
+                                                     protected: ["Laxmi"], rules: rules), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("It works.", before: "", transcript: "Voice IQ works.", rules: rules), .tidy)
+    }
+
     func testStripsCodeFences() {
         XCTAssertEqual(ValidationGate.stripArtifacts("```\nHello there.\n```"), "Hello there.")
     }
