@@ -21,6 +21,7 @@ by hand). They go first in all three outputs, word for word.
 RELEASE_NOTES_MODEL overrides the model (default claude-sonnet-5-5). See docs/UPDATES.md.
 """
 
+import http.client
 import json
 import os
 import re
@@ -141,8 +142,8 @@ def ask_model(version, previous, material):
     except urllib.error.HTTPError as error:
         diagnostic = f"error: Anthropic HTTP {error.code}"
         try:
-            kind = json.load(error)["error"]["type"]
-        except (ValueError, KeyError, TypeError):
+            kind = json.loads(error.read(8192))["error"]["type"]
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, RecursionError):
             sys.exit(diagnostic)
         if isinstance(kind, str) and re.fullmatch(r"[a-z_]{1,64}_error", kind) and key not in kind:
             diagnostic += f" {kind}"

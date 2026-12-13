@@ -26,4 +26,11 @@ Review `voiceiq-c54f-389.json` used 40,064 tokens (26,423 input, 13,641
 output including 11,189 thinking, 40,309 cache reads). Weekly quota went
 from 84% to 83% and five-hour quota from 34% to 33%.
 
+Neon scored `ed3de0e2` 94/100 and closed all three findings. One new Low
+concerned dropped HTTP error streams. The generator now reads at most 8 KiB
+of the error body and reports only the HTTP status if the read or parse fails.
+Review `voiceiq-c54f-389b.json` used 40,725 tokens (24,328 input, 16,397
+output including 14,464 thinking, 36,890 cache reads). Weekly quota went
+from 83% to 82% and five-hour quota from 31% to 30%.
+
 To roll back, revert the provider change before the next version bump.
