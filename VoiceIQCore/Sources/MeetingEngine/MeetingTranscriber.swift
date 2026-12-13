@@ -546,16 +546,23 @@ public struct PlaybackTracks: Sendable {
         }
     }
 
+    @MainActor
+    public static func load(folder: URL, publish: (PlaybackTracks) -> Void) async {
+        let tracks = await Task.detached(priority: .userInitiated) { PlaybackTracks(folder: folder) }.value
+        guard !Task.isCancelled else { return }
+        publish(tracks)
+    }
+
     /// Each speaker's track, for `transcript` of the meeting in `folder`;
     /// none when these tracks were read from another meeting.
     public func tracks(for transcript: [TranscriptSegment], in folder: URL) -> [String: URL] {
         guard folder == self.folder else { return [:] }
         var heard: [String: (sound: Int, windows: Int)] = [:]
         for turn in transcript where turn.speaker != MeetingSpeaker.you {
-            guard let systemSound, let start = turn.start, let end = turn.end else { continue }
+            guard let systemSound, let start = turn.start, let end = turn.end, end > max(0, start) else { continue }
             // A turn timed before the recording's start (a negative start) counts from 0.
             let first = max(0, Int(start * 10))
-            let windows = first..<max(first, Int(end * 10))
+            let windows = first..<Int(ceil(end * 10))
             var entry = heard[turn.speaker] ?? (0, 0)
             entry.windows += windows.count
             entry.sound += windows.filter { $0 < systemSound.count && systemSound[$0] }.count

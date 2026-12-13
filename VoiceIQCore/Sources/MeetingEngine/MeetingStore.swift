@@ -15,10 +15,17 @@ public final class MeetingStore: @unchecked Sendable {
     private let encoder: JSONEncoder = { let value = JSONEncoder(); value.outputFormatting = [.prettyPrinted, .sortedKeys]; return value }()
     private let decoder = JSONDecoder()
 
-    public init(root: URL = FileLayout.meetingsRoot) { self.root = root }
+    private let contents: @Sendable (URL) throws -> [URL]
+
+    public convenience init(root: URL = FileLayout.meetingsRoot) {
+        self.init(root: root) { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+    }
+    init(root: URL, contents: @escaping @Sendable (URL) throws -> [URL]) {
+        self.root = root
+        self.contents = contents
+    }
     public func folder(for id: MeetingID) -> URL? {
-        try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.hasSuffix(id.uuid.uuidString) }
+        try? contents(root).first { $0.lastPathComponent.hasSuffix(id.uuid.uuidString) }
     }
     public func create(meta: MeetingMeta) throws -> URL {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -30,9 +37,14 @@ public final class MeetingStore: @unchecked Sendable {
         return folder
     }
     public func list() -> [MeetingMeta] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return urls.compactMap { try? load(MeetingMeta.self, from: $0.appendingPathComponent("meta.json")) }
-            .sorted { $0.startedAt > $1.startedAt }
+        listWithFolders().map(\.meta)
+    }
+    func listWithFolders() -> [(meta: MeetingMeta, folder: URL)] {
+        let urls = (try? contents(root)) ?? []
+        return urls.compactMap { folder -> (meta: MeetingMeta, folder: URL)? in
+            guard let meta = try? load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")) else { return nil }
+            return (meta, folder)
+        }.sorted { $0.meta.startedAt > $1.meta.startedAt }
     }
     public func loadTranscript(id: MeetingID) throws -> [TranscriptSegment] { TranscriptSegment.distinctIDs(try loadStoredTranscript(id: id)) }
     /// As on disk, for sync: `loadTranscript`'s ids for repeated turns are not saved until an edit.
@@ -41,7 +53,7 @@ public final class MeetingStore: @unchecked Sendable {
     /// Every meeting's notes in one pass over the folder, which `loadNotes` lists
     /// again for each meeting. Stops early, with what it has, once its task is cancelled.
     public func allNotes() -> [MeetingID: MeetingNotes] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        let urls = (try? contents(root)) ?? []
         var notes: [MeetingID: MeetingNotes] = [:]
         for url in urls {
             if Task.isCancelled { break }
