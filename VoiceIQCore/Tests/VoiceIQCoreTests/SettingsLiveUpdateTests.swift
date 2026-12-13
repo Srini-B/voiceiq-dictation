@@ -33,6 +33,21 @@ final class SettingsLiveUpdateTests: XCTestCase {
         expectChange(forKey: "dictationTrigger") { settings.setDictationTrigger(.modifier(.fn)) }
         expectChange(forKey: "audioRetentionDays") { settings.setAudioRetentionDays(7) }
     }
+
+    @MainActor func testOpenProviderLabelsFollowSwitchAndSyncedKey() async throws {
+        defer { UserDefaults.standard.removeObject(forKey: "cloudProvider") }
+        settings.setCloudProvider(.assemblyAI)
+        let selection = CloudProviderSelection()
+        XCTAssertEqual(selection.provider, .assemblyAI)
+        settings.setCloudProvider(.gemini)
+        for _ in 0..<50 where selection.provider != .gemini { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(selection.provider, .gemini)
+
+        UserDefaults.standard.set("assemblyai", forKey: "cloudProvider")
+        NotificationCenter.default.post(name: .gtSettingDidChange, object: "geminiApiKey")
+        for _ in 0..<50 where selection.provider != .assemblyAI { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(selection.provider, .assemblyAI)
+    }
 }
 
 final class DictionaryImportTests: XCTestCase {

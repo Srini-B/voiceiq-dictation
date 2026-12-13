@@ -262,10 +262,11 @@ private struct CustomRulesView: View {
 
 struct PrivacyView: View {
     @State private var retentionDays = SettingsStore().audioRetentionDays
-    private var provider: CloudProvider { SettingsStore().cloudProvider }
+    @StateObject private var cloud = CloudProviderSelection()
     @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
 
     var body: some View {
+        let provider = cloud.provider
         Form {
             Section {
                 SearchablePicker("Keep audio recordings", selection: $retentionDays, options: [
