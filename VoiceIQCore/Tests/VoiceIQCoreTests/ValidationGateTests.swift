@@ -36,6 +36,24 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: "", transcript: raw, rules: standup))
         }
         XCTAssertEqual(ValidationGate.writerDecision("Join stand-up at 9.", before: "", transcript: "Join STANDUP at nine.", rules: standup), .tidy)
+        for terms in [["Visual Studio Code", "code"], ["code", "Visual Studio Code"]] {
+            let raw = "Open Visual Studio Code at nine."
+            let answer = "Open Visual Studio Code at 9."
+            XCTAssertEqual(ValidationGate.writerDecision(answer, before: "", transcript: raw, terms: terms), .keep)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(answer, before: "Draft.", transcript: raw, terms: terms))
+            XCTAssertEqual(ValidationGate.writerDecision("Open Visual Studio code at 9.", before: "", transcript: raw, terms: terms), .tidy)
+            let repeated = "Open Visual Studio Code and review the code."
+            XCTAssertEqual(ValidationGate.writerDecision(repeated, before: "", transcript: repeated, terms: terms), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("Open Visual Studio Code and review it.", before: "",
+                                                         transcript: repeated, terms: terms), .tidy)
+        }
+        let overlap = ["Visual Studio Code", "code editor"]
+        XCTAssertEqual(ValidationGate.writerDecision("Open Visual Studio Code editor.", before: "",
+            transcript: "Open Visual Studio Code editor.", terms: overlap), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Open Visual Studio Code.", before: "",
+            transcript: "Open Visual Studio Code editor.", terms: overlap), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Open Visual Studio Code-editor.", before: "",
+            transcript: "Open Visual Studio Code editor.", terms: overlap), .tidy)
     }
 
     func testStripsCodeFences() {

@@ -562,8 +562,16 @@ public enum ValidationGate {
         let restarted = opening..<(opening + restart.count)
         // A spoken correction can withdraw part of a matched term. Keep the
         // Dictionary's case and connectors within each surviving piece.
+        // A spoken spelling wins first, then the longest matching term.
+        // "code" still applies outside "Visual Studio Code".
+        let ordered = matchesByRange.values.sorted { a, b in
+            let explicit = protected.contains(a.term)
+            if explicit != protected.contains(b.term) { return explicit }
+            if a.term.count != b.term.count { return a.term.count > b.term.count }
+            return a.indices[0] < b.indices[0]
+        }
         var checked = Set<Int>()
-        for (term, indices) in matchesByRange.values {
+        for (term, indices) in ordered {
             guard !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }) else { continue }
             let canonical = tokens(term)
             guard canonical.count == indices.count else { return .tidy }
@@ -575,7 +583,14 @@ public enum ValidationGate {
                 let upper = piece.endIndex == indices.count ? term.endIndex : canonical[piece.endIndex - 1].original.endIndex
                 let offset = term.distance(from: lower, to: first)
                 guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex) else { return .tidy }
-                let expected = term[lower..<upper]
+                var expected = "", cursor = lower
+                for k in piece.indices where checked.contains(indices[k]) {
+                    let word = canonical[k].original
+                    expected += term[cursor..<word.startIndex]
+                    expected += answer[j + k - piece.startIndex].original
+                    cursor = word.endIndex
+                }
+                expected += term[cursor..<upper]
                 if !written[start...].hasPrefix(expected) {
                     guard !protected.contains(term), expected.first?.isLowercase == true, !expected.contains(where: \.isUppercase),
                           answer[j].startsSentence || spoken[index].startsSentence,
