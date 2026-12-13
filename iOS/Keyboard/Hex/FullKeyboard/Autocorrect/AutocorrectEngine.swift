@@ -810,7 +810,8 @@ final class AutocorrectEngine {
 
         // Spatial near-misses for unknown words (never auto-replaced on space, strip-only).
         if corrects, pool.count < end, let decision = decoderDecision(for: token) {
-            for reading in decision.nearMisses where pool.count < end && mayOffer(reading.text, replacing: token) {
+            for reading in decision.nearMisses
+            where pool.count < end && mayOffer(reading.text, replacing: token) && !unfinished(token, replacedBy: reading.text) {
                 let text = cased(stripSpelling(of: reading.text), typed: token)
                 if !has(text) {
                     pool.append(text)
