@@ -397,6 +397,11 @@ final class ValidationGateTests: XCTestCase {
                 ("Email Priya Morgan, I mean Arun.", "Email Arun morgan."),
                 ("Email Priya: Priya will approve it.", "Email Priya: she will approve it."),
                 ("Ask Priya, Priya has the key.", "Ask Priya, she has the key."),
+                ("Ask Priya, Priya has the key.", "Ask Priya has the key."),
+                ("Ask Priya, Priya, to review it.", "Ask Priya to review it."),
+                ("Ask Priya; Priya to review it.", "Ask Priya to review it."),
+                ("Ask Priya, Priya to review it.", "Ask her to review it."),
+                ("Ask Priya, Priya to review it.", "Priya to review it."),
                 ("Ask Priya - Priya has the key.", "Ask Priya - she has the key."),
                 ("Meet with Devika, I mean, it's urgent.", "Meet with it's urgent."),
                 ("Meet with Devika, I mean, her.", "Meet with her.")
@@ -409,6 +414,8 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertFalse(ValidationGate.acceptedWithoutField("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]))
             for (raw, written) in [
+                ("Ask Priya, Priya to review it.", "Ask Priya to review it."),
+                ("Tell Devika - Devika to call back.", "Tell Devika to call back."),
                 ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),
                 ("Ask Prof. Priya, I mean Arun.", "Ask Arun."),

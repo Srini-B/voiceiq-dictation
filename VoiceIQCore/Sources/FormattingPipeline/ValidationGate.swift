@@ -364,8 +364,15 @@ public enum ValidationGate {
             if spoken[i].startsClause {
                 // A restart continues the repeated phrase directly in the answer.
                 // "Ask Priya Shah, she ..." starts another clause instead.
-                guard first.count > 1, let last = retained[i - 1] ?? retained[second.upperBound - 1],
+                guard let last = retained[i - 1] ?? retained[second.upperBound - 1],
                       retained[second.upperBound] == last + 1, !answer[last + 1].startsClause else { continue }
+                if first.count == 1 {
+                    // “Ask Priya, Priya to review” continues the instruction. “Priya has…” does not.
+                    guard spoken[start].isName, !spoken[start].startsClause, retained[start - 1] == last - 1,
+                          !answer[last].startsClause, i + 2 < said.count,
+                          said[i + 1] == "to", !spoken[i + 1].startsClause, !spoken[i + 2].startsClause,
+                          retained[i + 2] == last + 2, !answer[last + 2].startsClause else { continue }
+                }
             }
             for (a, b) in zip(first, second) {
                 if retained[b] == nil { retained[b] = retained[a] }
