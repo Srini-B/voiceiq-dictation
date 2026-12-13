@@ -346,7 +346,7 @@ Tidy dictation uses the same spelling evidence when the writer fails or is off. 
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. An address, a list of names or a surname in the same sentence can distinguish Karan from Kiran. The guard checks for a single vowel edit with the same initial. Equivalent spellings such as Stacy and Stacey still pass, except when vowel length distinguishes names such as Vanya and Vaanya. Neil and Anil share consonants but have different initials.
 
-When the words around a Dictionary term identify a spelling already resolved before writing, that spelling wins even if the two sound alike. If the rest of the transcript matches, a repeated “to” or “WMIR” cannot move the name. Otherwise, the guard checks for competing names outside the resolved phrase. It restores the exact case and accents of the name and leaves the writer's possessive ending in place. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
+For a spelling resolved before writing, the guard aligns the writer's words with the transcript in order. Unchanged words separate edits, so dropping “Uh” at the start does not confuse two occurrences of “ask … to”. Within an edit, the guard trims spoken commands and hesitations, pairs equal numbers of words in order, and can map a single written term to a whole resolved phrase. It restores the spelling at that position, including case and accents, and keeps the writer's possessive ending. Other Dictionary corrections still use sound and context. For example, “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
 ### Background draft feedback
 

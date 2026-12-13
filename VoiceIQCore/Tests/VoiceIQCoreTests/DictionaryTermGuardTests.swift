@@ -16,6 +16,7 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     func testIdenticalNeighboursKeepEachNamesOwnSpelling() {
         for (raw, first) in [("Uh, ask John to meet, and ask Hanna to review.", "John"),
+                             ("Uh, ask Hannah to meet, and ask Hanna to review.", "Hannah"),
                              ("Ask Neil to meet, and ask Hanna to review.", "Anil")] {
             XCTAssertEqual(DictionaryTermGuard.apply("Ask \(first) to meet, and ask Hannah to review.",
                                                      transcript: raw, terms: ["Anil", "Hannah"], protected: ["Hanna"]),
