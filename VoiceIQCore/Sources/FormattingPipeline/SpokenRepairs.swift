@@ -24,12 +24,12 @@ enum SpokenRepairs {
         "yesterday",
     ]
     /// Words that may follow a corrected number: "15,000, I mean, 50,000 dollars".
-    private static let units: Set<String> = [
+    fileprivate static let units: Set<String> = [
         "dollars", "euros", "pounds", "rupees", "percent", "people", "minutes", "hours", "days", "weeks", "months",
         "years", "am", "pm", "a.m", "p.m",
     ]
     /// Words a number names a thing after: "flight 101", "room 12".
-    private static let labels: Set<String> = [
+    fileprivate static let labels: Set<String> = [
         "flight", "room", "gate", "platform", "bus", "train", "route", "seat", "page", "chapter", "line", "order",
         "ticket", "table", "number", "no", "apartment", "suite", "floor", "level", "terminal", "track", "exit",
         "version", "case", "item", "step", "row", "unit", "bay", "lane", "channel", "extension", "invoice", "account",
@@ -373,6 +373,7 @@ enum TakebackResolver {
             let standalone = clause.count == 1 && spoken[start].capitalized && !ValidationGate.calendarWords.contains(previous)
             let targets = standalone ? [start] : clause.filter(names.contains)
             let calendar = isCalendar(replacement)
+            let quantity = replacement.count == 2 && Int(said[next]) != nil && SpokenRepairs.units.contains(said[next + 1])
             var cut = end
             var tail = end
             let anchor = clause.last(where: { said[$0] == replacement.first && names.contains($0 + 1) })
@@ -386,6 +387,9 @@ enum TakebackResolver {
             } else if whole && !name {
                 cut = start
                 if replacement.first == "only", let on = clause.last(where: { said[$0] == "on" }), replacement.dropFirst().first == "on" { cut = on }
+            } else if quantity, !calendar, Int(previous) != nil,
+                      end == start + 1 || (!SpokenRepairs.labels.contains(said[end - 2]) && !ValidationGate.numberLike(said[end - 2])) {
+                cut = end - 1
             } else if calendar, isCalendar(said[(end - 1)..<end]) || ValidationGate.numberLike(previous) ||
                         said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
                 cut = end - 1
@@ -403,8 +407,9 @@ enum TakebackResolver {
                           ValidationGate.calendarWords.contains(said[cut - 1]) {
                     cut -= 1
                 }
-                if cut > start, said[cut - 1] == "on", ["today", "tomorrow", "yesterday", "tonight"].contains(said[next]) {
-                    cut -= 1
+                if ["today", "tomorrow", "yesterday", "tonight"].contains(said[next]) {
+                    if cut > start, ["next", "last", "this", "the"].contains(said[cut - 1]) { cut -= 1 }
+                    if cut > start, ["on", "at", "in"].contains(said[cut - 1]) { cut -= 1 }
                 }
             } else if let anchor, articlesAndPrepositions.contains(said[anchor]),
                       let boundary = anchoredEnd(said, names: names, anchor: anchor, end: end, replacement: replacement,
@@ -474,7 +479,7 @@ enum TakebackResolver {
             result.withdrawn.append(Array(said[cut..<tail]))
             // Dropping a retained ending or changing a number can leave all
             // names intact. These edits also require the words in order.
-            if tail < end || label || calendar { result.preserveContent = true }
+            if tail < end || label || calendar || quantity { result.preserveContent = true }
             return true
         }
         return false

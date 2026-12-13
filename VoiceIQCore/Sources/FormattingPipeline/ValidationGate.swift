@@ -342,7 +342,7 @@ public enum ValidationGate {
         // continuation), or a new sentence lost its first word because the
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
-        let restart = line == .sameLine ? restartFragment(before: before, transcript: transcript) : []
+        let restart = line == .sameLine ? restartFragment(before: before, said: said) : []
         let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
@@ -526,7 +526,7 @@ public enum ValidationGate {
         }
     }
 
-    /// The same words as `words` without hesitations (um, uh), each marked
+    /// Words without hesitations (um, uh), keeping grouped digits together, each marked
     /// when it opens a clause (after a comma, spaced dash, cut-off mark ("Priya- "), sentence end or
     /// line break, or after a hesitation that did), when it opens a sentence, and when it is
     /// capitalized. A period or colon counts only before a space, a closing
@@ -535,9 +535,10 @@ public enum ValidationGate {
     /// in their clause.
     static func tokens(_ text: String) -> [Token] {
         var out: [Token] = [], start = text.startIndex, clause = true, sentence = true
+        var groupedEnd = text.startIndex
         func flush(_ end: String.Index) -> String {
             let original = text[start..<end]
-            let word = original.lowercased()
+            let word = original.contains(",") ? original.replacingOccurrences(of: ",", with: "") : original.lowercased()
             if !word.isEmpty, !hesitations.contains(word) {
                 out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence))
                 clause = false
@@ -548,6 +549,14 @@ public enum ValidationGate {
         for i in text.indices {
             let c = text[i]
             if c.isLetter || c.isNumber { continue }
+            if c == ",", i > start, text[text.index(before: i)].isNumber {
+                if i < groupedEnd { continue }
+                if let number = text.range(of: #"\d{1,3}(?:,\d{2,3})*,\d{3}\b"#, options: [.regularExpression, .anchored], range: start..<text.endIndex),
+                   i < number.upperBound {
+                    groupedEnd = number.upperBound
+                    continue
+                }
+            }
             let word = flush(i)
             start = text.index(after: i)
             let spaced = start == text.endIndex || text[start].isWhitespace || "\"'”’)]".contains(text[start])
@@ -602,12 +611,11 @@ public enum ValidationGate {
     /// The field's unfinished sentence when the transcript opens with it again, else none.
     /// A greeting the field ends with ("Hi Priya,") counts too: said again,
     /// it is a restart, and the written text rightly leaves it out.
-    private static func restartFragment(before: String, transcript: String) -> [String] {
+    private static func restartFragment(before: String, said: [String]) -> [String] {
         let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))
         guard let last = field.last, last.isLetter || last.isNumber else { return [] }
-        let fragment = words(lastFragment(of: field))
-        let said = Array(words(transcript).drop { fillers.contains($0) })
-        return said.starts(with: fragment) ? fragment : []
+        let fragment = tokens(lastFragment(of: field)).map(\.word)
+        return said.drop(while: fillers.contains).starts(with: fragment) ? fragment : []
     }
 
     /// A restart: the field stops mid-sentence ("Can you send me") and the
