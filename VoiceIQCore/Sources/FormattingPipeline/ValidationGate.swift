@@ -312,42 +312,44 @@ public enum ValidationGate {
             return from..<next
         }
         var taken = Set<Int>()
-        for (phrase, cue) in corrections {
-            var index = 0
-            while let at = said[index...].firstRange(of: phrase)?.lowerBound {
-                index = at + phrase.count
+        // Resolve the last correction first. In "Priya, I mean Arun, I mean
+        // Devika", the answer must contain Devika in Priya's slot, not Arun.
+        var resolved: [Int: (from: Int, final: ArraySlice<String>)] = [:]
+        for at in spoken.indices.reversed() where spoken[at].startsClause {
+            for (phrase, cue) in corrections where said[at...].starts(with: phrase) {
+                let index = at + phrase.count
                 // "She said no. Wait for her reply." and "Actually, no, I
                 // haven't" are two clauses, not one cue. "No, wait" and "Wait,
                 // no" are one with a comma inside, as STT-3.7 writes them.
                 let inside = spoken[(at + 1)..<index]
                 guard !inside.contains(where: \.startsSentence),
                       commaInside.contains(phrase) || !inside.contains(where: \.startsClause) else { continue }
-                let opens = spoken[at].startsClause, midSentence = opens && !spoken[at].startsSentence
+                let midSentence = !spoken[at].startsSentence
                 let closes = index == spoken.count || spoken[index].startsClause
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
                 let continues = index < spoken.count && !spoken[index].startsSentence
                 let dropped = !(at..<index).allSatisfy { aligned[$0] != nil }
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
-                case .firm: (marks, retracts) = (opens, opens)
+                case .firm: (marks, retracts) = (true, true)
                 case .alone:
                     // "Did you check? Never mind." answers; it takes nothing back.
-                    let alone = opens && closes && (midSentence || continues)
+                    let alone = closes && (midSentence || continues)
                     // Cohere Transcribe 2 writes "No, wait" as a sentence of its
                     // own ("No, wait. Ask Jones"): left out with more said after
                     // it, it marks what it replaces.
-                    let ownSentence = commaInside.contains(phrase) && opens && closes && dropped && index < spoken.count
+                    let ownSentence = commaInside.contains(phrase) && closes && dropped && index < spoken.count
                     (marks, retracts) = (alone || ownSentence, alone)
                 case .aside:
                     let aside = midSentence && closes && continues
                     // Cohere Transcribe 2 often opens a sentence with "I mean"
                     // ("Today. I mean Tomorrow."), which marks as it does mid-sentence.
-                    let opening = phrase == ["i", "mean"] ? opens : midSentence
+                    let opening = phrase == ["i", "mean"] || midSentence
                     (marks, retracts) = (opening && continues && dropped, aside)
                 case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
                 case .negation:
                     // "Not Tuesday, Wednesday": the words up to the comma are the ones replaced.
-                    (marks, retracts) = (opens && continues && dropped, false)
+                    (marks, retracts) = (continues && dropped, false)
                 }
                 guard marks || retracts else { continue }
                 var clauseEnd = at
@@ -377,7 +379,7 @@ public enum ValidationGate {
                 if said[replacement...].starts(with: ["i", "meant"]) { replacement += 2 }
                 let stop = spoken[replacement...].dropFirst().firstIndex(where: \.startsClause) ?? spoken.count
                 let span = said[clause].drop(while: fillers.contains)
-                let after = said[replacement..<stop]
+                var after = said[replacement..<stop]
                 // Asking again about a retained retraction is separate from
                 // authorizing a deletion. A kept aside can be ordinary prose.
                 if retracts, span.count >= 2, !after.starts(with: span),
@@ -387,8 +389,11 @@ public enum ValidationGate {
                     retry = true
                 }
                 guard marks, dropped, !after.isEmpty, !clause.isEmpty else { continue }
+                if let next = resolved[stop], next.from <= replacement, after.indices.allSatisfy(names.contains) {
+                    after = next.final
+                }
                 let left = (0..<clauseStart).last { aligned[$0] != nil }.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
-                let right = (stop..<spoken.count).first { aligned[$0] != nil }.flatMap { aligned[$0] } ?? output.count
+                let right = (after.endIndex..<spoken.count).first { aligned[$0] != nil }.flatMap { aligned[$0] } ?? output.count
                 guard left < right, let from = withdrawal(in: spoken[clause], replacement: after,
                                                          written: answer[left..<right]) else { continue }
                 let start = max(earliest, from)
@@ -406,6 +411,7 @@ public enum ValidationGate {
                     if let leftAnchor, rightAnchor == leftAnchor + 1 { continue }
                 }
                 taken.formUnion(start..<replacement)
+                resolved[at] = (start, after)
             }
         }
         // Most of what was said is gone (the field made a reply look like a

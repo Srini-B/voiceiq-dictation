@@ -199,6 +199,10 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Devika, I mean, the team.", "Ask and the team."),
             ("Ask Devika to contact Priya, I mean Arun.", "Ask Arun."),
             ("Ask Devika and Priya, I mean Arun.", "Ask Arun."),
+            ("Ask Priya, I mean Arun, I mean Devika.", "Ask Arun."),
+            ("Ask Priya, I mean Arun, I mean Devika.", "Ask her. Devika."),
+            ("Ask Morgan to call Priya, I mean Arun, I mean Devika.", "Ask her to call Devika."),
+            ("Ask Priya, I mean Arun on Monday, I mean Tuesday.", "Ask Tuesday."),
             ("Ask Devika about the report, I mean about the budget.", "Ask about the budget."),
             ("Ask Devika about the report, I mean ask about the budget.", "Ask about the budget."),
             ("Ask Priya about the Blue Room. Not that one, the Green Room.", "Ask about the Green Room."),
@@ -216,6 +220,9 @@ final class ValidationGateTests: XCTestCase {
         }
         for (raw, written) in [
             ("Send it to Devika, I mean Arun.", "Send it to Arun."),
+            ("Ask Priya, I mean Arun, I mean Devika.", "Ask Devika."),
+            ("Ask Priya, I mean, Arun, sorry, Devika, I mean Morgan.", "Ask Morgan."),
+            ("Ask Morgan to call Priya, I mean Arun, I mean Devika.", "Ask Morgan to call Devika."),
             ("Ask Devika to contact Priya, I mean Arun.", "Ask Devika to contact Arun."),
             ("Ask Devika on Monday, I mean on Tuesday.", "Ask Devika on Tuesday."),
             ("Send the MacBook report to the team for Priya, I mean, the MacBook report to the team for Arun.",
