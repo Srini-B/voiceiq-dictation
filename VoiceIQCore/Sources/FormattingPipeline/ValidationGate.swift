@@ -485,13 +485,18 @@ public enum ValidationGate {
             case "have": normalized[i] = "has"
             case "do": normalized[i] = "does"
             default:
-                if i > 0, months.contains(normalized[i - 1]), normalized[i].hasPrefix("ordinal"),
-                   let day = Int(normalized[i].dropFirst("ordinal".count)), (1...31).contains(day) {
+                if i > 0, months.contains(normalized[i - 1]), let day = dayOfMonth(normalized[i]) {
                     normalized[i] = String(day)
                 }
             }
         }
         return normalized
+    }
+
+    static func dayOfMonth(_ word: String) -> Int? {
+        let digits = word.hasPrefix("ordinal") ? word.dropFirst("ordinal".count) : word[...]
+        guard let day = Int(digits), (1...31).contains(day) else { return nil }
+        return day
     }
 
     static let months: Set<String> = [

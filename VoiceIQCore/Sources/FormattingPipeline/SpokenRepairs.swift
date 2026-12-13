@@ -393,11 +393,17 @@ enum TakebackResolver {
                 while cut > start, ValidationGate.numberLike(said[cut - 1]) { cut -= 1 }
                 if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
                     cut = anchor
-                } else if cut > start, ValidationGate.months.contains(said[cut - 1]),
-                          replacement.contains(where: ValidationGate.months.contains) {
-                    cut -= 1
+                } else if cut > start, isDayOfMonth(said[cut..<end]) {
+                    let day = said[cut - 1] == "the" ? cut - 1 : cut
+                    if day > start, ValidationGate.months.contains(said[day - 1]) {
+                        if !isDayOfMonth(replacement) { cut = day - 1 }
+                        else if replacement.first == "the" { cut = day }
+                    }
                 } else if cut > start, ["morning", "afternoon", "evening", "noon", "midnight"].contains(previous),
                           ValidationGate.calendarWords.contains(said[cut - 1]) {
+                    cut -= 1
+                }
+                if cut > start, said[cut - 1] == "on", ["today", "tomorrow", "yesterday", "tonight"].contains(said[next]) {
                     cut -= 1
                 }
             } else if let anchor, articlesAndPrepositions.contains(said[anchor]),
@@ -477,6 +483,11 @@ enum TakebackResolver {
     private static let closingDelimiter: [Character: Character] = [
         "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"
     ]
+
+    private static func isDayOfMonth(_ phrase: ArraySlice<String>) -> Bool {
+        let words = ValidationGate.withDigits(phrase.drop(while: { $0 == "the" }))
+        return words.count == 1 && ValidationGate.dayOfMonth(words[0]) != nil
+    }
 
     private static func isCalendar(_ phrase: ArraySlice<String>) -> Bool {
         let content = ValidationGate.withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && $0 != "slot" }
