@@ -244,6 +244,10 @@ final class ValidationGateTests: XCTestCase {
              "I tested build five on the Mac Mini, I mean on the laptop, and it froze."),
             ("I tested build 25 on the laptop, and it froze.", "Devices: Mac Mini.",
              "I tested build twenty five on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I ran the test on the laptop, and it froze.", "Devices: Mac Mini.",
+             "I ran test on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I ran the test on the office laptop.", "Devices: Mac Mini.",
+             "I ran the test on the Mac Mini, I mean on office laptop."),
             ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
@@ -304,6 +308,7 @@ final class ValidationGateTests: XCTestCase {
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("I spoke to her, to be honest it went well.", "I spoke to Devika, I mean, to be honest it went well."),
+                                ("I sent the test to her, to be honest it went well.", "I sent test to Devika, I mean, to be honest it went well."),
                                 ("Ship the build for her, the tests are already green.", "Ship the build for Devika, I mean, the tests are already green."),
                                 ("Ship the build for her, tests on Arun's branch are already green.",
                                  "Ship the build for Devika, I mean, the tests on Arun's branch are already green."),

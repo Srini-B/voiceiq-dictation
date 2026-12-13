@@ -392,7 +392,7 @@ public enum ValidationGate {
                             let replacement = withDigits(said[start..<stop])
                             for split in (replacedFrom..<clauseEnd).reversed() {
                                 let prefix = said[clauseStart..<split].drop(while: fillers.contains)
-                                if !prefix.isEmpty, contains(answer, withDigits(prefix) + replacement) {
+                                if !prefix.isEmpty, containsCorrection(answer, withDigits(prefix) + replacement) {
                                     taken.formUnion(split..<index)
                                     break
                                 }
@@ -480,6 +480,10 @@ public enum ValidationGate {
         "before", "after", "during", "until", "into", "over", "under", "between", "through", "near", "around"
     ]
 
+    private static let grammarInsertions = articlesAndPrepositions.union([
+        "be", "am", "is", "are", "was", "were", "been", "being", "get", "gets", "got", "gotten", "getting"
+    ])
+
     /// Words a clause often opens with whatever it says, and the tails of
     /// their contractions as `words` splits them ("it's" is "it", "s").
     private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
@@ -554,6 +558,23 @@ public enum ValidationGate {
             }
         }
         return result
+    }
+
+    /// PromptV1 allows small grammatical additions ("ran test" → "ran the
+    /// test"). A pronoun like "her" between the two parts still breaks the join.
+    private static func containsCorrection(_ answer: [String], _ correction: [String]) -> Bool {
+        for start in answer.indices where answer[start] == correction.first {
+            var rest = correction[...]
+            for word in answer[start...] {
+                if word == rest.first {
+                    rest = rest.dropFirst()
+                    if rest.isEmpty { return true }
+                } else if !grammarInsertions.contains(word) {
+                    break
+                }
+            }
+        }
+        return false
     }
 
     private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {

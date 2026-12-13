@@ -69,3 +69,5 @@ Neon scored `2cfae6bd` 74/100. Three Medium findings showed that counting words 
 Review cost from `voiceiq-c54f-384.json`: 112,368 tokens (66,046 input, 46,322 output including 43,321 thinking), 215,866 cache reads. Weekly quota went from 87% to 86%, five-hour quota from 48% to 44%.
 
 Codex found that the join rejected "build 5" for "build five". Both that example and "build twenty five" written as "build 25" failed on `2aafe0c0`. They now pass with the gate's existing `openingNumber` parser applied to both sides of the comparison. This changes only the comparison, never the inserted text.
+
+On `a87401e4`, adding a missing article in either half of the correction broke the match. Both cases now pass. The comparison allows the small grammatical insertions in `PromptV1` but still catches a missing Devika when the answer adds both "the" and "her".
