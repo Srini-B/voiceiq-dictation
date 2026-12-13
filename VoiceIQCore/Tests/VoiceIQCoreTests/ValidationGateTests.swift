@@ -237,6 +237,8 @@ final class ValidationGateTests: XCTestCase {
             ("Send the invoice to Aaron before Friday.", "Owner: Priya", "Send the invoice to Priya- I mean Aaron- before Friday."),
             ("Let's meet on Wednesday.", "Notes: Tuesday sync.", "Let's meet on Tuesday. Not Tuesday, Wednesday."),
             ("Book the Green Room for the review.", "Rooms: Blue Room, Green Room.", "Book the Blue Room for the review. Not the Blue Room, the Green Room."),
+            ("Book the Green Room for six people.", "Rooms: Blue Room, Green Room.",
+             "Book the Blue Room for five people. Not the Blue Room for 5 people, the Green Room for six people."),
             ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen."),
             ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean on the laptop, and it froze."),
@@ -248,6 +250,9 @@ final class ValidationGateTests: XCTestCase {
              "I ran test on the Mac Mini, I mean on the laptop, and it froze."),
             ("I ran the test on the office laptop.", "Devices: Mac Mini.",
              "I ran the test on the Mac Mini, I mean on office laptop."),
+            ("The files are ready on the laptop, and it froze.", "Devices: Mac Mini.",
+             "The files is ready on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I ran the test on the laptop.", "Devices: Mac Mini.", "I runned the test on the Mac Mini, I mean on the laptop."),
             ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
@@ -263,6 +268,8 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "We meet on Tuesday, not Monday, to plan."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
                                                              transcript: "We meet on Tuesday, not on Monday, to plan."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her about room 5 to confirm.", before: "Owner: Priya.",
+                                                             transcript: "Ask Priya about room five, not room 6, to confirm."))
         for (written, said) in [("Ask her next Tuesday to review it.", "Ask Priya next Tuesday, not next Monday, to review it."),
                                 ("Ask her in the Blue Room to review it.", "Ask Priya in the Blue Room, not the Green Room, to review it."),
                                 ("Ask her this morning to review it.", "Ask Priya this morning, not this afternoon, to review it.")] {

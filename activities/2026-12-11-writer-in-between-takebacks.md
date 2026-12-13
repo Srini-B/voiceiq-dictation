@@ -71,3 +71,5 @@ Review cost from `voiceiq-c54f-384.json`: 112,368 tokens (66,046 input, 46,322 o
 Codex found that the join rejected "build 5" for "build five". Both that example and "build twenty five" written as "build 25" failed on `2aafe0c0`. They now pass with the gate's existing `openingNumber` parser applied to both sides of the comparison. This changes only the comparison, never the inserted text.
 
 On `a87401e4`, adding a missing article in either half of the correction broke the match. Both cases now pass. The comparison allows the small grammatical insertions in `PromptV1` but still catches a missing Devika when the answer adds both "the" and "her".
+
+On `639953a5`, Codex found that correcting agreement earlier in the sentence still broke the match. The gate now checks the last meaningful word before the replacement instead of matching the entire prefix. It also compares spoken and written numbers on both sides of "not", after recognizing references such as "that one". The agreement, tense and mixed-number cases failed before the fix and passed afterward. A contrast between room five and room 6 still catches a dropped Priya.

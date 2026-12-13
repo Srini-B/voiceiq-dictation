@@ -273,9 +273,12 @@ public enum ValidationGate {
         // to plan" replaces nothing.
         func replaced(after at: Int) -> Int? {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
-            let negated = said[(at + 1)..<next].filter { !articlesAndPrepositions.contains($0) }
+            let phrase = said[(at + 1)..<next]
+            if !phrase.isEmpty, phrase.allSatisfy(["this", "that", "one", "it"].contains) { return next }
+            let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) }
+            let earlier = Set(withDigits(said[..<at]))
             guard !negated.isEmpty,
-                  negated.allSatisfy({ ["this", "that", "one", "it"].contains($0) || said[..<at].contains($0) }) else { return nil }
+                  negated.allSatisfy({ ["this", "that", "it"].contains($0) || earlier.contains($0) }) else { return nil }
             return next
         }
         var taken = Set<Int>()
@@ -388,11 +391,15 @@ public enum ValidationGate {
                         // to the kept prefix, which may extend past that opener
                         // ("move the meeting from Monday, I mean, the Tuesday slot").
                         if marks, replacedFrom > clauseStart {
-                            let answer = withDigits(output[...])
-                            let replacement = withDigits(said[start..<stop])
+                            // Earlier words can change tense or agreement. Check
+                            // the join itself, keeping pronouns such as "her".
+                            let answer = withDigits(output[...]).filter { !grammarWords.contains($0) }
+                            let replacement = withDigits(said[start..<stop]).filter { !grammarWords.contains($0) }
+                            guard !replacement.isEmpty else { continue }
                             for split in (replacedFrom..<clauseEnd).reversed() {
                                 let prefix = said[clauseStart..<split].drop(while: fillers.contains)
-                                if !prefix.isEmpty, containsCorrection(answer, withDigits(prefix) + replacement) {
+                                if let last = withDigits(prefix).last(where: { !grammarWords.contains($0) }),
+                                   contains(answer, [last] + replacement) {
                                     taken.formUnion(split..<index)
                                     break
                                 }
@@ -480,7 +487,7 @@ public enum ValidationGate {
         "before", "after", "during", "until", "into", "over", "under", "between", "through", "near", "around"
     ]
 
-    private static let grammarInsertions = articlesAndPrepositions.union([
+    private static let grammarWords = articlesAndPrepositions.union([
         "be", "am", "is", "are", "was", "were", "been", "being", "get", "gets", "got", "gotten", "getting"
     ])
 
@@ -558,23 +565,6 @@ public enum ValidationGate {
             }
         }
         return result
-    }
-
-    /// PromptV1 allows small grammatical additions ("ran test" → "ran the
-    /// test"). A pronoun like "her" between the two parts still breaks the join.
-    private static func containsCorrection(_ answer: [String], _ correction: [String]) -> Bool {
-        for start in answer.indices where answer[start] == correction.first {
-            var rest = correction[...]
-            for word in answer[start...] {
-                if word == rest.first {
-                    rest = rest.dropFirst()
-                    if rest.isEmpty { return true }
-                } else if !grammarInsertions.contains(word) {
-                    break
-                }
-            }
-        }
-        return false
     }
 
     private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {
