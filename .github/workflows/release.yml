@@ -68,9 +68,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Write release notes with OpenAI
+      - name: Write release notes with Claude Sonnet 5.5
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python3 scripts/generate-release-notes.py build/release-notes
       - uses: actions/upload-artifact@v7
         with:
