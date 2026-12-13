@@ -476,9 +476,7 @@ public enum ValidationGate {
             }
             words.append(token.word)
             if let symbol = token.currencySymbol, let currency = currencies[symbol] { words.append(currency) }
-            if token.original.last?.isNumber == true, token.original.base[token.original.endIndex...].first == "%" {
-                words.append("percent")
-            }
+            if token.hasPercent { words.append("percent") }
         }
         var normalized = withDigits(words[...])
         for i in normalized.indices {
@@ -517,6 +515,7 @@ public enum ValidationGate {
         var capitalized: Bool { original.first?.isUppercase == true }
         var isName: Bool { capitalized && !startsSentence && word != "i" && !calendarWords.contains(word) }
         var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
+        var hasPercent: Bool { original.last?.isNumber == true && original.base[original.endIndex...].first == "%" }
 
         var numberPrefix: Substring {
             let before = original.base[..<original.startIndex]

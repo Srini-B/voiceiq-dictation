@@ -246,6 +246,11 @@ final class ValidationGateTests: XCTestCase {
             ("The balance is -$5, I mean six.", "The balance is $6."),
             ("The balance is $5, I mean €6.", "The balance is €6."),
             ("The balance is $5, I mean 6 euros.", "The balance is 6 euros."),
+            ("The rate is 5%, I mean 6.", "The rate is 6%."),
+            ("The rate is 5.5%, I mean six.", "The rate is 6%."),
+            ("The rate is 5%, I mean 6%.", "The rate is 6%."),
+            ("The rate is 5%, I mean $6.", "The rate is $6."),
+            ("The rate is 5%, I mean 6 dollars.", "The rate is 6 dollars."),
             ("Use 5, I mean -6.", "Use -6."),
             ("Use -5, I mean 6.", "Use 6."),
             ("Set the offset to minus five, I mean six.", "Set the offset to six."),
@@ -306,6 +311,9 @@ final class ValidationGateTests: XCTestCase {
         let balance = "The balance is $5, I mean 6."
         XCTAssertEqual(ValidationGate.writerDecision("The balance is $6.", before: "", transcript: balance), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("The balance is 6.", before: "", transcript: balance), .tidy)
+        let rate = "The rate is 5%, I mean 6."
+        XCTAssertEqual(ValidationGate.writerDecision("The rate is 6%.", before: "", transcript: rate), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("The rate is 6.", before: "", transcript: rate), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the balance to \(amount).", before: "",

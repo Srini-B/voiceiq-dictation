@@ -478,7 +478,9 @@ enum TakebackResolver {
             // whole correction, as in "(Priya, I mean Arun)", stays outside.
             func wrapped(_ range: Range<Int>) -> Range<String.Index> {
                 var lower = spoken[range.lowerBound].numberPrefix.startIndex
-                var upper = spoken[range.upperBound - 1].original.endIndex
+                let last = spoken[range.upperBound - 1]
+                var upper = last.original.endIndex
+                if last.hasPercent { upper = text.index(after: upper) }
                 while lower > text.startIndex, upper < text.endIndex {
                     var opening = text.index(before: lower)
                     var closing = upper
@@ -504,16 +506,18 @@ enum TakebackResolver {
                       closingDelimiter[text[text.index(before: replacementStart)]] != nil {
                     replacementStart = text.index(before: replacementStart)
                 }
-                if let currency = spoken[cut].currencySymbol, spoken[next].currencySymbol == nil, !quantity,
-                   text[spoken[stop - 1].original.endIndex...].first != "%" {
+                let currency = spoken[cut].currencySymbol
+                let percent = spoken[tail - 1].hasPercent
+                if !whole, currency != nil || percent, spoken[next].currencySymbol == nil, !quantity, !spoken[stop - 1].hasPercent {
                     let digits = text[spoken[next].original.startIndex..<spoken[stop - 1].original.endIndex]
                     let value: String
                     if digits.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) { value = String(digits) }
                     else if let amount { value = String(amount) }
                     else { continue }
                     resolved += text[replacementStart..<spoken[next].original.startIndex]
-                    resolved.append(currency)
+                    if let currency { resolved.append(currency) }
                     resolved += value
+                    if percent { resolved.append("%") }
                     resolved += text[spoken[stop - 1].original.endIndex...]
                 } else {
                     resolved += text[replacementStart...]
