@@ -106,6 +106,30 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: early, in: root), ["s1": root.appendingPathComponent("system.caf")])
     }
 
+    @MainActor
+    func testCancelledPlaybackReadCannotReplaceTheCurrentMeeting() async throws {
+        _ = try track("mic.caf", duration: 2, loud: [0...1])
+        var playback: PlaybackTracks?
+        await PlaybackTracks.load(folder: root) { playback = $0 }
+        let previous = root.appendingPathComponent("previous")
+        let late = Task { await PlaybackTracks.load(folder: previous) { playback = $0 } }
+        late.cancel()
+        await late.value
+
+        let turn = TranscriptSegment(speaker: "s1", text: "Hello", chunkIndex: 0, start: 0, end: 1)
+        XCTAssertEqual(playback?.tracks(for: [turn], in: root)["s1"], root.appendingPathComponent("mic.caf"))
+    }
+
+    func testShortTurnInsideOneWindowPlaysFromTheSystemTrack() throws {
+        _ = try call(mic: [], system: [1...1.09])
+        let turns = [TranscriptSegment(speaker: "brief", text: "Hi", chunkIndex: 0, start: 1.02, end: 1.08),
+                     TranscriptSegment(speaker: "before", text: "Hey", chunkIndex: 0, start: 0.91, end: 1),
+                     TranscriptSegment(speaker: "empty", text: "", chunkIndex: 0, start: 1.05, end: 1.05)]
+        let mic = root.appendingPathComponent("mic.caf")
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: turns, in: root),
+                       ["brief": root.appendingPathComponent("system.caf"), "before": mic, "empty": mic])
+    }
+
     /// Assign speakers reads the tracks once and works out each speaker's
     /// track from the transcript shown now: a redo that renumbers the
     /// speakers gets tracks for the new ids, and tracks read from another

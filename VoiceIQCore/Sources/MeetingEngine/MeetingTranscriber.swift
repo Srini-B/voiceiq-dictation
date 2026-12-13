@@ -546,6 +546,12 @@ public struct PlaybackTracks: Sendable {
         }
     }
 
+    @MainActor
+    public static func load(folder: URL, publish: (PlaybackTracks) -> Void) async {
+        let tracks = await Task.detached(priority: .userInitiated) { PlaybackTracks(folder: folder) }.value
+        publish(tracks)
+    }
+
     /// Each speaker's track, for `transcript` of the meeting in `folder`;
     /// none when these tracks were read from another meeting.
     public func tracks(for transcript: [TranscriptSegment], in folder: URL) -> [String: URL] {
