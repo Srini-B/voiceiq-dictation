@@ -37,9 +37,14 @@ public final class MeetingStore: @unchecked Sendable {
         return folder
     }
     public func list() -> [MeetingMeta] {
+        listWithFolders().map(\.meta)
+    }
+    func listWithFolders() -> [(meta: MeetingMeta, folder: URL)] {
         let urls = (try? contents(root)) ?? []
-        return urls.compactMap { try? load(MeetingMeta.self, from: $0.appendingPathComponent("meta.json")) }
-            .sorted { $0.startedAt > $1.startedAt }
+        return urls.compactMap { folder -> (meta: MeetingMeta, folder: URL)? in
+            guard let meta = try? load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")) else { return nil }
+            return (meta, folder)
+        }.sorted { $0.meta.startedAt > $1.meta.startedAt }
     }
     public func loadTranscript(id: MeetingID) throws -> [TranscriptSegment] { TranscriptSegment.distinctIDs(try loadStoredTranscript(id: id)) }
     /// As on disk, for sync: `loadTranscript`'s ids for repeated turns are not saved until an edit.

@@ -796,7 +796,9 @@ rounds differently. The largest distance that can affect learning is 0.5.
   A change to speaker separation alone does not require a new voice version.
 - **Known voices.** `KnownVoices` replays every meeting on the device,
   oldest first, each time it is needed (after Transcripted,
-  r3dbars/transcripted), off the main actor. Each person has a learned average voice and the
+  r3dbars/transcripted), off the main actor. `MeetingStore.listWithFolders()`
+  keeps each meeting's folder with its metadata so loading the voices needs
+  one directory listing. Each person has a learned average voice and the
   voices the user named them in (up to 8, newest first); a voice matches by
   the nearest of these. Nothing is kept apart from the meetings: renaming,
   clearing a name or deleting the meeting changes what is known. The
@@ -1229,13 +1231,17 @@ name typed while the notes are written is kept and shows the button again. Play 
 `mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
 (above its room tone by 10 dB, and above -70 dBFS) in most of their timed
 lines, and otherwise from `mic.caf` (`PlaybackTracks`). A turn timed
-before the recording's start counts from 0.
+before the recording's start counts from 0. Each 100 ms window that overlaps
+the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
+on a window boundary skips the next window.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
 from the mic. The view reads the system track once per meeting, off the main
 thread, and works out each speaker's track from the transcript it shows, so a
 redo that renumbers speakers never plays a line from tracks worked out for
-other speakers. Picking another meeting closes Assign speakers. A line plays from the turn's start to
+other speakers. Picking another meeting closes Assign speakers. If the old
+read finishes after cancellation, `PlaybackTracks.load` discards its result
+on the main actor before it can replace the new tracks. A line plays from the turn's start to
 its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
 its own lines, above Other name… and Confirm.
 
