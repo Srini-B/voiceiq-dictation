@@ -257,11 +257,12 @@ public enum ValidationGate {
         func respelled(_ heard: String, as answer: String?) -> Bool {
             spelledFreely.contains(heard) || answer.map { spelledAs[heard]?.contains($0) == true } == true
         }
-        let output = words(written).filter { !hesitations.contains($0) }
-        let found = Set(output).union(spelledFreely)
-            .union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
+        let answer = tokens(written)
+        let output = answer.map(\.word)
+        let respellings = spelledFreely.union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
+        lazy var aligned = alignedWords(said, output)
         func count(_ phrase: [String], in list: [String]) -> Int {
             guard phrase.count <= list.count else { return 0 }
             return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
@@ -278,16 +279,11 @@ public enum ValidationGate {
             // "room five" names a different room. Resolve this before digits.
             for i in phrase.indices where phrase[i] == "one" {
                 guard openingNumber(Array(phrase[i...]))?.count == 1 else { continue }
-                if phrase.count == 1 { return next }
-                guard let previous = phrase[..<i].last, !numberLike(previous) else { continue }
-                if ["this", "that", "the"].contains(previous) {
-                    phrase[i] = "it"
-                } else if !articlesAndPrepositions.contains(previous),
-                          let match = said[..<at].lastIndex(of: previous), match + 1 < at,
-                          !spoken[match + 1].startsClause, !grammarWords.contains(said[match + 1]),
-                          !numberLike(said[match + 1]) {
-                    phrase[i] = "it"
-                }
+                let beforeOne = phrase[..<i]
+                guard let previous = beforeOne.last, !numberLike(previous),
+                      ["this", "that", "the"].contains(previous) || beforeOne.dropLast().last == "the",
+                      i + 1 == next || articlesAndPrepositions.contains(said[i + 1]) || courtesies.contains(said[i + 1]) else { continue }
+                phrase[i] = "it"
             }
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
             let earlier = Set(withDigits(said[..<at]))
@@ -358,10 +354,8 @@ public enum ValidationGate {
                 }
                 let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
                 let after = Array(said[index...].drop { fillers.contains($0) })
-                // A replacement that opens with a word of the clause replaces the
-                // clause from that word ("tested it on the Mac Mini, I mean, on the
-                // MacBook"), unless it is a pronoun that opens many clauses.
                 var replacedFrom = clauseStart
+                let keptRetraction = retracts && span.count >= 2 && !after.starts(with: span) && contains(output, span)
                 // "I mean" also only fills a pause ("It's a small change, I
                 // mean, we can ship it today"), which the writer drops, and an
                 // aside the writer kept with the words after it ("…, sorry, we
@@ -392,48 +386,30 @@ public enum ValidationGate {
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
                     let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
                     let shared = clause.filter(said[start..<stop].contains).count
-                    guard (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count) else {
-                        // A longer correction in other words, which the writer
-                        // applied ("Send it to Priya, I mean, Arun should review
-                        // it." → "Arun should review it."): every word said only in
-                        // the clause before is gone ("Tell her, we can ship it" keeps
-                        // "tell"), so its words were taken back.
-                        let only = span.filter { !said[..<clauseStart].contains($0) && !said[index...].contains($0) }
-                        if marks, !only.isEmpty, !only.contains(where: found.contains) { taken.formUnion(clauseStart..<index) }
-                        if marks, replacedFrom > clauseStart {
-                            // "On the Mac Mini, I mean on the office laptop that
-                            // run Linux" loses the old tail and one "on", even
-                            // if the writer repairs "run". "To Devika, I mean,
-                            // to be honest" keeps both uses of "to".
-                            let tailOnly = said[replacedFrom..<clauseEnd].filter {
-                                !said[..<replacedFrom].contains($0) && !said[index...].contains($0)
-                            }
-                            let opener = said[start]
-                            if !tailOnly.isEmpty, !tailOnly.contains(where: found.contains),
-                               count([opener], in: output) == 1,
-                               said[(start + 1)..<stop].contains(where: found.contains) {
-                                taken.formUnion(replacedFrom..<index)
-                                continue
-                            }
-                            // The first "the" stays in "move the meeting from
-                            // Monday, I mean, the Tuesday slot". Check where
-                            // the writer actually joined the replacement.
-                            let answer = withDigits(output[...]).filter { !grammarWords.contains($0) }
-                            let replacement = withDigits(said[start..<stop]).filter { !grammarWords.contains($0) }
-                            guard !replacement.isEmpty else { continue }
-                            for split in (replacedFrom..<clauseEnd).reversed() {
-                                let prefix = said[clauseStart..<split].drop(while: fillers.contains)
-                                if let last = withDigits(prefix).last(where: { !grammarWords.contains($0) }),
-                                   contains(answer, [last] + replacement) {
-                                    taken.formUnion(split..<index)
-                                    break
-                                }
-                            }
+                    let likeForLike = (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count)
+                    if likeForLike && keptRetraction { return true }
+                    guard marks, let right = (start..<stop).compactMap({ aligned[$0] }).first else { continue }
+                    // A whole-clause rewrite leaves no prefix. Otherwise the
+                    // replacement must join that prefix in the same written
+                    // clause. An aligned "on" in "with Devika on Monday" keeps
+                    // Devika covered even when the writer replaces Monday.
+                    let prefix = (clauseStart..<clauseEnd).filter { aligned[$0] != nil && !fillers.contains(said[$0]) }
+                    if let last = prefix.last, let left = aligned[last] {
+                        let join = prefix.last(where: { $0 < replacedFrom }).flatMap { aligned[$0] } ?? left
+                        guard likeForLike || replacedFrom > clauseStart,
+                              !answer[(join + 1)...right].contains(where: \.startsClause),
+                              !output[(left + 1)..<right].contains(where: { ["her", "him", "them", "it"].contains($0) }) else { continue }
+                        // The diff can pair a repeated prefix with its first
+                        // copy. Count it once when the speaker restarts it.
+                        if replacedFrom <= last, !said[start..<stop].starts(with: said[replacedFrom...last]) {
+                            replacedFrom = last + 1
                         }
-                        continue
+                    } else {
+                        replacedFrom = clauseStart
                     }
+                } else if keptRetraction {
+                    return true
                 }
-                if retracts, span.count >= 2, !after.starts(with: span), contains(output, span) { return true }
                 if marks { taken.formUnion(replacedFrom..<(cue == .negation ? replaced(after: at) ?? index : index)) }
             }
         }
@@ -448,12 +424,16 @@ public enum ValidationGate {
             !taken.contains($0) && !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
+        let remaining = said.indices.filter { !taken.contains($0) }
+        let matches = taken.isEmpty ? aligned : alignedWords(remaining.map { said[$0] }, output)
+        let retained = Set(matches.keys.map { remaining[$0] })
+        func missingWord(_ i: Int) -> Bool { !retained.contains(i) && !respellings.contains(said[i]) }
         let distinct = Set(kept.map { said[$0] })
         func changesScript(_ word: String) -> Bool {
             outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
         }
         if distinct.count >= 6 {
-            let missing = distinct.subtracting(found)
+            let missing = Set(kept.filter(missingWord).map { said[$0] })
             if missing.count * 2 > distinct.count {
                 // A new Latin spelling can account for one missing non-Latin word, never a missing English word.
                 let eligible = missing.filter(changesScript).count
@@ -475,7 +455,7 @@ public enum ValidationGate {
         for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
             && !token.startsSentence && token.word != "i"
             && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
-            && !restart.contains(token.word) && !found.contains(token.word) && !changesScript(token.word) {
+            && !restart.contains(token.word) && missingWord(i) && !changesScript(token.word) {
             return true
         }
         return false
@@ -507,16 +487,9 @@ public enum ValidationGate {
         case negation
     }
 
-    private static let articlesAndPrepositions: Set<String> = [
-        "a", "an", "the", "on", "at", "in", "to", "of", "for", "with", "by", "from", "about",
-        "before", "after", "during", "until", "into", "over", "under", "between", "through", "near", "around"
-    ]
+    private static let articlesAndPrepositions: Set<String> = ["a", "an", "the", "on", "at", "in", "to", "of", "for"]
 
     private static let courtesies: Set<String> = ["please", "kindly", "thanks"]
-
-    private static let grammarWords = articlesAndPrepositions.union([
-        "be", "am", "is", "are", "was", "were", "been", "being", "get", "gets", "got", "gotten", "getting"
-    ])
 
     /// Words a clause often opens with whatever it says, and the tails of
     /// their contractions as `words` splits them ("it's" is "it", "s").
@@ -580,10 +553,35 @@ public enum ValidationGate {
         return out
     }
 
+    /// Pair unchanged words in order, as in DictionaryTermGuard. Insertions
+    /// and removals leave gaps, so a later copy cannot cover two occurrences.
+    private static func alignedWords(_ heard: [String], _ written: [String]) -> [Int: Int] {
+        var removed = Set<Int>(), inserted = Set<Int>()
+        for edit in written.difference(from: heard) {
+            switch edit {
+            case .remove(let i, _, _): removed.insert(i)
+            case .insert(let j, _, _): inserted.insert(j)
+            }
+        }
+        let source = heard.indices.filter { !removed.contains($0) }
+        let target = written.indices.filter { !inserted.contains($0) }
+        return Dictionary(uniqueKeysWithValues: zip(source, target))
+    }
+
     private static func withDigits(_ words: ArraySlice<String>) -> [String] {
         var rest = words, result: [String] = []
         while let word = rest.first {
-            if numberLike(word), let number = openingNumber(Array(rest)) {
+            if let ten = tens[word], let next = rest.dropFirst().first, ordinals.contains(next),
+               let unit = numberWords[next], unit < 10 {
+                result.append("ordinal\(ten + unit)")
+                rest = rest.dropFirst(2)
+            } else if let ordinal = dayOrdinals[word] ?? (ordinals.contains(word) ? numberWords[word] : nil) {
+                result.append("ordinal\(ordinal)")
+                rest = rest.dropFirst()
+            } else if ["st", "nd", "rd", "th"].contains(word.suffix(2)), let ordinal = Int(word.dropLast(2)) {
+                result.append("ordinal\(ordinal)")
+                rest = rest.dropFirst()
+            } else if word == "a" || numberLike(word), let number = openingNumber(Array(rest)) {
                 result.append(String(number.value))
                 rest = rest.dropFirst(number.count)
             } else {

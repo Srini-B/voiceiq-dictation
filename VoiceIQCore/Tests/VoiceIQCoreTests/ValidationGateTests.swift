@@ -284,6 +284,8 @@ final class ValidationGateTests: XCTestCase {
              "The files is ready on the Mac Mini, I mean on the laptop, and it froze."),
             ("I ran the test on the laptop.", "Devices: Mac Mini.", "I runned the test on the Mac Mini, I mean on the laptop."),
             ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
+            ("Send the release checklist to Arun.", "Owner: Priya.",
+             "Send the release checklist to Priya, I mean, send the release checklist to Arun."),
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
             ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
@@ -356,6 +358,10 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her, please do.", "Tell Devika, I mean, please do."),
+                                ("Ship the build for her the tests are green.", "Ship the build for Devika, I mean, the tests are green."),
+                                ("Tell her, tell the team today.", "Tell Devika, I mean, tell the team today."),
+                                ("Tell her, we can ship it. Ask Devika tomorrow.", "Tell Devika, I mean, we can ship it. Ask Devika tomorrow."),
                                 ("Ship the build. The tests are already green.", "Ship the build for Devika, I mean, the tests are already green."),
                                 ("Ship the build, the tests are already green.", "Ship the build for Devika, I mean, the tests are already green."),
                                 ("Move the meeting on the Tuesday afternoon slot.", "Move the meeting with Devika on Monday, I mean, the Tuesday afternoon slot."),
