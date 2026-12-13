@@ -410,7 +410,7 @@ enum TakebackResolver {
                 let suffix = ValidationGate.numberLike(previous) ? 0 : (previous == "m" ? 2 : 1)
                 cut = numberStart(said[clause].dropLast(suffix))
                 if ["am", "pm", "m"].contains(previous), cut < end - suffix,
-                   let hour = amount, (1...12).contains(hour), spoken[next].numberPrefix.isEmpty, !spoken[stop - 1].hasPercent {
+                   isUnqualifiedTime(spoken[next..<stop]) {
                     tail = end - suffix
                 }
                 if start == end - 1, start >= 2, previous.count == 4, Int(previous) != nil,
@@ -540,6 +540,18 @@ enum TakebackResolver {
     private static let closingDelimiter: [Character: Character] = [
         "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"
     ]
+
+    private static func isUnqualifiedTime(_ tokens: ArraySlice<ValidationGate.Token>) -> Bool {
+        let time = tokens.dropFirst(tokens.first?.word == "at" ? 1 : 0)
+        guard let hour = time.first, let value = ValidationGate.openingNumber([hour.word])?.value,
+              (1...12).contains(value), time.allSatisfy({ $0.numberPrefix.isEmpty && !$0.hasPercent }) else { return false }
+        let minutes = time.dropFirst()
+        guard let first = minutes.first else { return true }
+        let separator = hour.original.base[hour.original.endIndex..<first.original.startIndex]
+        guard separator == ":" || separator.allSatisfy(\.isWhitespace),
+              let number = ValidationGate.openingNumber(minutes.map(\.word)) else { return false }
+        return number.count == minutes.count && (0...59).contains(number.value)
+    }
 
     private static func numberStart(_ words: ArraySlice<String>) -> Int {
         var start = words.endIndex

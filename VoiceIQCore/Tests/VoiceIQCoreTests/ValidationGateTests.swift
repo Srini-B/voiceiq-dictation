@@ -269,6 +269,11 @@ final class ValidationGateTests: XCTestCase {
             ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for three thirty p m."),
             ("Meet at 3 PM, I mean 4 PM.", "Meet at 4 PM."),
             ("Meet at 5 PM, I mean 6.", "Meet at 6 PM."),
+            ("Meet at 5 PM, I mean 6:30.", "Meet at 6:30 PM."),
+            ("Meet at 5 AM, I mean at 6:05.", "Meet at 6:05 AM."),
+            ("Meet at five p m, I mean six thirty five.", "Meet at six thirty five p m."),
+            ("Meet at 5 PM, I mean 6:30 AM.", "Meet at 6:30 AM."),
+            ("Meet at 5 PM, I mean 18:30.", "Meet at 18:30."),
             ("Meet at five a m, I mean six.", "Meet at six a m."),
             ("Meet at 5 PM, I mean 6 AM.", "Meet at 6 AM."),
             ("Meet at 5 PM, I mean 18.", "Meet at 18."),
@@ -322,6 +327,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.writerDecision("Meet at 6 PM.", before: "", transcript: hour), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("Meet at 6.", before: "", transcript: hour), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("Meet at 6 AM.", before: "", transcript: hour), .tidy)
+        let time = "Meet at 5 PM, I mean 6:30."
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6:30 PM.", before: "", transcript: time), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6:30.", before: "", transcript: time), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 6:30 AM.", before: "", transcript: time), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the balance to \(amount).", before: "",
