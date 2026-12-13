@@ -277,6 +277,7 @@ enum TakebackResolver {
     private static let groups: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
     private static let leadWords: Set<String> = [
         "ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping", "remind",
+        "choose", "select", "pick", "assign", "appoint", "nominate", "prefer", "keep", "remove", "exclude", "replace",
         "use", "open", "test", "check", "tag", "meet", "add", "book", "include", "cc", "copy", "hi", "hey", "hello",
         "the", "a", "an", "for", "to", "from", "with", "and", "or", "at", "on", "in", "dear", "thanks", "thank"
     ]
@@ -318,7 +319,7 @@ enum TakebackResolver {
             }
         }
         func wrapped(_ range: Range<Int>) -> Range<String.Index> {
-            var lower = tokens[range.lowerBound].original.startIndex
+            var lower = tokens[range.lowerBound].numberPrefix.startIndex
             var upper = tokens[range.upperBound - 1].original.endIndex
             while lower > text.startIndex, upper < text.endIndex {
                 var opening = text.index(before: lower)
@@ -351,7 +352,12 @@ enum TakebackResolver {
             if !label, words[next] == "the" { continue }
             // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
             guard (start..<(end - 1)).allSatisfy({ i in
-                text[tokens[i].original.endIndex..<tokens[i + 1].original.startIndex].allSatisfy {
+                let token = tokens[i + 1]
+                let numeric = i + 1 == next && token.original.first?.isNumber == true
+                let boundary = numeric ? token.numberPrefix.startIndex : token.original.startIndex
+                let gap = text[tokens[i].original.endIndex..<boundary]
+                if numeric, token.currencySymbol != nil || gap.contains(where: { ".-".contains($0) }) { return false }
+                return gap.allSatisfy {
                     $0.isWhitespace && !$0.isNewline || ",.-–—()[]{}\"“”‘’«»'".contains($0)
                 }
             }) else { continue }
@@ -363,7 +369,8 @@ enum TakebackResolver {
             if tokens[start].startsSentence && !label {
                 result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
-            result.preserveContent = result.preserveContent || label
+            let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count
+            result.preserveContent = result.preserveContent || label || shortCommand
             result.text.removeSubrange(old.lowerBound..<new.lowerBound)
             return true
         }
