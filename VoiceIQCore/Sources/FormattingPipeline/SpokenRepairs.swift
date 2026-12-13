@@ -429,19 +429,33 @@ enum TakebackResolver {
             if name, spoken[cut].startsSentence {
                 result.retainedTerms.append(String(spoken[item.startIndex].original))
             }
-            let prefix = text[..<spoken[cut].numberPrefix.startIndex]
-            var replacementStart = spoken[next].numberPrefix.startIndex
-            while replacementStart > spoken[next - 1].original.endIndex {
-                let previous = text.index(before: replacementStart)
-                guard "\"“«‘([{'".contains(text[previous]) else { break }
-                replacementStart = previous
+            // Paired delimiters belong to the item. A bracket around the
+            // whole correction, as in "(Priya, I mean Arun)", stays outside.
+            func wrapped(_ range: Range<Int>) -> Range<String.Index> {
+                var lower = spoken[range.lowerBound].numberPrefix.startIndex
+                var upper = spoken[range.upperBound - 1].original.endIndex
+                while lower > text.startIndex, upper < text.endIndex {
+                    let opening = text.index(before: lower)
+                    guard closingDelimiter[text[opening]] == text[upper] else { break }
+                    lower = opening
+                    upper = text.index(after: upper)
+                }
+                return lower..<upper
             }
-            var resolved = String(prefix)
+            let old = wrapped(cut..<tail)
+            let new = wrapped(next..<stop)
+            var resolved = String(text[..<old.lowerBound])
             if tail < end {
-                resolved += text[replacementStart..<spoken[stop - 1].original.endIndex]
-                resolved += text[spoken[tail - 1].original.endIndex..<spoken[end - 1].original.endIndex]
-                resolved += text[spoken[stop - 1].original.endIndex...]
+                resolved += text[new]
+                resolved += text[old.upperBound..<spoken[end - 1].original.endIndex]
+                resolved += text[new.upperBound...]
             } else {
+                // A quoted instruction may continue past the first clause.
+                var replacementStart = new.lowerBound
+                while replacementStart > spoken[next - 1].original.endIndex,
+                      closingDelimiter[text[text.index(before: replacementStart)]] != nil {
+                    replacementStart = text.index(before: replacementStart)
+                }
                 resolved += text[replacementStart...]
             }
             result.text = resolved
@@ -453,6 +467,10 @@ enum TakebackResolver {
         }
         return false
     }
+
+    private static let closingDelimiter: [Character: Character] = [
+        "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"
+    ]
 
     private static func isCalendar(_ phrase: ArraySlice<String>) -> Bool {
         let content = ValidationGate.withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && $0 != "slot" }
