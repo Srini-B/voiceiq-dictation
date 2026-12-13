@@ -297,7 +297,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
             }
         }
-        let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
+        let (spelledText, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
+        let before = context.focusedField?.surroundingText?.before ?? ""
+        let terms = DictionaryStore().entries().map(\.term)
+        let writerRules = ReplacementEngine.rules(rules, sparing: original)
+        let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected + writerRules.map(\.wrong))
+        let raw = resolved.text
         func tidied(notice: String?) throws -> TranscriptionResult {
             // The language the transcript was heard in: as the provider
             // detected it, else its setting, or the on-device model's ("um" is
@@ -308,14 +313,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let keepNotes = !writing && style == .asSpoken
             let text = keepNotes ? original : raw
             let spelled = keepNotes ? [] : protected
-            let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let spoken = Tidy.spoken(text, style: style, language: language)
             let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
             let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
-            result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
+            let styled = Tidy.styled(corrected, style: style, language: language)
+            result.cleanedTranscript = ValidationGate.droppingRestart(styled, before: before, transcript: text) ?? styled
             result.notice = notice
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
@@ -331,12 +336,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 try await writer(prompt, model, 15)
             }
             let (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
-            let before = context.focusedField?.surroundingText?.before ?? ""
-            let terms = DictionaryStore().entries().map(\.term)
-            let writerRules = ReplacementEngine.rules(rules, sparing: original)
             let vocabulary = DictionaryStore().sanitizedVocabulary()
             func process(_ text: String, _ line: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
-                ValidationGate.processedAnswer(text, start: line, before: before, transcript: raw, outputScript: context.outputScript,
+                ValidationGate.processedAnswer(text, start: line, before: before, resolved: resolved, outputScript: context.outputScript,
                                                terms: terms, vocabulary: vocabulary, protected: protected, rules: writerRules,
                                                customRules: settings.customWritingRules)
             }

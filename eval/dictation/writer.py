@@ -77,6 +77,38 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
 
 
 def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -> tuple[str, float, dict]:
+    r"""Offline checks with the built promptdump: python3 -m doctest eval/dictation/writer.py
+
+    >>> binary = os.getenv('PROMPTDUMP', str(HERE.parent / 'promptdump' / 'promptdump'))
+    >>> def reply(text):
+    ...     return text, 0, dict(content=json.dumps({'text': text}), writer_usd=0)
+    >>> def replay(request, text, retry=None):
+    ...     calls = []
+    ...     def ask(fieldless, deadline):
+    ...         calls.append(fieldless)
+    ...         return reply(retry)
+    ...     _, _, usage = gated(binary, request, reply(text), ask)
+    ...     assert calls == ([] if retry is None else [{k:v for k,v in request.items() if k not in ('before','after')}])
+    ...     result = post(binary, request, usage)
+    ...     return result['text'], result['start'], usage.get('as_heard', False)
+    >>> replay(dict(transcript='Ask Smith, with a Y.', spellings=[['Smith', 'Jones']]), 'Ask Smyth.')
+    ('Ask Smyth.', 'same line', False)
+    >>> replay(dict(transcript='завтра утром встретимся около новой школы вместе', before='Draft.', outputScript='roman'),
+    ...        'zavtra utrom vstretimsya okolo novoy shkoly vmeste')
+    ('zavtra utrom vstretimsya okolo novoy shkoly vmeste', 'same line', False)
+    >>> request = dict(transcript='Please reply to this email saying yes.', before='Hi Sam,', after='')
+    >>> replay(request, '\n\nYes.', request['transcript'])
+    ('Please reply to this email saying yes.', 'new paragraph', False)
+    >>> replay(request, 'Yes.', 'Yes.')
+    ('Please reply to this email saying yes.', 'same line', True)
+    >>> replay(dict(transcript='Send it to Devika, I mean Arun.'), 'Send it to her.')
+    ('Send it to Arun.', 'same line', True)
+    >>> split = dict(transcript='Ask Priya Shah to review it.', before='Ask Priya', terms=['Priya Shah'])
+    >>> replay(split, 'Shah to review it.')
+    ('Shah to review it.', 'same line', False)
+    >>> replay(split, 'Ask her to review it.')
+    ('Shah to review it.', 'same line', True)
+    """
     _, seconds, usage = first
     # windows.py --as-main runs the historical binary. Each version ignores
     # the other request key, so the baseline still uses its own gate.
@@ -194,7 +226,7 @@ def main() -> None:
             return call(dump(args.promptdump, req), args.model, args.effort, args.via, deadline)
 
         first = ask(request)
-        _, seconds, usage = gated(args.promptdump, request, first, ask) if args.via == "gateway" else first
+        _, seconds, usage = gated(args.promptdump, request, first, ask)
         text = post(args.promptdump, request, usage)["text"]
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)

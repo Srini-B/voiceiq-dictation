@@ -211,11 +211,63 @@ final class ValidationGateTests: XCTestCase {
     /// the `alone` cues reach into the sentence before.
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for (raw, expected) in [
+            ("Devika, I mean Arun.", "Arun."),
+            ("Book the Blue Room for the review. Not the Blue Room, the Green Room.", "Book the Green Room for the review."),
+            ("Send it to Devika, I mean Arun.", "Send it to Arun."),
+            ("Send it to Devika, I mean the team.", "Send it to the team."),
+            ("Use Main, I mean twenty five.", "Use twenty five."),
+            ("Ask Priya to review it on Monday, I mean Arun.", "Ask Arun to review it on Monday."),
+            ("Ask Priya about the file, I mean, Notion.", "Ask Notion about the file."),
+            ("Schedule it for Monday, I mean, three thirty p m.", "Schedule it for three thirty p m."),
+            ("Meet at 3 PM, I mean 4 PM.", "Meet at 4 PM."),
+            ("Test on the Mac Mini, I mean on the laptop.", "Test on the laptop."),
+            ("Ask Priya to call Arun, scratch that, ask Devika to email Morgan.", "ask Devika to email Morgan."),
+            ("Ask Priya, I mean Arun, I mean Devika.", "Ask Devika.")
+        ] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
+        }
+        for (raw, written) in [
+            ("Rely on Priya Shah, I mean, her.", "Rely on her."),
+            ("Check on Devika Rao, I mean, them.", "Check on them."),
+            ("Check on Priya Shah, I mean, on her.", "Check on her."),
+            ("Check on Priya Shah, I mean, on Monday we ship.", "Check on Monday we ship."),
+            ("Ask the manager about the Blue Room, I mean, the budget.", "Ask the manager about the budget."),
+            ("I tested it on the Mac Mini, I mean, on the office laptop.", "I tested it on the office laptop."),
+            ("I spoke to Devika. I mean, Arun can ship it today.", "Arun can ship it today."),
+            ("Ask Devika about the report, I mean, Arun needs it today.", "Arun needs it today."),
+            ("Tell Devika about the release, I mean, Slack is down.", "Slack is down."),
+            ("Tell Devika, I mean, Arun already fixed it.", "Tell Arun already fixed it."),
+            ("Tell Devika, I mean, Slack is down.", "Tell Slack is down."),
+            ("Tell Devika, I mean, the GitHub build is broken.", "Tell the GitHub build is broken."),
+            ("Send the draft to Priya, I mean, the GitHub issue is open.", "Send the GitHub issue is open."),
+            ("Ask Priya about the file. Not that one, Notion.", "Ask Notion."),
+            ("Email Arun about Devika, I mean, Arun is waiting for the update.", "Arun is waiting for the update."),
+            ("Ask Arun about Devika, I mean, Arun needs the slides.", "Ask Arun needs the slides.")
+        ] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw, raw)
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: field, transcript: raw), .tidy, raw)
+            XCTAssertFalse(ValidationGate.acceptedWithoutField(written, before: field, transcript: raw), raw)
+        }
+        for (raw, written) in [("Push the release Today.", "Push the release today."), ("Meet at 3 PM.", "Meet at 3 p.m."),
+                               ("Meet at 3 PM.", "Meet at 3 pm."), ("See you Tomorrow Morning.", "See you tomorrow morning.")] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: field, transcript: raw), .keep)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: field, transcript: raw))
+        }
+        for (raw, written) in [("Open Voice IQ Webb.", "Open Voice IQ Webb."),
+                               ("Hi Sam, Open Voice IQ Webb. Best, Dana", "Hi Sam, Open VoiceiQ Webb. Best, Dana")] {
+            let result = ValidationGate.processedAnswer(written, start: .sameLine, before: field, transcript: raw,
+                vocabulary: [], protected: ["Webb"], rules: [.init(wrong: "Voice IQ", right: "VoiceiQ")])
+            XCTAssertEqual(result.decision, .keep)
+            XCTAssertTrue(result.text.contains("VoiceiQ Webb"))
+        }
         for before in ["", "Hi Devika, thanks for the draft.", "Owner: Priya."] {
             let explanations = ["with", "from", "by", "about"].map {
                 ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
             }
             for (raw, written) in explanations + [
+                ("Ask Priya about the file, I mean, Notion.", "Ask Notion."),
+                ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
                 ("Ask Priya about room five on floor six, not room six on floor five, Sam.", "Ask Sam."),
                 ("Tell Devika, I mean, five thirty.", "Tell 5:30."),
                 ("Ask Priya Shah, Priya Shah has the keys.", "Ask Priya Shah, she has the keys."),
@@ -244,6 +296,8 @@ final class ValidationGateTests: XCTestCase {
             }
             XCTAssertEqual(ValidationGate.writerDecision("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("Send Arun voiceiq.", before: before,
+                transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]))
             for (raw, written) in [
                 ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
                 ("Book the Blue Room for five, not the Blue Room for 5, the Green Room.", "Book the Green Room."),
@@ -257,7 +311,7 @@ final class ValidationGateTests: XCTestCase {
                 ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun, and tell the team."),
                 ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun. Tell the team."),
                 ("Ask Priya to review it on Monday, I mean Arun.", "Ask Arun to review it on Monday."),
-                ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
+                ("Ask Priya about Morgan, I mean Arun.", "Ask Priya about Arun."),
                 ("Book the Blue Room for Monday, I mean, the Green Room.", "Book the Green Room for Monday."),
                 ("Send Priya the deck, not that one, the slides.", "Send Priya the slides."),
                 ("Tell Priya we're running late, sorry, I hit traffic on the highway.", "Tell Priya we're running late, sorry, I hit traffic on the highway."),
@@ -274,6 +328,8 @@ final class ValidationGateTests: XCTestCase {
         }
         XCTAssertEqual(ValidationGate.writerDecision("Use the old key, use the new key.", before: "Sounds good.",
             transcript: "Use the old key, sorry, use the new key."), .retry)
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Use the old key, use the new key.", before: "Sounds good.",
+            transcript: "Use the old key, sorry, use the new key."))
         for (raw, written, before) in [
             ("standup at nine", "Stand-up at 9.", ""),
             ("Let's meet tomorrow standup at nine", "Let's meet tomorrow. Stand-up at 9.", ""),
@@ -302,12 +358,17 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(numbered.decision, .keep)
         XCTAssertEqual(numbered.text, "2. Rent a car.")
         XCTAssertEqual(ValidationGate.writerDecision("3. Rent a car.", before: "1. Item two.", transcript: item), .retry)
+        let rules = [ReplacementEngine.Rule(wrong: "2", right: "second")]
+        XCTAssertEqual(ValidationGate.writerDecision(item, before: "1. Item two.", transcript: item, rules: rules), .keep)
+        XCTAssertEqual(ValidationGate.processedAnswer(item, start: .sameLine, before: "1. Item two.",
+            transcript: item, vocabulary: [], rules: rules).decision, .retry)
         let silence = ValidationGate.processedAnswer("", start: .sameLine, before: "", transcript: "Ask Priya to join.", vocabulary: [])
         XCTAssertEqual(silence.decision, .keep)
         XCTAssertTrue(silence.text.isEmpty)
         XCTAssertFalse(ValidationGate.acceptedWithoutField("", before: "Owner: Priya.", transcript: "Ask Priya to join."))
         let laidOut = ValidationGate.processedAnswer(mail, start: .sameLine, before: "", transcript: mail,
                                                      terms: ["follow-up"], vocabulary: ["follow-up"])
+        XCTAssertEqual(laidOut.decision, .keep)
         XCTAssertEqual(laidOut.text, "Hi Sam,\n\nFollow-up is ready.\n\nBest,\nDana")
         for label in ["everyone", "the team", "all of us", "the group", "twenty five", "25"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask \(label).", before: "", transcript: "Ask Priya, I mean, \(label)."), .keep)
@@ -397,9 +458,17 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: "Ask dana Smith, with a Y.",
                                                          terms: ["Dana Smith"]), .tidy, written)
         }
-        // Known conservative fallbacks: split terms, multi-token spelling notes and transliteration.
-        XCTAssertEqual(ValidationGate.writerDecision("Shah to review it.", before: "Ask Priya",
-                                                     transcript: "Ask Priya Shah to review it.", terms: ["Priya Shah"]), .tidy)
+        let split = "Ask Priya Shah to review it."
+        let around = SurroundingText(before: "Ask Priya", after: "")
+        for reply in [split, "Shah to review it."] {
+            let result = ValidationGate.processedAnswer(reply, start: .sameLine, before: around.before,
+                transcript: split, terms: ["Priya Shah"], vocabulary: ["Priya Shah"])
+            XCTAssertEqual(result.decision, .keep)
+            XCTAssertEqual(around.fitted(result.text), " Shah to review it.")
+            XCTAssertEqual(around.before + around.fitted(result.text), split)
+        }
+        XCTAssertEqual(ValidationGate.droppingRestart(split, before: around.before, transcript: split), "Shah to review it.")
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("to review it.", before: around.before, transcript: split, terms: ["Priya Shah"]))
         XCTAssertEqual(ValidationGate.writerDecision("Ask O'Konnor to join.", before: "",
                                                      transcript: "Ask O'Connor, with a K, to join."), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("Privet Moskva zavtra.", before: "",
@@ -497,6 +566,39 @@ final class ValidationGateTests: XCTestCase {
             ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen."),
             ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I tested build 5 on the laptop, and it froze.", "Devices: Mac Mini.",
+             "I tested build five on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I tested build 25 on the laptop, and it froze.", "Devices: Mac Mini.",
+             "I tested build twenty five on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I ran the test on the laptop, and it froze.", "Devices: Mac Mini.",
+             "I ran test on the Mac Mini, I mean on the laptop, and it froze."),
+            ("The files are ready on the laptop, and it froze.", "Devices: Mac Mini.",
+             "The files is ready on the Mac Mini, I mean on the laptop, and it froze."),
+            ("I ran the test on the laptop.", "Devices: Mac Mini.", "I runned the test on the Mac Mini, I mean on the laptop."),
+            ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya to review it."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya Priya to review it."),
+            ("Ask Priya to review 5 files.", "Owner: Priya.", "Ask Priya Priya to review five files."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya to, ask Priya to review it."),
+            ("Ask Priya Shah to review it.", "Owner: Priya Shah.", "Ask Priya Shah, Priya Shah to review it."),
+            ("Send the release checklist to Arun.", "Owner: Priya.",
+             "Send the release checklist to Priya, I mean, send the release checklist to Arun."),
+            ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
+            ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
+            ("Schedule it for 5:30.", "Schedule: Monday.", "Schedule it for Monday, I mean, five thirty."),
+            ("Schedule it for 5:25.", "Schedule: Monday.", "Schedule it for Monday, I mean, five twenty five."),
+            ("Schedule it for the 21st.", "Schedule: Monday.", "Schedule it for Monday, I mean, the twenty first."),
+            ("Use 25.", "Build: Main.", "Use Main, I mean, twenty five."),
+            ("I tested the build on the MacBook.", "Devices: Mac Mini, MacBook.", "I tested the build on Mac Mini, I mean, the MacBook."),
+            ("Move the meeting from the Tuesday slot.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the Tuesday slot."),
+            ("Move the meeting from the 5th of May.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the fifth of May."),
+            ("The test failed. I ran it on the MacBook.", "Devices: Mac Mini.", "Test failed. I ran it on the Mac Mini, I mean, the MacBook."),
+        ] {
+            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
+        }
+        for (written, before, said) in [
+            ("I ran the test on the office laptop.", "Devices: Mac Mini.",
+             "I ran the test on the Mac Mini, I mean on office laptop."),
             ("The app crashes on the office laptop.", "Devices: Mac Mini.", "The app crash on the Mac Mini, I mean on the office laptop."),
             ("The app ran on the office laptop.", "Devices: Mac Mini.", "The app runned on the Mac Mini, I mean on the office laptop."),
             ("I tested it on the office laptop that runs Linux.", "Devices: Mac Mini.",
@@ -511,38 +613,10 @@ final class ValidationGateTests: XCTestCase {
             ("I tested the build on the office laptop that's on my desk.", "Devices: Mac Mini.",
              "I tested the build on the Mac Mini, I mean, the office laptop that is on my desk."),
             ("Got the office laptop. Check the logs.", "Devices: Mac Mini.", "Got the Mac Mini, I mean, the office laptop. Check the logs."),
-            ("I tested build 5 on the laptop, and it froze.", "Devices: Mac Mini.",
-             "I tested build five on the Mac Mini, I mean on the laptop, and it froze."),
-            ("I tested build 25 on the laptop, and it froze.", "Devices: Mac Mini.",
-             "I tested build twenty five on the Mac Mini, I mean on the laptop, and it froze."),
-            ("I ran the test on the laptop, and it froze.", "Devices: Mac Mini.",
-             "I ran test on the Mac Mini, I mean on the laptop, and it froze."),
-            ("I ran the test on the office laptop.", "Devices: Mac Mini.",
-             "I ran the test on the Mac Mini, I mean on office laptop."),
-            ("The files are ready on the laptop, and it froze.", "Devices: Mac Mini.",
-             "The files is ready on the Mac Mini, I mean on the laptop, and it froze."),
-            ("I ran the test on the laptop.", "Devices: Mac Mini.", "I runned the test on the Mac Mini, I mean on the laptop."),
-            ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
-            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya to review it."),
-            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya Priya to review it."),
-            ("Ask Priya to review 5 files.", "Owner: Priya.", "Ask Priya Priya to review five files."),
-            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya to, ask Priya to review it."),
-            ("Ask Priya Shah to review it.", "Owner: Priya Shah.", "Ask Priya Shah, Priya Shah to review it."),
-            ("Send the release checklist to Arun.", "Owner: Priya.",
-             "Send the release checklist to Priya, I mean, send the release checklist to Arun."),
-            ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
-            ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
-            ("Schedule it for 5:30.", "Schedule: Monday.", "Schedule it for Monday, I mean, five thirty."),
-            ("Schedule it for 5:25.", "Schedule: Monday.", "Schedule it for Monday, I mean, five twenty five."),
-            ("Schedule it for the 21st.", "Schedule: Monday.", "Schedule it for Monday, I mean, the twenty first."),
-            ("Use 25.", "Build: Main.", "Use Main, I mean, twenty five."),
-            ("I tested the build on the MacBook.", "Devices: Mac Mini, MacBook.", "I tested the build on Mac Mini, I mean, the MacBook."),
-            ("Move the meeting from the Tuesday slot.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the Tuesday slot."),
-            ("Move the meeting from the 5th of May.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the fifth of May."),
-            ("The test failed. I ran it on the MacBook.", "Devices: Mac Mini.", "Test failed. I ran it on the Mac Mini, I mean, the MacBook."),
         ] {
-            XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
+            XCTAssertEqual(TakebackResolver.resolve(said).text, said)
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: said), .tidy, said)
         }
         // A "not" that replaces nothing said before hides no name the writer dropped.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
@@ -604,9 +678,9 @@ final class ValidationGateTests: XCTestCase {
                                                               before: "Thanks, that fixed the build.", transcript: mean))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Forward it to Arun.", before: "Priya has the file.",
                                                               transcript: "Send it to Priya, I mean, forward it to Arun."))
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
                                                               transcript: "Send it to Priya, I mean, Arun should review it."))
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Check his latest draft.", before: "Arun sent the deck.",

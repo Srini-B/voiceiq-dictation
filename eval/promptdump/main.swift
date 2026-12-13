@@ -114,16 +114,18 @@ if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp 
                         readSeconds: spec.readSeconds ?? 0.8)
 }
 let original = spec.tidy ?? spec.transcript ?? ""
-let (transcript, protected) = PromptV1.resolvedSpellings(original, shown: screen)
+let (spelledText, protected) = PromptV1.resolvedSpellings(original, shown: screen)
 let dictionary = (spec.spellings ?? []).compactMap { $0.count == 2 ? ReplacementEngine.Rule(wrong: $0[0], right: $0[1]) : nil }
 let rules = ReplacementEngine.rules(dictionary, sparing: original)
 let script = spec.outputScript.flatMap(OutputScript.init(rawValue:)) ?? .native
 let vocabulary = spec.vocabulary ?? []
 let terms = spec.terms ?? vocabulary
+let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected + rules.map(\.wrong))
+let transcript = resolved.text
 func process(_ output: String, start: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
     let first = spec.firstReply.flatMap { PromptV1.dictationAnswer(fromJSON: $0) }
     let line = start == .sameLine ? first?.start ?? start : start
-    let result = ValidationGate.processedAnswer(output, start: line, before: spec.before ?? "", transcript: transcript,
+    let result = ValidationGate.processedAnswer(output, start: line, before: spec.before ?? "", resolved: resolved,
                                                outputScript: script, terms: terms, vocabulary: vocabulary, protected: protected,
                                                rules: rules, customRules: spec.customRules ?? "")
     if result.decision == .keep, result.text.isEmpty, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -136,7 +138,8 @@ func tidied(_ raw: String, protecting phrases: [String]) -> String {
     let replaced = ReplacementEngine.apply(dictionary, to: spoken, protected: phrases)
     let ranges = ReplacementEngine.protectedRanges(phrases, in: replaced)
     let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: "en", protected: ranges)
-    return Tidy.styled(corrected, style: .sentences, language: "en")
+    let styled = Tidy.styled(corrected, style: .sentences, language: "en")
+    return ValidationGate.droppingRestart(styled, before: spec.before ?? "", transcript: raw) ?? styled
 }
 if let output = spec.output {
     let result = process(LineStart.dropped(from: output), start: LineStart(of: output))
