@@ -359,6 +359,7 @@ public enum PromptV1 {
                     // "the Web center, web with two Bs": the name was said capitalized.
                     let seenCapital = head.range(of: "\\b" + NSRegularExpression.escapedPattern(for: word.prefix(1).uppercased() + word.dropFirst()) + "\\b", options: .regularExpression) != nil
                     if letters || seenCapital { spelled = spelled.prefix(1).uppercased() + spelled.dropFirst() }
+                    written = spelled
                     line = "\"\(word)\" with \"\(note)\" is written \"\(spelled)\""
                 } else if letters, let spelled {
                     line = "\"\(word)\" with \"\(note)\" is written \"\(spelled)\", with its usual capitals"

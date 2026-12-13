@@ -381,6 +381,17 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Arun to join.", before: "Meeting.", transcript: "Ask Devika to join."))
         XCTAssertEqual(ValidationGate.writerDecision("Ask her to join.", before: "", transcript: "Ask Devika to join."), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("Ask devika to join.", before: "", transcript: "Ask Devika to join."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Call Priya; she has the key.", before: "", transcript: "Call Priya; Priya has the key."), .tidy)
+        for start in ["Five people confirmed. Ask Priya for six copies", "Ask Priya for five copies"] {
+            let written = start.replacingOccurrences(of: "Priya", with: "her") + " before Friday."
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: start + ", not 5, before Friday."), .tidy)
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("His name is Steve.", before: "", transcript: "His name is S A R F R A Z."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("The client is Sarfraz, add him.", before: "",
+                                                     transcript: "The client is Sarfaraz, S A R F R A Z, add him."), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Use Acme tomorrow.", before: "", transcript: "Use acme tomorrow.", terms: ["Acme"]), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Use acme tomorrow.", before: "", transcript: "Use acme tomorrow.", terms: ["Acme"]), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Smyth.", before: "", transcript: "Ask Smith, with a Y.", terms: ["Smith"]), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("They sent it.", before: "", transcript: "acme sent it.", terms: ["acme"]), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("Use blue dark sky.", before: "", transcript: "Use blue sky.", terms: ["blue sky"]), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("Use azure.", before: "", transcript: "Use blue.", terms: ["blue sky"]), .keep)

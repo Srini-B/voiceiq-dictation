@@ -21,8 +21,7 @@ import VoiceIQBridge
 // app's own ScreenReads decides which window is read and kept, on a clock
 // that puts each window in front when "switches" says. "captures": true
 // prints those texts as a JSON array instead of the prompt.
-// With {"again": "..."}, the model's whole reply, it prints "1" when the app
-// rejects it (retry without the field or use the tidied transcript), else "0".
+// With {"decision": "..."}, the model's whole reply, it prints keep, retry or tidy.
 // With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
 // keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
@@ -48,7 +47,7 @@ struct Spec: Decodable {
     var keyUp: Double?
     var readSeconds: Double?
     var captures: Bool?
-    var again: String?
+    var decision: String?
     var accepted: String?
     var tidy: String?
     var asHeard: Bool?
@@ -106,7 +105,12 @@ func screenText(pages: [String: Spec.Page], switches: [Spec.Switch], keyUp: Doub
 let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.readDataToEndOfFile())
 // The transcript the app's writer and checks get: a spelling note said
 // mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
-var (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
+var screen = spec.screenText ?? []
+if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
+    screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
+                        readSeconds: spec.readSeconds ?? 0.8)
+}
+let (transcript, protected) = PromptV1.resolvedSpellings(spec.tidy ?? spec.transcript ?? "", shown: screen)
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
     guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
                                                   terms: spec.vocabulary ?? [], protected: protected) else { return nil }
@@ -130,12 +134,12 @@ if let output = spec.output {
     print(postProcessed(output) ?? tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
-if let again = spec.again {
-    let answer = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
+if let reply = spec.decision {
+    let answer = PromptV1.dictationAnswer(fromJSON: reply)?.text ?? reply
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
-                                                       transcript: transcript, terms: spec.vocabulary ?? [], protected: protected)
-    print(retry ? "1" : "0", terminator: "")
+    let decision = ValidationGate.writerDecision(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
+                                                 transcript: transcript, terms: spec.vocabulary ?? [], protected: protected)
+    print(decision, terminator: "")
     exit(0)
 }
 if let accepted = spec.accepted {
@@ -146,8 +150,8 @@ if let accepted = spec.accepted {
           terminator: "")
     exit(0)
 }
-if let tidy = spec.tidy {
-    print(tidied(tidy, protecting: []), terminator: "")
+if spec.tidy != nil {
+    print(tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
 if let reply = spec.reply {
@@ -166,12 +170,6 @@ if let reply = spec.reply {
                   "field": around.before + inserted + around.after, "parsed": answer == nil ? "no" : "yes"]
     print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self), terminator: "")
     exit(0)
-}
-var screen = spec.screenText ?? []
-if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp {
-    screen = screenText(pages: pages, switches: switches, keyUp: keyUp,
-                        readSeconds: spec.readSeconds ?? 0.8)
-    (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: screen)
 }
 if spec.captures == true {
     print(String(decoding: try JSONSerialization.data(withJSONObject: screen), as: UTF8.self), terminator: "")

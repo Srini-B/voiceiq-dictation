@@ -39,7 +39,7 @@ SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "require
           "additionalProperties": False}
 
 
-def prompt_for(case: dict, spec: dict, transcript: str, promptdump: str) -> str:
+def request_for(case: dict, spec: dict, transcript: str) -> dict:
     request = {"vocabulary": spec["dictionary"], "app": spec["screen"]["app"], "window": spec["screen"]["window"],
                "screenText": ["\n".join([spec["screen"]["window"]] + spec["screen"]["lines"])],
                "transcript": transcript}
@@ -47,30 +47,23 @@ def prompt_for(case: dict, spec: dict, transcript: str, promptdump: str) -> str:
         request["spelling"] = spec["spelling"]
     if "before" in case:
         request["before"] = case["before"]
-    out = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True)
-    return out.stdout.decode()
+    return request
+
+
+def dump(promptdump: str, request: dict) -> str:
+    return subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True).stdout.decode()
 
 
 def post(text: str, promptdump: str, before: str = "", transcript: str = "", vocabulary: list | None = None) -> str:
     """The app's post-processing of the writer's answer (the echo guard and EmailLayout), from its own Swift."""
     request = {"output": text, "before": before, "transcript": transcript, "vocabulary": vocabulary or []}
-    out = subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True)
-    return out.stdout.decode()
+    return dump(promptdump, request)
 
 
 def written(promptdump: str, request: dict, model: str, prompt_from: str | None = None) -> tuple[str, float, dict]:
-    """The writer's answer for an eval request, as the app gets it: when the
-    first answer lets the field's text change what was said
-    (ValidationGate.writesAgainWithoutField), the app asks once more without
-    the field and keeps that answer unless it does the same; when it does,
-    the transcript goes in tidied ("as_heard" in usage). Seconds and cost
-    cover both calls. Waits out the gateway's per-minute limit."""
-    def dump(spec: dict) -> str:
-        return subprocess.run([promptdump], input=json.dumps(spec).encode(), capture_output=True, check=True).stdout.decode()
-
+    """Apply the app's writer gate and wait out the gateway's per-minute limit."""
     def ask(req: dict) -> tuple[str, float, dict]:
-        prompt = subprocess.run([prompt_from or promptdump], input=json.dumps(req).encode(), capture_output=True,
-                                check=True).stdout.decode()
+        prompt = dump(prompt_from or promptdump, req)
         for attempt in range(6):
             try:
                 return call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
@@ -79,12 +72,15 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
                     raise
                 time.sleep(20)
 
-    def again(usage: dict) -> bool:
-        return dump({"again": usage["content"], "before": request.get("before", ""),
-                     "transcript": request.get("transcript", "")}) == "1"
+    return gated(promptdump, request, ask(request), ask)
 
-    text, seconds, usage = ask(request)
-    if request.get("before") and again(usage):
+
+def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -> tuple[str, float, dict]:
+    _, seconds, usage = first
+    decision = dump(promptdump, dict(request, decision=usage["content"]))
+    if decision == "keep":
+        return first
+    if decision == "retry":
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
         started = time.monotonic()
         try:
@@ -93,16 +89,13 @@ def written(promptdump: str, request: dict, model: str, prompt_from: str | None 
             text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
         seconds += seconds2
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        # ValidationGate.acceptedWithoutField, as the app checks the answer without the field.
-        if dump({"accepted": usage2["content"], "before": request.get("before", ""),
-                 "transcript": request.get("transcript", "")}) == "1":
-            text, usage = text2, usage2
-        else:
-            # Neither answer can go in: the app inserts the transcript tidied.
-            text = dump({"tidy": request.get("transcript", ""), "vocabulary": request.get("vocabulary", [])})
-            usage = dict(usage, content=json.dumps({"text": text}), as_heard=True)
+        if dump(promptdump, dict(request, accepted=usage2["content"])) == "1":
+            return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True)
         usage = dict(usage, writer_usd=cost, asked_again=True)
-    return text, seconds, usage
+    elif decision != "tidy":
+        raise ValueError("Unknown gate decision. Rebuild eval/promptdump.")
+    text = dump(promptdump, dict(request, tidy=request.get("transcript", "")))
+    return text, seconds, dict(usage, content=json.dumps({"text": text}), as_heard=True)
 
 
 def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, float, dict]:
@@ -169,41 +162,24 @@ def main() -> None:
     spec = json.loads((HERE / "cases.json").read_text())
     stt = {r["id"]: r for r in json.loads((HERE / "results" / f"{args.stt}.stt.json").read_text())["results"]}
     cases = [c for c in spec["cases"] if c["id"] in stt and not c["id"].startswith(tuple(args.skip) or ("\0",))]
-    jobs = [(r, c, prompt_for(c, spec, stt[c["id"]]["transcript"], args.promptdump))
+    jobs = [(r, c, request_for(c, spec, stt[c["id"]]["transcript"]))
             for r in range(args.rounds) for c in cases]
-    print(f"{len(jobs)} calls on {args.model}, prompt {len(jobs[0][2])} chars")
+    prompt_chars = len(dump(args.promptdump, jobs[0][2]))
+    print(f"{len(jobs)} calls on {args.model}, prompt {prompt_chars} chars")
     out = HERE / "results" / f"{args.label}.json"
     results, failed = [], []
 
     def run(job):
-        round_, case, prompt = job
+        round_, case, request = job
         s = stt[case["id"]]
-        text, seconds, usage = call(prompt, args.model, args.effort, args.via)
-        if case.get("before") and args.via == "gateway":  # the app asks again without the field (see written)
-            again = {"again": usage["content"], "before": case["before"], "transcript": s["transcript"]}
-            if subprocess.run([args.promptdump], input=json.dumps(again).encode(), capture_output=True,
-                              check=True).stdout.decode() == "1":
-                fieldless = prompt_for({k: v for k, v in case.items() if k != "before"}, spec, s["transcript"],
-                                       args.promptdump)
-                started = time.monotonic()
-                try:
-                    text2, seconds2, usage2 = call(fieldless, args.model, args.effort, args.via)
-                except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
-                    text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
-                seconds += seconds2
-                cost = usage["writer_usd"] + usage2["writer_usd"]
-                accepted = {"accepted": usage2["content"], "before": case["before"], "transcript": s["transcript"]}
-                if subprocess.run([args.promptdump], input=json.dumps(accepted).encode(), capture_output=True,
-                                  check=True).stdout.decode() == "1":
-                    text, usage = text2, usage2
-                else:  # neither answer can go in: the app inserts the transcript tidied, as is
-                    usage = dict(usage, as_heard=True)
-                usage = dict(usage, writer_usd=cost)
-        if usage.get("as_heard"):
-            text = subprocess.run([args.promptdump], input=json.dumps({"tidy": s["transcript"], "vocabulary": spec["dictionary"]}).encode(),
-                                  capture_output=True, check=True).stdout.decode()
-        else:
-            text = post(text, args.promptdump, case.get("before", ""), s["transcript"], spec["dictionary"])
+
+        def ask(req):
+            return call(dump(args.promptdump, req), args.model, args.effort, args.via)
+
+        first = ask(request)
+        text, seconds, usage = gated(args.promptdump, request, first, ask) if args.via == "gateway" else first
+        if not usage.get("as_heard"):
+            text = dump(args.promptdump, dict(request, output=text))
         usage["realtime_usd"] = (s.get("session_seconds") or 0) / 3600 * REALTIME_PER_HOUR
         print(f"{case['id']:<18} r{round_} {seconds:5.2f}s  {text[:80]}", flush=True)
         return {"id": case["id"], "round": round_, "output": text, "seconds": round((s["tail"] or 0) + seconds, 3),
@@ -220,7 +196,7 @@ def main() -> None:
                 print(f"{case['id']:<18} r{round_} FAILED {error}", flush=True)
     results.sort(key=lambda r: (r["round"], r["id"]))
     spent = sum(r["usage"]["writer_usd"] for r in results)
-    out.write_text(json.dumps({"label": args.label, "model": f"{args.stt}+{args.model}", "prompt_chars": len(jobs[0][2]),
+    out.write_text(json.dumps({"label": args.label, "model": f"{args.stt}+{args.model}", "prompt_chars": prompt_chars,
                                "screenshots": 1, "complete": not failed, "failed": failed, "writer_usd": spent,
                                "results": results}, indent=1, ensure_ascii=False))
     print(f"wrote {out}: {len(results)} calls, {len(failed)} failed, writer ${spent:.4f}")

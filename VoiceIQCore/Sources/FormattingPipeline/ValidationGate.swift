@@ -245,7 +245,7 @@ public enum ValidationGate {
         var cursor = transcript.startIndex, position = 0
         for note in PromptV1.spelledWords(transcript) {
             position += tokens(String(transcript[cursor..<note.span.lowerBound])).count
-            if let spelled = note.spelled, let word = note.word, tokens(word).count == 1, tokens(spelled).count == 1 {
+            if let spelled = note.spelled, tokens(note.word ?? spelled).count == 1, tokens(spelled).count == 1 {
                 spellings[position] = spelled
             }
             position += tokens(note.word ?? note.spelled ?? "").count
@@ -271,8 +271,9 @@ public enum ValidationGate {
         // Room"), when the words "not" negates were said just before or point
         // back at them ("not that one", "not this"). "On Tuesday, not Monday,
         // to plan" replaces nothing.
-        func replaced(after at: Int) -> Int? {
+        func negation(at: Int, in clause: Range<Int>) -> Range<Int>? {
             guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
+            let local = said[clause]
             var phrase = said[(at + 1)..<next]
             // "The Blue one" refers to "Blue Room", but "room one" after
             // "room five" names a different room. Resolve this before digits.
@@ -281,15 +282,17 @@ public enum ValidationGate {
                 let beforeOne = phrase[..<i]
                 guard let previous = beforeOne.last, !numberLike(previous),
                       ["this", "that", "the"].contains(previous) || (beforeOne.dropLast().last == "the" &&
-                        !zip(said[..<at], said[..<at].dropFirst()).contains { $0 == previous && numberLike($1) }),
+                        !zip(local, local.dropFirst()).contains { $0 == previous && numberLike($1) }),
                       i + 1 == next || articlesAndPrepositions.contains(said[i + 1]) || courtesies.contains(said[i + 1]) else { continue }
                 phrase[i] = "it"
             }
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
-            let earlier = Set(withDigits(said[..<at]))
-            guard !negated.isEmpty,
-                  negated.allSatisfy({ ["this", "that", "it"].contains($0) || earlier.contains($0) }) else { return nil }
-            return next
+            let earlier = normalizedWords(local)
+            let references = ["this", "that", "it"]
+            guard let first = negated.first,
+                  negated.allSatisfy({ word in references.contains(word) || earlier.contains { $0.word == word } }) else { return nil }
+            let from = earlier.last { $0.word == first }?.index ?? clause.lowerBound
+            return from..<next
         }
         var taken = Set<Int>()
         for (phrase, cue) in corrections {
@@ -333,7 +336,7 @@ public enum ValidationGate {
                 case .lead: (marks, retracts) = (midSentence && continues && dropped, false)
                 case .negation:
                     // "Not Tuesday, Wednesday": the words up to the comma are the ones replaced.
-                    (marks, retracts) = (opens && continues && dropped && replaced(after: at) != nil, false)
+                    (marks, retracts) = (opens && continues && dropped, false)
                 }
                 guard marks || retracts else { continue }
                 var clauseEnd = at
@@ -428,14 +431,9 @@ public enum ValidationGate {
                     retry = true
                 }
                 guard marks else { continue }
-                if cue == .negation, let next = replaced(after: at) {
-                    // "Ask Priya on Tuesday. Not Tuesday, Wednesday" only
-                    // withdraws the day, not the person being asked.
-                    let negated = said[index..<next].filter { !articlesAndPrepositions.contains($0) }
-                    if let first = negated.first, let from = said[clauseStart..<clauseEnd].lastIndex(of: first) {
-                        replacedFrom = from
-                    }
-                    taken.formUnion(replacedFrom..<next)
+                if cue == .negation {
+                    guard let range = negation(at: at, in: clauseStart..<clauseEnd) else { continue }
+                    taken.formUnion(range)
                 } else {
                     if (cue == .aside && phrase != ["i", "mean"]) || cue == .lead,
                        let last = (clauseStart..<clauseEnd).last(where: { aligned[$0] != nil }) {
@@ -467,7 +465,8 @@ public enum ValidationGate {
             guard let start = previous.updateValue(i, forKey: said[i]) else { continue }
             let first = start..<i, second = i..<(i + first.count)
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
-                  said[first].elementsEqual(said[second]) else { continue }
+                  said[first].elementsEqual(said[second]),
+                  !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(";") else { continue }
             for (a, b) in zip(first, second) {
                 if retained[b] == nil { retained[b] = retained[a] }
                 if retained[a] == nil { retained[a] = retained[b] }
@@ -479,21 +478,31 @@ public enum ValidationGate {
             outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
         }
         let restarted = opening..<(opening + restart.count)
-        for i in remaining where !restarted.contains(i) {
-            let token = spoken[i]
-            guard token.capitalized, !token.startsSentence, token.word != "i" else { continue }
-            guard let j = retained[i], (spellings[i] ?? String(token.original)) == answer[j].original else { return .tidy }
-        }
         // Check the entire matched term, including its case and connectors.
         // A Dictionary entry for "blue sky" does not protect "blue" alone.
-        let candidates = (terms + protected).filter { !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil }
-        for range in ReplacementEngine.protectedRanges(candidates, in: transcript) {
-            let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
-            guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }) else { continue }
-            guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
-            let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
-            guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
-                  written[start...].hasPrefix(transcript[range]) else { return .tidy }
+        var checked = Set<Int>()
+        var checkedRanges = Set<Range<String.Index>>()
+        let candidates = (protected + terms).filter { !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil }
+        for term in candidates {
+            for range in ReplacementEngine.protectedRanges([term], in: transcript) where checkedRanges.insert(range).inserted {
+                let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
+                guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
+                      !indices.contains(where: { spellings[$0] != nil }) else { continue }
+                guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
+                let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
+                guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
+                      written[start...].hasPrefix(term) else { return .tidy }
+                checked.formUnion(indices)
+            }
+        }
+        for i in remaining where !restarted.contains(i) && !checked.contains(i) {
+            let token = spoken[i]
+            if let spelling = spellings[i] {
+                guard let j = retained[i], spelling.lowercased() == output[j],
+                      spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
+            } else if token.capitalized, !token.startsSentence, token.word != "i" {
+                guard let j = retained[i], token.original == answer[j].original else { return .tidy }
+            }
         }
         guard hasField else { return .keep }
         if retry { return .retry }
@@ -645,26 +654,31 @@ public enum ValidationGate {
     }
 
     private static func withDigits(_ words: ArraySlice<String>) -> [String] {
-        var rest = words, result: [String] = []
+        normalizedWords(words).map(\.word)
+    }
+
+    private static func normalizedWords(_ words: ArraySlice<String>) -> [(index: Int, word: String)] {
+        var rest = words, result: [(Int, String)] = []
         while let word = rest.first {
+            let index = rest.startIndex
             if let ten = tens[word], let next = rest.dropFirst().first, ordinals.contains(next),
                let unit = numberWords[next], unit < 10 {
-                result.append("ordinal\(ten + unit)")
+                result.append((index, "ordinal\(ten + unit)"))
                 rest = rest.dropFirst(2)
             } else if let ordinal = dayOrdinals[word] ?? (ordinals.contains(word) ? numberWords[word] : nil) {
-                result.append("ordinal\(ordinal)")
+                result.append((index, "ordinal\(ordinal)"))
                 rest = rest.dropFirst()
             } else if ["st", "nd", "rd", "th"].contains(word.suffix(2)), let ordinal = Int(word.dropLast(2)) {
-                result.append("ordinal\(ordinal)")
+                result.append((index, "ordinal\(ordinal)"))
                 rest = rest.dropFirst()
             } else if word == "a" || numberLike(word), let number = openingNumber(Array(rest)) {
-                result.append(String(number.value))
+                result.append((index, String(number.value)))
                 rest = rest.dropFirst(number.count)
             } else if let single = numberWords[word] ?? tens[word] {
-                result.append(String(single))
+                result.append((index, String(single)))
                 rest = rest.dropFirst()
             } else {
-                result.append(word)
+                result.append((index, word))
                 rest = rest.dropFirst()
             }
         }
