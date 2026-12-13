@@ -268,11 +268,18 @@ public enum ValidationGate {
         let output = answer.map(\.word)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
-        lazy var aligned = alignedWords(said, output)
-        func count(_ phrase: [String], in list: [String]) -> Int {
-            guard phrase.count <= list.count else { return 0 }
-            return (0...(list.count - phrase.count)).filter { list[$0..<($0 + phrase.count)].elementsEqual(phrase) }.count
+        var names = Set(spoken.indices.filter { spoken[$0].capitalized && !spoken[$0].startsSentence && said[$0] != "i" })
+        names.formUnion(spellings.keys)
+        var matchesByRange: [Range<String.Index>: (term: String, indices: [Int])] = [:]
+        for term in protected + rules.map(\.right) + terms where !term.isEmpty {
+            guard transcript.range(of: term, options: .caseInsensitive) != nil else { continue }
+            for range in ReplacementEngine.protectedRanges([term], in: transcript) where matchesByRange[range] == nil {
+                let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
+                names.formUnion(indices)
+                matchesByRange[range] = (term, indices)
+            }
         }
+        lazy var aligned = DictionaryTermGuard.alignedWords(said, output)
         // Where the replacement starts after a "not" that opens a clause: the
         // next clause in the same sentence ("Not the Blue Room, the Green
         // Room"), when the words "not" negates were said just before or point
@@ -316,13 +323,7 @@ public enum ValidationGate {
                 let closes = index == spoken.count || spoken[index].startsClause
                 // Words follow in the same sentence: "…, sorry. I'll join" ends one.
                 let continues = index < spoken.count && !spoken[index].startsSentence
-                // The writer left the cue out, so it acted on it; a cue it kept
-                // was content (", no rush though"). One kept with the two words
-                // after it is content here, whatever happened to the same word
-                // elsewhere: one word would match a later "sorry, I …" kept as content.
-                let end = index + 1 < spoken.count && !spoken[index + 1].startsSentence ? index + 1 : index
-                let keptWithNext = index < spoken.count && contains(output, Array(said[at...end]))
-                let dropped = !keptWithNext && count(phrase, in: output) < count(phrase, in: said)
+                let dropped = !(at..<index).allSatisfy { aligned[$0] != nil }
                 let (marks, retracts): (Bool, Bool)
                 switch cue {
                 case .firm: (marks, retracts) = (opens, opens)
@@ -362,92 +363,46 @@ public enum ValidationGate {
                     clauseEnd = clauseStart
                     clauseStart = spoken[..<clauseStart].lastIndex(where: \.startsClause) ?? 0
                 }
-                let span = Array(said[clauseStart..<clauseEnd].drop { fillers.contains($0) })
-                let after = Array(said[index...].drop { fillers.contains($0) })
-                var replacedFrom = clauseStart
-                let keptRetraction = retracts && span.count >= 2 && !after.starts(with: span) && contains(output, span)
-                // "I mean" also only fills a pause ("It's a small change, I
-                // mean, we can ship it today"), which the writer drops, and an
-                // aside the writer kept with the words after it ("…, sorry, we
-                // can ship it today") is content, which the rules keep. Then it
-                // neither takes back nor replaces anything, unless it corrects
-                // like for like: a replacement of a few words, or one that says
-                // the clause again ("ask Raghav, wait, ask Imran"). A clause
-                // opening with a pronoun says it again only with the word after
-                // it too ("I asked Priya, I mean, I asked Arun"; not "It's a
-                // small change, I mean, it only touches two files"). One said
-                // another way keeps much of the clause ("send it to Priya, I
-                // mean, forward it to Arun": "it to"); a pause filler shares at
-                // most a word with it. Words count once, and a contraction's
-                // tail is not a word ("It's small, I mean, it's two files").
-                // Kept means not dropped: the words after a kept aside may be
-                // written another way ("sorry, five minutes" → "sorry, 5 minutes").
-                // The replacement stays in the cue's sentence.
-                if cue == .aside, phrase == ["i", "mean"] || !dropped {
-                    let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
-                    let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
-                    let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
-                    let need = span.first.map(subjects.contains) == true
-                        ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
-                    let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
-                    let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
-                    let shared = clause.filter(said[start..<stop].contains).count
-                    let replacement = withDigits(said[start..<stop])
-                    let likeForLike = (1...2).contains(replacement.count) || again || (shared >= 2 && shared * 2 >= clause.count)
-                    if likeForLike && keptRetraction { retry = true }
-                    guard marks, !replacement.isEmpty else { continue }
-                    let right: Int
-                    if let match = (start..<stop).compactMap({ aligned[$0] }).first {
-                        right = match
-                    } else {
-                        // "Five thirty" becomes "5:30" with no literal anchor.
-                        // Require the complete number at the join, not a later copy.
-                        let previous = (0..<at).last { aligned[$0] != nil }
-                        right = previous.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
-                        let next = (stop..<said.count).first { aligned[$0] != nil }
-                        let limit = next.flatMap { aligned[$0] } ?? output.count
-                        guard right < limit else { continue }
-                        let end = answer[(right + 1)..<limit].firstIndex(where: \.startsClause) ?? limit
-                        guard withDigits(output[right..<end]).starts(with: replacement) else { continue }
-                    }
-                    // A whole-clause rewrite leaves no prefix. Otherwise the
-                    // replacement must join that prefix in the same written
-                    // clause. An aligned "on" in "with Devika on Monday" keeps
-                    // Devika covered even when the writer replaces Monday.
-                    let prefix = (clauseStart..<clauseEnd).filter { aligned[$0] != nil && !fillers.contains(said[$0]) }
-                    let previous = (0..<clauseEnd).last { aligned[$0] != nil }
-                    let gap = previous.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
-                    let added = output[gap..<right].filter { !writerAdds.contains($0) }
-                    guard added.isEmpty || (added.count == 1 && said[start..<stop].contains { $0 + "s" == added[0] }),
-                          gap == right || !answer[(gap + 1)...right].contains(where: \.startsClause) else { continue }
-                    if let last = prefix.last, let left = aligned[last] {
-                        if !again, !subjects.contains(said[start]),
-                           let from = said[clauseStart..<min(clauseEnd, last + 2)].lastIndex(of: said[start]) {
-                            replacedFrom = from
-                        }
-                        let join = prefix.last(where: { $0 < replacedFrom }).flatMap { aligned[$0] } ?? left
-                        guard likeForLike || replacedFrom > clauseStart,
-                              !answer[(join + 1)...right].contains(where: \.startsClause) else { continue }
-                        // The diff can pair a repeated prefix with its first
-                        // copy. Count it once when the speaker restarts it.
-                        if replacedFrom <= last, !said[start..<stop].starts(with: said[replacedFrom...last]) {
-                            replacedFrom = last + 1
-                        }
-                    }
-                } else if keptRetraction {
+                let clause = clauseStart..<clauseEnd
+                var replacement = index
+                var earliest = clauseStart
+                if cue == .negation {
+                    guard let range = negation(at: at, in: clause) else { continue }
+                    earliest = range.lowerBound
+                    replacement = range.upperBound
+                }
+                if said[replacement...].starts(with: ["i", "meant"]) { replacement += 2 }
+                let stop = spoken[replacement...].dropFirst().firstIndex(where: \.startsClause) ?? spoken.count
+                let span = said[clause].drop(while: fillers.contains)
+                let after = said[replacement..<stop]
+                // Asking again about a retained retraction is separate from
+                // authorizing a deletion. A kept aside can be ordinary prose.
+                if retracts, span.count >= 2, !after.starts(with: span),
+                   span.indices.allSatisfy({ aligned[$0] != nil }),
+                   cue != .aside || (spoken[clause].dropFirst().contains(where: \.capitalized) &&
+                                    spoken[replacement..<stop].contains(where: \.capitalized)) {
                     retry = true
                 }
-                guard marks else { continue }
-                if cue == .negation {
-                    guard let range = negation(at: at, in: clauseStart..<clauseEnd) else { continue }
-                    taken.formUnion(range)
-                } else {
-                    if (cue == .aside && phrase != ["i", "mean"]) || cue == .lead,
-                       let last = (clauseStart..<clauseEnd).last(where: { aligned[$0] != nil }) {
-                        replacedFrom = last + 1
-                    }
-                    taken.formUnion(replacedFrom..<index)
+                guard marks, dropped, !after.isEmpty, !clause.isEmpty else { continue }
+                let left = (0..<clauseStart).last { aligned[$0] != nil }.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
+                let right = (stop..<spoken.count).first { aligned[$0] != nil }.flatMap { aligned[$0] } ?? output.count
+                guard left < right, let from = withdrawal(in: spoken[clause], replacement: after,
+                                                         written: answer[left..<right]) else { continue }
+                let start = max(earliest, from)
+                let original = Array(said[start..<clauseEnd])
+                let repeated = DictionaryTermGuard.alignedWords(original, Array(after))
+                // A repeated lead-in belongs to the corrected copy. A single
+                // substitution can't also withdraw a separate, earlier name.
+                let lost = original.indices.filter { names.contains(start + $0) && repeated[$0] == nil }
+                if let first = lost.first, let last = lost.last {
+                    guard (first...last).allSatisfy({ names.contains(start + $0) }) else { continue }
+                    // In a repeated opener, a deletion between two unchanged
+                    // neighbors has no corresponding replacement words.
+                    let leftAnchor = first == 0 ? -1 : repeated[first - 1]
+                    let rightAnchor = last + 1 == original.count ? after.count : repeated[last + 1]
+                    if let leftAnchor, rightAnchor == leftAnchor + 1 { continue }
                 }
+                taken.formUnion(start..<replacement)
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -462,7 +417,7 @@ public enum ValidationGate {
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let remaining = said.indices.filter { !taken.contains($0) }
-        let matches = taken.isEmpty && spellings.isEmpty ? aligned : alignedWords(remaining.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
+        let matches = taken.isEmpty && spellings.isEmpty ? aligned : DictionaryTermGuard.alignedWords(remaining.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
         var retained = Dictionary(uniqueKeysWithValues: matches.map { (remaining[$0.key], $0.value) })
         // One written copy covers a stutter or immediate restart, but
         // never a separate mention later in the sentence.
@@ -488,21 +443,14 @@ public enum ValidationGate {
         // Check the entire matched term, including its case and connectors.
         // A Dictionary entry for "blue sky" does not protect "blue" alone.
         var checked = Set<Int>()
-        var checkedRanges = Set<Range<String.Index>>()
-        let candidates = (protected + rules.map(\.right) + terms).filter {
-            !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil
-        }
-        for term in candidates {
-            for range in ReplacementEngine.protectedRanges([term], in: transcript) where checkedRanges.insert(range).inserted {
-                let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
-                guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
-                      !indices.contains(where: { spellings[$0] != nil }) else { continue }
-                guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
-                let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
-                guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
-                      written[start...].hasPrefix(term) else { return .tidy }
-                checked.formUnion(indices)
-            }
+        for (range, (term, indices)) in matchesByRange {
+            guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
+                  !indices.contains(where: { spellings[$0] != nil }) else { continue }
+            guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
+            let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
+            guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
+                  written[start...].hasPrefix(term) else { return .tidy }
+            checked.formUnion(indices)
         }
         for i in remaining where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
@@ -568,11 +516,6 @@ public enum ValidationGate {
 
     private static let courtesies: Set<String> = ["please", "kindly", "thanks"]
 
-    /// Words a clause often opens with whatever it says, and the tails of
-    /// their contractions as `words` splits them ("it's" is "it", "s").
-    private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "it", "they", "this", "that", "there"]
-    private static let contractionTails: Set<String> = ["s", "m", "re", "ve", "ll", "d"]
-
     /// The cues still one cue with a comma inside ("No, wait, ask Jones").
     private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
 
@@ -634,32 +577,50 @@ public enum ValidationGate {
         return out
     }
 
-    /// Pair unchanged words in order, as in DictionaryTermGuard. Insertions
-    /// and removals leave gaps, so a later copy cannot cover two occurrences.
-    private static func alignedWords(_ heard: [String], _ written: [String]) -> [Int: Int] {
-        var inserted = Set<Int>()
-        for edit in written.difference(from: heard) {
-            if case .insert(let j, _, _) = edit { inserted.insert(j) }
+    /// Align the replacement first, then the prefix that remains before it.
+    /// This gives a repeated phrase to its corrected copy, even when the
+    /// first copy contains several occurrences of the same word.
+    private static func withdrawal(in clause: ArraySlice<Token>, replacement: ArraySlice<String>,
+                                   written: ArraySlice<Token>) -> Int? {
+        func content(_ list: ArraySlice<String>) -> [(index: Int, word: String)] {
+            normalizedWords(list).filter { !["a", "an", "the"].contains($0.word) }
         }
-        // Swift can match either copy of "on the" around a correction.
-        // Anchor the common subsequence at its earliest spoken occurrence
-        // so a repaired verb before it stays outside the correction gap.
-        var matches: [Int: Int] = [:], start = 0
-        for j in written.indices where !inserted.contains(j) {
-            guard let i = heard[start...].firstIndex(of: written[j]) else { break }
-            // For "ran test on the Mac" → "ran the test on the laptop",
-            // matching the added article can strand "test". Prefer the
-            // earlier content word when both alignments keep as many words.
-            if writerAdds.contains(written[j]), inserted.contains(j + 1), !writerAdds.contains(written[j + 1]),
-               let earlier = heard[start..<i].firstIndex(of: written[j + 1]) {
-                matches[earlier] = j + 1
-                start = earlier + 1
-            } else {
-                matches[i] = j
-                start = i + 1
+        let expected = content(replacement).map(\.word)
+        let words = content(written.map(\.word)[...])
+        let actual = words.map(\.word)
+        guard !expected.isEmpty, expected.count <= actual.count else { return nil }
+        // Match the whole correction, including every digit of a time. A
+        // repeated article, a later copy or an inserted conjunction cannot
+        // stand in for the words at the join.
+        guard let slot = (0...(actual.count - expected.count)).last(where: { offset in
+            expected.indices.allSatisfy { i in
+                let word = actual[offset + i]
+                return word == expected[i] || word == expected[i] + "s" || (word == "s" && expected[i] == "is")
             }
+        }) else { return nil }
+        let join = written.startIndex + words[slot].index
+        let end = written.startIndex + words[slot + expected.count - 1].index
+        let boundary = slot == 0 ? join + 1 : written.startIndex + words[slot - 1].index + 1
+        guard !written[boundary..<(end + 1)].contains(where: \.startsClause) else { return nil }
+        let source = content(clause.map(\.word)[...])
+        // A correction can leave an old suffix in place ("for the review"),
+        // but it cannot supply a new, unspoken ending.
+        let tail = actual[(slot + expected.count)...].drop(while: courtesies.contains)
+        guard source.suffix(tail.count).map(\.word).elementsEqual(tail) else { return nil }
+        if slot == 0 { return clause.startIndex }
+
+        let prefix = DictionaryTermGuard.alignedWords(source.map(\.word), Array(actual[..<slot]))
+        guard let last = prefix.keys.max() else { return nil }
+        // A repaired verb before a repeated opener ("runned on ... I mean
+        // on ...") is outside the replacement. Anchor on that opener instead.
+        if prefix[last] != slot - 1 {
+            guard let opener = source[(last + 1)...].last(where: { $0.word == expected[0] }) else { return nil }
+            return clause.startIndex + opener.index
         }
-        return matches
+        guard last + 1 < source.count else { return nil }
+        let start = source[last + 1]
+        guard start.word == expected[0] || !articlesAndPrepositions.contains(start.word) else { return nil }
+        return clause.startIndex + start.index
     }
 
     private static func withDigits(_ words: ArraySlice<String>) -> [String] {

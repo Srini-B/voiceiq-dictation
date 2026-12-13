@@ -187,6 +187,50 @@ final class ValidationGateTests: XCTestCase {
     /// the `alone` cues reach into the sentence before.
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for (raw, written) in [
+            ("Check the report for Devika, I mean, the team needs it today.", "Check the report the team needs it today."),
+            ("Ship the build for Devika, I mean, the tests are already green.", "Ship the build and the tests are already green."),
+            ("Ask Devika, I mean, the team.", "Ask and the team."),
+            ("Ask Devika to contact Priya, I mean Arun.", "Ask Arun."),
+            ("Ask Devika and Priya, I mean Arun.", "Ask Arun."),
+            ("Ask Devika about the report, I mean about the budget.", "Ask about the budget."),
+            ("Ask Devika about the report, I mean ask about the budget.", "Ask about the budget."),
+            ("Ask Priya about the Blue Room. Not that one, the Green Room.", "Ask about the Green Room."),
+            ("Send it to Devika, I mean Arun.", "Send it to her. Arun."),
+            ("Ask Devika on Monday, I mean on Tuesday.", "Ask her on Tuesday."),
+            ("Ask Devika, I mean, the team.", "Ask the team for her."),
+            ("Tell Devika, actually, we can ship it today.", "Tell her, we can ship it today."),
+            ("Ship the build for Devika, sorry, the tests are already green.", "Ship the build for her, the tests are already green."),
+            ("Ask Priya about the Blue Room. Not that one, the Green Room.", "Ask her about the Green Room."),
+            ("Ask Priya about the Blue Room, not that one, the Green Room.", "Ask her about the Green Room.")
+        ] {
+            for before in ["", "Hi Devika, thanks for the draft.", "Owner: Priya."] {
+                XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: raw), .tidy, raw)
+            }
+        }
+        for (raw, written) in [
+            ("Send it to Devika, I mean Arun.", "Send it to Arun."),
+            ("Ask Devika to contact Priya, I mean Arun.", "Ask Devika to contact Arun."),
+            ("Ask Devika on Monday, I mean on Tuesday.", "Ask Devika on Tuesday."),
+            ("Send the MacBook report to the team for Priya, I mean, the MacBook report to the team for Arun.",
+             "Send the MacBook report to the team for Arun."),
+            ("Send the report to the team for Priya, I mean, the report to the team for Arun.", "Send the report to the team for Arun."),
+            ("Send the MacBook to Priya, sorry, send the MacBook to Arun.", "Send the MacBook to Arun."),
+            ("Test on the Mac Mini, sorry, Mac Pro.", "Test on the Mac Pro."),
+            ("Ask Priya about the Blue Room. Not that one, the Green Room.", "Ask Priya about the Green Room.")
+        ] {
+            for before in ["", "Owner: Priya."] {
+                XCTAssertEqual(ValidationGate.writerDecision(written, before: before, transcript: raw), .keep, raw)
+                XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: before, transcript: raw), raw)
+            }
+        }
+        // Known conservative fallbacks: split terms, multi-token spelling notes and transliteration.
+        XCTAssertEqual(ValidationGate.writerDecision("Shah to review it.", before: "Ask Priya",
+                                                     transcript: "Ask Priya Shah to review it.", terms: ["Priya Shah"]), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask O'Konnor to join.", before: "",
+                                                     transcript: "Ask O'Connor, with a K, to join."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Privet Moskva zavtra.", before: "",
+                                                     transcript: "Привет Москва завтра", outputScript: .roman), .tidy)
         for said in ["I'm running late, sorry. I'll join in five.", "Thanks for catching that, sorry. I'll push a fix.",
                      "Good catch. So, wait, is that in prod too?", "It's a small change. Okay, I mean, we can ship it today.",
                      "Did you check the logs? Actually, no, I haven't yet.", "Did you check the logs? Actually, no. I'll check now.",

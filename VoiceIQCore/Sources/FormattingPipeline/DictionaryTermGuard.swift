@@ -112,10 +112,8 @@ public enum DictionaryTermGuard {
         return output == text || preservesSpellings(protected, in: output, transcript: transcript) ? output : nil
     }
 
-    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String) -> Bool {
-        guard !phrases.isEmpty else { return true }
-        let heard = tokens(transcript), written = tokens(text)
-        let edits = written.map(\.key).difference(from: heard.map(\.key))
+    static func alignedWords(_ heard: [String], _ written: [String]) -> [Int: Int] {
+        let edits = written.difference(from: heard)
         var removed = Set<Int>(), inserted = Set<Int>()
         for edit in edits {
             switch edit {
@@ -125,7 +123,13 @@ public enum DictionaryTermGuard {
         }
         let source = heard.indices.filter { !removed.contains($0) }
         let target = written.indices.filter { !inserted.contains($0) }
-        var aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
+        return Dictionary(uniqueKeysWithValues: zip(source, target))
+    }
+
+    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String) -> Bool {
+        guard !phrases.isEmpty else { return true }
+        let heard = tokens(transcript), written = tokens(text)
+        var aligned = alignedWords(heard.map(\.key), written.map(\.key))
         aligned[-1] = -1
         aligned[heard.count] = written.count
         for phrase in Set(phrases) {
