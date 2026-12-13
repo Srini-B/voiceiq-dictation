@@ -229,6 +229,7 @@ final class ValidationGateTests: XCTestCase {
             ("Don't ask Priya, I mean Arun.", "Don't ask Arun."),
             ("The clients' notes say ask Priya, I mean Arun.", "The clients' notes say ask Arun."),
             ("She said 'yes'. Ask Priya, I mean Arun.", "She said 'yes'. Ask Arun."),
+            ("She said 'yes' and asked Priya, I mean Arun.", "She said 'yes' and asked Arun."),
             ("Dr. Priya, I mean Ms. Devika.", "Ms. Devika."),
             ("Ask Priya, I mean Devika Rao.", "Ask Devika Rao."),
             ("Use (Priya), I mean (Arun).", "Use (Arun)."),
@@ -242,6 +243,11 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
         }
         for unchanged in [
+            "The exact wording was 'At the clients' request, ask Priya, I mean Arun.'",
+            "The exact wording was ‘At the clients’ request, ask Priya, I mean Arun.’",
+            "I met John, I mean, Seriously.",
+            "We went to Paris, I mean, Wow.",
+            "We're meeting Ann, I mean, Hi Ann.",
             "Ask Priya to meet on Monday, no wait, Tuesday.",
             "Ask Priya to send it to Arun, no wait, to Devika.",
             "Ask Priya to test on the Mac Mini, no wait, on the MacBook.",

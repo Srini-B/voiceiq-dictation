@@ -259,7 +259,7 @@ enum SpokenMarks {
         return words.count == 1 && exclamations.contains(words[0]) && !(next < chars.count && "?!".contains(chars[next]))
     }
 
-    private static let exclamations: Set<String> = [
+    static let exclamations: Set<String> = [
         // Not "what" or "why": "What question mark? I didn't type one." asks about the mark.
         "great", "thanks", "wow", "yes", "yeah", "no", "ok", "okay", "sure", "hi", "hello", "hey", "congrats",
         "congratulations", "awesome", "perfect", "nice", "cool", "done", "sorry", "oops", "yay", "really", "seriously",

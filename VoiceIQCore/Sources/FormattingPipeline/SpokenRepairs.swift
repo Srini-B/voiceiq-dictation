@@ -7,6 +7,7 @@ import Foundation
 enum SpokenRepairs {
     private struct Token {
         var word: String
+        let original: Substring
         var bare: String { SpokenRepairs.bare(word) }
     }
 
@@ -48,8 +49,8 @@ enum SpokenRepairs {
         // A quotation may span lines: its state carries from one to the next.
         var quote = Quote()
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
-            let corrected = correctingLine(String(line), quote: quote)
-            quote.read(String(line))
+            let corrected = correctingLine(line, quote: quote)
+            quote.read(line)
             return corrected
         }.joined(separator: "\n")
     }
@@ -62,16 +63,27 @@ enum SpokenRepairs {
         var straightSingle = false
         var isOpen: Bool { straight || curly > 0 || single || straightSingle }
 
-        mutating func read(_ text: some StringProtocol) {
+        mutating func read(_ text: Substring) {
+            func closesSingle(at i: String.Index) -> Bool {
+                let after = text.base[text.base.index(after: i)...]
+                if after.first?.isLetter == true { return false }
+                // In 'the clients' request', the later closing mark belongs to the quotation.
+                guard let previous = text[..<i].last, "sS".contains(previous), after.first?.isWhitespace == true else { return true }
+                for j in after.indices where "'‘’".contains(after[j]) {
+                    if after[..<j].last?.isWhitespace == true { return true }
+                    if after[after.index(after: j)...].first?.isLetter != true { return false }
+                }
+                return true
+            }
             for i in text.indices {
                 switch text[i] {
                 case "‘": single = true
                 case "’":
-                    if text[text.index(after: i)...].first?.isLetter != true { single = false }
+                    if single && closesSingle(at: i) { single = false }
                 case "'":
                     // An apostrophe in don't or clients' cannot open a quotation.
                     if straightSingle {
-                        if text[text.index(after: i)...].first?.isLetter != true { straightSingle = false }
+                        if closesSingle(at: i) { straightSingle = false }
                     } else if let previous = text[..<i].last {
                         straightSingle = !previous.isLetter && !previous.isNumber
                     } else {
@@ -86,9 +98,9 @@ enum SpokenRepairs {
         }
     }
 
-    private static func correctingLine(_ line: String, quote: Quote) -> String {
+    private static func correctingLine(_ line: Substring, quote: Quote) -> String {
         // Empty words keep runs of spaces: Type "a  b" into the field.
-        var tokens = line.split(separator: " ", omittingEmptySubsequences: false).map { Token(word: String($0)) }
+        var tokens = line.split(separator: " ", omittingEmptySubsequences: false).map { Token(word: String($0), original: $0) }
         var index = 0
         while index < tokens.count {
             // A cut-off before a repeated word ("Tuesday- not Tuesday, Wednesday")
@@ -181,7 +193,7 @@ enum SpokenRepairs {
     /// Whether a quotation opened before `index` is still open there.
     private static func insideQuote(_ tokens: [Token], before index: Int, from quote: Quote) -> Bool {
         var quote = quote
-        for token in tokens[..<index] { quote.read(token.word) }
+        for token in tokens[..<index] { quote.read(token.original) }
         return quote.isOpen
     }
 
@@ -282,6 +294,9 @@ enum TakebackResolver {
         "the", "a", "an", "for", "to", "from", "with", "and", "or", "at", "on", "in", "dear", "thanks", "thank"
     ]
     private static let pronouns: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "me", "us", "him", "her", "them"]
+    private static let asides = SpokenMarks.exclamations.union([
+        "honestly", "frankly", "literally", "obviously", "anyway", "basically", "actually", "please", "well", "lol", "sir", "maam"
+    ])
 
     struct ResolvedTranscript {
         var text: String
@@ -309,7 +324,7 @@ enum TakebackResolver {
         }
         guard !cues.isEmpty else { return false }
         var names = Set(tokens.indices.filter { i in
-            guard tokens[i].capitalized, !pronouns.contains(words[i]) else { return false }
+            guard tokens[i].capitalized, !pronouns.contains(words[i]), !asides.contains(words[i]) else { return false }
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
             return tokens[i].isName || (tokens[i].startsSentence && !leadWords.contains(words[i]) && !ValidationGate.calendarWords.contains(words[i]))
         })
