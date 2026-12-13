@@ -267,6 +267,9 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
         }
         for unchanged in [
+            "Ask Priya to call her, I mean Devika.",
+            "Ask Priya to email the report to him, I mean Arun.",
+            "Ask Priya to call the team on Monday, I mean Arun.",
             "I sent it to the team, I mean to be fair, they did well.",
             "She said ‘Ask Priya, I mean Arun.’",
             "She said ‘Don’t ask Priya, I mean Arun.’",
@@ -348,6 +351,8 @@ final class ValidationGateTests: XCTestCase {
                 ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
             }
             for (raw, written) in explanations + [
+                ("Ask Priya to call her, I mean Devika.", "Ask Devika to call her."),
+                ("Ask Priya to email the report to him, I mean Arun.", "Ask Arun to email the report to him."),
                 ("Ask Priya about the file, I mean, Notion.", "Ask Notion."),
                 ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
                 ("Ask Priya about room five on floor six, not room six on floor five, Sam.", "Ask Sam."),

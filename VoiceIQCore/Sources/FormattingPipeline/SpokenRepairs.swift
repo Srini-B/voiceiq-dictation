@@ -450,6 +450,9 @@ enum TakebackResolver {
                 }
                 if cut > start, said[cut - 1] == "the", replacement.first == "the" { cut -= 1 }
             } else if let target = targets.last, name, item.count == 1, targets.count == 1, cue != .negation {
+                let ending = said[(target + 1)..<end]
+                guard !ending.contains(where: personalPronouns.contains),
+                      !ending.indices.contains(where: { i in collectiveRecipients.contains { ending[i...].starts(with: $0) } }) else { continue }
                 cut = target
                 tail = target + 1
             } else if let match = repeatedInstruction(said, clause: clause, replacement: replacement, names: names) {
@@ -595,7 +598,8 @@ enum TakebackResolver {
 
     private static let correctionOpeners = Set(corrections.compactMap { $0.0.first })
     private static let recipientVerbs: Set<String> = ["ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping"]
-    private static let pronouns: Set<String> = ["him", "her", "them", "it", "us", "me", "you", "that", "this"]
+    private static let personalPronouns: Set<String> = ["him", "her", "them", "us", "me", "you"]
+    private static let pronouns = personalPronouns.union(["it", "that", "this"])
     private static let collectiveRecipients: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
     private static let articlesAndPrepositions: Set<String> = ["a", "an", "the", "on", "at", "in", "to", "of", "for"]
 
