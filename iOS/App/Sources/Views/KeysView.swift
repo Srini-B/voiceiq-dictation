@@ -240,6 +240,7 @@ private struct KeyCard: View {
     }
 
     private func agreeAndUse() {
+        message = nil
         defer {
             awaitingConsent = nil
             reviewingStored = false

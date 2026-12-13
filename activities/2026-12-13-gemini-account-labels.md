@@ -31,3 +31,12 @@ timer running. On `06bbb1db`, `testUsableServiceCancelsOldMeetingRetryAndRestart
 found the timer still active and the next delay at 600 seconds instead of
 300. With a usable key, a service change now cancels the timer and resets
 the delay. A timer firing on its own keeps the exponential backoff.
+
+## Retrying consent on iPhone
+
+On `695fe0b2`, the iPhone 17 simulator returned `errSecNotAvailable` on
+the first Gemini consent write only. With a stored, unapproved dummy key,
+**Review and use** → **Agree and use Gemini** showed an error. Repeating
+both taps on the same card selected Gemini but kept the red error under
+**In use**. Clear the previous message before each attempt so a new failure
+or a save notice can still appear.
