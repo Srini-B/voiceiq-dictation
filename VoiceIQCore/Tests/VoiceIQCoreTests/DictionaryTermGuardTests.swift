@@ -23,6 +23,20 @@ final class DictionaryTermGuardTests: XCTestCase {
         }
     }
 
+    func testResolvedNameAcrossHesitationsAndCompetingPlaces() {
+        let answer = "Ask Hanna to review it, and ask Hannah to approve it."
+        let raw = "Ask Hannah with two Ns without the H to review it, and ask uh you know well Hannah to approve it."
+        for (input, written, expected) in [
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Ask Hanna to join."),
+            ("Check Hannah with two Ns without the H, uh, schedule.", "Check Hannah’s schedule.", "Check Hanna’s schedule."),
+            (raw, answer, answer)
+        ] {
+            let resolved = PromptV1.resolvedSpellings(input, shown: [])
+            XCTAssertEqual(DictionaryTermGuard.apply(written, transcript: resolved.text, terms: ["Hannah"],
+                                                     protected: resolved.protected), expected)
+        }
+    }
+
     func testResolvedNameKeepsTheWritersPossessive() {
         for (term, suffix) in [("Hanna", "’s"), ("Hannah", "'s"), ("Hannah", "’s")] {
             let answer = "Check \(term)\(suffix) schedule."
