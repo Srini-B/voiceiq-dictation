@@ -63,20 +63,26 @@ public enum DictionaryTermGuard {
                 // rightly dropped), or when the shortest runs from different places hold different words
                 // (the place is ambiguous).
                 let before = at > 0 ? written[at - 1].key : nil, after = end < written.count ? written[end].key : nil
-                let places = heardSpans(before: before, after: after, in: heard)
+                let places: [(runs: [ArraySlice<Token>], short: Bool)]
+                // When only this term changed, repeated neighbours cannot make its position ambiguous.
+                if !resolved.isEmpty, written.count == heard.count,
+                   written[..<at].elementsEqual(heard[..<at], by: { $0.key == $1.key }),
+                   written[end...].elementsEqual(heard[end...], by: { $0.key == $1.key }),
+                   resolved.contains(where: { range in heard[at..<end].allSatisfy { range.overlaps($0.range) } }) {
+                    places = [([heard[at..<end]], true)]
+                } else {
+                    places = heardSpans(before: before, after: after, in: heard)
+                }
                 // A place with no run short enough to be the term's alone (only its longest run is
                 // kept) still keeps the term when it holds words that sound like it ("uh you know voice
                 // IQ"), so another place doesn't look like the only one; it has no shortest run.
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }.map(withoutHesitations)
-                guard let name = shortest.first, name.map(\.key) != termWords,
+                guard let name = shortest.first,
                       Set(shortest.map { $0.map(\.key) }).count == 1 else {
                     searchedFrom = end
                     continue
                 }
-                let explicitlySpelled = shortest.count == places.count && shortest.allSatisfy { run in
-                    resolved.contains { range in run.allSatisfy { range.overlaps($0.range) } }
-                }
-                if !explicitlySpelled && (alreadyHeard || places.flatMap(\.runs).contains(where: { run in
+                func supportsTerm(_ run: ArraySlice<Token>) -> Bool {
                     if spelled(run, as: term) { return true }
                     if run.count == 1, isDistinctName(run.startIndex, in: heard, transcript: transcript, term: term) { return false }
                     // A far-spelled name ends its run: after a self-correction ("alexander sorry shivawn"), the
@@ -85,7 +91,17 @@ public enum DictionaryTermGuard {
                         saidAsSpelledFar(run[i...].map(\.key), term)
                             || (i..<min(run.endIndex, i + maxHeardWords)).contains { j in sounds(i, j) }
                     }
-                })) {
+                }
+                // A repeated neighbour may span the protected name itself. Only words
+                // outside that spelling can support a competing Dictionary match.
+                let explicitlySpelled = shortest.allSatisfy { run in
+                    resolved.contains { range in run.allSatisfy { range.overlaps($0.range) } }
+                } && !places.contains { place in
+                    !place.short && place.runs.contains { run in
+                        run.split { token in resolved.contains { $0.overlaps(token.range) } }.contains(where: supportsTerm)
+                    }
+                }
+                if !explicitlySpelled && (alreadyHeard || places.flatMap(\.runs).contains(where: supportsTerm)) {
                     searchedFrom = end
                     continue
                 }
@@ -99,6 +115,10 @@ public enum DictionaryTermGuard {
                 }
                 let writtenEnd = explicitlySpelled ? written[end - 1].stemEnd : written[end - 1].range.upperBound
                 let range = written[at].range.lowerBound..<writtenEnd
+                if output[range] == spoken {
+                    searchedFrom = end
+                    continue
+                }
                 output.replaceSubrange(range, with: spoken)
                 searchedFrom = at + name.count
             }
@@ -118,7 +138,7 @@ public enum DictionaryTermGuard {
         }
         func name(_ i: Int) -> Bool {
             guard sameSentence(i) else { return false }
-            let word = transcript[heard[i].range]
+            let word = transcript[heard[i].range.lowerBound..<heard[i].stemEnd]
             return word.first?.isUppercase == true && word.dropFirst().allSatisfy(\.isLowercase)
         }
         guard name(index), term.first?.isUppercase == true, term.dropFirst().allSatisfy(\.isLowercase) else { return false }

@@ -95,7 +95,7 @@ public enum PromptV1 {
     /// What may follow a note that ends its clause: "Ask Smith with a Y to
     /// send it", "Sara with no H and she joins Monday".
     nonisolated(unsafe) private static let clauseEnd = try! NSRegularExpression(
-        pattern: #"\s*(?:$|[,.;:!?)\]"”]|(?i:not|instead|please|so|but|then|to|and)\b)"#)
+        pattern: #"\s*(?:$|[,.;:!?)\]"”]|(?i:not|instead|please|so|but|then|to|and|tomorrow)\b)"#)
     /// The word just before a note, a comma after it, and a cue between them
     /// ("Smith, which is spelled with a Y"). A note never reaches back past
     /// a sentence's end. Pre-recorded STT-3.7 marks a pause before the note
