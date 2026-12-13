@@ -629,8 +629,17 @@ public enum ValidationGate {
         var matches: [Int: Int] = [:], start = 0
         for j in written.indices where !inserted.contains(j) {
             guard let i = heard[start...].firstIndex(of: written[j]) else { break }
-            matches[i] = j
-            start = i + 1
+            // For "ran test on the Mac" → "ran the test on the laptop",
+            // matching the added article can strand "test". Prefer the
+            // earlier content word when both alignments keep as many words.
+            if writerAdds.contains(written[j]), inserted.contains(j + 1), !writerAdds.contains(written[j + 1]),
+               let earlier = heard[start..<i].firstIndex(of: written[j + 1]) {
+                matches[earlier] = j + 1
+                start = earlier + 1
+            } else {
+                matches[i] = j
+                start = i + 1
+            }
         }
         return matches
     }
