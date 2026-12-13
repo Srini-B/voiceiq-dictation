@@ -112,6 +112,58 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(plan.upload["dictationLanguage"]?.value, .string("en"))
     }
 
+    func testRelaunchAfterOnboardingStillRestoresAnUnsetSummaryChoice() {
+        let key = "meetingSummaryLength"
+        var original = Device([key: .string("short")], existingInstall: true)
+        sync(&original, at: 1)
+        XCTAssertEqual(cloud[key]?.updatedAt, .distantPast)
+
+        var fresh = Device([key: nil])
+        sync(&fresh, at: 2, seesCloud: false)
+        XCTAssertEqual(fresh.ledger, [:])
+        let launch = Date(timeIntervalSince1970: 3)
+        let restart = SettingsSyncPlan.make(current: fresh.settings, ledger: fresh.ledger, remote: [:], now: launch,
+                                            existingInstall: true, cloudSeen: false, launchedAt: launch,
+                                            previouslyLocal: Set(SharedSetting.mac.filter(\.previouslyLocal).map(\.key)))
+        fresh.ledger = restart.ledger
+        sync(&fresh, at: 4)
+        XCTAssertEqual(fresh.value(key), .string("short"))
+    }
+
+    func testUpgradingMacDoesNotReplaceANewerSummaryChoice() {
+        let key = "meetingSummaryLength"
+        var first = Device([key: .string("detailed")], existingInstall: true)
+        sync(&first, at: 1)
+        first.settings[key] = .string("short")
+        sync(&first, at: 5)
+        XCTAssertEqual(cloud[key]?.value, .string("short"))
+
+        var second = Device(existingInstall: true)
+        sync(&second, at: 2, seesCloud: false)
+        second.settings[key] = .string("detailed")
+        let launch = Date(timeIntervalSince1970: 10)
+        let migrated = Set(SharedSetting.mac.filter(\.previouslyLocal).map(\.key))
+        let edited = Date(timeIntervalSince1970: 8)
+        let pending = SettingsSyncPlan.make(current: second.settings, ledger: second.ledger, remote: cloud, now: launch,
+                                            existingInstall: true, cloudSeen: true, launchedAt: launch,
+                                            changedAt: [key: edited], previouslyLocal: migrated)
+        XCTAssertEqual(pending.upload[key], SyncedSetting(value: .string("detailed"), updatedAt: edited))
+
+        let upgrade = SettingsSyncPlan.make(current: second.settings, ledger: second.ledger, remote: [:], now: launch,
+                                            existingInstall: true, cloudSeen: false, launchedAt: launch, previouslyLocal: migrated)
+        XCTAssertNil(upgrade.upload[key])
+        XCTAssertEqual(upgrade.ledger[key]?.updatedAt, .distantPast)
+        second.ledger = upgrade.ledger
+        sync(&second, at: 11)
+        XCTAssertEqual(second.value(key), .string("short"))
+        XCTAssertEqual(cloud[key]?.value, .string("short"))
+
+        second.settings[key] = .string("detailed")
+        sync(&second, at: 12)
+        sync(&first, at: 13)
+        XCTAssertEqual(first.value(key), .string("detailed"))
+    }
+
     func testGoingBackToTheDefaultSyncs() {
         var mac = Device(), phone = Device()
         sync(&mac, at: 1)

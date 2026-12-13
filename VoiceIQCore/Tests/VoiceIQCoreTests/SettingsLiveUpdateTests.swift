@@ -27,6 +27,20 @@ final class SettingsLiveUpdateTests: XCTestCase {
         NotificationCenter.default.removeObserver(observer)
     }
 
+    func testMeetingSummaryTracksOtherWindowsAndMacs() throws {
+        let key = "meetingSummaryLength"
+        let original = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(original, forKey: key) }
+        let shared = try XCTUnwrap(SharedSetting.mac.first { $0.key == key })
+        expectChange(forKey: key) { SettingsStore().setMeetingSummaryLength(.detailed) }
+        XCTAssertEqual(shared.value, .string("detailed"))
+        expectChange(forKey: key) { shared.apply(.string("short")) }
+        XCTAssertEqual(settings.meetingSummaryLength, .short)
+        expectChange(forKey: key) { shared.apply(nil) }
+        XCTAssertEqual(settings.meetingSummaryLength, .detailed)
+        XCTAssertNil(shared.value)
+    }
+
     func testEverySetterPostsItsKey() {
         expectChange(forKey: "showIdleIndicator") { settings.setShowIdleIndicator(false) }
         expectChange(forKey: "soundsEnabled") { settings.setSoundsEnabled(false) }

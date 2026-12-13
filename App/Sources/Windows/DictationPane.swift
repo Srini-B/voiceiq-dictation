@@ -41,7 +41,7 @@ struct DictationPane: View {
     @State private var customRules = SettingsStore().customWritingRules
     @State private var meetingDetection = SettingsStore().meetingDetectionEnabled
     @State private var meetingOwnerName = SettingsStore().meetingOwnerName
-    @State private var summaryLength = SettingsStore().meetingSummaryLength
+    @AppStorage("meetingSummaryLength") private var summaryLength = MeetingSummaryLength.detailed
     @State private var showIdleDot = SettingsStore().showIdleIndicator
     @State private var hidePillFromScreenSharing = SettingsStore().hidePillFromScreenSharing
     @State private var muteOtherAudio = SettingsStore().muteOtherAudioWhileDictating
@@ -180,11 +180,10 @@ struct DictationPane: View {
                         .onChange(of: meetingDetection) { _, enabled in settings.setMeetingDetection(enabled) }
                     TextField("Your name in meeting notes", text: $meetingOwnerName)
                         .onChange(of: meetingOwnerName) { _, name in settings.setMeetingOwnerName(name) }
-                    Picker("Meeting summary", selection: $summaryLength) {
+                    Picker("Meeting summary", selection: Binding(get: { summaryLength }, set: settings.setMeetingSummaryLength)) {
                         Text("Short").tag(MeetingSummaryLength.short)
                         Text("Detailed").tag(MeetingSummaryLength.detailed)
                     }
-                    .onChange(of: summaryLength) { _, length in settings.setMeetingSummaryLength(length) }
                     .help("Applies to new and regenerated notes. Both lengths keep all decisions and action items.")
                     Toggle("Use calendar for meeting notes", isOn: $calendar)
                         .onChange(of: calendar) { _, enabled in
