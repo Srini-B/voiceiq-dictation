@@ -399,10 +399,11 @@ public enum ValidationGate {
                 let start = max(earliest, from)
                 let original = Array(said[start..<clauseEnd])
                 let repeated = DictionaryTermGuard.alignedWords(original, Array(after))
-                // A repeated lead-in belongs to the corrected copy. A single
-                // substitution can't also withdraw a separate, earlier name.
+                // "Scratch that" and "No, wait" can discard the entire
+                // instruction. A partial edit must still preserve other names.
+                let wholeClause = start == clauseStart && (cue == .firm || cue == .alone)
                 let lost = original.indices.filter { names.contains(start + $0) && repeated[$0] == nil }
-                if let first = lost.first, let last = lost.last {
+                if !wholeClause, let first = lost.first, let last = lost.last {
                     guard (first...last).allSatisfy({ names.contains(start + $0) }) else { continue }
                     // In a repeated opener, a deletion between two unchanged
                     // neighbors has no corresponding replacement words.
