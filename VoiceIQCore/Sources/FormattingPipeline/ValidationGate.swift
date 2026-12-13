@@ -426,7 +426,19 @@ public enum ValidationGate {
         }
         let remaining = said.indices.filter { !taken.contains($0) }
         let matches = taken.isEmpty ? aligned : alignedWords(remaining.map { said[$0] }, output)
-        let retained = Set(matches.keys.map { remaining[$0] })
+        var retained = Set(matches.keys.map { remaining[$0] })
+        // One written copy covers a stutter or immediate restart, but
+        // never a separate mention later in the sentence.
+        var previous: [String: Int] = [:]
+        for i in said.indices {
+            if spoken[i].startsSentence { previous.removeAll() }
+            guard let start = previous.updateValue(i, forKey: said[i]) else { continue }
+            let first = start..<i, second = i..<(i + first.count)
+            guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
+                  said[first].elementsEqual(said[second]) else { continue }
+            if first.allSatisfy(retained.contains) { retained.formUnion(second) }
+            if second.allSatisfy(retained.contains) { retained.formUnion(first) }
+        }
         func missingWord(_ i: Int) -> Bool { !retained.contains(i) && !respellings.contains(said[i]) }
         let distinct = Set(kept.map { said[$0] })
         func changesScript(_ word: String) -> Bool {

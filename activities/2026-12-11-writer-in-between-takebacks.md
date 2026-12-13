@@ -87,3 +87,5 @@ Neon scored `bf9a0d0f` 76/100. Counting a repeated word across the answer missed
 The gate now pairs spoken and written words in order using Swift's `difference(from:)`, as in #388. It checks the written clause at the correction and realigns after removing withdrawn words. A later mention of Devika cannot cover a missing earlier one. The negation check distinguishes numeric "one" from "that one", keeps contrasts such as "before" and "after", and compares spoken scales and ordinals with digits.
 
 Of 21 cases covering the six findings, 19 failed on `bf9a0d0f` and two were controls. All now pass in `testCuesStayInsideTheirSentence`, including the earlier review cases. The broader Linux run still failed only the two Spanish echo assertions with the English-only stub. No writer calls ran.
+
+Codex found that `0daa06f5` rejected the writer's cleanup of "Ask Priya Priya to review it." The single name, full name and repeated phrase all failed before the fix. The gate now accepts one retained copy of an immediately repeated word or phrase in the same sentence. The cue test passes, including controls that lose both copies or drop a separate mention.

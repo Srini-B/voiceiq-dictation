@@ -284,6 +284,11 @@ final class ValidationGateTests: XCTestCase {
              "The files is ready on the Mac Mini, I mean on the laptop, and it froze."),
             ("I ran the test on the laptop.", "Devices: Mac Mini.", "I runned the test on the Mac Mini, I mean on the laptop."),
             ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya to review it."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya Priya Priya to review it."),
+            ("Ask Priya to review 5 files.", "Owner: Priya.", "Ask Priya Priya to review five files."),
+            ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya to, ask Priya to review it."),
+            ("Ask Priya Shah to review it.", "Owner: Priya Shah.", "Ask Priya Shah, Priya Shah to review it."),
             ("Send the release checklist to Arun.", "Owner: Priya.",
              "Send the release checklist to Priya, I mean, send the release checklist to Arun."),
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
@@ -358,6 +363,8 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her to review it.", "Tell Devika Devika to review it."),
+                                ("Tell her. Tell Devika tomorrow.", "Tell Devika. Tell Devika tomorrow."),
                                 ("Tell her, please do.", "Tell Devika, I mean, please do."),
                                 ("Ship the build for her the tests are green.", "Ship the build for Devika, I mean, the tests are green."),
                                 ("Tell her, tell the team today.", "Tell Devika, I mean, tell the team today."),
