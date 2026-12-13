@@ -68,7 +68,8 @@ public enum DictionaryTermGuard {
                 // kept) still keeps the term when it holds words that sound like it ("uh you know voice
                 // IQ"), so another place doesn't look like the only one; it has no shortest run.
                 let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
-                guard let span = shortest.first, Set(shortest.map { $0.map(\.key) }).count == 1 else {
+                guard let span = shortest.first, span.map(\.key) != termWords,
+                      Set(shortest.map { $0.map(\.key) }).count == 1 else {
                     searchedFrom = end
                     continue
                 }
@@ -93,13 +94,16 @@ public enum DictionaryTermGuard {
                 var name = span
                 while name.count > 1, let first = name.first, hesitations.contains(first.key) { name = name.dropFirst() }
                 while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
-                var spoken = String(transcript[name.first!.range.lowerBound..<name.last!.range.upperBound])
+                let last = name.last!
+                let spokenEnd = explicitlySpelled ? last.stemEnd : last.range.upperBound
+                var spoken = String(transcript[name.first!.range.lowerBound..<spokenEnd])
                 // In a term's place the heard words are a name: an unformatted transcript's "kiki" goes back as "Kiki".
                 if !explicitlySpelled, term.first?.isUppercase == true, spoken.first?.isLowercase == true {
                     spoken = spoken.split(separator: " ", omittingEmptySubsequences: false)
                         .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
                 }
-                let range = written[at].range.lowerBound..<written[end - 1].range.upperBound
+                let writtenEnd = explicitlySpelled ? written[end - 1].stemEnd : written[end - 1].range.upperBound
+                let range = written[at].range.lowerBound..<writtenEnd
                 output.replaceSubrange(range, with: spoken)
                 searchedFrom = at + name.count
             }
@@ -279,6 +283,7 @@ public enum DictionaryTermGuard {
     private struct Token {
         let key: String
         let range: Range<String.Index>
+        let stemEnd: String.Index
     }
 
     /// Words as letters only, lowercased, with a possessive "'s" dropped from the key.
@@ -293,10 +298,10 @@ public enum DictionaryTermGuard {
             var end = end
             while end > from, ["'", "’"].contains(text[text.index(before: end)]) { end = text.index(before: end) }
             guard end > from else { return }
-            var word = String(text[from..<end])
+            var word = text[from..<end]
             for suffix in ["'s", "’s"] where word.lowercased().hasSuffix(suffix) { word.removeLast(2) }
-            let key = SoundAlikeSpelling.letters(word) + String(word.filter(\.isNumber))
-            if !key.isEmpty { out.append(Token(key: key, range: from..<end)) }
+            let key = SoundAlikeSpelling.letters(String(word)) + String(word.filter(\.isNumber))
+            if !key.isEmpty { out.append(Token(key: key, range: from..<end, stemEnd: word.endIndex)) }
         }
         while index < text.endIndex {
             let c = text[index]
