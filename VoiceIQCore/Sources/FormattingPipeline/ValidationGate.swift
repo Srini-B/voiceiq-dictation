@@ -387,12 +387,16 @@ public enum ValidationGate {
                         // mean, to be honest"). Look for the replacement joined
                         // to the kept prefix, which may extend past that opener
                         // ("move the meeting from Monday, I mean, the Tuesday slot").
-                        if marks, replacedFrom > clauseStart,
-                           let from = (replacedFrom..<clauseEnd).last(where: { split in
-                               let prefix = said[clauseStart..<split].drop(while: fillers.contains)
-                               return !prefix.isEmpty && contains(output, Array(prefix + said[start..<stop]))
-                           }) {
-                            taken.formUnion(from..<index)
+                        if marks, replacedFrom > clauseStart {
+                            let answer = withDigits(output[...])
+                            let replacement = withDigits(said[start..<stop])
+                            for split in (replacedFrom..<clauseEnd).reversed() {
+                                let prefix = said[clauseStart..<split].drop(while: fillers.contains)
+                                if !prefix.isEmpty, contains(answer, withDigits(prefix) + replacement) {
+                                    taken.formUnion(split..<index)
+                                    break
+                                }
+                            }
                         }
                         continue
                     }
@@ -536,6 +540,20 @@ public enum ValidationGate {
         }
         flush()
         return out
+    }
+
+    private static func withDigits(_ words: ArraySlice<String>) -> [String] {
+        var rest = words, result: [String] = []
+        while let word = rest.first {
+            if numberLike(word), let number = openingNumber(Array(rest)) {
+                result.append(String(number.value))
+                rest = rest.dropFirst(number.count)
+            } else {
+                result.append(word)
+                rest = rest.dropFirst()
+            }
+        }
+        return result
     }
 
     private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {
