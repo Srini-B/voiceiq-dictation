@@ -239,6 +239,13 @@ final class ValidationGateTests: XCTestCase {
             ("Meet on March twenty first, I mean tomorrow morning.", "Meet tomorrow morning."),
             ("Meet on March fifth, I mean sixth.", "Meet on March sixth."),
             ("Meet on March 5th, I mean 21st.", "Meet on March 21st."),
+            ("Meet on March 5, 2026, I mean April 6, 2027.", "Meet on April 6, 2027."),
+            ("Meet on March fifth, 2026, I mean on Tuesday.", "Meet on Tuesday."),
+            ("Meet on March 5, 2026, I mean 2027.", "Meet on March 5, 2027."),
+            ("The balance is $5, I mean 6.", "The balance is $6."),
+            ("The balance is -$5, I mean six.", "The balance is $6."),
+            ("The balance is $5, I mean €6.", "The balance is €6."),
+            ("The balance is $5, I mean 6 euros.", "The balance is 6 euros."),
             ("Use 5, I mean -6.", "Use -6."),
             ("Use -5, I mean 6.", "Use 6."),
             ("Set the offset to minus five, I mean six.", "Set the offset to six."),
@@ -294,6 +301,11 @@ final class ValidationGateTests: XCTestCase {
         let date = "Meet on March fifth, I mean April sixth."
         XCTAssertEqual(ValidationGate.writerDecision("Meet on April 6.", before: "", transcript: date), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("Meet on April 7.", before: "", transcript: date), .tidy)
+        let fullDate = "Meet on March 5, 2026, I mean April 6, 2027."
+        XCTAssertEqual(ValidationGate.writerDecision("Meet on April 6, 2027.", before: "", transcript: fullDate), .keep)
+        let balance = "The balance is $5, I mean 6."
+        XCTAssertEqual(ValidationGate.writerDecision("The balance is $6.", before: "", transcript: balance), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("The balance is 6.", before: "", transcript: balance), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the balance to \(amount).", before: "",

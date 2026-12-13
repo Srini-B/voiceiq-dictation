@@ -475,7 +475,7 @@ public enum ValidationGate {
                 words.append(sign == "+" ? "plus" : "minus")
             }
             words.append(token.word)
-            if let currency = prefix.compactMap({ currencies[$0] }).first { words.append(currency) }
+            if let symbol = token.currencySymbol, let currency = currencies[symbol] { words.append(currency) }
             if token.original.last?.isNumber == true, token.original.base[token.original.endIndex...].first == "%" {
                 words.append("percent")
             }
@@ -516,6 +516,7 @@ public enum ValidationGate {
         let startsSentence: Bool
         var capitalized: Bool { original.first?.isUppercase == true }
         var isName: Bool { capitalized && !startsSentence && word != "i" && !calendarWords.contains(word) }
+        var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
 
         var numberPrefix: Substring {
             let before = original.base[..<original.startIndex]

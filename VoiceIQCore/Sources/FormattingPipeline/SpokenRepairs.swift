@@ -383,7 +383,8 @@ enum TakebackResolver {
             let replacement = said[next..<stop]
             let item = replacement.drop(while: { $0 == "the" }).dropLast(replacement.last == "instead" ? 1 : 0)
             let name = (1...3).contains(item.count) && item.indices.allSatisfy(names.contains) && !item.contains(where: pronouns.contains)
-            let label = collectiveRecipients.contains(Array(replacement)) || ValidationGate.openingNumber(Array(replacement))?.count == replacement.count
+            let amount = ValidationGate.openingNumber(Array(replacement)).flatMap { $0.count == replacement.count ? $0.value : nil }
+            let label = collectiveRecipients.contains(Array(replacement)) || amount != nil
             let standalone = clause.count == 1 && spoken[start].capitalized && !ValidationGate.calendarWords.contains(previous)
             let targets = standalone ? [start] : clause.filter(names.contains)
             let calendar = isCalendar(replacement)
@@ -408,7 +409,17 @@ enum TakebackResolver {
                         said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
                 let suffix = ValidationGate.numberLike(previous) ? 0 : (previous == "m" ? 2 : 1)
                 cut = numberStart(said[clause].dropLast(suffix))
-                if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
+                if start == end - 1, start >= 2, previous.count == 4, Int(previous) != nil,
+                   !spoken[start].startsSentence,
+                   text[spoken[start - 1].original.endIndex..<spoken[start].original.startIndex].trimmingCharacters(in: .whitespaces) == ",",
+                   let month = said[..<start].suffix(4).lastIndex(where: ValidationGate.months.contains),
+                   !spoken[(month + 1)..<start].contains(where: \.startsClause), isDayOfMonth(said[(month + 1)..<start]) {
+                    if replacement.contains(where: ValidationGate.calendarWords.contains) {
+                        start = spoken[...month].lastIndex(where: \.startsClause) ?? 0
+                        cut = month
+                        if month > start, said[month - 1] == said[next], articlesAndPrepositions.contains(said[next]) { cut -= 1 }
+                    } else if replacement.count != 1 || said[next].count != 4 || amount == nil { continue }
+                } else if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
                     cut = anchor
                 } else if cut > start, isDayOfMonth(said[cut..<end]) {
                     let day = said[cut - 1] == "the" ? cut - 1 : cut
@@ -493,7 +504,20 @@ enum TakebackResolver {
                       closingDelimiter[text[text.index(before: replacementStart)]] != nil {
                     replacementStart = text.index(before: replacementStart)
                 }
-                resolved += text[replacementStart...]
+                if let currency = spoken[cut].currencySymbol, spoken[next].currencySymbol == nil, !quantity,
+                   text[spoken[stop - 1].original.endIndex...].first != "%" {
+                    let digits = text[spoken[next].original.startIndex..<spoken[stop - 1].original.endIndex]
+                    let value: String
+                    if digits.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) { value = String(digits) }
+                    else if let amount { value = String(amount) }
+                    else { continue }
+                    resolved += text[replacementStart..<spoken[next].original.startIndex]
+                    resolved.append(currency)
+                    resolved += value
+                    resolved += text[spoken[stop - 1].original.endIndex...]
+                } else {
+                    resolved += text[replacementStart...]
+                }
             }
             result.text = resolved
             result.withdrawn.append(Array(said[cut..<tail]))
