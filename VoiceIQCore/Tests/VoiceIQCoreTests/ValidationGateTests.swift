@@ -240,6 +240,13 @@ final class ValidationGateTests: XCTestCase {
             ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen."),
             ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean on the laptop, and it froze."),
+            ("Ask everyone to review it.", "Owner: Priya.", "Ask Priya, I mean, everyone, to review it."),
+            ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
+            ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
+            ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
+            ("I tested the build on the MacBook.", "Devices: Mac Mini, MacBook.", "I tested the build on Mac Mini, I mean, the MacBook."),
+            ("Move the meeting from the Tuesday slot.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the Tuesday slot."),
+            ("The test failed. I ran it on the MacBook.", "Devices: Mac Mini.", "Test failed. I ran it on the Mac Mini, I mean, the MacBook."),
         ] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
         }
@@ -248,6 +255,11 @@ final class ValidationGateTests: XCTestCase {
                                                              transcript: "We meet on Tuesday, not Monday, to plan."))
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
                                                              transcript: "We meet on Tuesday, not on Monday, to plan."))
+        for (written, said) in [("Ask her next Tuesday to review it.", "Ask Priya next Tuesday, not next Monday, to review it."),
+                                ("Ask her in the Blue Room to review it.", "Ask Priya in the Blue Room, not the Green Room, to review it."),
+                                ("Ask her this morning to review it.", "Ask Priya this morning, not this afternoon, to review it.")] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Owner: Priya.", transcript: said), said)
+        }
         // A replacement of the clause's tail leaves the words before it covered.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it on Tuesday.", before: "Owner: Priya.",
                                                              transcript: "Ask Priya to review it on Monday, I mean, on Tuesday."))
@@ -288,6 +300,11 @@ final class ValidationGateTests: XCTestCase {
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("I spoke to her, to be honest it went well.", "I spoke to Devika, I mean, to be honest it went well."),
+                                ("Ship the build for her, the tests are already green.", "Ship the build for Devika, I mean, the tests are already green."),
+                                ("Ship the build for her, tests on Arun's branch are already green.",
+                                 "Ship the build for Devika, I mean, the tests on Arun's branch are already green."),
+                                ("Ship the build for her, the CI tests are green. Tell QA.",
+                                 "Ship the build for Devika, I mean, the CI tests are green. Tell the team, scratch that, tell QA."),
                                 ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)
         }
