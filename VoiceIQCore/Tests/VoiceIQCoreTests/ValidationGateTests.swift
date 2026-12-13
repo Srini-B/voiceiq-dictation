@@ -245,6 +245,8 @@ final class ValidationGateTests: XCTestCase {
         // A "not" that replaces nothing said before hides no name the writer dropped.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
                                                              transcript: "We meet on Tuesday, not Monday, to plan."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("We meet to plan.", before: "Notes: Tuesday sync.",
+                                                             transcript: "We meet on Tuesday, not on Monday, to plan."))
         // A replacement of the clause's tail leaves the words before it covered.
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it on Tuesday.", before: "Owner: Priya.",
                                                              transcript: "Ask Priya to review it on Monday, I mean, on Tuesday."))
@@ -284,6 +286,7 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("I spoke to her, to be honest it went well.", "I spoke to Devika, I mean, to be honest it went well."),
                                 ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField(written, before: "Hi Devika, thanks for the draft.", transcript: said), said)
         }
