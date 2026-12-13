@@ -19,10 +19,12 @@ with its audio and is sent when AssemblyAI can be reached ([ON_DEVICE.md](ON_DEV
 and the notes prompt, are covered in
 [PRIVACY.md](PRIVACY.md) and [design/meeting-prompt-rulebook.md](design/meeting-prompt-rulebook.md).
 
-## Summary length on this Mac
+## Summary length on Mac
 
 In Settings → Dictation → Meeting summary, choose Short for one or two
 sentences or Detailed (the default) for a recap that follows the discussion.
+Open settings windows follow the saved choice. With iCloud sync on, your
+other Macs share it too.
 The choice applies when VoiceiQ writes or regenerates notes. Both prompts
 ask for every decision and action item, including owners and deadlines.
 Changing the setting leaves saved notes alone. The credit below Summary
@@ -49,8 +51,9 @@ choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
 - Speaker labels cover up to 8 speakers on audio up to 15 minutes
   ("Speaker diarization"). For longer audio the docs say to "split
   recordings into segments of 15 minutes or less" (the section's note and
-  "Limitations"). A Gemini window is 10 minutes of speech plus reference
-  clips, so it stays under 15 minutes. A window that still comes out longer
+  "Limitations"). Gemini windows include the 0.3 seconds of silence after
+  each speech region in the 10-minute budget. That leaves five minutes
+  for the reference clips and their gaps. A window that still comes out longer
   goes without labels, the docs' other option ("disable diarization").
 - Labels and timestamps come in one request ("Word-level timestamps": "For
   recordings up to 15 minutes, you can combine `diarization_mode` and
@@ -64,6 +67,11 @@ choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
   voice names (Names from voices) still match them by voice.
 - Windows over 10 minutes run as background interactions and are polled
   ("Best practices": "Use background mode for multi-hour recordings").
+  A throttled poll waits at least as long as `Retry-After` or `retryDelay`
+  requests, or stops if the next poll would miss the deadline. If the
+  connection stays down, the recording waits for reconnect. Switching to
+  a provider with a usable key also retries waiting meetings, starting
+  with the step that failed.
 - Custom vocabulary carries the Dictionary, up to 1,000 terms ("Custom
   vocabulary").
 
@@ -796,7 +804,9 @@ rounds differently. The largest distance that can affect learning is 0.5.
   A change to speaker separation alone does not require a new voice version.
 - **Known voices.** `KnownVoices` replays every meeting on the device,
   oldest first, each time it is needed (after Transcripted,
-  r3dbars/transcripted), off the main actor. Each person has a learned average voice and the
+  r3dbars/transcripted), off the main actor. `MeetingStore.listWithFolders()`
+  keeps each meeting's folder with its metadata so loading the voices needs
+  one directory listing. Each person has a learned average voice and the
   voices the user named them in (up to 8, newest first); a voice matches by
   the nearest of these. Nothing is kept apart from the meetings: renaming,
   clearing a name or deleting the meeting changes what is known. The
@@ -1229,13 +1239,17 @@ name typed while the notes are written is kept and shows the button again. Play 
 `mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
 (above its room tone by 10 dB, and above -70 dBFS) in most of their timed
 lines, and otherwise from `mic.caf` (`PlaybackTracks`). A turn timed
-before the recording's start counts from 0.
+before the recording's start counts from 0. Each 100 ms window that overlaps
+the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
+on a window boundary skips the next window.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
 from the mic. The view reads the system track once per meeting, off the main
 thread, and works out each speaker's track from the transcript it shows, so a
 redo that renumbers speakers never plays a line from tracks worked out for
-other speakers. Picking another meeting closes Assign speakers. A line plays from the turn's start to
+other speakers. Picking another meeting closes Assign speakers. If the old
+read finishes after cancellation, `PlaybackTracks.load` discards its result
+on the main actor before it can replace the new tracks. A line plays from the turn's start to
 its end, through `AVAudioPlayer`. A suggested name's reason shows in full on
 its own lines, above Other name… and Confirm.
 

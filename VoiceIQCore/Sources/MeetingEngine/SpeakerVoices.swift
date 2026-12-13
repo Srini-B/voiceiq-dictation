@@ -348,8 +348,7 @@ public struct KnownVoices: Sendable {
     /// named, whose voices are not yet anyone's).
     public init(store: MeetingStore, excluding: MeetingID? = nil) {
         var meetings: [Meeting] = []
-        for meta in store.list() where meta.id != excluding {
-            guard let folder = store.folder(for: meta.id) else { continue }
+        for (meta, folder) in store.listWithFolders() where meta.id != excluding {
             meetings.append(Meeting(meta: meta, folder: folder))
         }
         self.init(newestFirst: meetings)

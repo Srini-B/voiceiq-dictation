@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import VoiceIQCore
 
@@ -25,6 +26,43 @@ final class SettingsLiveUpdateTests: XCTestCase {
         action()
         wait(for: [posted], timeout: 1)
         NotificationCenter.default.removeObserver(observer)
+    }
+
+    @MainActor func testDictationRechecksBothKeysAndProviderChanges() {
+        for key in ["apiKey", "geminiApiKey", "cloudProvider", "transcriptionSource", "onDeviceSpeechModel", "localModelReady"] {
+            XCTAssertTrue(DictationRoute.affectsAvailability(key), key)
+        }
+        XCTAssertFalse(DictationRoute.affectsAvailability("soundsEnabled"))
+    }
+
+    @MainActor func testSwitchingProviderWakesWaitingMeetingsWithoutSavingAnotherKey() {
+        defer { UserDefaults.standard.removeObject(forKey: "cloudProvider") }
+        settings.setCloudProvider(.assemblyAI)
+        var retries = 0
+        let observer = MeetingEngine.serviceChanges.sink { _ in retries += 1 }
+        defer { observer.cancel() }
+        settings.setSoundsEnabled(false)
+        XCTAssertEqual(retries, 0)
+        settings.setCloudProvider(.gemini)
+        XCTAssertEqual(retries, 1)
+        settings.setCloudProvider(.assemblyAI)
+        XCTAssertEqual(retries, 2)
+        NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+        XCTAssertEqual(retries, 3)
+    }
+
+    func testMeetingSummaryTracksOtherWindowsAndMacs() throws {
+        let key = "meetingSummaryLength"
+        let original = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(original, forKey: key) }
+        let shared = try XCTUnwrap(SharedSetting.mac.first { $0.key == key })
+        expectChange(forKey: key) { SettingsStore().setMeetingSummaryLength(.detailed) }
+        XCTAssertEqual(shared.value, .string("detailed"))
+        expectChange(forKey: key) { shared.apply(.string("short")) }
+        XCTAssertEqual(settings.meetingSummaryLength, .short)
+        expectChange(forKey: key) { shared.apply(nil) }
+        XCTAssertEqual(settings.meetingSummaryLength, .detailed)
+        XCTAssertNil(shared.value)
     }
 
     func testEverySetterPostsItsKey() {

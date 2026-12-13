@@ -41,7 +41,7 @@ struct AssignSpeakersView: View {
         .onDisappear(perform: player.stop)
         .task(id: folder) {
             guard let folder else { return }
-            playback = await Task.detached(priority: .userInitiated) { PlaybackTracks(folder: folder) }.value
+            await PlaybackTracks.load(folder: folder) { playback = $0 }
         }
     }
 

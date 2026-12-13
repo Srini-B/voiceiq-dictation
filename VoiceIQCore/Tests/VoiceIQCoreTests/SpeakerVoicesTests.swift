@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import VoiceIQCore
 import VoiceIQSpeech
 
@@ -144,6 +145,20 @@ final class SpeakerVoicesTests: XCTestCase {
         SpeakerVoices.save(["s1": voice([0, 1])], folder: folder)
         XCTAssertThrowsError(try store.renameVoice(source, to: "Wrong speaker"))
         XCTAssertNil(store.voiceSample(source))
+    }
+
+    func testKnownVoicesListsTheMeetingsDirectoryOnce() throws {
+        try meeting(["s1": voice([1, 0, 0])], names: ["s1": "Ann"], daysAgo: 2)
+        try meeting(["s1": voice([0, 1, 0])], names: ["s1": "Bo"])
+        let current = try meeting(["s1": voice([0, 0, 1])], names: ["s1": "Cam"], daysAgo: 0)
+        let scans = OSAllocatedUnfairLock(initialState: 0)
+        let counted = MeetingStore(root: root) { url in
+            scans.withLock { $0 += 1 }
+            return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        }
+        let known = KnownVoices(store: counted, excluding: current)
+        XCTAssertEqual(Set(known.people.map(\.name)), ["Ann", "Bo"])
+        XCTAssertEqual(scans.withLock { $0 }, 1)
     }
 
     func testANamedVoiceNamesTheClosestUnnamedSpeakerOnce() throws {
