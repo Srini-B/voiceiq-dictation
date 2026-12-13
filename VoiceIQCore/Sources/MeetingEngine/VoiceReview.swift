@@ -8,10 +8,14 @@ public struct VoiceReview: Sendable {
         fileprivate let voice: SpeakerVoice
         public var id: String { meeting.id.uuid.uuidString + ":" + speaker }
         public var short: Bool { !voice.usable }
-        public var typed: Bool { !(meeting.speakerNames[speaker] ?? "").isEmpty }
+        private var typedName: String {
+            meeting.speakerNames[speaker]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        public var typed: Bool { !typedName.isEmpty }
         public var name: String {
-            let label = typed ? meeting.speakerNames[speaker] : meeting.screenNames?.speakers[speaker]?.name
-            return label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = typedName
+            if !name.isEmpty { return name }
+            return meeting.screenNames?.speakers[speaker]?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         }
     }
 
