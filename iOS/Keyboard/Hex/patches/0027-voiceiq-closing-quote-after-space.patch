@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/SmartPunctuation.swift b/iOS/Keyboard/Hex/FullKeyboard/SmartPunctuation.swift
-index 191ec333..7268948f 100644
+index 191ec333..97b73320 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/SmartPunctuation.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/SmartPunctuation.swift
-@@ -64,6 +64,13 @@ nonisolated enum SmartPunctuation {
+@@ -64,6 +64,14 @@ nonisolated enum SmartPunctuation {
          type == .default || type == .yes
      }
 
@@ -10,13 +10,14 @@ index 191ec333..7268948f 100644
 +    /// when rendering a tap and when reading that quote back from the field.
 +    static func endsQuote(before next: Character?) -> Bool {
 +        guard let next else { return true }
-+        return next.isWhitespace || closingMarks.contains(next)
++        let mark = plain(String(next)).first ?? next
++        return mark.isWhitespace || closingMarks.contains(mark)
 +    }
 +
      /// Whether typing `"` after `plainBefore` closes an already-open quote rather than
      /// starting a new quoted span. Tracks quote depth from opening positions so an earlier
      /// inch/ditto mark (e.g. `5" tall, “hello`) does not flip quote parity.
-@@ -71,10 +78,12 @@ nonisolated enum SmartPunctuation {
+@@ -71,10 +79,13 @@ nonisolated enum SmartPunctuation {
          guard let plainBefore, !plainBefore.isEmpty else { return false }
          var openDouble = 0
          var previous: Character?
@@ -27,11 +28,12 @@ index 191ec333..7268948f 100644
                  if openDouble > 0 {
 -                    if previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
 +                    let next = index + 1 < characters.count ? characters[index + 1] : nil
-+                    if !endsQuote(before: next), previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
++                    let canOpen = previous.map { $0.isWhitespace || "([{".contains($0) } ?? true
++                    if canOpen && (previous != " " || !endsQuote(before: next)) {
                          openDouble += 1
                      } else {
                          openDouble -= 1
-@@ -236,7 +245,14 @@ extension FullKeyboardEngine {
+@@ -236,7 +247,14 @@ extension FullKeyboardEngine {
              }
              return
          }

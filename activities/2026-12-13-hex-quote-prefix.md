@@ -10,3 +10,9 @@ On the Mac mini, both regression tests failed on `d5462a45`. Six assertions
 showed the wrong quote direction or depth. The seventh showed `hel`, `help`,
 `gel` instead of `hel`, `help`, `hello`. Replaying all 26 patches on Hex
 `49feaee9` reproduced the fixed source without a diff.
+
+Neon scored #383 at `53c48e0a` 82. The prefix fix passed, but the tap
+still saw raw curly quotes where the scan saw straight ones. The scan also
+treated a newline or opening bracket like a typed space. Patch `0027` now
+normalizes the next character and checks for a closing boundary only after
+a literal space.

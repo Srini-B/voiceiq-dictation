@@ -68,7 +68,8 @@ nonisolated enum SmartPunctuation {
     /// when rendering a tap and when reading that quote back from the field.
     static func endsQuote(before next: Character?) -> Bool {
         guard let next else { return true }
-        return next.isWhitespace || closingMarks.contains(next)
+        let mark = plain(String(next)).first ?? next
+        return mark.isWhitespace || closingMarks.contains(mark)
     }
 
     /// Whether typing `"` after `plainBefore` closes an already-open quote rather than
@@ -83,7 +84,8 @@ nonisolated enum SmartPunctuation {
             if ch == "\"" {
                 if openDouble > 0 {
                     let next = index + 1 < characters.count ? characters[index + 1] : nil
-                    if !endsQuote(before: next), previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
+                    let canOpen = previous.map { $0.isWhitespace || "([{".contains($0) } ?? true
+                    if canOpen && (previous != " " || !endsQuote(before: next)) {
                         openDouble += 1
                     } else {
                         openDouble -= 1

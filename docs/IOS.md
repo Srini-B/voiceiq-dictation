@@ -1123,8 +1123,9 @@ VoiceiQ adds no row.
     reduces that preference without blocking the correction.
   - With smart quotes on, tapping `"` after a space inside an open quote
     closes it at the end of the field, before whitespace or before closing
-    punctuation such as `,`, `.` or `)`. The typed space stays. Before a
-    word, the same key can open a nested quote.
+    punctuation such as `,`, `.`, `)` or a curly quote. The typed space
+    stays. Before a word, the same key can open a nested quote. After an
+    opening bracket or newline it opens one even at the end of the field.
   - The docked iPad keyboard reserves 44 pt for the shortcut bar on iPadOS
     26 and drops that space on 27. Floating keyboards keep their size.
   - Row-one digits, hiding the comma, extra punctuation on a held period,
