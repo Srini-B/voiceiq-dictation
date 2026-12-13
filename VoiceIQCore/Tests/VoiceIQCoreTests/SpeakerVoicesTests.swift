@@ -86,6 +86,16 @@ final class SpeakerVoicesTests: XCTestCase {
         XCTAssertEqual(correct, 500)
     }
 
+    func testBlankVoiceNamesKeepSuggestionsAndOfferNoReset() throws {
+        let screen = ScreenNames(seen: ["Alex"], speakers: ["s1": .init(name: "Alex", seen: 4, of: 5)])
+        try meeting(["s1": voice([1, 0]), "s2": voice([0, 1])],
+                    names: ["s1": " \t\n", "s2": "  "], screen: screen)
+        let review = try VoiceReview(store: store)
+        XCTAssertEqual(review.known.map(\.name), ["Alex"])
+        XCTAssertEqual(review.unnamed.map(\.speaker), ["s2"])
+        XCTAssertFalse((review.known + review.unnamed).contains(where: \.typed))
+    }
+
     func testReviewCorrectsOnlyTheSourceAndChangesLaterMatches() throws {
         let alex = voice([1, 0]), bo = voice([0, 1])
         let first = try meeting(["s1": alex], names: ["s1": "Alex"], daysAgo: 2)
