@@ -198,6 +198,10 @@ final class ValidationGateTests: XCTestCase {
                 ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
             }
             for (raw, written) in explanations + [
+                ("Tell Devika the report is ready. Ask Priya to review it, scratch that.", "Tell her the report is ready."),
+                ("The report is ready. Ask Priya to review it, sorry.", "The report is ready."),
+                ("The report is ready. Ask Priya to review it, scratch that.", "The report is ready. Ask her to review it."),
+                ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun tell the team."),
                 ("Ask Devika about the report, I mean, the budget.", "Ask the budget."),
                 ("Ask Devika directly about the report, I mean about the budget.", "Ask about the budget."),
                 ("Ask Devika to review it on Monday, I mean, on Tuesday.", "Ask on Tuesday."),
@@ -217,6 +221,13 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(ValidationGate.writerDecision("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
             for (raw, written) in [
+                ("The report is ready. Ask Priya to review it, scratch that.", "The report is ready."),
+                ("The report is ready. Ask Priya to review it, delete that.", "The report is ready."),
+                ("The report is ready. Ask Priya to review it, never mind.", "The report is ready."),
+                ("Tell Devika the report is ready. Ask Priya to review it, strike that.", "Tell Devika the report is ready."),
+                ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun and tell the team."),
+                ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun, and tell the team."),
+                ("Send it to Priya and tell the team, I mean send it to Arun and tell the team.", "Send it to Arun. Tell the team."),
                 ("Ask Priya to review it on Monday, I mean Arun.", "Ask Arun to review it on Monday."),
                 ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
                 ("Book the Blue Room for Monday, I mean, the Green Room.", "Book the Green Room for Monday."),

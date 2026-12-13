@@ -431,7 +431,16 @@ public enum ValidationGate {
                    cue != .aside || repeatedOpening || nameSwap || dateSwap {
                     retry = true
                 }
-                guard marks, dropped, !after.isEmpty, !clause.isEmpty else { continue }
+                guard marks, dropped, !clause.isEmpty else { continue }
+                // A final deletion command needs no replacement. The answer
+                // must end before the abandoned thought, not partway into it.
+                if index == spoken.count, scratches.contains(phrase) || phrase == ["delete", "that"] || phrase == ["never", "mind"] {
+                    if (0..<clauseStart).contains(where: { aligned[$0] == output.count - 1 }) {
+                        taken.formUnion(clauseStart..<index)
+                    }
+                    continue
+                }
+                guard !after.isEmpty else { continue }
                 if let next = resolved[stop], next.from <= replacement {
                     after = next.final
                 }
@@ -717,25 +726,36 @@ public enum ValidationGate {
         let expected = content(replacement).map(\.word)
         let words = content(written.map(\.word)[...]).drop(while: { fillers.contains($0.word) && $0.word != expected.first })
         let actual = words.map(\.word)
-        guard !expected.isEmpty, expected.count <= actual.count else { return nil }
+        guard !expected.isEmpty else { return nil }
         // Match the whole correction, including every digit of a time. A
         // repeated article, a later copy or an inserted conjunction cannot
         // stand in for the words at the join.
-        guard let slot = (0...(actual.count - expected.count)).last(where: { offset in
-            expected.indices.allSatisfy { i in
-                let word = actual[offset + i]
-                return word == expected[i] || word == expected[i] + "s" || (word == "s" && expected[i] == "is")
+        func match(at slot: Int) -> Range<Int>? {
+            var cursor = slot
+            for word in expected {
+                guard cursor < actual.count else { return nil }
+                let next = actual[cursor]
+                if next == word || next == word + "s" || (next == "s" && word == "is") {
+                    cursor += 1
+                } else {
+                    let position = written.startIndex + words[words.startIndex + cursor].index
+                    guard word == "and", cursor > slot, written[position].startsSentence else { return nil }
+                }
             }
-        }) else { return nil }
+            return slot..<cursor
+        }
+        guard let matched = actual.indices.reversed().lazy.compactMap(match).first else { return nil }
+        let slot = matched.lowerBound
         let offset = words.startIndex + slot
         let join = written.startIndex + words[offset].index
-        let end = written.startIndex + words[offset + expected.count - 1].index
-        let boundary = slot == 0 ? join + 1 : written.startIndex + words[offset - 1].index + 1
-        guard !written[boundary..<(end + 1)].contains(where: \.startsClause) else { return nil }
+        if slot > 0 {
+            let boundary = written.startIndex + words[offset - 1].index + 1
+            guard !written[boundary...join].contains(where: \.startsClause) else { return nil }
+        }
         let source = content(clause.map(\.word)[...])
         // A correction can leave an old suffix in place ("for the review"),
         // but it cannot supply a new, unspoken ending.
-        let tail = actual[(slot + expected.count)...].drop(while: courtesies.contains)
+        let tail = actual[matched.upperBound...].drop(while: courtesies.contains)
         guard source.suffix(tail.count).map(\.word).elementsEqual(tail) else { return nil }
         let retained = source.suffix(tail.count).first.map { clause.count - $0.index } ?? 0
         if slot == 0 { return (clause.startIndex, retained) }
