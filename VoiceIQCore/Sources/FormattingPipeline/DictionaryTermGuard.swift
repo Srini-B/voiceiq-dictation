@@ -60,15 +60,15 @@ public enum DictionaryTermGuard {
                 let end = at + termWords.count
                 if !resolved.isEmpty {
                     if alignment == nil { alignment = align(written, to: heard) }
-                    if let first = alignment?.starts[at], let last = alignment?.ends[end - 1],
-                       resolved.contains(where: { $0.overlaps(heard[first].range) && $0.overlaps(heard[last].range) }) {
-                        let spoken = transcript[heard[first].range.lowerBound..<heard[last].stemEnd]
+                    if let first = alignment?.starts[at], let limit = alignment?.ends[end], first < limit,
+                       resolved.contains(where: { $0.overlaps(heard[first].range) && $0.overlaps(heard[limit - 1].range) }) {
+                        let spoken = transcript[heard[first].range.lowerBound..<heard[limit - 1].stemEnd]
                         let range = written[at].range.lowerBound..<written[end - 1].stemEnd
                         if output[range] != spoken {
                             output.replaceSubrange(range, with: spoken)
                             alignment = nil
                         }
-                        searchedFrom = at + (last - first + 1)
+                        searchedFrom = at + (limit - first)
                         continue
                     }
                 }
@@ -152,15 +152,16 @@ public enum DictionaryTermGuard {
             if run.count == j - to {
                 for (a, b) in zip(run.indices, to..<j) {
                     result.starts[b] = a
-                    result.ends[b] = a
+                    result.ends[b + 1] = a + 1
                 }
-            } else if to < j, !run.isEmpty {
+            } else if to < j {
+                // An insertion spans zero heard words on its own, but can extend a term.
                 result.starts[to] = run.startIndex
-                result.ends[j - 1] = run.endIndex - 1
+                result.ends[j] = run.endIndex
             }
             if i < heard.count {
                 result.starts[j] = i
-                result.ends[j] = i
+                result.ends[j + 1] = i + 1
             }
             from = i + 1
             to = j + 1
