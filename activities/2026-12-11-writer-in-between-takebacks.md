@@ -55,3 +55,9 @@ On c4e24b18, a rebuilt promptdump fed the gate the right answers: it asked again
 The signed app on the Mac mini was not run. In the app, the writer calls AssemblyAI's LLM Gateway with the stored key, and `ASSEMBLYAI_TEST_API_KEY` has no gateway access: gpt-6-luna and the other writing models returned 400. A test-mode run would have tidied every dictation and never reached the prompt or the gate. cyron's testing-key rule rules out his own key. So the in-app writer path (prompt, gate and insertion on Cohere and on AssemblyAI, with text in the field) goes to the release check on cyron's own setup.
 
 cyron's own 11 Dec dictations were not read. If his misses came from another path (Writing Off, a writer failure), this change does not cover them. History's model ID shows which path ran: "+gpt-6-luna/writing-rules" for the writer.
+
+## 2026-12-13: Names lost after a pause
+
+Neon's review of 0.14.0 found two cases where #350 let the writer drop a name already in the field. In "I spoke to Devika, I mean, to be honest it went well", the writer kept both uses of "to" but changed Devika to "her". In "We meet on Tuesday, not on Monday, to plan", the gate took the shared "on" as evidence that the speaker had corrected Tuesday. Both answers now trigger a retry without the field.
+
+Both new assertions failed against `84ed6aff` and passed with the fix, along with every existing row in `testCuesStayInsideTheirSentence`. The Linux SwiftPM run used an English-only recognizer and an explicit tuple type in the scratch copy of `SpokenWords`. Only the two Spanish echo assertions failed on both runs outside the cue test. We skipped the unrelated Roman-script test. No writer calls or prompt changes.
