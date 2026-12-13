@@ -65,10 +65,10 @@ struct AssignSpeakersView: View {
         let key = "\(speaker)-\(turn.start ?? 0)"
         return VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xxs) {
             HStack(spacing: VoiceIQUI.Spacing.xs) {
-                SpeakerNamePicker(speaker: speaker, name: meeting.displayName(speaker, notes: notes),
+                SpeakerNamePicker(row: speaker, name: meeting.displayName(speaker, notes: notes),
                                   typed: !(meeting.speakerNames[speaker] ?? "").isEmpty,
                                   known: meeting.knownNames(notes), color: color,
-                                  open: Binding(get: { naming == speaker }, set: { if $0 { naming = speaker } else if naming == speaker { naming = nil } })) { rename(speaker, $0) }
+                                  naming: $naming) { rename(speaker, $0) }
                 Spacer()
                 Button { sample[speaker] = (sample[speaker] ?? 0) + 1; player.stop() } label: {
                     Label("Another line", systemImage: "shuffle")
@@ -229,9 +229,9 @@ struct VoiceReviewView: View {
                         .help(active ? "Stop" : "Play a short sample")
                         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.xxs) {
                             HStack {
-                                SpeakerNamePicker(speaker: source.speaker, name: source.name.isEmpty ? "Name speaker" : source.name,
+                                SpeakerNamePicker(row: source.id, name: source.name.isEmpty ? "Name speaker" : source.name,
                                                   typed: source.typed, known: names, color: VQ.Colors.accent,
-                                                  open: Binding(get: { naming == source.id }, set: { naming = $0 ? source.id : nil })) { name in
+                                                  naming: $naming) { name in
                                     do {
                                         guard !engine.isBusy(source.meeting.id) else { throw MeetingStore.VoiceReviewError.sourceChanged }
                                         try store.renameVoice(source, to: name)
@@ -258,22 +258,29 @@ struct VoiceReviewView: View {
 
 /// The speaker's name; clicking it offers the names this meeting knows and a field for another.
 private struct SpeakerNamePicker: View {
-    let speaker: String, name: String
+    let row: String, name: String
     /// The user typed this name, so it can be reset to the suggestion.
     let typed: Bool
     let known: [String]
     let color: Color
-    @Binding var open: Bool
+    @Binding var naming: String?
     let save: (String) -> Void
 
+    private var open: Binding<Bool> {
+        Binding(get: { naming == row }, set: { visible in
+            if visible { naming = row }
+            else if naming == row { naming = nil }
+        })
+    }
+
     var body: some View {
-        Button { open = true } label: {
+        Button { naming = row } label: {
             HStack(spacing: 3) {
                 Text(name).font(GTFont.flex(12, weight: 600)).foregroundStyle(color)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(VQ.Colors.muted)
             }
         }
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .popover(isPresented: open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 SearchableList(options: known.map { SearchOption(value: $0, name: $0) }, isSelected: { $0 == name },
                                prompt: "Search or type a name", other: choose, choose: choose)
@@ -288,7 +295,7 @@ private struct SpeakerNamePicker: View {
         }
     }
 
-    private func choose(_ value: String) { save(value); open = false }
+    private func choose(_ value: String) { save(value); open.wrappedValue = false }
 }
 
 /// Plays one turn of a recording.

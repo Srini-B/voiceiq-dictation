@@ -748,6 +748,8 @@ Press Play to hear up to eight seconds from a timed turn. VoiceiQ reads
 the recording only when you ask. A meeting without local audio still
 lets you edit the name. Select the name or **Name speaker**, then choose
 or type a name. **Reset** removes your edit and restores any suggestion.
+A name containing only spaces or line breaks counts as blank. The row
+keeps its suggestion and offers no reset.
 
 Changing a name edits only that meeting. To fix a wrong match, correct
 the example that taught VoiceiQ the name. Correcting a voice suggestion
