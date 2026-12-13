@@ -112,8 +112,13 @@ if let pages = spec.pages, let switches = spec.switches, let keyUp = spec.keyUp 
 }
 let (transcript, protected) = PromptV1.resolvedSpellings(spec.tidy ?? spec.transcript ?? "", shown: screen)
 let rules = (spec.spellings ?? []).compactMap { $0.count == 2 ? ReplacementEngine.Rule(wrong: $0[0], right: $0[1]) : nil }
+func decision(_ text: String) -> ValidationGate.WriterDecision {
+    ValidationGate.writerDecision(text, before: spec.before ?? "", transcript: transcript,
+                                  terms: spec.vocabulary ?? [], protected: protected, rules: rules)
+}
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
-    guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
+    let stripped = ValidationGate.stripArtifacts(output)
+    guard let guarded = DictionaryTermGuard.apply(stripped, transcript: transcript,
                                                   terms: spec.vocabulary ?? [], protected: protected) else { return nil }
     let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
                                                transcript: transcript, start: start)
@@ -123,6 +128,7 @@ func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
                                                       before: spec.before ?? "", transcript: transcript)
     let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: spec.customRules ?? ""),
                                                       transcript: transcript)
+    if text != stripped, decision(text) == .tidy { return nil }
     return DictionaryTermGuard.preservesSpellings(protected, in: text, transcript: transcript) ? text : nil
 }
 func tidied(_ raw: String, protecting phrases: [String]) -> String {
@@ -135,20 +141,19 @@ if let output = spec.output {
     print(postProcessed(output) ?? tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
-if let reply = spec.decision {
-    let answer = PromptV1.dictationAnswer(fromJSON: reply)?.text ?? reply
+if let reply = spec.decision ?? spec.accepted {
+    let parsed = PromptV1.dictationAnswer(fromJSON: reply)
+    let answer = parsed?.text ?? reply
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    let decision = ValidationGate.writerDecision(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
-                                                 transcript: transcript, terms: spec.vocabulary ?? [], protected: protected, rules: rules)
-    print(decision, terminator: "")
-    exit(0)
-}
-if let accepted = spec.accepted {
-    let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
-    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript,
-                                              terms: spec.vocabulary ?? [], protected: protected, rules: rules) ? "1" : "0",
-          terminator: "")
+    if spec.decision != nil {
+        let initial = decision(ValidationGate.stripArtifacts(text))
+        let rejected = initial == .keep && postProcessed(text, start: parsed?.start ?? .sameLine) == nil
+        print(rejected ? .tidy : initial, terminator: "")
+    } else {
+        let accepted = ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript,
+                                                          terms: spec.vocabulary ?? [], protected: protected, rules: rules)
+        print(accepted && postProcessed(text, start: parsed?.start ?? .sameLine) != nil ? "1" : "0", terminator: "")
+    }
     exit(0)
 }
 if spec.tidy != nil {

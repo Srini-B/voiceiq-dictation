@@ -30,6 +30,12 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.writerDecision("Ask Lakshmi.", before: "", transcript: "Ask Laxmi.",
                                                      protected: ["Laxmi"], rules: rules), .tidy)
         XCTAssertEqual(ValidationGate.writerDecision("It works.", before: "", transcript: "Voice IQ works.", rules: rules), .tidy)
+        let standup = [ReplacementEngine.Rule(wrong: "standup", right: "stand-up")]
+        for (raw, written) in [("Standup at nine.", "Stand-up at 9."), ("Join STANDUP at nine.", "Join STAND-UP at 9.")] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: raw, terms: ["stand-up"], rules: standup), .keep)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: "", transcript: raw, rules: standup))
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("Join stand-up at 9.", before: "", transcript: "Join STANDUP at nine.", rules: standup), .tidy)
     }
 
     func testStripsCodeFences() {

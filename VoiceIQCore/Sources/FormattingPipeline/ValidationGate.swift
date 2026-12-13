@@ -276,7 +276,10 @@ public enum ValidationGate {
             for range in ReplacementEngine.protectedRanges([term], in: transcript) where matchesByRange[range] == nil {
                 let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
                 names.formUnion(indices)
-                matchesByRange[range] = (term, indices)
+                let expected = rules.first { $0.right == term && !protected.contains(term) }.map { rule in
+                    ReplacementEngine.propagateCase(from: String(transcript[range]), to: term, wrong: rule.wrong)
+                } ?? term
+                matchesByRange[range] = (expected, indices)
             }
         }
         lazy var aligned = DictionaryTermGuard.alignedWords(said, output)
