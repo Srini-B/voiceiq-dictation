@@ -243,6 +243,17 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: before, transcript: raw), raw)
             }
         }
+        for (term, raw, written) in [
+            ("Priya Shah", "Ask Priya Shah, I mean Patel, to review it.", "Ask Priya Patel to review it."),
+            ("Lee-Ann Shah", "Ask lee-ann Shah, I mean Patel, to review it.", "Ask Lee-Ann Patel to review it.")
+        ] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: raw, terms: [term]), .keep)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: field, transcript: raw, terms: [term]))
+        }
+        for written in ["Ask Lee Ann Patel to review it.", "Ask lee-ann Patel to review it.", "Ask Lee-Ann to review it."] {
+            XCTAssertEqual(ValidationGate.writerDecision(written, before: field,
+                transcript: "Ask lee-ann Shah, I mean Patel, to review it.", terms: ["Lee-Ann Shah"]), .tidy, written)
+        }
         // Known conservative fallbacks: split terms, multi-token spelling notes and transliteration.
         XCTAssertEqual(ValidationGate.writerDecision("Shah to review it.", before: "Ask Priya",
                                                      transcript: "Ask Priya Shah to review it.", terms: ["Priya Shah"]), .tidy)

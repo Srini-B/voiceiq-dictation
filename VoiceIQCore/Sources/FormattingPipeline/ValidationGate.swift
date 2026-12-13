@@ -450,17 +450,25 @@ public enum ValidationGate {
             outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
         }
         let restarted = opening..<(opening + restart.count)
-        // Check the entire matched term, including its case and connectors.
-        // A Dictionary entry for "blue sky" does not protect "blue" alone.
+        // A spoken correction can withdraw part of a matched term. Keep the
+        // Dictionary's case and connectors within each surviving piece.
         var checked = Set<Int>()
-        for (range, (term, indices)) in matchesByRange {
-            guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
+        for (term, indices) in matchesByRange.values {
+            guard !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }),
                   !indices.contains(where: { spellings[$0] != nil }) else { continue }
-            guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
-            let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
-            guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
-                  written[start...].hasPrefix(term) else { return .tidy }
-            checked.formUnion(indices)
+            let canonical = tokens(term)
+            guard canonical.count == indices.count else { return .tidy }
+            for piece in indices.split(whereSeparator: taken.contains) {
+                guard let j = retained[piece[piece.startIndex]],
+                      piece.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
+                let first = canonical[piece.startIndex].original.startIndex
+                let lower = piece.startIndex == 0 ? term.startIndex : first
+                let upper = piece.endIndex == indices.count ? term.endIndex : canonical[piece.endIndex - 1].original.endIndex
+                let offset = term.distance(from: lower, to: first)
+                guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
+                      written[start...].hasPrefix(term[lower..<upper]) else { return .tidy }
+                checked.formUnion(piece)
+            }
         }
         for i in remaining where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
