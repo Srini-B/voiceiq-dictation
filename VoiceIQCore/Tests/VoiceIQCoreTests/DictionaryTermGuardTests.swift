@@ -3,6 +3,59 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testRejectsWholeAnswerForPartialOrAdjacentNameEdits() {
+        for (raw, answer, term) in [
+            ("Ask Hanna Patel to join.", "Ask Hannah Patel to join.", "Hannah Patel"),
+            ("Ask John, I mean, Hanna to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, sorry, uh, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, sorry, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Ask Hanna, like, to review.", "Ask Hannah to review.", "Hannah"),
+            ("Email Hanna, yeah.", "Email Hannah.", "Hannah"),
+            ("Hanna is ready.", "Hannah's ready.", "Hannah"),
+            ("John's is Hanna, and that is fine.", "John's is Hannah, and that's fine.", "Hannah"),
+            ("Ask Hanna today.", "Ask Hanna Patel today.", "Hanna Patel"),
+            ("Ask Hanna to review.", "Ask Anna to review.", ""),
+            ("Ask Hanna to review.", "Ask to review.", ""),
+            ("Ask Hanna to review.", "Ask Hanna and Hanna to review.", "")
+        ] {
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: term.isEmpty ? [] : [term],
+                                                   protected: ["Hanna"]), raw)
+        }
+    }
+
+    func testKeepsCertifiedSpellingAndWriterPolish() {
+        for answer in ["Ask Hanna to join.", "Ask Hanna's team to join.", "Ask Hanna’s team to join."] {
+            let raw = "Uh, please " + answer.replacingOccurrences(of: "'s", with: "").replacingOccurrences(of: "’s", with: "")
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]), answer)
+        }
+        let unchanged = "Hanna will join. Ask hanna tomorrow."
+        XCTAssertEqual(DictionaryTermGuard.apply(unchanged, transcript: unchanged, terms: ["Hanna"], protected: ["hanna"]), unchanged)
+        XCTAssertNil(DictionaryTermGuard.apply("Open WMIR Web Dock West and check WMIR Web Dock West.",
+                                               transcript: "open wmir webb dock west and check WMIR Webb Dock West.",
+                                               terms: ["Web"], protected: ["WMIR Webb Dock West"]))
+    }
+
+    func testUnrelatedTermStillGetsChecked() {
+        let raw = "Email Hanna to review. Ask Nkechi to, like, send it, and to go."
+        let answer = "Email Hanna to review. Ask VoiceiQ to send it, and go."
+        for protected in [[], ["Hanna"]] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["VoiceiQ"], protected: protected),
+                           "Email Hanna to review. Ask Nkechi to send it, and go.")
+        }
+    }
+
+    func testNameContextSkipsHesitationsAndRecognizesAmpersands() {
+        for (raw, answer, term, expected) in [
+            ("Ask uh Karan tomorrow.", "Ask Kiran tomorrow.", "Kiran", "Ask Karan tomorrow."),
+            ("Uh Karan", "Kiran", "Kiran", "Karan"),
+            ("Karan and uh Harsh will meet.", "Karan and Harish will meet.", "Harish", "Karan and Harsh will meet."),
+            ("Ask Hanna. Karan & Harsh will meet.", "Ask Hanna. Kiran & Harsh will meet.", "Kiran", "Ask Hanna. Karan & Harsh will meet.")
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term],
+                                                     protected: raw.contains("Hanna") ? ["Hanna"] : []), expected, raw)
+        }
+    }
+
     func testNamesAcrossSkippedSpeechAndAdjacentWriterEdits() {
         for (raw, expected) in [
             ("Invite Hanna, uh, Hannah, and John tomorrow.", "Invite Hanna, Hannah, and John tomorrow."),
