@@ -51,6 +51,22 @@ final class SettingsLiveUpdateTests: XCTestCase {
         XCTAssertEqual(retries, 3)
     }
 
+    @MainActor func testUsableServiceCancelsOldMeetingRetryAndRestartsAtFiveMinutes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for usable in [false, true] {
+            let engine = MeetingEngine(clients: .keyless, store: MeetingStore(root: root), hasKey: { usable })
+            engine.scheduleWaitingRetry(online: true)
+            let pending = try XCTUnwrap(engine.waitingRetry)
+            defer { pending.cancel() }
+            XCTAssertEqual(engine.waitingDelay, .seconds(600))
+            engine.transcribeWaiting()
+            XCTAssertEqual(pending.isCancelled, usable)
+            XCTAssertEqual(engine.waitingRetry == nil, usable)
+            XCTAssertEqual(engine.waitingDelay, .seconds(usable ? 300 : 600))
+        }
+    }
+
     func testMeetingSummaryTracksOtherWindowsAndMacs() throws {
         let key = "meetingSummaryLength"
         let original = UserDefaults.standard.object(forKey: key)

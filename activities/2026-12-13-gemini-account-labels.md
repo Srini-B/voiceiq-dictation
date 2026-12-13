@@ -19,3 +19,15 @@ Mac test mode or a disposable iPhone simulator with sync disabled.
   view still read AssemblyAI after switching to Gemini. Check Notes and Privacy
   with two keyless providers, and the on-device fallback text with two
   keyed providers and the selected model missing.
+
+On `44a8d71a` the label test passed. The signed Mac app confirmed Gemini
+without offering an AssemblyAI field. The iPhone 17 simulator persisted
+Gemini after consent and updated all three labels without a restart.
+
+## A new account gets a fresh retry timer
+
+The #387 review found that a provider switch woke meetings but left the old
+timer running. On `06bbb1db`, `testUsableServiceCancelsOldMeetingRetryAndRestartsAtFiveMinutes`
+found the timer still active and the next delay at 600 seconds instead of
+300. With a usable key, a service change now cancels the timer and resets
+the delay. A timer firing on its own keeps the exponential backoff.
