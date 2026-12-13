@@ -491,7 +491,10 @@ enum TakebackResolver {
         if isCalendar(old), isCalendar(new) { return end }
         let oldName = old.indices.prefix(while: names.contains)
         let newName = new.indices.prefix(while: names.contains)
-        if oldName.isEmpty { return old.count <= 2 && !old.indices.contains(where: names.contains) && new.count <= 2 ? end : nil }
+        if oldName.isEmpty {
+            guard negation != nil, old.count <= 2, new.count <= 2, !old.indices.contains(where: names.contains) else { return nil }
+            return end
+        }
         guard oldName.count <= 2 else { return nil }
         let boundary = old.startIndex + oldName.count
         if newName.isEmpty {

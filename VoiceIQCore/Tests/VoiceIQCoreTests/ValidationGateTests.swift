@@ -244,12 +244,14 @@ final class ValidationGateTests: XCTestCase {
         ] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
         }
-        for quoted in [
+        for unchanged in [
+            "I sent it to the team, I mean to be fair, they did well.",
+            "Put it in storage, I mean in general, it is fine.",
             #"The example is "Send it to Priya, scratch that, send it to Arun.""#,
             "The exact wording was, “Ask Priya, I mean Arun.”",
             "She said “Call Priya,\nI mean Arun.”"
         ] {
-            XCTAssertEqual(TakebackResolver.resolve(quoted).text, quoted)
+            XCTAssertEqual(TakebackResolver.resolve(unchanged).text, unchanged)
         }
         for month in ["May", "April", "June"] {
             XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it.", before: "Owner: \(month).",
