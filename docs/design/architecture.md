@@ -344,7 +344,9 @@ For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `w
 
 Tidy dictation uses the same spelling evidence when the writer fails or is off. **As spoken** keeps the notes. Cohere's “with two ends” also reads as “with 2 ends” after number formatting. Both require a name with “nn” and a second note about a letter in that name. A Dictionary entry alone cannot double a vowel in a name such as Vanya. An explicit replacement still takes precedence over sound-alike matching.
 
-`DictionaryTermGuard` compares the writer's answer with the transcript. A similar Dictionary name alone cannot justify a vowel change in a list of names or before a surname. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
+`DictionaryTermGuard` compares the writer's answer with the transcript. An address, a list of names or a surname in the same sentence can distinguish Karan from Kiran. The guard checks for a single vowel edit with the same initial. Equivalent spellings such as Stacy and Stacey still pass, except when vowel length distinguishes names such as Vanya and Vaanya. Neil and Anil share consonants but have different initials.
+
+When the words around a Dictionary term identify a spelling already resolved before writing, that spelling wins even if the two sound alike. For example, the writer cannot change Hanna back to Hannah or replace Webb in WMIR Webb Dock West with Web. A greeting can supply evidence the other way: “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
 ### Background draft feedback
 

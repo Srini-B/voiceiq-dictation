@@ -341,7 +341,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             try Task.checkCancellation()
             // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
             let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
-                                                    terms: DictionaryStore().sanitizedVocabulary())
+                                                    terms: DictionaryStore().sanitizedVocabulary(), protected: protected)
             let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
