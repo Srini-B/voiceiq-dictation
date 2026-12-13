@@ -3,6 +3,17 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testAdjacentNamesKeepTheirOwnSpelling() {
+        for (names, written) in [("Hanna, Hannah", "Hannah, Hannah"),
+                                 ("Hannah, Hanna", "Hannah, Hannah"),
+                                 ("Hannah, Hanna, Hannah", "Hannah, Hannah, Hannah")] {
+            let answer = "Invite \(written), and John tomorrow."
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Invite \(names), and John tomorrow.",
+                                                     terms: ["Hannah"], protected: ["Hanna"]),
+                           "Invite \(names), and John tomorrow.")
+        }
+    }
+
     func testResolvedNameSurvivesASplitOrJoinedDictionaryTerm() {
         for (name, term) in [("Maryann", "Mary Ann"), ("Mary Ann", "Maryann"),
                              ("Mary", "Mary Ann"), ("Ann", "Mary Ann")] {
