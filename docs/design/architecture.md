@@ -346,9 +346,9 @@ Tidy dictation uses the same spelling evidence when the writer fails or is off. 
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. An address, a list of names or a surname in the same sentence can distinguish Karan from Kiran. The guard checks for a single vowel edit with the same initial. Equivalent spellings such as Stacy and Stacey still pass, except when vowel length distinguishes names such as Vanya and Vaanya. Neil and Anil share consonants but have different initials.
 
-For spellings resolved before writing, the guard aligns transcript and writer words in order. It treats “vs.” and “versus”, “/” and “or”, and “&” and “and” as equivalent. If the writer adds or drops a copy of a word, the guard avoids using that word to locate a name. Between stable matches it skips hesitations, spoken commands and fillers such as “you know”. It pairs equal numbers of words in order and maps split or joined names only at whole edit boundaries. If it cannot tell which duplicate to restore, it keeps the writer's wording.
+When VoiceiQ resolves a spelling before writing, it keeps the writer's answer only if it can match each occurrence to the same words in the transcript, including case and accents. The words immediately before and after must still line up. “Hanna's team” and “Hanna’s team” can both keep a protected “Hanna”. “Hannah Patel” cannot replace “Hanna Patel”, even if the full name is in the Dictionary.
 
-The guard restores the protected spelling, including case and accents, and keeps the writer's possessive ending. Stacked notes can precede time phrases such as “tonight” and “by Friday”. Other Dictionary corrections still use sound and context. For example, “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
+If the match fails, VoiceiQ discards the whole answer and inserts the locally tidied transcript. The pill says “Inserted as heard: the writer changed what you said”. This gives up the writer's other edits for that dictation rather than guessing which name to repair. The check runs even with an empty Dictionary and covers the final text after field formatting and replacements. Other Dictionary corrections still use sound and context. Stacked notes can precede time phrases such as “tonight” and “by Friday”.
 
 ### Background draft feedback
 

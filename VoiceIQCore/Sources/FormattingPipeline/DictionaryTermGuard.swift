@@ -16,9 +16,12 @@ public enum DictionaryTermGuard {
     /// Heard words a term may stand in for: a term the speech model split into this many words.
     private static let maxHeardWords = 4
 
-    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String {
+    /// A changed or unverified explicit spelling rejects the entire answer. The caller
+    /// tidies the resolved transcript instead of mixing it with the writer's edits.
+    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String? {
+        guard preservesSpellings(protected, in: text, transcript: transcript) else { return nil }
         let resolved = ReplacementEngine.protectedRanges(protected, in: transcript)
-        let heard = tokens(transcript, connectors: !resolved.isEmpty)
+        let heard = tokens(transcript)
         // Words the speaker spelled out: a run holding one keeps a term the note spells, or any
         // term when the code can't work out the spelling ("Ask Horhay, with a J, to review" with
         // "Jorge" in the Dictionary).
@@ -30,7 +33,6 @@ public enum DictionaryTermGuard {
             }
         }
         var output = text
-        var alignment: Alignment?
         // A term that starts or ends with a symbol ("C++", "C#", ".NET") is spoken as words its
         // letters don't show, and its symbols sit outside the words this compares: left alone.
         // A term with a digit ("GPT-4") is spoken with number words its letters don't show: left alone too,
@@ -40,8 +42,7 @@ public enum DictionaryTermGuard {
             && term.allSatisfy({ $0.isLetter || " -'’".contains($0) }) {
             let termWords = tokens(term).map(\.key)
             guard !termWords.isEmpty else { continue }
-            let alreadyHeard = contains(heard.map(\.key), termWords)
-            if alreadyHeard && resolved.isEmpty { continue }
+            if contains(heard.map(\.key), termWords) { continue }
             // Whether the heard words from index i through j sound like the term, worked out once:
             // a dictation that repeats the term's neighbours weighs the same stretches again.
             var heardSounds: [Int: Bool] = [:]
@@ -55,33 +56,9 @@ public enum DictionaryTermGuard {
             // Each pass reverts one occurrence; the reverted text no longer holds it there.
             var searchedFrom = 0
             while true {
-                let written = tokens(output, connectors: !resolved.isEmpty)
+                let written = tokens(output)
                 guard let at = firstIndex(of: termWords, in: written.map(\.key), from: searchedFrom) else { break }
                 let end = at + termWords.count
-                if !resolved.isEmpty {
-                    if alignment == nil { alignment = align(written, to: heard) }
-                    guard let first = alignment?.starts[at], let limit = alignment?.ends[end], first < limit else {
-                        searchedFrom = end
-                        continue
-                    }
-                    if resolved.contains(where: { $0.overlaps(heard[first].range) && $0.overlaps(heard[limit - 1].range) }) {
-                        let original = String(transcript[heard[first].range.lowerBound..<heard[limit - 1].stemEnd])
-                        let spoken = protected.contains(original) ? original : protected.first {
-                            $0.caseInsensitiveCompare(original) == .orderedSame
-                        } ?? original
-                        let range = written[at].range.lowerBound..<written[end - 1].stemEnd
-                        if output[range] != spoken {
-                            output.replaceSubrange(range, with: spoken)
-                            alignment = nil
-                        }
-                        searchedFrom = at + (limit - first)
-                        continue
-                    }
-                }
-                if alreadyHeard {
-                    searchedFrom = end
-                    continue
-                }
                 // Every run of the transcript that fits the term's neighbours: the term stays when any
                 // of them, or any stretch of one, sounds like it ("end to end" for "EndToEnd", though "end"
                 // also fits; "Brenda" in "Alexander sorry Brenda", whose correction and fillers the writer
@@ -125,97 +102,50 @@ public enum DictionaryTermGuard {
                     continue
                 }
                 output.replaceSubrange(range, with: spoken)
-                alignment = nil
                 searchedFrom = at + name.count
             }
         }
-        guard heard.count >= 2, !resolved.contains(where: { $0.overlaps(heard[1].range) }),
-              !notes.contains(where: { $0.span.overlaps(heard[1].range) }) else { return output }
-        return correctingGreeting(output, transcript: transcript, terms: terms)
-    }
-
-    // Only the whole of a split or joined name has a counterpart: “Mary Ann” maps to
-    // “Maryann”, but neither “Mary” nor “Ann” can claim it alone.
-    private struct Alignment {
-        var starts: [Int: Int] = [:]
-        var ends: [Int: Int] = [:]
-    }
-
-    private static func align(_ written: [Token], to heard: [Token]) -> Alignment {
-        func key(_ token: Token) -> String {
-            switch token.key {
-            case "vs": return "versus"
-            case "/": return "or"
-            case "&": return "and"
-            default: return token.key
-            }
+        if heard.count >= 2, !resolved.contains(where: { $0.overlaps(heard[1].range) }),
+           !notes.contains(where: { $0.span.overlaps(heard[1].range) }) {
+            output = correctingGreeting(output, transcript: transcript, terms: terms)
         }
-        let input = heard.map(key), output = written.map(key)
-        let edits = output.difference(from: input)
+        return output == text || preservesSpellings(protected, in: output, transcript: transcript) ? output : nil
+    }
+
+    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String) -> Bool {
+        guard !phrases.isEmpty else { return true }
+        let heard = tokens(transcript), written = tokens(text)
+        let edits = written.map(\.key).difference(from: heard.map(\.key))
         var removed = Set<Int>(), inserted = Set<Int>()
-        var unstable = Set<String>()
         for edit in edits {
             switch edit {
-            case .remove(let i, let word, _):
-                removed.insert(i)
-                unstable.insert(word)
-            case .insert(let j, let word, _):
-                inserted.insert(j)
-                unstable.insert(word)
+            case .remove(let i, _, _): removed.insert(i)
+            case .insert(let j, _, _): inserted.insert(j)
             }
         }
-        let source = heard.indices.filter { !removed.contains($0) } + [heard.count]
-        let target = written.indices.filter { !inserted.contains($0) } + [written.count]
-        var result = Alignment()
-        var from = 0, to = 0
-        for (i, j) in zip(source, target) {
-            // If another copy was inserted or deleted, the diff could have picked either.
-            // Pair words in order between stable matches, never across an unequal split.
-            if j < written.count, unstable.contains(output[j]) { continue }
-            var run = alignmentIndices(input[from..<i])
-            if to > 0, written[to - 1].stemEnd != written[to - 1].range.upperBound,
-               let first = run.first, input[first] == "is" { run.removeFirst() }
-            if j - to == 1, let last = run.last, run.allSatisfy({ input[$0] == input[last] }) {
-                run = [last]
+        let source = heard.indices.filter { !removed.contains($0) }
+        let target = written.indices.filter { !inserted.contains($0) }
+        var aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
+        aligned[-1] = -1
+        aligned[heard.count] = written.count
+        for phrase in Set(phrases) {
+            let before = ReplacementEngine.protectedRanges([phrase], in: transcript)
+            let after = ReplacementEngine.protectedRanges([phrase], in: text)
+            guard !before.isEmpty, before.count == after.count else { return false }
+            for (a, b) in zip(before, after) {
+                guard transcript[a] == text[b] || (transcript[a].first?.isLowercase == true && text[b] == phrase),
+                      let first = heard.firstIndex(where: { $0.range.overlaps(a) }),
+                      let last = heard.lastIndex(where: { $0.range.overlaps(a) }),
+                      let start = aligned[first], written[start].range.lowerBound == b.lowerBound,
+                      let end = aligned[last], written[end].stemEnd == b.upperBound,
+                      (first...last).allSatisfy({ aligned[$0] == start + ($0 - first) }) else { return false }
+                // A dropped or inserted neighbour can shift a duplicate to a different person.
+                if aligned[first - 1] != start - 1 || aligned[last + 1] != end + 1 { return false }
+                if heard[last].stemEnd != heard[last].range.upperBound,
+                   written[end].stemEnd == written[end].range.upperBound { return false }
             }
-            if run.count == j - to {
-                for (a, b) in zip(run, to..<j) {
-                    result.starts[b] = a
-                    result.ends[b + 1] = a + 1
-                }
-            } else if to < j {
-                // An insertion spans zero heard words on its own, but can extend a term.
-                result.starts[to] = run.first ?? i
-                result.ends[j] = run.last.map { $0 + 1 } ?? i
-            }
-            if i < heard.count {
-                result.starts[j] = i
-                result.ends[j + 1] = i + 1
-            }
-            from = i + 1
-            to = j + 1
         }
-        return result
-    }
-
-    private static let skippedPhrases = commands + [["you", "know"], ["i", "mean"]]
-
-    private static func alignmentIndices(_ words: ArraySlice<String>) -> [Int] {
-        var indices: [Int] = []
-        var rest = words
-        while let word = rest.first {
-            if let phrase = skippedPhrases.first(where: { rest.starts(with: $0) }) {
-                rest = rest.dropFirst(phrase.count)
-                continue
-            }
-            if word == "sorry", rest.count > 1 {
-                indices.removeAll()
-            } else if !hesitations.contains(word) {
-                indices.append(rest.startIndex)
-            }
-            rest = rest.dropFirst()
-        }
-        return indices
+        return true
     }
 
     // A vowel alone can distinguish two people (Karan and Kiran, Harsh and Harish).
@@ -232,11 +162,17 @@ public enum DictionaryTermGuard {
             return word.first?.isUppercase == true && word.dropFirst().allSatisfy(\.isLowercase)
         }
         guard name(index), term.first?.isUppercase == true, term.dropFirst().allSatisfy(\.isLowercase) else { return false }
-        let previous = sameSentence(index - 1) ? heard[index - 1].key : nil
+        func neighbour(_ i: Int, _ step: Int) -> Int {
+            var next = i + step
+            while sameSentence(next), hesitations.contains(heard[next].key) { next += step }
+            return next
+        }
+        let left = neighbour(index, -1), right = neighbour(index, 1)
+        let previous = sameSentence(left) ? heard[left].key : nil
         let addressed = previous.map { ["ask", "call", "tell", "email", "ping", "hi", "hello", "dear"].contains($0) } ?? false
-        guard heard.count == 1 || addressed || name(index + 1)
-                || (name(index + 2) && heard[index + 1].key == "and")
-                || (previous == "and" && name(index - 2)) else { return false }
+        guard (left < 0 && right == heard.count) || addressed || name(right)
+                || (sameSentence(right) && ["and", "&"].contains(heard[right].key) && name(neighbour(right, 1)))
+                || ((previous == "and" || previous == "&") && name(neighbour(left, -1))) else { return false }
         let word = heard[index].key, listed = SoundAlikeSpelling.letters(term)
         guard word.first == listed.first, distance(word, listed) == 1 else { return false }
         let key = word.filter { !"aeiou".contains($0) }
@@ -392,7 +328,7 @@ public enum DictionaryTermGuard {
     }
 
     /// Words as letters only, lowercased, with a possessive "'s" dropped from the key.
-    private static func tokens(_ text: String, connectors: Bool = false) -> [Token] {
+    private static func tokens(_ text: String) -> [Token] {
         var out: [Token] = []
         var start: String.Index?
         var index = text.startIndex
@@ -414,7 +350,7 @@ public enum DictionaryTermGuard {
                 if start == nil { start = index }
             } else {
                 close(at: index)
-                if connectors, c == "/" || c == "&" {
+                if c == "/" || c == "&" {
                     let end = text.index(after: index)
                     out.append(Token(key: String(c), range: index..<end, stemEnd: end))
                 }

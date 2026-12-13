@@ -340,8 +340,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             try Task.checkCancellation()
             // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
-            let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
-                                                    terms: DictionaryStore().sanitizedVocabulary(), protected: protected)
+            guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
+                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
+                return try tidied(notice: Self.changedNotice)
+            }
             let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
@@ -357,6 +359,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
                                              cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
+            if result.cleanedTranscript != guarded,
+               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {
+                return try tidied(notice: Self.changedNotice)
+            }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
             return result
@@ -391,7 +397,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         return rules.filter { !spelled.contains(base($0.wrong)) && !workedOut.contains(base($0.right)) }
     }
 
-    /// The pill's note when the writer changed what was said, with and without the field.
+    /// The pill's note when the writer changed what was said or how a name was spelled.
     static let changedNotice = "Inserted as heard: the writer changed what you said"
 
     /// "en" of "en-US": the tidying rules go by language, not region.

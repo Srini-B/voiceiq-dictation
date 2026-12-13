@@ -23,3 +23,9 @@ On the Mac mini, 04466a53 failed five assertions in two tests. The writer kept H
 Neon scored 9e899b10 82/100 after all 66 focused tests and CI passed. All seven earlier findings closed. `voiceiq-c54f-388c.json` recorded 151,432 tokens (103,303 input, 48,129 output including 43,925 thinking), 328,387 cache reads, weekly quota 79% to 78% and five-hour quota 18% to 14%.
 
 On the Mac mini, 38ae2575 failed 30 assertions in six tests. Nine of twelve connector cases failed. The “vs.” example needed a trailing “uh” to reproduce, while “/” and “&” failed in both orders with or without it. The guard also lost spelling after filler removal, changed the wrong duplicate, lowercased Hanna and accepted Kiran after a hesitation. Four time phrases left the stacked note unresolved. The release owner chose to keep the writer's words whenever the guard cannot pair the duplicates reliably.
+
+## Reject the answer instead of repairing a name
+
+Neon scored 01405611 82/100 after CI and 72 focused tests passed. Ten earlier findings closed, but edits beside a name and hesitations still caused mistakes. `voiceiq-c54f-388d.json` recorded 168,205 tokens (114,806 input, 53,399 output including 49,313 thinking), 574,188 cache reads, weekly quota 78% to 77% and five-hour quota 14% to 10%.
+
+Cyron chose the tidied transcript over a polished answer with an uncertain name. The guard now checks the entire protected spelling without patching any part of it. The writer can add a possessive when the spelling and its neighbours still match. The normal Dictionary check still runs for unrelated words. On the Mac mini, 36a0a4ec failed 19 assertions in four tests, including all 12 whole-answer rejection cases. The PR records the replay and final checks.
