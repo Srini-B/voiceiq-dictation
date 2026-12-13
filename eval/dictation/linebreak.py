@@ -30,7 +30,7 @@ import json
 import statistics
 from pathlib import Path
 
-from writer import post, written
+from writer import cost_label, post, written
 
 HERE = Path(__file__).parent
 
@@ -100,7 +100,7 @@ def report(label: str, cases: dict, results: list) -> None:
     print(f"{label}: placement {statistics.mean(r['score'] for r in results):.1f} over {len(results)} calls "
           f"({cats}); wrong breaks {len(wrong)}, missing breaks {len(missing)}; writer p50 "
           f"{statistics.median(seconds):.2f}s p90 {percentile(seconds, 0.9):.2f}s; "
-          f"${sum(r['usd'] for r in results):.4f}")
+          f"{cost_label(r['usd'] for r in results)}")
 
 
 def packet(cases: dict, results: list) -> None:

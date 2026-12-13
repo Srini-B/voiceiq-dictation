@@ -213,6 +213,12 @@ final class ValidationGateTests: XCTestCase {
         let field = "Raghav and Priya are on call."
         for (raw, expected) in [
             ("Devika, I mean Arun.", "Arun."),
+            ("Ask Priya to call Arun, not Priya, Morgan.", "Ask Morgan to call Arun."),
+            ("Tell Priya, scratch that, “Keep both.”", "“Keep both.”"),
+            ("Meet on March fifth, I mean April sixth.", "Meet on April sixth."),
+            ("Meet on March fifth, I mean sixth.", "Meet on March sixth."),
+            ("Use 5, I mean -6.", "Use -6."),
+            ("Use -5, I mean 6.", "Use 6."),
             ("Book the Blue Room for the review. Not the Blue Room, the Green Room.", "Book the Green Room for the review."),
             ("Send it to Devika, I mean Arun.", "Send it to Arun."),
             ("Send it to Devika, I mean the team.", "Send it to the team."),
@@ -233,10 +239,24 @@ final class ValidationGateTests: XCTestCase {
         }
         for quoted in [
             #"The example is "Send it to Priya, scratch that, send it to Arun.""#,
+            "The exact wording was, “Ask Priya, I mean Arun.”",
             "She said “Call Priya,\nI mean Arun.”"
         ] {
             XCTAssertEqual(TakebackResolver.resolve(quoted).text, quoted)
         }
+        for month in ["May", "April", "June"] {
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to review it.", before: "Owner: \(month).",
+                                                                transcript: "Ask \(month) to review it."))
+        }
+        let payment = "Ask Priya, I mean everyone, to pay five dollars."
+        for amount in ["$5", "$6", "€5", "5"] {
+            XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to pay \(amount).", before: "", transcript: payment),
+                           amount == "$5" ? .keep : .tidy, amount)
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the offset to 5.", before: "",
+            transcript: "Ask Priya, I mean everyone, to set the offset to -5."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask everyone for a 5-minute break.", before: "",
+            transcript: "Ask Priya, I mean everyone, for a five minute break."), .keep)
         for (raw, written) in [
             ("Rely on Priya Shah, I mean, her.", "Rely on her."),
             ("Check on Devika Rao, I mean, them.", "Check on them."),

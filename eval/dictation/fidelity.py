@@ -30,7 +30,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from writer import post, written
+from writer import cost_label, post, written
 
 HERE = Path(__file__).parent
 FILLERS = {"um", "uh", "uhm", "erm", "hmm", "like", "so", "you", "know", "okay", "yeah", "basically", "actually"}
@@ -157,7 +157,7 @@ def report(results: list, judged: dict | None = None) -> None:
             print(line)
     secs = sorted(r["seconds"] for r in results)
     print(f"writer p50 {secs[len(secs) // 2]:.2f}s p90 {secs[int(len(secs) * .9)]:.2f}s, "
-          f"${sum(r['usd'] for r in results):.4f}, prompt {max(r['prompt_chars'] for r in results)} chars max")
+          f"{cost_label(r['usd'] for r in results)}, prompt {max(r['prompt_chars'] for r in results)} chars max")
 
 
 def main() -> None:

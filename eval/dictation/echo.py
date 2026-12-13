@@ -22,7 +22,7 @@ import json
 import re
 from pathlib import Path
 
-from writer import post, written
+from writer import cost_label, post, written
 
 HERE = Path(__file__).parent
 MARKER = re.compile(r"^(\[?\d+\]|\d+[.)]|[-•*]|\d{1,2}:\d{2})\s")
@@ -76,7 +76,7 @@ def main() -> None:
             print(f"r{r['round']} {r['id']}: raw echo={r['echo_raw']} after guard={r['echo']}: {r['written'][:70]!r}")
     n = len(results)
     raw_rate, rate = sum(r["echo_raw"] for r in results), sum(r["echo"] for r in results)
-    print(f"{args.label}: echo {raw_rate}/{n} from the writer, {rate}/{n} inserted; ${sum(r['usd'] for r in results):.4f}")
+    print(f"{args.label}: echo {raw_rate}/{n} from the writer, {rate}/{n} inserted; {cost_label(r['usd'] for r in results)}")
     (HERE / "results" / f"{args.label}.echo.json").write_text(json.dumps(results, indent=1, ensure_ascii=False))
 
 

@@ -50,7 +50,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from writer import post, written
+from writer import cost_label, post, written
 
 HERE = Path(__file__).parent
 # A screenshot and its OCR. They took 0.15 to 0.26 s for a TextEdit or Safari
@@ -257,7 +257,7 @@ def report(cases: list[dict], results: list[dict], judged: dict | None) -> None:
         print(line(cat, [row for row in rows if row[0]["cat"] == cat]) + ")")
     seconds = sorted(r["seconds"] for _, r, _, _ in rows)
     print(line("all", rows) + f", writer p50 {statistics.median(seconds):.2f}s p90 {seconds[math.ceil(len(seconds) * 0.9) - 1]:.2f}s, "
-          f"screen text at most {max(r['screen_chars'] for _, r, _, _ in rows)} characters, ${sum(r['usd'] for _, r, _, _ in rows):.4f})")
+          f"screen text at most {max(r['screen_chars'] for _, r, _, _ in rows)} characters, {cost_label(r['usd'] for _, r, _, _ in rows)})")
     short = extra = 0
     for case, r, s, why in rows:
         screen = added(case, r["output"])

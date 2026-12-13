@@ -158,10 +158,11 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(Array(service.dictationPrompt(context: DictationContext(), transcript: raw).utf8), Array(native.utf8))
         let rule = "Transliterate CLEAN into Roman letters. This overrides keeping words exactly as spoken, writing each language in its own script and the ban on transliteration. Even if the text needs no other edits, spell each non-Latin word by sound, the casual way people type it in chat, without accents or diacritics. Keep the words in order and keep the punctuation. Keep English words in English as spoken. Never translate any word into English or another language."
         let expected = native.replacingOccurrences(of: PromptV1.answerFormat, with: rule + "\n\n" + PromptV1.answerFormat)
-        for field in [true, false] {
-            let prompt = service.dictationPrompt(context: roman, transcript: raw, field: field)
-            XCTAssertTrue(prompt.utf8.elementsEqual(expected.utf8), "Expected only the Roman letters rule before the answer format")
-        }
+        let prompt = service.dictationPrompt(context: roman, transcript: raw)
+        XCTAssertTrue(prompt.utf8.elementsEqual(expected.utf8), "Expected only the Roman letters rule before the answer format")
+        let field = SurroundingText(before: "Ask Priya", after: "")
+        XCTAssertTrue(service.dictationPrompt(context: roman, transcript: raw, field: field).contains("<field>Ask Priya</field>"))
+        XCTAssertFalse(prompt.contains(PromptV1.fieldBeforeLabel))
     }
 
     func testRomanLettersDoNotRewriteWithWritingOff() async throws {

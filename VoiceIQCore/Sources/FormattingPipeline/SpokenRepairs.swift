@@ -295,14 +295,7 @@ enum TakebackResolver {
                 if dictionary[last] == nil { dictionary[last] = (first, term) }
             }
         }
-        // Where the replacement starts after a "not" that opens a clause: the
-        // next clause in the same sentence ("Not the Blue Room, the Green
-        // Room"), when the words "not" negates were said just before or point
-        // back at them ("not that one", "not this"). "On Tuesday, not Monday,
-        // to plan" replaces nothing.
-        func negation(at: Int, in clause: Range<Int>) -> Int? {
-            guard let next = spoken[(at + 1)...].firstIndex(where: \.startsClause), !spoken[next].startsSentence else { return nil }
-            let local = said[clause]
+        func negates(_ local: ArraySlice<String>, at: Int, until next: Int) -> Bool {
             var phrase = said[(at + 1)..<next]
             // "The Blue one" refers to "Blue Room", but "room one" after
             // "room five" names a different room. Resolve this before digits.
@@ -316,16 +309,16 @@ enum TakebackResolver {
                 phrase[i] = "it"
             }
             let negated = ValidationGate.withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
-            guard !negated.isEmpty else { return nil }
+            guard !negated.isEmpty else { return false }
             let earlier = ValidationGate.withDigits(local).filter { !articlesAndPrepositions.contains($0) }
             // "That one" can stand for an omitted noun phrase. Each explicit
             // part on either side must still occur in order in this clause.
             var rest = earlier[...]
             for part in negated.split(whereSeparator: { ["this", "that", "it"].contains($0) }) {
-                guard let start = rest.indices.first(where: { rest[$0...].starts(with: part) }) else { return nil }
+                guard let start = rest.indices.first(where: { rest[$0...].starts(with: part) }) else { return false }
                 rest = rest[(start + part.count)...]
             }
-            return next
+            return true
         }
 
         var quote = SpokenRepairs.Quote()
@@ -362,12 +355,14 @@ enum TakebackResolver {
                 return true
             }
             if cue == .negation {
-                guard let replacement = negation(at: at, in: clause) else { continue }
+                guard let replacement = spoken[(at + 1)...].firstIndex(where: \.startsClause),
+                      !spoken[replacement].startsSentence else { continue }
                 next = replacement
             } else if !whole {
                 guard !spoken[next].startsSentence, !spoken[at].startsSentence ||
                     (phrase == ["i", "mean"] && ValidationGate.calendarWords.contains(previous)) else { continue }
             }
+            let cueEnd = next
             if said[next...].starts(with: ["i", "meant"]) { next += 2 }
             guard next < said.count else { continue }
             let stop = spoken[(next + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
@@ -382,23 +377,32 @@ enum TakebackResolver {
             var tail = end
             let anchor = clause.last(where: { said[$0] == replacement.first && names.contains($0 + 1) })
                 ?? clause.last(where: { said[$0] == replacement.first })
-            if whole && !name {
+            if cue == .negation, cueEnd == at + 2, name, item.count == 1,
+               let target = targets.first(where: { said[$0] == said[at + 1] }),
+               !names.contains(target - 1), !names.contains(target + 1),
+               targets.last(where: { said[$0] == said[at + 1] }) == target {
+                cut = target
+                tail = target + 1
+            } else if whole && !name {
                 cut = start
                 if replacement.first == "only", let on = clause.last(where: { said[$0] == "on" }), replacement.dropFirst().first == "on" { cut = on }
-            } else if calendar, ValidationGate.calendarWords.contains(previous) || ValidationGate.numberLike(previous) ||
+            } else if calendar, isCalendar(said[(end - 1)..<end]) || ValidationGate.numberLike(previous) ||
                         said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
                 cut = end - 1
                 if previous == "m" { cut -= 1 }
                 while cut > start, ValidationGate.numberLike(said[cut - 1]) { cut -= 1 }
                 if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
                     cut = anchor
+                } else if cut > start, ValidationGate.months.contains(said[cut - 1]),
+                          replacement.contains(where: ValidationGate.months.contains) {
+                    cut -= 1
                 } else if cut > start, ["morning", "afternoon", "evening", "noon", "midnight"].contains(previous),
                           ValidationGate.calendarWords.contains(said[cut - 1]) {
                     cut -= 1
                 }
             } else if let anchor, articlesAndPrepositions.contains(said[anchor]),
                       let boundary = anchoredEnd(said, names: names, anchor: anchor, end: end, replacement: replacement,
-                                                 negation: cue == .negation ? said[(at + 1)..<next] : nil) {
+                                                 negation: cue == .negation ? said[(at + 1)..<cueEnd] : nil) {
                 cut = anchor
                 tail = boundary
             } else if let target = targets.last, target == end - 1, name || label {
@@ -421,19 +425,24 @@ enum TakebackResolver {
             } else if let match = repeatedInstruction(said, clause: clause, replacement: replacement, names: names) {
                 cut = dictionary[match]?.start ?? match
             }
-            guard cut < end else { continue }
+            guard cut < end, cue != .negation || negates(said[cut..<tail], at: at, until: cueEnd) else { continue }
             if name, spoken[cut].startsSentence {
                 result.retainedTerms.append(String(spoken[item.startIndex].original))
             }
-            let prefix = text[..<spoken[cut].original.startIndex]
-            let suffix = text[spoken[next].original.startIndex...]
+            let prefix = text[..<spoken[cut].numberPrefix.startIndex]
+            var replacementStart = spoken[next].numberPrefix.startIndex
+            while replacementStart > spoken[next - 1].original.endIndex {
+                let previous = text.index(before: replacementStart)
+                guard "\"“«‘([{'".contains(text[previous]) else { break }
+                replacementStart = previous
+            }
             var resolved = String(prefix)
             if tail < end {
-                resolved += text[spoken[next].original.startIndex..<spoken[stop - 1].original.endIndex]
+                resolved += text[replacementStart..<spoken[stop - 1].original.endIndex]
                 resolved += text[spoken[tail - 1].original.endIndex..<spoken[end - 1].original.endIndex]
                 resolved += text[spoken[stop - 1].original.endIndex...]
             } else {
-                resolved += suffix
+                resolved += text[replacementStart...]
             }
             result.text = resolved
             result.withdrawn.append(Array(said[cut..<tail]))

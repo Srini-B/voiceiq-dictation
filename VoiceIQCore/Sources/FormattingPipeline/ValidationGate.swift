@@ -252,31 +252,36 @@ public enum ValidationGate {
                                 protected: [String], rules: [ReplacementEngine.Rule], customRules: String)
         -> (decision: WriterDecision, text: String, start: LineStart) {
         let transcript = resolved.text
-        func check(_ text: String) -> WriterDecision {
+        let protected = resolved.withdrawn.isEmpty ? protected : protected.filter {
+            !ReplacementEngine.protectedRanges([$0], in: transcript).isEmpty
+        }
+        func check(_ text: String, line: LineStart) -> WriterDecision {
             writerDecision(text, before: before, resolved: resolved, outputScript: outputScript,
-                           terms: terms, protected: protected, rules: rules)
+                           terms: terms, protected: protected, rules: rules, line: line)
         }
         let stripped = stripArtifacts(answer)
         // The caller distinguishes no speech from an artifact-only failure.
         guard !stripped.isEmpty else { return (.keep, "", .sameLine) }
-        let initial = check(stripped)
+        let line = checkedStart(start, text: stripped, before: before, transcript: transcript, customRules: customRules)
+        let initial = check(stripped, line: line)
         guard initial == .keep else { return (initial, "", start) }
         let heard = ruleCorrected(transcript, protected: protected, rules: rules)
         let comparison = ReplacementEngine.apply(rules, to: stripped, protected: protected) == stripped ? heard : transcript
         guard let guarded = DictionaryTermGuard.apply(stripped, transcript: comparison, terms: vocabulary, protected: protected)
         else { return (.tidy, "", start) }
-        let unechoed = droppingEcho(guarded, before: before, transcript: transcript, start: start)
+        let unechoed = droppingEcho(guarded, before: before, transcript: transcript, start: line)
         let continued = continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
         let numbered = restoringListNumber(continued, before: before, transcript: transcript)
         let text = keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: customRules), transcript: transcript)
-        if text != stripped {
-            let final = check(text)
+        let finalLine = checkedStart(start, text: text, before: before, transcript: transcript, customRules: customRules)
+        if text != stripped || line != finalLine {
+            let final = check(text, line: finalLine)
             guard final == .keep else { return (final, "", start) }
         }
         let result = ReplacementEngine.apply(rules, to: text, protected: protected)
         guard result == guarded || DictionaryTermGuard.preservesSpellings(protected, in: result, transcript: heard)
         else { return (.tidy, "", start) }
-        return (.keep, result, checkedStart(start, text: text, before: before, transcript: transcript, customRules: customRules))
+        return (.keep, result, finalLine)
     }
 
     private static func ruleCorrected(_ raw: String, protected: [String], rules: [ReplacementEngine.Rule]) -> String {
@@ -295,7 +300,7 @@ public enum ValidationGate {
 
     private static func writerDecision(_ answerText: String, before: String, resolved: TakebackResolver.ResolvedTranscript,
                                        outputScript: OutputScript, terms: [String], protected: [String],
-                                       rules: [ReplacementEngine.Rule]) -> WriterDecision {
+                                       rules: [ReplacementEngine.Rule], line: LineStart = .sameLine) -> WriterDecision {
         // Compare the spelling that will be inserted, whether the writer
         // applied the Dictionary rule itself or left it to ReplacementEngine.
         let corrected = ruleCorrected(resolved.text, protected: protected, rules: rules)
@@ -337,7 +342,7 @@ public enum ValidationGate {
         // continuation), or a new sentence lost its first word because the
         // field's finished sentence ends with it ("Deploy to staging." then
         // "Staging needs a new key").
-        let restart = restartFragment(before: before, transcript: transcript)
+        let restart = line == .sameLine ? restartFragment(before: before, transcript: transcript) : []
         let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
@@ -415,15 +420,14 @@ public enum ValidationGate {
             if let spelling = spellings[i] {
                 guard let j = retained[i], spelling.lowercased() == output[j],
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
-            } else if token.isName {
+            } else if token.isName || (token.capitalized && months.contains(token.word)) {
                 guard let j = retained[i], token.original == answer[j].original else { return .tidy }
             }
         }
         if hasField, resolved.withdrawn.contains(where: { contains(output, $0) && !contains(said, $0) }) { return .retry }
         if resolved.preserveContent {
-            let expected = withDigits(said[...])
-            let actual = withDigits(output[...])
-            guard expected == actual || !restart.isEmpty && withDigits(said.dropFirst(restarted.upperBound)) == actual else { return .tidy }
+            let actual = content(answer[...])
+            guard content(spoken[...]) == actual || !restart.isEmpty && content(spoken.dropFirst(restarted.upperBound)) == actual else { return .tidy }
         }
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
@@ -461,11 +465,28 @@ public enum ValidationGate {
         return .keep
     }
 
-    static let calendarWords: Set<String> = [
-        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
-        "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
+    private static let currencies: [Character: String] = ["$": "dollars", "£": "pounds", "€": "euros", "₹": "rupees", "¥": "yen"]
+
+    private static func content(_ tokens: ArraySlice<Token>) -> [String] {
+        var words: [String] = []
+        for token in tokens {
+            let prefix = token.numberPrefix
+            if let sign = prefix.first, "-−+".contains(sign) {
+                words.append(sign == "+" ? "plus" : "minus")
+            }
+            words.append(token.word)
+            if let symbol = prefix.last, let currency = currencies[symbol] { words.append(currency) }
+        }
+        return withDigits(words[...])
+    }
+
+    static let months: Set<String> = [
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"
     ]
+    static let calendarWords = months.union([
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
+    ])
     struct Token {
         let original: Substring
         let word: String
@@ -473,6 +494,17 @@ public enum ValidationGate {
         let startsSentence: Bool
         var capitalized: Bool { original.first?.isUppercase == true }
         var isName: Bool { capitalized && !startsSentence && word != "i" && !calendarWords.contains(word) }
+
+        var numberPrefix: Substring {
+            let before = original.base[..<original.startIndex]
+            guard original.first?.isNumber == true else { return before.suffix(0) }
+            let currency = before.last.flatMap { currencies[$0] } == nil ? 0 : 1
+            let rest = before.dropLast(currency)
+            if let sign = rest.last, "-−+".contains(sign), rest.dropLast().last?.isLetter != true {
+                return before.suffix(currency + 1)
+            }
+            return before.suffix(currency)
+        }
     }
 
     /// The same words as `words` without hesitations (um, uh), each marked

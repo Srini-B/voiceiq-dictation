@@ -152,7 +152,8 @@ if spec.tidy != nil {
 }
 if let reply = spec.decision ?? spec.accepted ?? spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let result = spec.asHeard == true ? nil : answer.map { parsed in
+    let blank = answer?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+    let result = spec.asHeard == true || blank ? nil : answer.map { parsed in
         let text = parsed.text.contains(PromptV1.noSpeechToken) ? "" : parsed.text
         return process(text, start: parsed.start)
     }

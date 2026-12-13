@@ -28,7 +28,7 @@ import json
 import re
 from pathlib import Path
 
-from writer import post, written
+from writer import cost_label, post, written
 
 HERE = Path(__file__).parent
 DIGITS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
@@ -123,7 +123,7 @@ def report(label: str, cases: dict, results: list) -> None:
     seconds = sorted(r["seconds"] for r in results)
     print(f"{label}: writer p50 {seconds[len(seconds) // 2]:.2f}s p90 "
           f"{seconds[min(len(seconds) - 1, int(round(0.9 * (len(seconds) - 1))))]:.2f}s; "
-          f"${sum(r['usd'] for r in results):.4f}")
+          f"{cost_label(r['usd'] for r in results)}")
 
 
 def main() -> None:

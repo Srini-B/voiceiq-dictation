@@ -51,6 +51,20 @@ def request_for(case: dict, spec: dict, transcript: str) -> dict:
     return request
 
 
+def total_usd(costs) -> float | None:
+    total = 0.0
+    for cost in costs:
+        if cost is None:
+            return None
+        total += cost
+    return total
+
+
+def cost_label(costs) -> str:
+    total = total_usd(costs)
+    return "cost unknown" if total is None else f"${total:.4f}"
+
+
 def dump(promptdump: str, request: dict) -> str:
     return subprocess.run([promptdump], input=json.dumps(request).encode(), capture_output=True, check=True).stdout.decode()
 
@@ -108,6 +122,23 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ('Shah to review it.', 'same line', False)
     >>> replay(split, 'Ask her to review it.')
     ('Shah to review it.', 'same line', True)
+    >>> review = dict(transcript='Ask Priya to review it.', before='Ask Priya', customRules='Start each dictation on a new line.')
+    >>> replay(review, '\nto review it.')
+    ('to review it.', 'same line', True)
+    >>> replay(review, 'to review it.')
+    ('to review it.', 'same line', False)
+    >>> replay(dict(transcript='Open Web and ask web with two Bs for it. Scratch that, ask Sam.', screenText=['webb']), 'Ask Sam.')
+    ('Ask Sam.', 'same line', False)
+    >>> [dump(binary, dict(transcript='Ask Priya.', decision=reply(text)[2]['content'])) for text in ('', '  ', '<<NO_SPEECH>>')]
+    ['tidy', 'tidy', 'keep']
+    >>> from unittest.mock import patch
+    >>> with patch('time.monotonic', side_effect=[10, 19]):
+    ...     _, elapsed, usage = gated(binary, request, reply('Yes.'), lambda *_: ('late', 9, dict(content='late', writer_usd=0.01)))
+    >>> elapsed, usage['as_heard'], usage['writer_usd']
+    (8, True, 0.01)
+    >>> def timeout(*_): raise TimeoutError()
+    >>> cost_label([gated(binary, request, reply('Yes.'), timeout)[2]['writer_usd']])
+    'cost unknown'
     """
     _, seconds, usage = first
     # windows.py --as-main runs the historical binary. Each version ignores
@@ -121,23 +152,19 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
         started = time.monotonic()
         deadline = started + 8
-        # A socket timeout alone doesn't bound the whole response. Don't wait
-        # for a slow read when the app would already have used Tidy.
-        worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        # Keep the worker occupied until the request ends. A late reply
+        # counts toward cost, but not insertion time or text.
         try:
-            future = worker.submit(ask, fieldless, deadline)
-            text2, _, usage2 = future.result(timeout=max(0, deadline - time.monotonic()))
+            text2, _, usage2 = ask(fieldless, deadline)
         except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
-            text2, usage2 = "", {"content": "", "writer_usd": 0.0}
-        finally:
-            worker.shutdown(wait=False, cancel_futures=True)
+            text2, usage2 = "", {"content": "", "writer_usd": None}
         finished = time.monotonic()
-        seconds += finished - started
-        cost = usage["writer_usd"] + usage2["writer_usd"]
+        seconds += min(finished, deadline) - started
+        cost = total_usd([usage["writer_usd"], usage2["writer_usd"]])
         if finished <= deadline and usage2["content"] and dump(promptdump, dict(
                 request, accepted=usage2["content"], firstReply=usage["content"])) == "1":
             return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True, first_reply=usage["content"])
-        usage = dict(usage, writer_usd=cost, asked_again=True)
+        usage = dict(usage, writer_usd=cost, asked_again=True, first_usd=usage["writer_usd"], retry_usd=usage2["writer_usd"])
     elif decision != "tidy":
         raise ValueError("Unknown gate decision. Rebuild eval/promptdump.")
     text = dump(promptdump, dict(request, tidy=request.get("transcript", "")))
@@ -193,6 +220,8 @@ def call(prompt: str, model: str, effort: str | None, via: str, deadline: float 
             + usage.get("completion_tokens", 0) * price_out) / 1e6
     if "cost" in usage:
         cost = usage["cost"]
+    elif "prompt_tokens" not in usage or "completion_tokens" not in usage:
+        cost = None
     return ("" if "<<NO_SPEECH>>" in text else text.strip()), seconds, dict(usage, writer_usd=cost, content=content)
 
 
@@ -243,11 +272,11 @@ def main() -> None:
                 failed.append({"id": case["id"], "round": round_, "error": str(error)})
                 print(f"{case['id']:<18} r{round_} FAILED {error}", flush=True)
     results.sort(key=lambda r: (r["round"], r["id"]))
-    spent = sum(r["usage"]["writer_usd"] for r in results)
+    costs = [r["usage"]["writer_usd"] for r in results]
     out.write_text(json.dumps({"label": args.label, "model": f"{args.stt}+{args.model}", "prompt_chars": prompt_chars,
-                               "screenshots": 1, "complete": not failed, "failed": failed, "writer_usd": spent,
+                               "screenshots": 1, "complete": not failed, "failed": failed, "writer_usd": total_usd(costs),
                                "results": results}, indent=1, ensure_ascii=False))
-    print(f"wrote {out}: {len(results)} calls, {len(failed)} failed, writer ${spent:.4f}")
+    print(f"wrote {out}: {len(results)} calls, {len(failed)} failed, writer {cost_label(costs)}")
 
 
 if __name__ == "__main__":
