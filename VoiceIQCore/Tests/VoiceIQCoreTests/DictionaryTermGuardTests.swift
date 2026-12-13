@@ -23,6 +23,16 @@ final class DictionaryTermGuardTests: XCTestCase {
         }
     }
 
+    func testResolvedNameKeepsTheWritersPossessive() {
+        for (term, suffix) in [("Hanna", "’s"), ("Hannah", "'s"), ("Hannah", "’s")] {
+            let answer = "Check \(term)\(suffix) schedule."
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Check Hanna schedule.",
+                                                     terms: [term], protected: ["Hanna"]), "Check Hanna\(suffix) schedule.")
+        }
+        XCTAssertEqual(DictionaryTermGuard.apply("Check Hannah’s schedule.", transcript: "Check Hanna's schedule.",
+                                                 terms: ["Hannah"], protected: ["Hanna"]), "Check Hanna’s schedule.")
+    }
+
     func testNamesInAListOrWithASurnameKeepTheirVowels() {
         let raw = "Karan and Harsh will meet Kieran and Aaron."
         XCTAssertEqual(DictionaryTermGuard.apply("Kiran and Harish will meet Kieran and Aaron.", transcript: raw,
