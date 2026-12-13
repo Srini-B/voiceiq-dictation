@@ -67,7 +67,14 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
 public final class CloudProviderSelection: ObservableObject {
     @Published public private(set) var provider = SettingsStore().cloudProvider
 
-    public init() {}
+    public init() {
+        NotificationCenter.default.publisher(for: .gtSettingDidChange)
+            .filter { KeychainStore.affectsModelKey($0.object) }
+            .receive(on: RunLoop.main)
+            .map { _ in SettingsStore().cloudProvider }
+            .removeDuplicates()
+            .assign(to: &$provider)
+    }
 }
 
 public extension SettingsStore {

@@ -202,10 +202,12 @@ public struct LocalModelFooter: View {
     private let localEnabled: Bool
     @ObservedObject private var store: LocalModelStore
     private let hasKey: Bool
+    private let provider: CloudProvider
 
-    public init(localEnabled: Bool, selection: LocalSpeechModel, hasKey: Bool) {
+    public init(localEnabled: Bool, selection: LocalSpeechModel, hasKey: Bool, provider: CloudProvider) {
         self.localEnabled = localEnabled
         self.hasKey = hasKey
+        self.provider = provider
         _store = ObservedObject(wrappedValue: .store(for: selection))
     }
 
@@ -214,7 +216,7 @@ public struct LocalModelFooter: View {
             if store.state == .ready {
                 Text(Self.firstRunNote)
             } else if hasKey {
-                Text("\(SettingsStore().cloudProvider.displayName) transcribes until \(store.displayName) is downloaded.")
+                Text("\(provider.displayName) transcribes until \(store.displayName) is downloaded.")
             } else {
                 Text("Download \(store.displayName) to dictate. It's free, and your audio stays on this device.")
             }
