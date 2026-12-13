@@ -20,6 +20,10 @@ final class DictionaryTermGuardTests: XCTestCase {
             XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term],
                                                      protected: resolved.protected), expected)
         }
+        XCTAssertEqual(DictionaryTermGuard.apply("Open the WMIR portal and check WMIR Web Dock West.",
+                                                 transcript: "Uh, open the WMIR portal and check WMIR Webb Dock West.",
+                                                 terms: ["Web"], protected: ["WMIR Webb Dock West"]),
+                       "Open the WMIR portal and check WMIR Webb Dock West.")
     }
 
     func testResolvedSpellingPreservesCaseAndDiacritics() {
