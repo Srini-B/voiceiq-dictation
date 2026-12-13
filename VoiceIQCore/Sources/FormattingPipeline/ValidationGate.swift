@@ -619,16 +619,20 @@ public enum ValidationGate {
     /// Pair unchanged words in order, as in DictionaryTermGuard. Insertions
     /// and removals leave gaps, so a later copy cannot cover two occurrences.
     private static func alignedWords(_ heard: [String], _ written: [String]) -> [Int: Int] {
-        var removed = Set<Int>(), inserted = Set<Int>()
+        var inserted = Set<Int>()
         for edit in written.difference(from: heard) {
-            switch edit {
-            case .remove(let i, _, _): removed.insert(i)
-            case .insert(let j, _, _): inserted.insert(j)
-            }
+            if case .insert(let j, _, _) = edit { inserted.insert(j) }
         }
-        let source = heard.indices.filter { !removed.contains($0) }
-        let target = written.indices.filter { !inserted.contains($0) }
-        return Dictionary(uniqueKeysWithValues: zip(source, target))
+        // Swift can match either copy of "on the" around a correction.
+        // Anchor the common subsequence at its earliest spoken occurrence
+        // so a repaired verb before it stays outside the correction gap.
+        var matches: [Int: Int] = [:], start = 0
+        for j in written.indices where !inserted.contains(j) {
+            guard let i = heard[start...].firstIndex(of: written[j]) else { break }
+            matches[i] = j
+            start = i + 1
+        }
+        return matches
     }
 
     private static func withDigits(_ words: ArraySlice<String>) -> [String] {
