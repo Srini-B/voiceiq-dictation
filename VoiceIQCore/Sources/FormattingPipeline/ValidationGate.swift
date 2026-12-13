@@ -289,7 +289,7 @@ public enum ValidationGate {
                     phrase[i] = "it"
                 }
             }
-            let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) }
+            let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
             let earlier = Set(withDigits(said[..<at]))
             guard !negated.isEmpty,
                   negated.allSatisfy({ ["this", "that", "it"].contains($0) || earlier.contains($0) }) else { return nil }
@@ -405,15 +405,25 @@ public enum ValidationGate {
                         // to the kept prefix, which may extend past that opener
                         // ("move the meeting from Monday, I mean, the Tuesday slot").
                         if marks, replacedFrom > clauseStart {
-                            // Earlier words can change tense or agreement. Check
-                            // the join itself, keeping pronouns such as "her".
                             let answer = withDigits(output[...]).filter { !grammarWords.contains($0) }
                             let replacement = withDigits(said[start..<stop]).filter { !grammarWords.contains($0) }
                             guard !replacement.isEmpty else { continue }
+                            let joins = answer.ranges(of: replacement).map(\.lowerBound)
                             for split in (replacedFrom..<clauseEnd).reversed() {
-                                let prefix = said[clauseStart..<split].drop(while: fillers.contains)
-                                if let last = withDigits(prefix).last(where: { !grammarWords.contains($0) }),
-                                   contains(answer, [last] + replacement) {
+                                let prefix = withDigits(said[clauseStart..<split].drop(while: fillers.contains))
+                                    .filter { !grammarWords.contains($0) }
+                                guard let last = prefix.last else { continue }
+                                // "App crash on" can become "app crashes on".
+                                // A verb repair replaces one word, not an extra
+                                // pronoun after a retained verb ("spoke to her").
+                                if joins.contains(where: { join in
+                                    if join > 0, answer[join - 1] == last { return true }
+                                    guard split == replacedFrom, join >= 2, prefix.count >= 2,
+                                          answer[join - 2] == prefix[prefix.count - 2] else { return false }
+                                    let repaired = answer[join - 1]
+                                    return !numberLike(last) && !numberLike(repaired) && !subjects.contains(repaired)
+                                        && !["her", "him", "them", "me", "us"].contains(repaired)
+                                }) {
                                     taken.formUnion(split..<index)
                                     break
                                 }
@@ -500,6 +510,8 @@ public enum ValidationGate {
         "a", "an", "the", "on", "at", "in", "to", "of", "for", "with", "by", "from", "about",
         "before", "after", "during", "until", "into", "over", "under", "between", "through", "near", "around"
     ]
+
+    private static let courtesies: Set<String> = ["please", "kindly", "thanks"]
 
     private static let grammarWords = articlesAndPrepositions.union([
         "be", "am", "is", "are", "was", "were", "been", "being", "get", "gets", "got", "gotten", "getting"

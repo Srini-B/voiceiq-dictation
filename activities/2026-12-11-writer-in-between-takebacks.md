@@ -77,3 +77,5 @@ On `639953a5`, Codex found that correcting agreement earlier in the sentence sti
 On `88dd17b6`, "not that one for the meeting" and "not this one for 5 people" failed because the gate read "one" as 1. Both now pass. The gate still checks the modifier and still treats "room one" as a number, so neither an unrelated Monday nor a different room hides a dropped name.
 
 On `2a7a7580`, Codex found the same ambiguity in "the Blue one" after "Blue Room". The gate now checks the word that followed the modifier earlier in the clause before reading "one" as a number. The two Blue Room corrections failed before the fix and pass now. The room five versus room one and Blue versus Green controls still flag a dropped Priya.
+
+On `16f7ea6b`, Codex found that "please" counted as part of a room name and that changing "crash" to "crashes" at the correction boundary broke the match. The gate now ignores courtesies when comparing negated words. It accepts a one-word repair at the boundary when the preceding word matches, without treating a new pronoun or number as a verb repair. The two reported cases and a tense correction failed before the fix and now pass.
