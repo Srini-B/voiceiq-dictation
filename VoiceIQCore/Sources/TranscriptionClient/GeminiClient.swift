@@ -140,9 +140,10 @@ public actor GeminiClient {
             Log.transcription.notice("gemini: background interaction for \(Int(seconds), privacy: .public) s of audio")
             defer { Task { await self.delete(path: "v1beta/interactions/\(id)") } }
             if Self.isRunning(json) {
+                let url = endpoint.appendingPathComponent("v1beta/interactions/\(id)")
                 json = try await Self.poll(until: end) { deadline in
-                    try await self.send(path: "v1beta/interactions/\(id)", body: nil,
-                                        deadline: deadline, modelLabel: label, stage: stage).0
+                    try await self.send(url: url, body: nil, deadline: deadline, modelLabel: label,
+                                        stage: stage, retryShortThrottle: false).0
                 }
             }
         }
@@ -157,19 +158,29 @@ public actor GeminiClient {
     }
 
     static func poll(until end: Date, fetch: @Sendable (TimeInterval) async throws -> Data) async throws -> sending [String: Any] {
-        var wait: UInt64 = 2_000_000_000
+        var wait: TimeInterval = 2
+        var offline = false
         while true {
-            guard Double(wait) / 1_000_000_000 + 1 < end.timeIntervalSinceNow else { throw TranscriptionError.timeout }
-            try await Task.sleep(nanoseconds: wait)
-            wait = min(wait * 3 / 2, 15_000_000_000)
+            let expired = offline ? TranscriptionError.offline : .timeout
+            guard wait + 1 < end.timeIntervalSinceNow else { throw expired }
+            try await Task.sleep(for: .seconds(wait))
+            wait = min(wait * 1.5, 15)
             let remaining = end.timeIntervalSinceNow
-            guard remaining > 0 else { throw TranscriptionError.timeout }
+            guard remaining > 0 else { throw expired }
             do {
-                let json = try object(await fetch(min(30, remaining)))
+                let data = try await fetch(min(30, remaining))
+                offline = false
+                let json = try object(data)
                 if !isRunning(json) { return json }
-            } catch TranscriptionError.network, TranscriptionError.timeout, TranscriptionError.offline,
-                    TranscriptionError.rateLimitedTransient {
-                // The job is running and billed; a failed poll asks again.
+            } catch TranscriptionError.offline {
+                offline = true
+            } catch TranscriptionError.rateLimitedTransient(let retryAfter) {
+                offline = false
+                wait = max(wait, retryAfter ?? 0)
+            } catch TranscriptionError.network(let detail) {
+                // A transport error or a stall doesn't establish that we're back online.
+                if Int(detail) == nil, detail != "non-http" { offline = false }
+            } catch TranscriptionError.timeout {
                 continue
             }
         }
@@ -441,7 +452,7 @@ public actor GeminiClient {
     /// "status": "RESOURCE_EXHAUSTED"}}`.
     func send(url: URL, body: Data?, method: String? = nil, contentType: String = "application/json",
               deadline: TimeInterval, modelLabel: String, stage: UsageStage, headers: [String: String] = [:],
-              isRetryAfter429: Bool = false) async throws -> (Data, HTTPURLResponse) {
+              retryShortThrottle: Bool = true) async throws -> (Data, HTTPURLResponse) {
         guard let key = apiKey() else { throw TranscriptionError.auth }
         guard deadline > 0 else { throw TranscriptionError.timeout }
         var request = URLRequest(url: url)
@@ -468,14 +479,14 @@ public actor GeminiClient {
         let message = Self.errorMessage(from: data) ?? "http_\(status)"
         let code = Self.errorCode(from: data)
         Log.transcription.error("Gemini: \(status) \(code, privacy: .public) on \(url.path, privacy: .public) (\(modelLabel, privacy: .public)) — \(message, privacy: .private)")
-        if status == 429 {
+        if status == 429, retryShortThrottle {
             let retryAfter = Self.retryDelay(from: data, response: http)
-            if !isRetryAfter429, let delay = retryAfter, delay <= 8, delay + 1 < deadline, !Self.isDaily(data) {
+            if let delay = retryAfter, delay <= 8, delay + 1 < deadline, !Self.isDaily(data) {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 try Task.checkCancellation()
                 return try await send(url: url, body: body, method: method, contentType: contentType,
                                       deadline: deadline - delay, modelLabel: modelLabel, stage: stage, headers: headers,
-                                      isRetryAfter429: true)
+                                      retryShortThrottle: false)
             }
         }
         throw Self.error(status: status, code: code, message: message, data: data, response: http, model: modelLabel)

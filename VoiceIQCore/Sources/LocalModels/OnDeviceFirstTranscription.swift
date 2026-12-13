@@ -56,12 +56,12 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
 public enum DictationRoute {
     @MainActor public static func affectsAvailability(_ key: String?) -> Bool {
         switch key {
-        case "apiKey", "transcriptionSource", "onDeviceSpeechModel", LocalModelStore.readyKey: true
-        default: false
+        case "transcriptionSource", "onDeviceSpeechModel", LocalModelStore.readyKey: true
+        default: KeychainStore.affectsModelKey(key)
         }
     }
 
-    /// Something can transcribe a dictation: an AssemblyAI key, or the on-device
+    /// Something can transcribe a dictation: the selected provider's key, or the on-device
     /// model the settings pick, downloaded. Fully offline dictation needs no key.
     @MainActor public static var isAvailable: Bool {
         let settings = SettingsStore()

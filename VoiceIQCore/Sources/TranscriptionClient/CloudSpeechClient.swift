@@ -46,8 +46,8 @@ extension GeminiClient: CloudSpeechClient {
     /// ai.google.dev/gemini-api/docs/transcribe, "Speaker diarization" and
     /// "Limitations": labels cover up to 8 speakers on audio of 15 minutes or
     /// less; for longer audio, "split recordings into segments of 15 minutes
-    /// or less". A window is 10 minutes of speech plus the reference clips of
-    /// at most 7 known speakers (20 s each), so it stays under 15 minutes.
+    /// or less". Ten minutes including gaps leaves five for up to 7 speakers'
+    /// reference clips (20 s each plus at most 14 clip gaps and a separator).
     public nonisolated var meetingWindowSpeech: Double { 600 }
     public nonisolated var speakersPerRequest: Int? { 8 }
 

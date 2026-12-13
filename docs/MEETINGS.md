@@ -49,8 +49,9 @@ choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
 - Speaker labels cover up to 8 speakers on audio up to 15 minutes
   ("Speaker diarization"). For longer audio the docs say to "split
   recordings into segments of 15 minutes or less" (the section's note and
-  "Limitations"). A Gemini window is 10 minutes of speech plus reference
-  clips, so it stays under 15 minutes. A window that still comes out longer
+  "Limitations"). Gemini windows include the 0.3 seconds of silence after
+  each speech region in the 10-minute budget. That leaves five minutes
+  for the reference clips and their gaps. A window that still comes out longer
   goes without labels, the docs' other option ("disable diarization").
 - Labels and timestamps come in one request ("Word-level timestamps": "For
   recordings up to 15 minutes, you can combine `diarization_mode` and
@@ -64,6 +65,11 @@ choice follows ai.google.dev/gemini-api/docs/transcribe (read 2026-12-11):
   voice names (Names from voices) still match them by voice.
 - Windows over 10 minutes run as background interactions and are polled
   ("Best practices": "Use background mode for multi-hour recordings").
+  A throttled poll waits at least as long as `Retry-After` or `retryDelay`
+  requests, or stops if the next poll would miss the deadline. If the
+  connection stays down, the recording waits for reconnect. Switching to
+  a provider with a usable key also retries waiting meetings, starting
+  with the step that failed.
 - Custom vocabulary carries the Dictionary, up to 1,000 terms ("Custom
   vocabulary").
 

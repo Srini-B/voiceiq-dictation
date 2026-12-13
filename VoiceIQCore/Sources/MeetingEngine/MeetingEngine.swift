@@ -156,11 +156,14 @@ import VoiceIQSpeech
     private var serviceObserver: AnyCancellable?
 
     static var serviceChanges: some Publisher<Notification, Never> {
-        NotificationCenter.default.publisher(for: .apiKeySaved)
+        let center = NotificationCenter.default
+        let switches = center.publisher(for: .gtSettingDidChange)
+            .filter { @Sendable in $0.object as? String == SettingsStore.cloudProviderKey }
+        return center.publisher(for: .apiKeySaved).merge(with: switches)
     }
 
     /// Meetings that waited for the cloud provider go again at launch, when the network
-    /// comes back, and when a key is saved. No on-device transcript stands
+    /// comes back, when a key is saved or when the provider changes. No on-device transcript stands
     /// in: on six AMI meetings it scored under the 90 the scorecard asks of
     /// on-device work (activities/2026-11-27-meetings-gemini-only.md).
     private func watchForService() {
@@ -179,7 +182,7 @@ import VoiceIQSpeech
             }
         }
         network.start(queue: .main)
-        serviceObserver = Self.serviceChanges.sink { [weak self] _ in
+        serviceObserver = Self.serviceChanges.sink { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in self?.transcribeWaiting() }
         }
     }
