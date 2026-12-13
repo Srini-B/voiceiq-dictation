@@ -471,11 +471,14 @@ public enum ValidationGate {
         var words: [String] = []
         for token in tokens {
             let prefix = token.numberPrefix
-            if let sign = prefix.first, "-−+".contains(sign) {
+            if let sign = prefix.first(where: { "-−+".contains($0) }) {
                 words.append(sign == "+" ? "plus" : "minus")
             }
             words.append(token.word)
-            if let symbol = prefix.last, let currency = currencies[symbol] { words.append(currency) }
+            if let currency = prefix.compactMap({ currencies[$0] }).first { words.append(currency) }
+            if token.original.last?.isNumber == true, token.original.base[token.original.endIndex...].first == "%" {
+                words.append("percent")
+            }
         }
         var normalized = withDigits(words[...])
         for i in normalized.indices {
@@ -520,6 +523,7 @@ public enum ValidationGate {
             let currency = before.last.flatMap { currencies[$0] } == nil ? 0 : 1
             let rest = before.dropLast(currency)
             if let sign = rest.last, "-−+".contains(sign), rest.dropLast().last?.isLetter != true {
+                if currency == 0, let symbol = rest.dropLast().last, currencies[symbol] != nil { return before.suffix(2) }
                 return before.suffix(currency + 1)
             }
             return before.suffix(currency)

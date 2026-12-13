@@ -218,6 +218,9 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Priya to call Arun, not Priya, Morgan.", "Ask Morgan to call Arun."),
             ("Tell Priya, scratch that, “Keep both.”", "“Keep both.”"),
             ("Use (Priya), I mean (Arun).", "Use (Arun)."),
+            ("Use [ Priya ], I mean ( Arun ).", "Use ( Arun )."),
+            ("Ask May, I mean Arun.", "Ask Arun."),
+            ("Set the balance to -5, not -5, 6 dollars.", "Set the balance to 6 dollars."),
             (#"Use "Priya", I mean "Arun"."#, #"Use "Arun"."#),
             ("Use [Priya], I mean Arun.", "Use Arun."),
             ("Use (Priya, I mean Arun).", "Use (Arun)."),
@@ -258,6 +261,9 @@ final class ValidationGateTests: XCTestCase {
         }
         for unchanged in [
             "I sent it to the team, I mean to be fair, they did well.",
+            "She said ‘Ask Priya, I mean Arun.’",
+            "She said ‘Don’t ask Priya, I mean Arun.’",
+            "Set the balance to -5, not +5, 6 dollars.",
             "Put it in storage, I mean in general, it is fine.",
             #"The example is "Send it to Priya, scratch that, send it to Arun.""#,
             "The exact wording was, “Ask Priya, I mean Arun.”",
@@ -279,6 +285,15 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.writerDecision("Meet on April 6.", before: "", transcript: date), .keep)
         XCTAssertEqual(ValidationGate.writerDecision("Meet on April 7.", before: "", transcript: date), .tidy)
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
+        for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
+            XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to set the balance to \(amount).", before: "",
+                transcript: "Ask Priya, I mean everyone, to set the balance to $-5."),
+                ["-$5", "$-5"].contains(amount) ? .keep : .tidy, amount)
+        }
+        for amount in ["20%", "20", "21%"] {
+            XCTAssertEqual(ValidationGate.writerDecision("Use \(amount).", before: "",
+                transcript: "Use 10, I mean 20 percent."), amount == "20%" ? .keep : .tidy, amount)
+        }
         for amount in ["$5", "$6", "€5", "5"] {
             XCTAssertEqual(ValidationGate.writerDecision("Ask everyone to pay \(amount).", before: "", transcript: payment),
                            amount == "$5" ? .keep : .tidy, amount)

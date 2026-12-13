@@ -58,11 +58,15 @@ enum SpokenRepairs {
     fileprivate struct Quote {
         var straight = false
         var curly = 0
-        var isOpen: Bool { straight || curly > 0 }
+        var single = false
+        var isOpen: Bool { straight || curly > 0 || single }
 
         mutating func read(_ text: some StringProtocol) {
-            for c in text {
-                switch c {
+            for i in text.indices {
+                switch text[i] {
+                case "‘": single = true
+                case "’":
+                    if text[text.index(after: i)...].first?.isLetter != true { single = false }
                 case "\"": straight.toggle()
                 case "“", "«": curly += 1
                 case "”", "»": curly = max(0, curly - 1)
@@ -286,6 +290,10 @@ enum TakebackResolver {
         }
         let said = spoken.map(\.word)
         var names = Set(spoken.indices.filter { spoken[$0].isName })
+        for i in spoken.indices where i > 0 && spoken[i].capitalized && !spoken[i].startsClause &&
+            ValidationGate.months.contains(said[i]) && recipientVerbs.contains(said[i - 1]) {
+            names.insert(i)
+        }
         var dictionary: [Int: (start: Int, term: String)] = [:]
         for term in terms.sorted(by: { $0.count > $1.count }) where !term.isEmpty {
             for range in ReplacementEngine.protectedRanges([term], in: text) {
@@ -308,9 +316,15 @@ enum TakebackResolver {
                       i + 1 == next || articlesAndPrepositions.contains(said[i + 1]) || courtesies.contains(said[i + 1]) else { continue }
                 phrase[i] = "it"
             }
-            let negated = ValidationGate.withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
+            func quantities(_ words: ArraySlice<String>) -> [String] {
+                let values = words.indices.map { i in
+                    String(spoken[i].numberPrefix).replacingOccurrences(of: "−", with: "-") + words[i]
+                }
+                return ValidationGate.withDigits(values[...])
+            }
+            let negated = quantities(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
             guard !negated.isEmpty else { return false }
-            let earlier = ValidationGate.withDigits(local).filter { !articlesAndPrepositions.contains($0) }
+            let earlier = quantities(local).filter { !articlesAndPrepositions.contains($0) }
             // "That one" can stand for an omitted noun phrase. Each explicit
             // part on either side must still occur in order in this clause.
             var rest = earlier[...]
@@ -452,10 +466,13 @@ enum TakebackResolver {
                 var lower = spoken[range.lowerBound].numberPrefix.startIndex
                 var upper = spoken[range.upperBound - 1].original.endIndex
                 while lower > text.startIndex, upper < text.endIndex {
-                    let opening = text.index(before: lower)
-                    guard closingDelimiter[text[opening]] == text[upper] else { break }
+                    var opening = text.index(before: lower)
+                    var closing = upper
+                    while opening > text.startIndex, text[opening].isWhitespace { opening = text.index(before: opening) }
+                    while closing < text.endIndex, text[closing].isWhitespace { closing = text.index(after: closing) }
+                    guard closing < text.endIndex, closingDelimiter[text[opening]] == text[closing] else { break }
                     lower = opening
-                    upper = text.index(after: upper)
+                    upper = text.index(after: closing)
                 }
                 return lower..<upper
             }

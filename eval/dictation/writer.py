@@ -130,9 +130,14 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     >>> replay(dict(transcript='Open Web and ask web with two Bs for it. Scratch that, ask Sam.', screenText=['webb']), 'Ask Sam.')
     ('Ask Sam.', 'same line', False)
     >>> [dump(binary, dict(transcript='Ask Priya.', decision=reply(text)[2]['content'])) for text in ('', '  ', '<<NO_SPEECH>>')]
-    ['tidy', 'tidy', 'keep']
+    ['invalid', 'invalid', 'keep']
+    >>> def same_field(req):
+    ...     return reply(req['transcript'] if req == request else 'Yes.')
+    >>> [gated(binary, request, ('', 1, dict(content=bad, writer_usd=0.02)), same_field)[2].get('as_heard', False)
+    ...  for bad in ('malformed', reply(' ')[2]['content'])]
+    [False, False]
     >>> from unittest.mock import patch
-    >>> with patch('time.monotonic', side_effect=[10, 19]):
+    >>> with patch('time.monotonic', side_effect=[10, 10, 19]):
     ...     _, elapsed, usage = gated(binary, request, reply('Yes.'), lambda *_: ('late', 9, dict(content='late', writer_usd=0.01)))
     >>> elapsed, usage['as_heard'], usage['writer_usd']
     (8, True, 0.01)
@@ -140,35 +145,56 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     >>> cost_label([gated(binary, request, reply('Yes.'), timeout)[2]['writer_usd']])
     'cost unknown'
     """
-    _, seconds, usage = first
+    text, seconds, usage = first
     # windows.py --as-main runs the historical binary. Each version ignores
     # the other request key, so the baseline still uses its own gate.
     decision = dump(promptdump, dict(request, decision=usage["content"], again=usage["content"]))
+    if decision == "invalid":
+        started = time.monotonic()
+        try:
+            text, elapsed, second = ask(request)
+        except (OSError, RuntimeError, ValueError):
+            seconds += time.monotonic() - started
+            usage = dict(usage, writer_usd=None)
+            decision = "tidy"
+        else:
+            seconds += elapsed
+            usage = dict(second, writer_usd=total_usd([usage["writer_usd"], second["writer_usd"]]))
+            decision = dump(promptdump, dict(request, decision=usage["content"]))
+            if decision == "invalid":
+                decision = "tidy"
     if decision in ("0", "1"):
         decision = "retry" if request.get("before") and decision == "1" else "keep"
     if decision == "keep":
-        return first
+        return text, seconds, usage
+    fallback = None
     if decision == "retry":
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
         started = time.monotonic()
         deadline = started + 8
-        # Keep the worker occupied until the request ends. A late reply
-        # counts toward cost, but not insertion time or text.
-        try:
-            text2, _, usage2 = ask(fieldless, deadline)
-        except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
-            text2, usage2 = "", {"content": "", "writer_usd": None}
-        finished = time.monotonic()
+        # Select Tidy at the deadline even if a socket keeps receiving bytes.
+        # Join the call for accounting before releasing this worker's slot.
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(ask, fieldless, deadline)
+            done, _ = concurrent.futures.wait([pending], timeout=deadline - time.monotonic())
+            finished = time.monotonic()
+            if not done or finished > deadline:
+                fallback = dump(promptdump, dict(request, tidy=request.get("transcript", "")))
+            try:
+                text2, _, usage2 = pending.result()
+            except Exception:
+                text2, usage2 = "", {"content": "", "writer_usd": None}
         seconds += min(finished, deadline) - started
         cost = total_usd([usage["writer_usd"], usage2["writer_usd"]])
-        if finished <= deadline and usage2["content"] and dump(promptdump, dict(
+        if fallback is None and usage2["content"] and dump(promptdump, dict(
                 request, accepted=usage2["content"], firstReply=usage["content"])) == "1":
             return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True, first_reply=usage["content"])
         usage = dict(usage, writer_usd=cost, asked_again=True, first_usd=usage["writer_usd"], retry_usd=usage2["writer_usd"])
     elif decision != "tidy":
         raise ValueError("Unknown gate decision. Rebuild eval/promptdump.")
-    text = dump(promptdump, dict(request, tidy=request.get("transcript", "")))
-    return text, seconds, dict(usage, content=json.dumps({"text": text}), as_heard=True)
+    if fallback is None:
+        fallback = dump(promptdump, dict(request, tidy=request.get("transcript", "")))
+    return fallback, seconds, dict(usage, content=json.dumps({"text": fallback}), as_heard=True)
 
 
 def call(prompt: str, model: str, effort: str | None, via: str, deadline: float | None = None) -> tuple[str, float, dict]:

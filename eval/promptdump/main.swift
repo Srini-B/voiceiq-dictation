@@ -21,7 +21,7 @@ import VoiceIQBridge
 // app's own ScreenReads decides which window is read and kept, on a clock
 // that puts each window in front when "switches" says. "captures": true
 // prints those texts as a JSON array instead of the prompt.
-// With {"decision": "..."}, the model's whole reply, it prints keep, retry or tidy.
+// With {"decision": "..."}, it prints invalid for a failed request, otherwise keep, retry or tidy.
 // With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
 // keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
@@ -159,7 +159,7 @@ if let reply = spec.decision ?? spec.accepted ?? spec.reply {
     }
     let decision = result?.decision ?? .tidy
     if spec.decision != nil {
-        print(decision, terminator: "")
+        print(answer == nil || blank ? "invalid" : String(describing: decision), terminator: "")
         exit(0)
     }
     if spec.accepted != nil {
