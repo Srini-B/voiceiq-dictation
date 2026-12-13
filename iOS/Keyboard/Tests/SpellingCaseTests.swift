@@ -159,6 +159,23 @@ final class SpellingCaseTests: XCTestCase {
         XCTAssertEqual(field.text, "Well see ", "one backspace puts the dictated word back")
     }
 
+    func testNearMissDoesNotDisplaceTheSecondPrefixCompletion() throws {
+        final class NoDictionary: TextChecking {
+            func isWordValid(_ word: String) -> Bool { false }
+            func guesses(for word: String) -> [String] { [] }
+            func completions(for prefix: String) -> [String] { [] }
+        }
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        let ac = AutocorrectEngine(checker: NoDictionary(), learnedWords: LearnedWordsStore(defaults: nil))
+        ac.contextModel = model
+        ac.preparedSuggestions = .init(
+            decision: .init(replacement: nil, readings: [], literalCost: 20, nearMisses: [.init(text: "gel", cost: 21)]),
+            partnerDecision: nil, completions: ["help", "hello"]
+        )
+        let strip = ac.suggestions(beforeInput: "hel", field: .text, autocorrectionType: .default, predictionModel: model)
+        XCTAssertEqual(strip.map(\.replacement), ["hel", "help", "hello"])
+    }
+
     func testSpaceKeepsAnAmbiguousPrefixButCorrectsATypo() throws {
         for (typed, expected) in [("hel", "Hel "), ("teh", "The ")] {
             let field = Field()
@@ -371,6 +388,11 @@ final class SpellingCaseTests: XCTestCase {
         for (before, after, mark) in [
             ("She said \"hello ", "", "”"),
             ("She said “hello ", " then", "”"),
+            ("She said “hello ", ".", "”"),
+            ("She said “hello ", ", then", "”"),
+            ("She said “hello ", ")", "”"),
+            ("She said “hello ”, then ", "", "“"),
+            ("She said “hello ”. ", "", "“"),
             ("She said “hello ", "there", "“"),
             ("She said “hello” then ", "", "“"),
             ("It is 5\" tall ", "", "“"),
@@ -382,6 +404,8 @@ final class SpellingCaseTests: XCTestCase {
             tap(.character("\""), keys)
             XCTAssertEqual(field.text, before + mark + after)
         }
+        XCTAssertFalse(SmartPunctuation.closesOpenDoubleQuote(in: "She said \"hello \""))
+        XCTAssertTrue(SmartPunctuation.closesOpenDoubleQuote(in: "She said \"hello \"there\" "))
     }
 
     /// A `"` typed right after a slid word goes against it only when it closes an open quote
