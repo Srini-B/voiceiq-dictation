@@ -403,12 +403,11 @@ enum TakebackResolver {
                 if replacement.first == "only", let on = clause.last(where: { said[$0] == "on" }), replacement.dropFirst().first == "on" { cut = on }
             } else if quantity, !calendar, Int(previous) != nil,
                       end == start + 1 || (!SpokenRepairs.labels.contains(said[end - 2]) && !ValidationGate.numberLike(said[end - 2])) {
-                cut = end - 1
+                cut = numberStart(said[clause])
             } else if calendar, isCalendar(said[(end - 1)..<end]) || ValidationGate.numberLike(previous) ||
                         said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
-                cut = end - 1
-                if previous == "m" { cut -= 1 }
-                while cut > start, ValidationGate.numberLike(said[cut - 1]) { cut -= 1 }
+                let suffix = ValidationGate.numberLike(previous) ? 0 : (previous == "m" ? 2 : 1)
+                cut = numberStart(said[clause].dropLast(suffix))
                 if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
                     cut = anchor
                 } else if cut > start, isDayOfMonth(said[cut..<end]) {
@@ -457,6 +456,7 @@ enum TakebackResolver {
                 cut = dictionary[match]?.start ?? match
             }
             guard cut < end, cue != .negation || negates(said[cut..<tail], at: at, until: cueEnd) else { continue }
+            if cut > start, said[cut - 1] == "point", ValidationGate.numberLike(said[cut]) { continue }
             if name, spoken[cut].startsSentence {
                 result.retainedTerms.append(String(spoken[item.startIndex].original))
             }
@@ -505,6 +505,31 @@ enum TakebackResolver {
     private static let closingDelimiter: [Character: Character] = [
         "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"
     ]
+
+    private static func numberStart(_ words: ArraySlice<String>) -> Int {
+        var start = words.endIndex
+        while start > words.startIndex, ValidationGate.numberLike(words[start - 1]) { start -= 1 }
+        guard start < words.endIndex else { return start }
+        var integerEnd = words.endIndex
+        if start >= words.startIndex + 2, words[start - 1] == "point", ValidationGate.numberLike(words[start - 2]) {
+            integerEnd = start - 1
+            start = integerEnd
+            while start > words.startIndex, ValidationGate.numberLike(words[start - 1]) { start -= 1 }
+        }
+        // Only join “and” within a cardinal, not between two amounts.
+        var candidate = start
+        while candidate > words.startIndex, words[candidate - 1] == "and" || words[candidate - 1] == "a" {
+            candidate -= 1
+            if words[candidate] == "and", candidate == words.startIndex || !ValidationGate.numberLike(words[candidate - 1]) { break }
+            while candidate > words.startIndex, ValidationGate.numberLike(words[candidate - 1]) { candidate -= 1 }
+            let integer = words[candidate..<integerEnd]
+            if ValidationGate.openingNumber(Array(integer))?.count == integer.count { start = candidate }
+            if words[candidate] == "a" { break }
+        }
+        if start > words.startIndex, ["minus", "negative", "plus", "positive"].contains(words[start - 1]),
+           start == words.startIndex + 1 || !ValidationGate.numberLike(words[start - 2]) { start -= 1 }
+        return start
+    }
 
     private static func isDayOfMonth(_ phrase: ArraySlice<String>) -> Bool {
         let words = ValidationGate.withDigits(phrase.drop(while: { $0 == "the" }))
