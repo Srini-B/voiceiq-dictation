@@ -1084,6 +1084,16 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(PromptV1.withShownSpellings(grade, shown: ["Passed: 12 students"]), grade)
     }
 
+    func testScreenDoesNotApplyHalfAStackOrRespellAnOpener() {
+        for (raw, screen) in [("Ask hanah, with two Ns, without the H.", "Hannah"),
+                              ("Ask Web with two Bs, with a capital W.", "webb@example.com"),
+                              ("Ask sarah, with no H, double R.", "sara"),
+                              ("Then, without the N, run it again.", "The build succeeded"),
+                              ("Now, without the W, run it again.", "No errors found")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [screen]), raw)
+        }
+    }
+
     func testOnlyASpellingNoteAddsTheSpellingSection() {
         func line(_ raw: String) -> String? {
             let prompt = PromptV1.dictationPrompt(transcript: raw)
