@@ -47,7 +47,8 @@ public struct MeetingTranscriber: Sendable {
     private var windowSpeech: Double { client.meetingWindowSpeech }
     /// How long a meeting may wait out rate limits in all.
     static let rateLimitBudget: TimeInterval = 15 * 60
-    static let cacheVersion = "v8"
+    // Cached words are indexed by window number. Only Gemini's boundaries changed.
+    private var cacheVersion: String { client.provider == .gemini ? "v9" : "v8" }
     /// A turn longer than this ends at its next sentence end: a two-minute
     /// answer reads as paragraphs, each with its own time.
     static let paragraphSeconds: Double = 20
@@ -55,7 +56,7 @@ public struct MeetingTranscriber: Sendable {
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
         let cache = folder.appendingPathComponent(
-            "transcribe-\(Self.cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
+            "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         var budget = Self.rateLimitBudget
         let remote = ScreenSpeakerNames.expectedRemote(folder: folder)
@@ -76,7 +77,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard on its own track and merged back by time, as FluidVoice does.
     private func transcribeTracks(audio: CallAudio, cache: URL, remote: Int?,
                                   budget: inout TimeInterval) async throws -> [TimedWord] {
-        let micWindows = Self.windows(audio.mic.activeRegions(), speech: windowSpeech)
+        let micWindows = windows(audio.mic.activeRegions())
         let owner = try await cachedWindows(micWindows, cache: cache, prefix: "mic-") { index, regions, _ in
             try await requestWords(regions, known: [], speakerLabels: false, label: "mic \(index + 1)/\(micWindows.count)", budget: &budget) { (part: [ClosedRange<Double>], _: [TimedWord]) throws -> AssembledAudio in
                 var request = AssembledAudio()
@@ -89,7 +90,7 @@ public struct MeetingTranscriber: Sendable {
                 }
             }
         }
-        let farWindows = Self.windows(audio.system.activeRegions(), speech: windowSpeech)
+        let farWindows = windows(audio.system.activeRegions())
         let far = try await cachedWindows(farWindows, cache: cache, prefix: "far-") { index, regions, known in
             try await transcribe(window: regions, track: .far, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "far side \(index + 1)/\(farWindows.count)")
@@ -166,7 +167,7 @@ public struct MeetingTranscriber: Sendable {
     /// heard from the mic alone.
     private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
-        let windows = Self.windows(audio.activeRegions(), speech: windowSpeech)
+        let windows = self.windows(audio.activeRegions())
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
             try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "window \(index + 1)/\(windows.count)")
@@ -398,13 +399,15 @@ public struct MeetingTranscriber: Sendable {
     }
 
     /// Consecutive speech regions grouped into requests of about `windowSpeech` seconds each.
-    static func windows(_ regions: [ClosedRange<Double>], speech windowSpeech: Double) -> [[ClosedRange<Double>]] {
+    func windows(_ regions: [ClosedRange<Double>]) -> [[ClosedRange<Double>]] {
         var out: [[ClosedRange<Double>]] = [], current: [ClosedRange<Double>] = [], total = 0.0
+        let gap = client.provider == .gemini ? AssembledAudio.gap : 0
         for region in regions {
-            if total + (region.upperBound - region.lowerBound) > windowSpeech, !current.isEmpty {
+            let length = region.upperBound - region.lowerBound + gap
+            if total + length > windowSpeech, !current.isEmpty {
                 out.append(current); current = []; total = 0
             }
-            current.append(region); total += region.upperBound - region.lowerBound
+            current.append(region); total += length
         }
         if !current.isEmpty { out.append(current) }
         return out

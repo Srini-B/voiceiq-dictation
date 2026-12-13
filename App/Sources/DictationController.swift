@@ -491,7 +491,7 @@ final class DictationController {
             if !engineActive {
                 activateEngine()
             }
-        case "apiKey", "transcriptionSource", "onDeviceSpeechModel", LocalModelStore.readyKey:
+        case let key where DictationRoute.affectsAvailability(key):
             if DictationRoute.isAvailable {
                 // Covers the "I'll add it later" onboarding path, where the
                 // engine was never started: a key arriving in Settings must
