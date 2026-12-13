@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 MODEL = os.environ.get("RELEASE_NOTES_MODEL", "claude-sonnet-5-5")
@@ -108,9 +109,11 @@ SCHEMA = {
 
 
 def ask_model(version, previous, material):
-    key = os.environ.get("ANTHROPIC_API_KEY")
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         sys.exit("error: ANTHROPIC_API_KEY is not set")
+    if not re.fullmatch(r"[!-~]+", key):
+        sys.exit("error: invalid ANTHROPIC_API_KEY format")
     body = {
         "model": MODEL,
         "max_tokens": 8192,
@@ -126,11 +129,31 @@ def ask_model(version, previous, material):
         headers={"anthropic-version": "2023-06-01", "Content-Type": "application/json"},
     )
     request.add_unredirected_header("x-api-key", key)
-    with urllib.request.urlopen(request, timeout=300) as response:
-        reply = json.load(response)
-    if reply["stop_reason"] != "end_turn":
-        sys.exit(f"error: Claude stopped before completing the notes: {reply['stop_reason']}")
-    return json.loads("".join(block["text"] for block in reply["content"] if block["type"] == "text"))
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            reply = json.load(response)
+        reason = reply["stop_reason"]
+        if reason in ("max_tokens", "refusal", "model_context_window_exceeded"):
+            sys.exit(f"error: Claude stopped before completing the notes: {reason}")
+        if reason != "end_turn" or not isinstance(reply["content"], list):
+            sys.exit("error: invalid Claude response")
+        notes = json.loads("".join(block["text"] for block in reply["content"] if block["type"] == "text"))
+    except urllib.error.HTTPError as error:
+        diagnostic = f"error: Anthropic HTTP {error.code}"
+        try:
+            kind = json.load(error)["error"]["type"]
+        except (ValueError, KeyError, TypeError):
+            sys.exit(diagnostic)
+        if isinstance(kind, str) and re.fullmatch(r"[a-z_]{1,64}_error", kind) and key not in kind:
+            diagnostic += f" {kind}"
+        sys.exit(diagnostic)
+    except (ValueError, KeyError, TypeError):
+        sys.exit("error: invalid Claude response or release notes JSON")
+    if not isinstance(notes, dict) or notes.keys() != SCHEMA["properties"].keys() or not all(
+        isinstance(items, list) and all(isinstance(item, str) for item in items) for items in notes.values()
+    ):
+        sys.exit("error: invalid release notes schema")
+    return notes
 
 
 def bullets(items):
