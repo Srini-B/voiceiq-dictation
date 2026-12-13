@@ -346,7 +346,9 @@ Tidy dictation uses the same spelling evidence when the writer fails or is off. 
 
 `DictionaryTermGuard` compares the writer's answer with the transcript. An address, a list of names or a surname in the same sentence can distinguish Karan from Kiran. The guard checks for a single vowel edit with the same initial. Equivalent spellings such as Stacy and Stacey still pass, except when vowel length distinguishes names such as Vanya and Vaanya. Neil and Anil share consonants but have different initials.
 
-For a spelling resolved before writing, the guard aligns the writer's words with the transcript in order. Unchanged words separate edits, so dropping “Uh” at the start does not confuse two occurrences of “ask … to”. Within an edit, the guard trims spoken commands and hesitations, pairs equal numbers of words in order, and can map a single written term to a whole resolved phrase. It restores the spelling at that position, including case and accents, and keeps the writer's possessive ending. Other Dictionary corrections still use sound and context. For example, “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
+For spellings resolved before writing, the guard aligns transcript and writer words in order. It treats “vs.” and “versus”, “/” and “or”, and “&” and “and” as equivalent. If the writer adds or drops a copy of a word, the guard avoids using that word to locate a name. Between stable matches it skips hesitations, spoken commands and fillers such as “you know”. It pairs equal numbers of words in order and maps split or joined names only at whole edit boundaries. If it cannot tell which duplicate to restore, it keeps the writer's wording.
+
+The guard restores the protected spelling, including case and accents, and keeps the writer's possessive ending. Stacked notes can precede time phrases such as “tonight” and “by Friday”. Other Dictionary corrections still use sound and context. For example, “Hi Easel,” can mean the Dictionary name Ezhil, while “bring the easel” stays literal.
 
 ### Background draft feedback
 

@@ -17,3 +17,9 @@ I merged 4fb5baa4 without confirming quota. Neon had 89% of the weekly allowance
 Neon scored #388 at 2a29a451 76/100. Both Lows closed. Two Mediums remained: long spans counted “and” and “we” as evidence for a name, and short spans with the same neighbours hid the resolved spelling. `voiceiq-c54f-388.json` recorded 158,672 tokens (115,318 input, 43,354 output including 40,591 thinking), 488,492 cache reads, weekly quota 84% to 84% and five-hour quota 38% to 34%.
 
 On the Mac mini, 04466a53 failed five assertions in two tests. The writer kept Hannah three times and Web twice. Matching “ask … to” alone gave both John and Hanna as candidates. Aligning the words in order separated the name change from the dropped “Uh” and the valid Neil to Anil correction. We switched resolved spellings to token alignment and kept phonetic checks for ordinary Dictionary substitutions.
+
+## When repeated names are ambiguous
+
+Neon scored 9e899b10 82/100 after all 66 focused tests and CI passed. All seven earlier findings closed. `voiceiq-c54f-388c.json` recorded 151,432 tokens (103,303 input, 48,129 output including 43,925 thinking), 328,387 cache reads, weekly quota 79% to 78% and five-hour quota 18% to 14%.
+
+On the Mac mini, 38ae2575 failed 30 assertions in six tests. Nine of twelve connector cases failed. The “vs.” example needed a trailing “uh” to reproduce, while “/” and “&” failed in both orders with or without it. The guard also lost spelling after filler removal, changed the wrong duplicate, lowercased Hanna and accepted Kiran after a hesitation. Four time phrases left the stacked note unresolved. The release owner chose to keep the writer's words whenever the guard cannot pair the duplicates reliably.
