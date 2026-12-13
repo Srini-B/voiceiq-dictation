@@ -219,6 +219,9 @@ final class ValidationGateTests: XCTestCase {
         let field = "Raghav and Priya are on call."
         for (raw, expected) in [
             ("Devika, I mean Arun.", "Arun."),
+            ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask PRIYA AND ARUN."),
+            ("Ask Priya Or Devika Rao, I mean Arun.", "Ask Priya Or Arun."),
+            ("Send PRIYA TO DEVIKA, I mean ARUN.", "Send PRIYA TO ARUN."),
             ("Ask Priya Shah, I mean, Arun.", "Ask Arun."),
             ("Test on the Mac Mini, I mean, MacBook.", "Test on the MacBook."),
             ("Priya Shah, I mean Arun, will attend.", "Arun, will attend."),
@@ -378,6 +381,7 @@ final class ValidationGateTests: XCTestCase {
                 ("Ask Priya to email the report to him, I mean Arun.", "Ask Arun to email the report to him."),
                 ("Ask Priya about the file, I mean, Notion.", "Ask Notion."),
                 ("Ask Priya about Morgan, I mean Arun.", "Ask Arun about Morgan."),
+                ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask ARUN."),
                 ("Ask Priya about room five on floor six, not room six on floor five, Sam.", "Ask Sam."),
                 ("Tell Devika, I mean, five thirty.", "Tell 5:30."),
                 ("Ask Priya Shah, Priya Shah has the keys.", "Ask Priya Shah, she has the keys."),
@@ -415,6 +419,7 @@ final class ValidationGateTests: XCTestCase {
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]))
             for (raw, written) in [
                 ("Ask Priya, Priya to review it.", "Ask Priya to review it."),
+                ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask PRIYA AND ARUN."),
                 ("Tell Devika - Devika to call back.", "Tell Devika to call back."),
                 ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),

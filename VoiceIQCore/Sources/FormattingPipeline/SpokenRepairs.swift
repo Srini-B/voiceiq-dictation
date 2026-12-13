@@ -287,12 +287,15 @@ enum SpokenRepairs {
 enum TakebackResolver {
     private static let markers = [["i", "mean"], ["no", "wait"], ["sorry"], ["actually"], ["not"]]
     private static let groups: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
-    private static let leadWords: Set<String> = [
+    private static let connectors: Set<String> = [
+        "and", "or", "nor", "but", "yet", "so", "plus", "for", "to", "from", "with", "at", "on", "in", "by", "about"
+    ]
+    private static let leadWords = connectors.union([
         "ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping", "remind",
         "choose", "select", "pick", "assign", "appoint", "nominate", "prefer", "keep", "remove", "exclude", "replace",
         "use", "open", "test", "check", "tag", "meet", "add", "book", "include", "cc", "copy", "hi", "hey", "hello",
-        "the", "a", "an", "for", "to", "from", "with", "and", "or", "at", "on", "in", "dear", "thanks", "thank"
-    ]
+        "the", "a", "an", "dear", "thanks", "thank"
+    ])
     private static let pronouns: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "me", "us", "him", "her", "them"]
     private static let asides = SpokenMarks.exclamations.union([
         "honestly", "frankly", "literally", "obviously", "anyway", "basically", "actually", "please", "well", "lol", "sir", "maam"
@@ -324,7 +327,8 @@ enum TakebackResolver {
         }
         guard !cues.isEmpty else { return false }
         var names = Set(tokens.indices.filter { i in
-            guard tokens[i].capitalized, !pronouns.contains(words[i]), !asides.contains(words[i]) else { return false }
+            guard tokens[i].capitalized, !connectors.contains(words[i]), !pronouns.contains(words[i]),
+                  !asides.contains(words[i]) else { return false }
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
             return tokens[i].isName || (tokens[i].startsSentence && !leadWords.contains(words[i]) && !ValidationGate.calendarWords.contains(words[i]))
         })
