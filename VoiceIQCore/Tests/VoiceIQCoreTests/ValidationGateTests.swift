@@ -1073,6 +1073,27 @@ final class ValidationGateTests: XCTestCase {
         }
     }
 
+    func testScreenConfirmsOtherwiseMissedClauseEndSpelling() {
+        let raw = "Book it with Web with two Bs."
+        XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: ["Contact: Webb"]), "Book it with Webb.")
+        XCTAssertEqual(PromptV1.withShownSpellings("Ask web with two Bs, please.", shown: ["Webb"]), "Ask Webb, please.")
+        for shown in [[], ["Web"], ["Webbing"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), raw)
+        }
+        let grade = "She passed with two As."
+        XCTAssertEqual(PromptV1.withShownSpellings(grade, shown: ["Passed: 12 students"]), grade)
+    }
+
+    func testScreenDoesNotApplyHalfAStackOrRespellAnOpener() {
+        for (raw, screen) in [("Ask hanah, with two Ns, without the H.", "Hannah"),
+                              ("Ask Web with two Bs, with a capital W.", "webb@example.com"),
+                              ("Ask sarah, with no H, double R.", "sara"),
+                              ("Then, without the N, run it again.", "The build succeeded"),
+                              ("Now, without the W, run it again.", "No errors found")] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: [screen]), raw)
+        }
+    }
+
     func testOnlyASpellingNoteAddsTheSpellingSection() {
         func line(_ raw: String) -> String? {
             let prompt = PromptV1.dictationPrompt(transcript: raw)
