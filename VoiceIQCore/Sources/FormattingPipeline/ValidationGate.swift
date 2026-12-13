@@ -247,6 +247,8 @@ public enum ValidationGate {
                            terms: terms, protected: protected, rules: rules)
         }
         let stripped = stripArtifacts(answer)
+        // The caller distinguishes no speech from an artifact-only failure.
+        guard !stripped.isEmpty else { return (.keep, "", .sameLine) }
         let initial = check(stripped)
         guard initial == .keep else { return (initial, "", start) }
         let heard = ruleCorrected(transcript, protected: protected, rules: rules)
@@ -344,10 +346,15 @@ public enum ValidationGate {
                 phrase[i] = "it"
             }
             let negated = withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
-            let earlier = normalizedWords(local)
-            let references = ["this", "that", "it"]
-            guard !negated.isEmpty,
-                  negated.allSatisfy({ word in references.contains(word) || earlier.contains { $0.word == word } }) else { return nil }
+            guard !negated.isEmpty else { return nil }
+            let earlier = withDigits(local).filter { !articlesAndPrepositions.contains($0) }
+            // "That one" can stand for an omitted noun phrase. Each explicit
+            // part on either side must still occur in order in this clause.
+            var rest = earlier[...]
+            for part in negated.split(whereSeparator: { ["this", "that", "it"].contains($0) }) {
+                guard let start = rest.indices.first(where: { rest[$0...].starts(with: part) }) else { return nil }
+                rest = rest[(start + part.count)...]
+            }
             return next
         }
         var taken = Set<Int>()
@@ -503,7 +510,7 @@ public enum ValidationGate {
                     let replacementName = slot < after.endIndex && names.contains(slot)
                     let adjacent = start + last == clauseEnd - 1
                     let introduced = first != last && start + first > clauseStart && ["the", "on"].contains(said[start + first - 1])
-                    let label = collectiveRecipients.contains(Array(after)) || withDigits(after).allSatisfy { Int($0) != nil }
+                    let label = collectiveRecipients.contains(Array(after)) || openingNumber(Array(after))?.count == after.count
                     let restart = edit.start == clauseStart && after.count >= 3 && names.contains(after.endIndex - 1)
                         && said[source].dropLast().suffix(2).elementsEqual(after.dropLast().suffix(2))
                     if anchor == nil, !adjacent, after.count > 1 {
@@ -547,9 +554,14 @@ public enum ValidationGate {
             guard let start = previous.updateValue(i, forKey: said[i]) else { continue }
             let first = start..<i, second = i..<(i + first.count)
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
-                  first.count > 1 || !spoken[i].startsClause,
                   said[first].elementsEqual(said[second]),
                   !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(where: ";:".contains) else { continue }
+            if spoken[i].startsClause {
+                // A restart continues the repeated phrase directly in the answer.
+                // "Ask Priya Shah, she ..." starts another clause instead.
+                guard first.count > 1, let last = retained[i - 1] ?? retained[second.upperBound - 1],
+                      retained[second.upperBound] == last + 1, !answer[last + 1].startsClause else { continue }
+            }
             for (a, b) in zip(first, second) {
                 if retained[b] == nil { retained[b] = retained[a] }
                 if retained[a] == nil { retained[a] = retained[b] }
@@ -630,7 +642,10 @@ public enum ValidationGate {
         let first = output.drop(while: { fillers.contains($0) }).first
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
            let last = words(trimmed).last, last == said[opening] || spellings[opening]?.lowercased() == last,
-           first != (spellings[opening]?.lowercased() ?? said[opening]), !changesScript(said[opening]) { return .retry }
+           first != (spellings[opening]?.lowercased() ?? said[opening]), !changesScript(said[opening]) {
+            if let number = numberWords[said[opening]], first == String(number) { return .keep }
+            return .retry
+        }
         return .keep
     }
 

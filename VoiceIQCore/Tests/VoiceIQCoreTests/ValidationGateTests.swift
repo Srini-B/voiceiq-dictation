@@ -216,6 +216,9 @@ final class ValidationGateTests: XCTestCase {
                 ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
             }
             for (raw, written) in explanations + [
+                ("Ask Priya about room five on floor six, not room six on floor five, Sam.", "Ask Sam."),
+                ("Tell Devika, I mean, five thirty.", "Tell 5:30."),
+                ("Ask Priya Shah, Priya Shah has the keys.", "Ask Priya Shah, she has the keys."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. her."),
                 ("Tell Dr. Priya Morgan has the key, I mean Arun has the key.", "Tell Arun has the key."),
                 ("Ask Dr. Priya, I mean her.", "Ask her."),
@@ -242,6 +245,8 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(ValidationGate.writerDecision("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
             for (raw, written) in [
+                ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
+                ("Book the Blue Room for five, not the Blue Room for 5, the Green Room.", "Book the Green Room."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),
                 ("Ask Prof. Priya, I mean Arun.", "Ask Arun."),
                 ("The report is ready. Ask Priya to review it, scratch that.", "The report is ready."),
@@ -292,8 +297,15 @@ final class ValidationGateTests: XCTestCase {
         let mail = "Hi Sam, follow-up is ready. Best, Dana"
         let item = "Two, rent a car."
         XCTAssertEqual(ValidationGate.writerDecision(item, before: "1. Item two.", transcript: item), .keep)
-        XCTAssertEqual(ValidationGate.processedAnswer(item, start: .sameLine, before: "1. Item two.",
-                                                       transcript: item, vocabulary: []).decision, .retry)
+        let numbered = ValidationGate.processedAnswer(item, start: .sameLine, before: "1. Item two.",
+                                                      transcript: item, vocabulary: [])
+        XCTAssertEqual(numbered.decision, .keep)
+        XCTAssertEqual(numbered.text, "2. Rent a car.")
+        XCTAssertEqual(ValidationGate.writerDecision("3. Rent a car.", before: "1. Item two.", transcript: item), .retry)
+        let silence = ValidationGate.processedAnswer("", start: .sameLine, before: "", transcript: "Ask Priya to join.", vocabulary: [])
+        XCTAssertEqual(silence.decision, .keep)
+        XCTAssertTrue(silence.text.isEmpty)
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("", before: "Owner: Priya.", transcript: "Ask Priya to join."))
         let laidOut = ValidationGate.processedAnswer(mail, start: .sameLine, before: "", transcript: mail,
                                                      terms: ["follow-up"], vocabulary: ["follow-up"])
         XCTAssertEqual(laidOut.text, "Hi Sam,\n\nFollow-up is ready.\n\nBest,\nDana")

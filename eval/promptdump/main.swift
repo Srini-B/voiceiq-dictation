@@ -123,9 +123,13 @@ let terms = spec.terms ?? vocabulary
 func process(_ output: String, start: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
     let first = spec.firstReply.flatMap { PromptV1.dictationAnswer(fromJSON: $0) }
     let line = start == .sameLine ? first?.start ?? start : start
-    return ValidationGate.processedAnswer(output, start: line, before: spec.before ?? "", transcript: transcript,
-                                          outputScript: script, terms: terms, vocabulary: vocabulary, protected: protected,
-                                          rules: rules, customRules: spec.customRules ?? "")
+    let result = ValidationGate.processedAnswer(output, start: line, before: spec.before ?? "", transcript: transcript,
+                                               outputScript: script, terms: terms, vocabulary: vocabulary, protected: protected,
+                                               rules: rules, customRules: spec.customRules ?? "")
+    if result.decision == .keep, result.text.isEmpty, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return (.tidy, "", .sameLine)
+    }
+    return result
 }
 func tidied(_ raw: String, protecting phrases: [String]) -> String {
     let spoken = Tidy.spoken(raw, style: .sentences, language: "en")
@@ -139,26 +143,26 @@ if let output = spec.output {
     print(result.decision == .keep ? result.text : tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
-if let reply = spec.decision ?? spec.accepted {
-    let parsed = PromptV1.dictationAnswer(fromJSON: reply)
-    let answer = parsed?.text ?? reply
-    let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    let result = process(text, start: parsed?.start ?? .sameLine)
-    if spec.decision != nil {
-        print(result.decision, terminator: "")
-    } else {
-        print(result.decision == .keep && !result.text.isEmpty ? "1" : "0", terminator: "")
-    }
-    exit(0)
-}
 if spec.tidy != nil {
     print(tidied(transcript, protecting: protected), terminator: "")
     exit(0)
 }
-if let reply = spec.reply {
+if let reply = spec.decision ?? spec.accepted ?? spec.reply {
     let answer = PromptV1.dictationAnswer(fromJSON: reply)
-    let result = spec.asHeard == true ? nil : answer.map { process($0.text.contains(PromptV1.noSpeechToken) ? "" : $0.text, start: $0.start) }
-    let rejected = result.map { $0.decision != .keep } ?? false
+    let result = spec.asHeard == true ? nil : answer.map { parsed in
+        let text = parsed.text.contains(PromptV1.noSpeechToken) ? "" : parsed.text
+        return process(text, start: parsed.start)
+    }
+    let decision = result?.decision ?? .tidy
+    if spec.decision != nil {
+        print(decision, terminator: "")
+        exit(0)
+    }
+    if spec.accepted != nil {
+        print(decision == .keep && result?.text.isEmpty == false ? "1" : "0", terminator: "")
+        exit(0)
+    }
+    let rejected = spec.asHeard != true && decision != .keep
     let text = rejected ? tidied(transcript, protecting: protected) : result?.text ?? answer?.text ?? ""
     let start = rejected ? .sameLine : result?.start ?? .sameLine
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",

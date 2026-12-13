@@ -63,13 +63,13 @@ def post(promptdump: str, request: dict, usage: dict) -> dict:
 
 def written(promptdump: str, request: dict, model: str, prompt_from: str | None = None) -> tuple[str, float, dict]:
     """Apply the app's writer gate and wait out the gateway's per-minute limit."""
-    def ask(req: dict) -> tuple[str, float, dict]:
+    def ask(req: dict, deadline: float | None = None) -> tuple[str, float, dict]:
         prompt = dump(prompt_from or promptdump, req)
         for attempt in range(6):
             try:
-                return call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway")
+                return call(prompt, model, "none" if model.startswith("gpt-6") else None, "gateway", deadline)
             except RuntimeError as error:
-                if not str(error).startswith("429") or attempt == 5:
+                if not str(error).startswith("429") or attempt == 5 or deadline is not None:
                     raise
                 time.sleep(20)
 
@@ -88,13 +88,22 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     if decision == "retry":
         fieldless = {k: v for k, v in request.items() if k not in ("before", "after")}
         started = time.monotonic()
+        deadline = started + 8
+        # A socket timeout alone doesn't bound the whole response. Don't wait
+        # for a slow read when the app would already have used Tidy.
+        worker = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            text2, seconds2, usage2 = ask(fieldless)
+            future = worker.submit(ask, fieldless, deadline)
+            text2, _, usage2 = future.result(timeout=max(0, deadline - time.monotonic()))
         except Exception:  # noqa: BLE001 - the app inserts the transcript tidied when this call fails
-            text2, seconds2, usage2 = "", time.monotonic() - started, {"content": "", "writer_usd": 0.0}
-        seconds += seconds2
+            text2, usage2 = "", {"content": "", "writer_usd": 0.0}
+        finally:
+            worker.shutdown(wait=False, cancel_futures=True)
+        finished = time.monotonic()
+        seconds += finished - started
         cost = usage["writer_usd"] + usage2["writer_usd"]
-        if dump(promptdump, dict(request, accepted=usage2["content"], firstReply=usage["content"])) == "1":
+        if finished <= deadline and usage2["content"] and dump(promptdump, dict(
+                request, accepted=usage2["content"], firstReply=usage["content"])) == "1":
             return text2, seconds, dict(usage2, writer_usd=cost, asked_again=True, first_reply=usage["content"])
         usage = dict(usage, writer_usd=cost, asked_again=True)
     elif decision != "tidy":
@@ -103,7 +112,7 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     return text, seconds, dict(usage, content=json.dumps({"text": text}), as_heard=True)
 
 
-def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, float, dict]:
+def call(prompt: str, model: str, effort: str | None, via: str, deadline: float | None = None) -> tuple[str, float, dict]:
     """The writer's text, the call's seconds, and its usage with its cost and
     the whole reply ("content")."""
     body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 4000,
@@ -126,13 +135,16 @@ def call(prompt: str, model: str, effort: str | None, via: str) -> tuple[str, fl
             "Authorization": os.environ["ASSEMBLYAI_API_KEY"], "Content-Type": "application/json"})
     for attempt in range(3):
         start = time.monotonic()
+        timeout = 60 if deadline is None else deadline - start
+        if timeout <= 0:
+            raise TimeoutError("Writer retry deadline expired")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 reply = json.loads(r.read())
             break
         except urllib.error.HTTPError as e:
             detail = e.read().decode()[:300]
-            if e.code != 429 and e.code < 500 or attempt == 2:
+            if e.code != 429 and e.code < 500 or attempt == 2 or (deadline is not None and time.monotonic() + 5 >= deadline):
                 raise RuntimeError(f"{e.code} {detail}") from None
             time.sleep(5)
     seconds = time.monotonic() - start
@@ -178,8 +190,8 @@ def main() -> None:
         round_, case, request = job
         s = stt[case["id"]]
 
-        def ask(req):
-            return call(dump(args.promptdump, req), args.model, args.effort, args.via)
+        def ask(req, deadline=None):
+            return call(dump(args.promptdump, req), args.model, args.effort, args.via, deadline)
 
         first = ask(request)
         _, seconds, usage = gated(args.promptdump, request, first, ask) if args.via == "gateway" else first
