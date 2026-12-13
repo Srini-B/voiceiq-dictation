@@ -89,3 +89,5 @@ The gate now pairs spoken and written words in order using Swift's `difference(f
 Of 21 cases covering the six findings, 19 failed on `bf9a0d0f` and two were controls. All now pass in `testCuesStayInsideTheirSentence`, including the earlier review cases. The broader Linux run still failed only the two Spanish echo assertions with the English-only stub. No writer calls ran.
 
 Codex found that `0daa06f5` rejected the writer's cleanup of "Ask Priya Priya to review it." The single name, full name and repeated phrase all failed before the fix. The gate now accepts one retained copy of an immediately repeated word or phrase in the same sentence. The cue test passes, including controls that lose both copies or drop a separate mention.
+
+On `110626eb`, Codex found that "Monday, I mean, five thirty" written as "5:30" left no matching word after the cue. That case and three other numeric replacements failed before the fix. The gate now compares the normalized replacement at the gap between matched words. The cue test passes, and a different time or a time in a separate sentence still exposes a missing name.

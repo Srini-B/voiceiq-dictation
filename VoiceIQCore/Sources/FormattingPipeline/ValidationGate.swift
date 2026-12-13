@@ -386,9 +386,24 @@ public enum ValidationGate {
                     let again = span.count >= need && said[start..<sentenceEnd].starts(with: span.prefix(need))
                     let clause = Set(span).subtracting(contractionTails).subtracting(["t"])
                     let shared = clause.filter(said[start..<stop].contains).count
-                    let likeForLike = (start < sentenceEnd && stop - start <= 2) || again || (shared >= 2 && shared * 2 >= clause.count)
+                    let replacement = withDigits(said[start..<stop])
+                    let likeForLike = (1...2).contains(replacement.count) || again || (shared >= 2 && shared * 2 >= clause.count)
                     if likeForLike && keptRetraction { return true }
-                    guard marks, let right = (start..<stop).compactMap({ aligned[$0] }).first else { continue }
+                    guard marks, !replacement.isEmpty else { continue }
+                    let right: Int
+                    if let match = (start..<stop).compactMap({ aligned[$0] }).first {
+                        right = match
+                    } else {
+                        // "Five thirty" becomes "5:30" with no literal anchor.
+                        // Require the complete number at the join, not a later copy.
+                        let previous = (0..<at).last { aligned[$0] != nil }
+                        right = previous.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
+                        let next = (stop..<said.count).first { aligned[$0] != nil }
+                        let limit = next.flatMap { aligned[$0] } ?? output.count
+                        guard right < limit else { continue }
+                        let end = answer[(right + 1)..<limit].firstIndex(where: \.startsClause) ?? limit
+                        guard withDigits(output[right..<end]).starts(with: replacement) else { continue }
+                    }
                     // A whole-clause rewrite leaves no prefix. Otherwise the
                     // replacement must join that prefix in the same written
                     // clause. An aligned "on" in "with Devika on Monday" keeps
@@ -596,6 +611,9 @@ public enum ValidationGate {
             } else if word == "a" || numberLike(word), let number = openingNumber(Array(rest)) {
                 result.append(String(number.value))
                 rest = rest.dropFirst(number.count)
+            } else if let single = numberWords[word] ?? tens[word] {
+                result.append(String(single))
+                rest = rest.dropFirst()
             } else {
                 result.append(word)
                 rest = rest.dropFirst()

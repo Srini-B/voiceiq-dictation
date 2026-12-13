@@ -294,6 +294,10 @@ final class ValidationGateTests: XCTestCase {
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("I tested it on the laptop, and it froze.", "Devices: Mac Mini.", "I tested it on the Mac Mini, I mean, laptop, and it froze."),
             ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
+            ("Schedule it for 5:30.", "Schedule: Monday.", "Schedule it for Monday, I mean, five thirty."),
+            ("Schedule it for 5:25.", "Schedule: Monday.", "Schedule it for Monday, I mean, five twenty five."),
+            ("Schedule it for the 21st.", "Schedule: Monday.", "Schedule it for Monday, I mean, the twenty first."),
+            ("Use 25.", "Build: Main.", "Use Main, I mean, twenty five."),
             ("I tested the build on the MacBook.", "Devices: Mac Mini, MacBook.", "I tested the build on Mac Mini, I mean, the MacBook."),
             ("Move the meeting from the Tuesday slot.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the Tuesday slot."),
             ("Move the meeting from the 5th of May.", "Notes: Monday sync.", "Move the meeting from Monday, I mean, the fifth of May."),
@@ -363,6 +367,8 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her. 5:30.", "Tell Devika, I mean, five thirty."),
+                                ("Tell 5:45.", "Tell Devika, I mean, five thirty."),
                                 ("Tell her to review it.", "Tell Devika Devika to review it."),
                                 ("Tell her. Tell Devika tomorrow.", "Tell Devika. Tell Devika tomorrow."),
                                 ("Tell her, please do.", "Tell Devika, I mean, please do."),
