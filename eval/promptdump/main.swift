@@ -22,7 +22,7 @@ import VoiceIQBridge
 // that puts each window in front when "switches" says. "captures": true
 // prints those texts as a JSON array instead of the prompt.
 // With {"again": "..."}, the model's whole reply, it prints "1" when the app
-// would ask again without the field (ValidationGate.writesAgainWithoutField), else "0".
+// rejects it (retry without the field or use the tidied transcript), else "0".
 // With {"accepted": "..."}, the reply asked without the field, it prints "1" when the app
 // keeps it (ValidationGate.acceptedWithoutField, after its artifacts are stripped), else "0".
 // With {"tidy": "..."}, a transcript, it prints it tidied as the app inserts it
@@ -134,14 +134,15 @@ if let again = spec.again {
     let answer = PromptV1.dictationAnswer(fromJSON: again)?.text ?? again
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
     let retry = ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(text), before: spec.before ?? "",
-                                                       transcript: transcript)
+                                                       transcript: transcript, terms: spec.vocabulary ?? [], protected: protected)
     print(retry ? "1" : "0", terminator: "")
     exit(0)
 }
 if let accepted = spec.accepted {
     let answer = PromptV1.dictationAnswer(fromJSON: accepted)?.text ?? accepted
     let text = answer.contains(PromptV1.noSpeechToken) ? "" : answer
-    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript) ? "1" : "0",
+    print(ValidationGate.acceptedWithoutField(text, before: spec.before ?? "", transcript: transcript,
+                                              terms: spec.vocabulary ?? [], protected: protected) ? "1" : "0",
           terminator: "")
     exit(0)
 }

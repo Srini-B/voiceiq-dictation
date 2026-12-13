@@ -213,39 +213,43 @@ public enum ValidationGate {
     /// Seen 2026-12-03 (0.10.0 pass 2, TextEdit): with an email in the
     /// field, "reply to this email saying yes" came back "Yes." both times.
     public static func acceptedWithoutField(_ again: String, before: String, transcript: String,
-                                            outputScript: OutputScript = .native) -> Bool {
+                                            outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = []) -> Bool {
         let text = stripArtifacts(again)
-        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript)
+        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript,
+                                                        terms: terms, protected: protected)
     }
 
     /// The writer let the field's text change what was said, so the app asks
     /// again without the field and joins that answer the same way. The signs:
     /// words the speaker took back ("on the whole repo, scratch that, only on
-    /// the changed files") are still written; a name the speaker said is gone
-    /// while the field already holds it (the field's "Devika" made the writer
-    /// drop the spoken one, or turn it into "she"); most of what was said is
+    /// the changed files") are still written; a name is missing; most of what was said is
     /// gone; or a new sentence lost a first word the field's last sentence
     /// ends with. MEASURED 2026-12-01 (eval/dictation/fidelity.py, R9, R13,
     /// C5, C12): with field text the writer did these in 5 to 10 of 10 calls;
     /// without the field, 0 of 4 each.
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String,
-                                               outputScript: OutputScript = .native) -> Bool {
-        let field = Set(words(before))
-        guard !field.isEmpty else { return false }
-        // A spelling note and the word it spells become one word in the answer
-        // ("His name is S A R F R A Z" → "His name is Sarfraz"): not words lost.
-        // The checks below read the word as heard, so a field's name stays
-        // covered (Codex on #294); the answer may write it as spelled, or any
-        // way at all when the code can't work out the spelling ("Horhay, with
-        // a J" may rightly be "Jorge").
-        var spelledAs: [String: Set<String>] = [:], spelledFreely = Set<String>()
+                                               outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = []) -> Bool {
+        writerDecision(written, before: before, transcript: transcript, outputScript: outputScript,
+                       terms: terms, protected: protected) != .keep
+    }
+
+    enum WriterDecision { case keep, retry, tidy }
+
+    static func writerDecision(_ written: String, before: String, transcript: String,
+                               outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = []) -> WriterDecision {
+        let hasField = !words(before).isEmpty
+        var retry = false
+        // A spelling instruction applies only to its own occurrence. Keep the
+        // heard words for detecting retractions and align the requested spelling.
+        var spellings: [Int: String] = [:]
+        var cursor = transcript.startIndex, position = 0
         for note in PromptV1.spelledWords(transcript) {
-            guard let word = note.word else { continue }
-            if let spelled = note.spelled {
-                for heard in words(word) { spelledAs[heard, default: []].formUnion(words(spelled)) }
-            } else {
-                spelledFreely.formUnion(words(word))
+            position += tokens(String(transcript[cursor..<note.span.lowerBound])).count
+            if let spelled = note.spelled, let word = note.word, tokens(word).count == 1, tokens(spelled).count == 1 {
+                spellings[position] = spelled
             }
+            position += tokens(note.word ?? note.spelled ?? "").count
+            cursor = note.span.upperBound
         }
         // The comma before a correction cue stays, so the cue still opens its clause.
         let transcript = PromptV1.withSpellingNotesApplied(transcript) { rest in
@@ -253,13 +257,8 @@ public enum ValidationGate {
             let next = words(String(rest.prefix(40))).filter { !hesitations.contains($0) }
             return corrections.contains { next.starts(with: $0.0) || next.drop(while: chained.contains).starts(with: $0.0) }
         }
-        // The answer writes a spelled word as spelled, or any way when the spelling is the writer's to work out.
-        func respelled(_ heard: String, as answer: String?) -> Bool {
-            spelledFreely.contains(heard) || answer.map { spelledAs[heard]?.contains($0) == true } == true
-        }
         let answer = tokens(written)
         let output = answer.map(\.word)
-        let respellings = spelledFreely.union(spelledAs.filter { !$0.value.isDisjoint(with: output) }.keys)
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         lazy var aligned = alignedWords(said, output)
@@ -281,7 +280,8 @@ public enum ValidationGate {
                 guard openingNumber(Array(phrase[i...]))?.count == 1 else { continue }
                 let beforeOne = phrase[..<i]
                 guard let previous = beforeOne.last, !numberLike(previous),
-                      ["this", "that", "the"].contains(previous) || beforeOne.dropLast().last == "the",
+                      ["this", "that", "the"].contains(previous) || (beforeOne.dropLast().last == "the" &&
+                        !zip(said[..<at], said[..<at].dropFirst()).contains { $0 == previous && numberLike($1) }),
                       i + 1 == next || articlesAndPrepositions.contains(said[i + 1]) || courtesies.contains(said[i + 1]) else { continue }
                 phrase[i] = "it"
             }
@@ -376,10 +376,6 @@ public enum ValidationGate {
                 if cue == .aside, phrase == ["i", "mean"] || !dropped {
                     let sentenceEnd = spoken[(index + 1)...].firstIndex(where: \.startsSentence) ?? spoken.count
                     let start = said[index..<sentenceEnd].firstIndex { !fillers.contains($0) } ?? sentenceEnd
-                    if start < sentenceEnd, !subjects.contains(said[start]),
-                       let from = said[clauseStart..<clauseEnd].lastIndex(of: said[start]) {
-                        replacedFrom = from
-                    }
                     let stop = start < sentenceEnd ? spoken[(start + 1)..<sentenceEnd].firstIndex(where: \.startsClause) ?? sentenceEnd : start
                     let need = span.first.map(subjects.contains) == true
                         ? (span.count > 2 && contractionTails.contains(span[1]) ? 3 : 2) : 1
@@ -388,7 +384,7 @@ public enum ValidationGate {
                     let shared = clause.filter(said[start..<stop].contains).count
                     let replacement = withDigits(said[start..<stop])
                     let likeForLike = (1...2).contains(replacement.count) || again || (shared >= 2 && shared * 2 >= clause.count)
-                    if likeForLike && keptRetraction { return true }
+                    if likeForLike && keptRetraction { retry = true }
                     guard marks, !replacement.isEmpty else { continue }
                     let right: Int
                     if let match = (start..<stop).compactMap({ aligned[$0] }).first {
@@ -409,23 +405,44 @@ public enum ValidationGate {
                     // clause. An aligned "on" in "with Devika on Monday" keeps
                     // Devika covered even when the writer replaces Monday.
                     let prefix = (clauseStart..<clauseEnd).filter { aligned[$0] != nil && !fillers.contains(said[$0]) }
+                    let previous = (0..<clauseEnd).last { aligned[$0] != nil }
+                    let gap = previous.flatMap { aligned[$0] }.map { $0 + 1 } ?? 0
+                    let added = output[gap..<right].filter { !writerAdds.contains($0) }
+                    guard added.isEmpty || (added.count == 1 && said[start..<stop].contains { $0 + "s" == added[0] }),
+                          gap == right || !answer[(gap + 1)...right].contains(where: \.startsClause) else { continue }
                     if let last = prefix.last, let left = aligned[last] {
+                        if !again, !subjects.contains(said[start]),
+                           let from = said[clauseStart..<min(clauseEnd, last + 2)].lastIndex(of: said[start]) {
+                            replacedFrom = from
+                        }
                         let join = prefix.last(where: { $0 < replacedFrom }).flatMap { aligned[$0] } ?? left
                         guard likeForLike || replacedFrom > clauseStart,
-                              !answer[(join + 1)...right].contains(where: \.startsClause),
-                              !output[(left + 1)..<right].contains(where: { ["her", "him", "them", "it"].contains($0) }) else { continue }
+                              !answer[(join + 1)...right].contains(where: \.startsClause) else { continue }
                         // The diff can pair a repeated prefix with its first
                         // copy. Count it once when the speaker restarts it.
                         if replacedFrom <= last, !said[start..<stop].starts(with: said[replacedFrom...last]) {
                             replacedFrom = last + 1
                         }
-                    } else {
-                        replacedFrom = clauseStart
                     }
                 } else if keptRetraction {
-                    return true
+                    retry = true
                 }
-                if marks { taken.formUnion(replacedFrom..<(cue == .negation ? replaced(after: at) ?? index : index)) }
+                guard marks else { continue }
+                if cue == .negation, let next = replaced(after: at) {
+                    // "Ask Priya on Tuesday. Not Tuesday, Wednesday" only
+                    // withdraws the day, not the person being asked.
+                    let negated = said[index..<next].filter { !articlesAndPrepositions.contains($0) }
+                    if let first = negated.first, let from = said[clauseStart..<clauseEnd].lastIndex(of: first) {
+                        replacedFrom = from
+                    }
+                    taken.formUnion(replacedFrom..<next)
+                } else {
+                    if (cue == .aside && phrase != ["i", "mean"]) || cue == .lead,
+                       let last = (clauseStart..<clauseEnd).last(where: { aligned[$0] != nil }) {
+                        replacedFrom = last + 1
+                    }
+                    taken.formUnion(replacedFrom..<index)
+                }
             }
         }
         // Most of what was said is gone (the field made a reply look like a
@@ -440,8 +457,8 @@ public enum ValidationGate {
                 && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
         }
         let remaining = said.indices.filter { !taken.contains($0) }
-        let matches = taken.isEmpty ? aligned : alignedWords(remaining.map { said[$0] }, output)
-        var retained = Set(matches.keys.map { remaining[$0] })
+        let matches = taken.isEmpty && spellings.isEmpty ? aligned : alignedWords(remaining.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
+        var retained = Dictionary(uniqueKeysWithValues: matches.map { (remaining[$0.key], $0.value) })
         // One written copy covers a stutter or immediate restart, but
         // never a separate mention later in the sentence.
         var previous: [String: Int] = [:]
@@ -451,24 +468,45 @@ public enum ValidationGate {
             let first = start..<i, second = i..<(i + first.count)
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
                   said[first].elementsEqual(said[second]) else { continue }
-            if first.allSatisfy(retained.contains) { retained.formUnion(second) }
-            if second.allSatisfy(retained.contains) { retained.formUnion(first) }
+            for (a, b) in zip(first, second) {
+                if retained[b] == nil { retained[b] = retained[a] }
+                if retained[a] == nil { retained[a] = retained[b] }
+            }
         }
-        func missingWord(_ i: Int) -> Bool { !retained.contains(i) && !respellings.contains(said[i]) }
+        func missingWord(_ i: Int) -> Bool { retained[i] == nil }
         let distinct = Set(kept.map { said[$0] })
         func changesScript(_ word: String) -> Bool {
             outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
         }
+        let restarted = opening..<(opening + restart.count)
+        for i in remaining where !restarted.contains(i) {
+            let token = spoken[i]
+            guard token.capitalized, !token.startsSentence, token.word != "i" else { continue }
+            guard let j = retained[i], (spellings[i] ?? String(token.original)) == answer[j].original else { return .tidy }
+        }
+        // Check the entire matched term, including its case and connectors.
+        // A Dictionary entry for "blue sky" does not protect "blue" alone.
+        let candidates = (terms + protected).filter { !$0.isEmpty && transcript.range(of: $0, options: .caseInsensitive) != nil }
+        for range in ReplacementEngine.protectedRanges(candidates, in: transcript) {
+            let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
+            guard let first = indices.first, !indices.allSatisfy({ taken.contains($0) || restarted.contains($0) }) else { continue }
+            guard let j = retained[first], indices.enumerated().allSatisfy({ retained[$0.element] == j + $0.offset }) else { return .tidy }
+            let offset = transcript.distance(from: range.lowerBound, to: spoken[first].original.startIndex)
+            guard let start = written.index(answer[j].original.startIndex, offsetBy: -offset, limitedBy: written.startIndex),
+                  written[start...].hasPrefix(transcript[range]) else { return .tidy }
+        }
+        guard hasField else { return .keep }
+        if retry { return .retry }
         if distinct.count >= 6 {
             let missing = Set(kept.filter(missingWord).map { said[$0] })
             if missing.count * 2 > distinct.count {
                 // A new Latin spelling can account for one missing non-Latin word, never a missing English word.
                 let eligible = missing.filter(changesScript).count
-                guard eligible > 0 else { return true }
+                guard eligible > 0 else { return .retry }
                 let replacements = Set(output).subtracting(said).filter {
                     $0.range(of: #"\p{Latin}"#, options: .regularExpression) != nil
                 }
-                if (missing.count - min(eligible, replacements.count)) * 2 > distinct.count { return true }
+                if (missing.count - min(eligible, replacements.count)) * 2 > distinct.count { return .retry }
             }
         }
         // A finished sentence, or a line of its own, ends the field.
@@ -477,15 +515,9 @@ public enum ValidationGate {
         // An opening "So" or "Okay" the writer kept is not the first word.
         let first = output.drop(while: { fillers.contains($0) }).first
         if opening < said.count, !taken.contains(opening), ".!?…".contains(trimmed.last ?? " ") || ending.last?.isNewline == true,
-           let last = words(trimmed).last, last == said[opening] || spelledAs[said[opening]]?.contains(last) == true,
-           first != said[opening], !changesScript(said[opening]), !respelled(said[opening], as: first) { return true }
-        for (i, token) in spoken.enumerated().dropFirst() where !taken.contains(i) && token.capitalized
-            && !token.startsSentence && token.word != "i"
-            && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
-            && !restart.contains(token.word) && missingWord(i) && !changesScript(token.word) {
-            return true
-        }
-        return false
+           let last = words(trimmed).last, last == said[opening] || spellings[opening]?.lowercased() == last,
+           first != (spellings[opening]?.lowercased() ?? said[opening]), !changesScript(said[opening]) { return .retry }
+        return .keep
     }
 
     /// Where a correction cue must stand to take back the clause before it.
@@ -539,7 +571,13 @@ public enum ValidationGate {
         (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead), (["not"], .negation),
     ]
 
-    private struct Token { var word: String; var startsClause: Bool; var startsSentence: Bool; var capitalized: Bool }
+    private struct Token {
+        let original: Substring
+        let word: String
+        let startsClause: Bool
+        let startsSentence: Bool
+        var capitalized: Bool { original.first?.isUppercase == true }
+    }
 
     /// The same words as `words` without hesitations (um, uh), each marked
     /// when it opens a clause (after a comma, spaced dash, cut-off mark ("Priya- "), sentence end or
@@ -549,34 +587,32 @@ public enum ValidationGate {
     /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
     /// in their clause.
     private static func tokens(_ text: String) -> [Token] {
-        var out: [Token] = [], current = "", clause = true, sentence = true, capital = false
-        func flush() {
-            if !current.isEmpty, !hesitations.contains(current.lowercased()) {
-                out.append(Token(word: current.lowercased(), startsClause: clause, startsSentence: sentence, capitalized: capital))
+        var out: [Token] = [], start = text.startIndex, clause = true, sentence = true
+        func flush(_ end: String.Index) -> String {
+            let original = text[start..<end]
+            let word = original.lowercased()
+            if !word.isEmpty, !hesitations.contains(word) {
+                out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence))
                 clause = false
                 sentence = false
             }
-            current = ""
+            return word
         }
-        let chars = Array(text)
-        for (i, c) in chars.enumerated() {
-            if c.isLetter || c.isNumber {
-                if current.isEmpty { capital = c.isUppercase }
-                current.append(c)
-                continue
-            }
-            let word = current.lowercased()
-            flush()
-            let spaced = i + 1 == chars.count || chars[i + 1].isWhitespace || "\"'”’)]".contains(chars[i + 1])
+        for i in text.indices {
+            let c = text[i]
+            if c.isLetter || c.isNumber { continue }
+            let word = flush(i)
+            start = text.index(after: i)
+            let spaced = start == text.endIndex || text[start].isWhitespace || "\"'”’)]".contains(text[start])
             if ".:".contains(c), !spaced || c == "." && titles.contains(word) { continue }
             // A spaced dash, a double hyphen, or STT-3.7's cut-off mark after a
             // word ("Priya- I mean Aaron"), which is a pause.
-            let dash = "–-".contains(c) && spaced && (i == 0 || chars[i - 1].isWhitespace || chars[i - 1].isLetter)
-                || c == "-" && i + 1 < chars.count && chars[i + 1] == "-"
+            let dash = "–-".contains(c) && spaced && (i == text.startIndex || text[text.index(before: i)].isWhitespace || text[text.index(before: i)].isLetter)
+                || c == "-" && start < text.endIndex && text[start] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
-        flush()
+        _ = flush(text.endIndex)
         return out
     }
 

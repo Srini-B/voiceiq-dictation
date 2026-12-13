@@ -91,3 +91,9 @@ Of 21 cases covering the six findings, 19 failed on `bf9a0d0f` and two were cont
 Codex found that `0daa06f5` rejected the writer's cleanup of "Ask Priya Priya to review it." The single name, full name and repeated phrase all failed before the fix. The gate now accepts one retained copy of an immediately repeated word or phrase in the same sentence. The cue test passes, including controls that lose both copies or drop a separate mention.
 
 On `110626eb`, Codex found that "Monday, I mean, five thirty" written as "5:30" left no matching word after the cue. That case and three other numeric replacements failed before the fix. The gate now compares the normalized replacement at the gap between matched words. The cue test passes, and a different time or a time in a separate sentence still exposes a missing name.
+
+Neon scored `3d164193` 78/100. All 12 earlier findings closed. Three Mediums and one Low remained. The review used 154,499 tokens (93,454 input, 61,045 output including 57,565 thinking), with 583,378 cache reads. Weekly quota went from 77% to 76% and five-hour quota from 10% to 6%.
+
+The release owner extended the exact-name rule to #384. VoiceiQ gives up the writer's polish when it cannot verify a name. The gate now checks the aligned spelling even in an empty field, and sends an uncertain answer directly to the existing tidy route with its notice. An unverified change from Horhay to Jorge mid-sentence and a missing n in Hanna now take that route. A spoken take-back still allows a name to go.
+
+All 11 review examples failed before the change and pass now. Repeated openers no longer skip the name being replaced. The gate checks the gap at the correction instead of guessing which pronouns or paraphrases might replace a name. It distinguishes "version one" from "the Blue one". In the Linux run, only the two known Spanish echo assertions failed with the English-only stub.

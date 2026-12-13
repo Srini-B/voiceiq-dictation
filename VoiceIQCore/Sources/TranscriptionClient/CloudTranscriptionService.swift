@@ -332,18 +332,20 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
-            // The field's text changed what was said: ask once more without it,
-            // and keep that answer only when it doesn't do the same. When it
-            // does, or fails, neither answer is what was said, so the
-            // transcript goes in tidied.
-            // The answer without the field keeps the first answer's line start:
-            // only the field-aware prompt could judge it.
-            if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
-                                                      transcript: raw, outputScript: context.outputScript) {
+            let terms = DictionaryStore().entries().map(\.term)
+            func decision(_ text: String) -> ValidationGate.WriterDecision {
+                ValidationGate.writerDecision(text, before: before, transcript: raw, outputScript: context.outputScript,
+                                              terms: terms, protected: protected)
+            }
+            try Task.checkCancellation()
+            switch decision(ValidationGate.stripArtifacts(written)) {
+            case .keep: break
+            case .tidy: return try tidied(notice: Self.changedNotice)
+            case .retry:
                 let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
-                                                                     outputScript: context.outputScript) else {
+                                                                     outputScript: context.outputScript, terms: terms, protected: protected) else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
                     return try tidied(notice: Self.changedNotice)
                 }
@@ -363,6 +365,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // After the email layout: a spoken "new line" wins over it.
             let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: settings.customWritingRules),
                                                               transcript: raw)
+            if text != ValidationGate.stripArtifacts(written), decision(text) == .tidy {
+                return try tidied(notice: Self.changedNotice)
+            }
             // "" is the writer's no-speech answer; an answer that was only
             // artifacts ("CLEAN:") is a writer failure, tidied below.
             if text.isEmpty {

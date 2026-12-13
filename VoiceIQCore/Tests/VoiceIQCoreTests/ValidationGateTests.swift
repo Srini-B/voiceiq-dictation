@@ -233,6 +233,11 @@ final class ValidationGateTests: XCTestCase {
         // a field holding the replaced word didn't make the writer drop it.
         for (written, before, said) in [
             ("Ask Jones to review it.", "Reviewers: Smith, Jones.", "Ask Smith to review the draft. No, wait. Ask Jones to review it."),
+            ("The report for Arun on the draft.", "Owner: Priya.",
+             "The report for Priya on the draft, I mean, the report for Arun on the draft."),
+            ("The old test on the MacBook failed.", "Devices: Mac Mini.",
+             "The old test on the Mac Mini, I mean, the old test on the MacBook failed."),
+            ("Send the draft to Arun to review.", "Owner: Priya.", "Send the draft to Priya to review, I mean, to Arun to review."),
             ("Push the release Tomorrow.", "Release: Today", "Push the release Today. I mean Tomorrow."),
             ("Send the invoice to Aaron before Friday.", "Owner: Priya", "Send the invoice to Priya- I mean Aaron- before Friday."),
             ("Let's meet on Wednesday.", "Notes: Tuesday sync.", "Let's meet on Tuesday. Not Tuesday, Wednesday."),
@@ -313,6 +318,10 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her about room 5 to confirm.", before: "Owner: Priya.",
                                                              transcript: "Ask Priya about room five, not room 6, to confirm."))
         for (written, said) in [("Ask her next Tuesday to review it.", "Ask Priya next Tuesday, not next Monday, to review it."),
+                                ("Ask her on Wednesday.", "Ask Priya on Tuesday. Not Tuesday, Wednesday."),
+                                ("Ask her on Wednesday.", "Ask Priya on Tuesday, sorry, Wednesday."),
+                                ("Ask her about the version 2 to confirm.", "Ask Priya about the version two, not the version one, to confirm."),
+                                ("Ask her about the room 5 to confirm.", "Ask Priya about the room five, not the room one, to confirm."),
                                 ("Ask her for two copies before Friday.", "Ask Priya for two copies, not one, before Friday."),
                                 ("Ask her about the room booking to confirm.", "Ask Priya about the room booking, not room one, to confirm."),
                                 ("Ask her about the room booking to confirm.", "Ask Priya about the room booking, not the room one booking, to confirm."),
@@ -366,7 +375,26 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Arun should review it.", before: "Priya has the file.",
                                                               transcript: "Ask Priya to send it, I mean, Arun should review it."))
         // A kept clause is not taken back, so a name the field holds is still missed.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Check his latest draft.", before: "Arun sent the deck.",
+                                                             transcript: "Check Arun's, I mean, latest draft."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask her to join.", before: "", transcript: "Ask Devika to join."))
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Ask Arun to join.", before: "Meeting.", transcript: "Ask Devika to join."))
+        XCTAssertEqual(ValidationGate.writerDecision("Ask her to join.", before: "", transcript: "Ask Devika to join."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask devika to join.", before: "", transcript: "Ask Devika to join."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("They sent it.", before: "", transcript: "acme sent it.", terms: ["acme"]), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Use blue dark sky.", before: "", transcript: "Use blue sky.", terms: ["blue sky"]), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Use azure.", before: "", transcript: "Use blue.", terms: ["blue sky"]), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask lee ann.", before: "", transcript: "Ask lee-ann.", protected: ["lee-ann"]), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask lee-ann.", before: "", transcript: "Ask lee-ann.", protected: ["lee-ann"]), .keep)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Arun.", before: "", transcript: "Ask lee-ann, I mean, Arun.", protected: ["lee-ann"]), .keep)
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("They sent it.", before: "", transcript: "acme sent it.", terms: ["acme"]))
         for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("I'll send it to you right now.", "I'll send it to Devika, I mean, right now."),
+                                ("Tell me if she can join.", "Tell me if Devika, I mean, can join."),
+                                ("Let her know, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Ping her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Ping her we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell Morgan we can ship it today.", "Tell Devika, I mean, we can ship it today."),
                                 ("Tell her. 5:30.", "Tell Devika, I mean, five thirty."),
                                 ("Tell 5:45.", "Tell Devika, I mean, five thirty."),
                                 ("Tell her to review it.", "Tell Devika Devika to review it."),
@@ -1336,11 +1364,11 @@ final class ValidationGateTests: XCTestCase {
         // A spelled name the field holds that the answer drops still asks again (Codex on #294).
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
-        // A spelling the code can't work out leaves the writer's answer alone.
+        // An initial word is not a name by capitalization alone. An uncertain
+        // respelling of a non-initial name goes through the tidy route.
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
-        // ...also one the field holds, and one the field's unfinished sentence starts.
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Jorge to review.", before: "Horhay sent it.",
-                                                              transcript: "Ask Horhay, with a J, to review."))
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Jorge to review.", before: "Horhay sent it.",
+                                                     transcript: "Ask Horhay, with a J, to review."), .tidy)
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("to review.", before: "Ask Brooks",
                                                               transcript: "Ask Brooks, with two Os, to review."))
         // A spelled name the speaker took back may go.
@@ -1350,8 +1378,9 @@ final class ValidationGateTests: XCTestCase {
                                                               transcript: "Ask Smith spelled S M Y T H to review, scratch that, ask Jones to review."))
         // Two notes on one word overlap no more (Neon on 0.11.0: this crashed in a field with text).
         XCTAssertEqual(PromptV1.withSpellingNotesApplied("Ask Hannah, with two Ns, without the H, please."), "Ask Hannah please.")
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Ask Hana.", before: "Hi team,",
-                                                              transcript: "Ask Hannah, with two Ns, without the H"))
+        let stacked = "Ask Hannah, with two Ns, without the H"
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Hana.", before: "Hi team,", transcript: stacked), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Ask Hanna.", before: "Hi team,", transcript: stacked), .keep)
         // A new sentence that opens on the field's last word may write it as spelled.
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("Smyth.", before: "I emailed Smith.", transcript: "Smith with a Y."))
         // The note's closing comma stays before a correction cue, so the cue still takes the clause back.
