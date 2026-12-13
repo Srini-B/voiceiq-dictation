@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
-index 75a6cbba..fca1cefe 100644
+index 75a6cbba..85f12a6b 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Autocorrect/AutocorrectEngine.swift
 @@ -773,7 +773,8 @@ final class AutocorrectEngine {
@@ -22,7 +22,17 @@ index 75a6cbba..fca1cefe 100644
                          pool.append(fixed)
                      }
                      if pool.count >= end { break }
-@@ -1130,7 +1132,8 @@ final class AutocorrectEngine {
+@@ -796,7 +798,8 @@ final class AutocorrectEngine {
+
+         // Spatial near-misses for unknown words (never auto-replaced on space, strip-only).
+         if corrects, pool.count < end, let decision = decoderDecision(for: token) {
+-            for reading in decision.nearMisses where pool.count < end && mayOffer(reading.text, replacing: token) {
++            for reading in decision.nearMisses
++            where pool.count < end && mayOffer(reading.text, replacing: token) && !unfinished(token, replacedBy: reading.text) {
+                 let text = cased(stripSpelling(of: reading.text), typed: token)
+                 if !has(text) {
+                     pool.append(text)
+@@ -1130,7 +1133,8 @@ final class AutocorrectEngine {
          if let umlauts = umlautDigraphFix(for: token) { return umlauts }
          // Spatial autocorrect, when on, decides alone: your taps, the word before, and a margin.
          if let decision = decoderDecision(for: token) {
@@ -32,7 +42,7 @@ index 75a6cbba..fca1cefe 100644
                  // A precise initial letter may be an identifier's prefix, not an accidental
                  // insertion. Preserve it rather than deleting it to make a familiar word.
                  if language == .english, replacement == String(token.dropFirst()), !knowsAsTyped(token),
-@@ -1260,6 +1263,37 @@ final class AutocorrectEngine {
+@@ -1260,6 +1264,37 @@ final class AutocorrectEngine {
          return best?.word
      }
  

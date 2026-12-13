@@ -64,6 +64,13 @@ nonisolated enum SmartPunctuation {
         type == .default || type == .yes
     }
 
+    /// VoiceiQ: a spaced quote can nest only if text follows it. Use the same boundary
+    /// when rendering a tap and when reading that quote back from the field.
+    static func endsQuote(before next: Character?) -> Bool {
+        guard let next else { return true }
+        return next.isWhitespace || closingMarks.contains(next)
+    }
+
     /// Whether typing `"` after `plainBefore` closes an already-open quote rather than
     /// starting a new quoted span. Tracks quote depth from opening positions so an earlier
     /// inch/ditto mark (e.g. `5" tall, “hello`) does not flip quote parity.
@@ -75,10 +82,8 @@ nonisolated enum SmartPunctuation {
         for (index, ch) in characters.enumerated() {
             if ch == "\"" {
                 if openDouble > 0 {
-                    // VoiceiQ: a quote after a space with a space after it ("hello " then) closes
-                    // the open one; only one that a word follows opens a quote inside it.
                     let next = index + 1 < characters.count ? characters[index + 1] : nil
-                    if next?.isWhitespace != true, previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
+                    if !endsQuote(before: next), previous == nil || previous!.isWhitespace || "([{".contains(previous!) {
                         openDouble += 1
                     } else {
                         openDouble -= 1
@@ -243,7 +248,7 @@ extension FullKeyboardEngine {
         let rendered: String
         if text == "\"", smartQuotes, contextBefore?.last == " ",
            SmartPunctuation.closesOpenDoubleQuote(in: contextBefore),
-           target.documentContextAfterInput?.first?.isWhitespace != false {
+           SmartPunctuation.endsQuote(before: target.documentContextAfterInput?.first) {
             rendered = SmartQuotes.forLanguage(layoutLanguage ?? language).closeDouble
         } else {
             rendered = smartened(text)

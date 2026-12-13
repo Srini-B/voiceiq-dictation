@@ -1122,8 +1122,9 @@ VoiceiQ adds no row.
   - Repeated fixes of “its” to “it's” count alongside context. One undo
     reduces that preference without blocking the correction.
   - With smart quotes on, tapping `"` after a space inside an open quote
-    closes it at the end of the field or before whitespace. The typed space
-    stays. Before a word, the same key can open a nested quote.
+    closes it at the end of the field, before whitespace or before closing
+    punctuation such as `,`, `.` or `)`. The typed space stays. Before a
+    word, the same key can open a nested quote.
   - The docked iPad keyboard reserves 44 pt for the shortcut bar on iPadOS
     26 and drops that space on 27. Floating keyboards keep their size.
   - Row-one digits, hiding the comma, extra punctuation on a held period,
@@ -1175,7 +1176,8 @@ VoiceiQ adds no row.
   offered but not highlighted, because help, hello and held are all likely;
   "th" still becomes "the"), and a 1–3 letter start is not swapped for other letters the
   model ranks below the best completion of what was typed. The same rule keeps
-  such words out of the strip's other candidates. A missed space ("iam" to
+  such words out of the strip's other candidates, including near-misses
+  that would displace a completion ("gel" instead of "hello"). A missed space ("iam" to
   "I am") and words the model lacks, such as Dictionary names, are never held
   back. What the strip highlights is what space applies.
 - A word the typing model spells with capitals inside it (`en.spellings`:
