@@ -391,6 +391,9 @@ final class SpellingCaseTests: XCTestCase {
             ("She said “hello ", ".", "”"),
             ("She said “hello ", ", then", "”"),
             ("She said “hello ", ")", "”"),
+            ("She said “he said “hello ", "”", "”"),
+            ("He wrote ‘she said “hello ", "’", "”"),
+            ("She said “hello (“ ", "", "”"),
             ("She said “hello ”, then ", "", "“"),
             ("She said “hello ”. ", "", "“"),
             ("She said “hello ", "there", "“"),
@@ -406,6 +409,16 @@ final class SpellingCaseTests: XCTestCase {
         }
         XCTAssertFalse(SmartPunctuation.closesOpenDoubleQuote(in: "She said \"hello \""))
         XCTAssertTrue(SmartPunctuation.closesOpenDoubleQuote(in: "She said \"hello \"there\" "))
+    }
+
+    func testNestedQuoteAfterBracketOrNewlineStaysOpen() {
+        for boundary in ["(", "[", "{", "\n"] {
+            for tail in ["", " ", "...no"] {
+                let text = "She said \"hello\(boundary)\"\(tail)"
+                XCTAssertTrue(SmartPunctuation.closesOpenDoubleQuote(in: text), text.debugDescription)
+                XCTAssertTrue(SmartPunctuation.closesOpenDoubleQuote(in: text + "hi\""), "outer quote still open")
+            }
+        }
     }
 
     /// A `"` typed right after a slid word goes against it only when it closes an open quote
