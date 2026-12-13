@@ -3,6 +3,24 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testDictionaryCorrectionsRespectNameAndSentenceBoundaries() {
+        for (raw, answer, term) in [("Ask Stacy to join.", "Ask Stacey to join.", "Stacey"),
+                                    ("Call Neil tomorrow.", "Call Anil tomorrow.", "Anil"),
+                                    ("We met Karan. Tomorrow we leave.", "We met Kiran. Tomorrow we leave.", "Kiran")] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [term]), answer)
+        }
+    }
+
+    func testWriterCannotUndoResolvedSpellings() {
+        for (raw, answer, term, expected) in [
+            ("Ask Hannah with two Ns without the H to join.", "Ask Hannah to join.", "Hannah", "Ask Hanna to join."),
+            ("wmirweb with 2 Bs docwest.", "WMIR Web Dock West.", "Web", "WMIR Webb Dock West.")
+        ] {
+            let resolved = PromptV1.resolvedSpellings(raw, shown: ["WMIR Webb Dock West"])
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: resolved.text, terms: [term]), expected)
+        }
+    }
+
     func testNamesInAListOrWithASurnameKeepTheirVowels() {
         let raw = "Karan and Harsh will meet Kieran and Aaron."
         XCTAssertEqual(DictionaryTermGuard.apply("Kiran and Harish will meet Kieran and Aaron.", transcript: raw,
