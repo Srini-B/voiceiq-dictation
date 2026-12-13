@@ -55,6 +55,7 @@ struct SharedSetting: Sendable {
         .init(key: "copyRecoveredToClipboard", kind: .bool),
         .init(key: "meetingDetection", kind: .bool),
         .init(key: "meetingOwnerName", kind: .string),
+        .init(key: "meetingSummaryLength", kind: .string),
     ]
 
     /// iPhone preferences, the keyboard's switches among them.
