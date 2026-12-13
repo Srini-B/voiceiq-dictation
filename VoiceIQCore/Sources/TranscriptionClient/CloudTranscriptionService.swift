@@ -311,9 +311,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let local = settings.localSpeechLanguage
             let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
-            let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : raw
-            let spelled = keepNotes ? [] : protected
+            let asSpoken = !writing && style == .asSpoken
+            let text = asSpoken ? original : raw
+            let spelled = asSpoken ? [] : protected
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let spoken = Tidy.spoken(text, style: style, language: language)
             let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
@@ -321,7 +321,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             let styled = Tidy.styled(corrected, style: style, language: language)
-            result.cleanedTranscript = ValidationGate.droppingRestart(styled, before: before, transcript: text) ?? styled
+            result.cleanedTranscript = asSpoken ? styled : ValidationGate.droppingRestart(styled, before: before, transcript: text) ?? styled
             result.notice = notice
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result

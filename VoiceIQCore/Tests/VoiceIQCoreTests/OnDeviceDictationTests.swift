@@ -478,7 +478,16 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setTidyStyle(.asSpoken)
         let spoken = try await written("um ping Sreenie comma")
         XCTAssertEqual(spoken, "um ping Srini comma")
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Can you send me", after: ""))
+        let context = DictationContext(focusedField: field)
+        let text = "Can you send me the file?"
+        let input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "cohere-transcribe-2-nano-local")
+        let literal = try await service.write(input, context: context)
+        XCTAssertEqual(literal.cleanedTranscript, text)
         settings.setTidyStyle(.sentences)
+        let continuation = try await service.write(input, context: context)
+        XCTAssertEqual(continuation.cleanedTranscript, "the file?")
         do {
             _ = try await written("Um, uh.")
             XCTFail("expected emptyTranscript")
