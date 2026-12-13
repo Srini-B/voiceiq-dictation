@@ -67,13 +67,13 @@ public enum DictionaryTermGuard {
                 // A place with no run short enough to be the term's alone (only its longest run is
                 // kept) still keeps the term when it holds words that sound like it ("uh you know voice
                 // IQ"), so another place doesn't look like the only one; it has no shortest run.
-                let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }
-                guard let span = shortest.first, span.map(\.key) != termWords,
+                let shortest = places.filter(\.short).compactMap { $0.runs.min { $0.count < $1.count } }.map(withoutHesitations)
+                guard let name = shortest.first, name.map(\.key) != termWords,
                       Set(shortest.map { $0.map(\.key) }).count == 1 else {
                     searchedFrom = end
                     continue
                 }
-                let explicitlySpelled = shortest.allSatisfy { run in
+                let explicitlySpelled = shortest.count == places.count && shortest.allSatisfy { run in
                     resolved.contains { range in run.allSatisfy { range.overlaps($0.range) } }
                 }
                 if !explicitlySpelled && (alreadyHeard || places.flatMap(\.runs).contains(where: { run in
@@ -89,11 +89,6 @@ public enum DictionaryTermGuard {
                     searchedFrom = end
                     continue
                 }
-                // Hesitations the writer rightly dropped around the name stay out ("uh Nkechi" goes back as
-                // "Nkechi"); words that may carry meaning ("and you", "the") go back with it.
-                var name = span
-                while name.count > 1, let first = name.first, hesitations.contains(first.key) { name = name.dropFirst() }
-                while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
                 let last = name.last!
                 let spokenEnd = explicitlySpelled ? last.stemEnd : last.range.upperBound
                 var spoken = String(transcript[name.first!.range.lowerBound..<spokenEnd])
@@ -338,6 +333,13 @@ public enum DictionaryTermGuard {
             let run = withoutCommands(heard[from..<last])
             return run.isEmpty ? nil : ([run], false)
         }
+    }
+
+    private static func withoutHesitations(_ run: ArraySlice<Token>) -> ArraySlice<Token> {
+        var name = run
+        while name.count > 1, let first = name.first, hesitations.contains(first.key) { name = name.dropFirst() }
+        while name.count > 1, let last = name.last, hesitations.contains(last.key) { name = name.dropLast() }
+        return name
     }
 
     /// The run without the spoken punctuation and layout commands at its ends, which the writer
