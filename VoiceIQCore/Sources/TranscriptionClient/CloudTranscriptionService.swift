@@ -316,8 +316,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let spelled = asSpoken ? [] : protected
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let spoken = Tidy.spoken(text, style: style, language: language)
-            let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
-            let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
+            let replaced = ReplacementEngine.apply(asSpoken ? rules : writerRules, to: spoken, protected: spelled)
+            let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced) + PromptV1.spelledWords(replaced).map(\.span)
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             let styled = Tidy.styled(corrected, style: style, language: language)

@@ -421,10 +421,19 @@ public enum ValidationGate {
                 guard let j = retained[i], spelling.lowercased() == output[j],
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
+                // Sentence-initial “May I …” can join a previous sentence.
+                // Keep “Ask May” and dates such as “May fifth” protected.
+                if token.word == "may", token.startsSentence {
+                    guard i + 1 < said.count, !spoken[i + 1].startsClause else { continue }
+                    let next = said[i + 1]
+                    guard next.first?.isNumber == true || numberWords[next] != nil || tens[next] != nil || dayOrdinals[next] != nil else { continue }
+                }
                 guard let j = retained[i], token.original == answer[j].original else { return .tidy }
             }
         }
-        if hasField, resolved.withdrawn.contains(where: { contains(output, $0) && !contains(said, $0) }) { return .retry }
+        for name in resolved.withdrawn {
+            if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
+        }
         if resolved.preserveContent {
             let actual = content(answer[...])
             guard content(spoken[...]) == actual || !restart.isEmpty && content(spoken.dropFirst(restarted.upperBound)) == actual else { return .tidy }
@@ -438,6 +447,9 @@ public enum ValidationGate {
             }
         }
         guard hasField else { return .keep }
+        // The writer sometimes removes just the cue, leaving both instructions.
+        // Ask again without deleting anything from the transcript.
+        if keptBothInstructions(spoken, output: output) { return .retry }
         if said.contains("not"), said.contains(where: calendarWords.contains), !output.contains(where: calendarWords.contains) { return .retry }
         if distinct.count >= 6 {
             let missing = Set(kept.filter(missingWord).map { said[$0] })
@@ -610,6 +622,39 @@ public enum ValidationGate {
     private static func contains(_ haystack: [String], _ needle: [String]) -> Bool {
         guard needle.count <= haystack.count else { return false }
         return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
+    }
+
+    private static func keptBothInstructions(_ spoken: [Token], output: [String]) -> Bool {
+        let words = spoken.map(\.word)
+        guard words.count >= output.count else { return false }
+        let gap = words.count - output.count
+        if gap == 0 {
+            return words == output && spoken.indices.dropFirst().contains { i in
+                spoken[i].startsClause && (words[i...].starts(with: ["scratch", "that"]) ||
+                    words[i] == "wait" && i + 1 < words.count && spoken[i + 1].startsClause &&
+                    !spoken[i + 1].startsSentence && words[..<i].contains(words[i + 1]))
+            }
+        }
+        // Match the suffix first: in “I mean, I asked” the second I survives.
+        let end = words.count - zip(words.reversed(), output.reversed()).prefix(while: ==).count
+        let start = end - gap
+        guard start > 0, end < words.count, spoken[start].startsClause,
+              words[..<start].elementsEqual(output[..<start]) else { return false }
+        let cue = words[start..<end].drop(while: { ["actually", "ok", "no"].contains($0) })
+        switch Array(cue) {
+        case ["scratch", "that"], ["wait"], ["sorry", "never", "mind"], ["never", "mind"], ["i", "changed", "my", "mind"]: return true
+        case ["sorry"], ["i", "mean"]:
+            let left = spoken[..<start].suffix(from: spoken[..<start].lastIndex(where: \.startsClause) ?? 0)
+            let right = spoken[end...].prefix(upTo: spoken[(end + 1)...].firstIndex(where: \.startsClause) ?? words.count)
+            if left.contains(where: \.isName), right.contains(where: \.isName) { return true }
+            if calendarWords.contains(words[start - 1]), left.contains(where: { $0.word == words[end] }),
+               right.contains(where: { calendarWords.contains($0.word) }) { return true }
+            guard right.count >= 2 else { return false }
+            let first = spoken[end].original
+            let separator = first.base[first.endIndex..<spoken[end + 1].original.startIndex]
+            return separator.contains(where: \.isWhitespace) && contains(left.map(\.word), right.prefix(2).map(\.word))
+        default: return false
+        }
     }
 
     /// The field's unfinished sentence when the transcript opens with it again, else none.

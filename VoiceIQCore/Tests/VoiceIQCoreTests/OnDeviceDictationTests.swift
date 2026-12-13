@@ -22,6 +22,148 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testWriterCorrectionReplies() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        SettingsStore().setTidyStyle(.asSpoken)
+        func replay(_ reply: String, before: String, transcript: String, fallback: Bool = false, expected: String? = nil) async throws {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            let input = TranscriptionResult(rawTranscript: transcript, cleanedTranscript: transcript, modelID: "universal-3-7")
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (reply, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, expected ?? (fallback ? transcript : reply), transcript)
+            XCTAssertEqual(result.notice, fallback ? CloudTranscriptionService.changedNotice : nil, transcript)
+        }
+        try await replay("Tag Priya, Arun, on the PR.", before: "Priya has the file.", transcript: "Tag Priya, I mean, Arun, on the PR.",
+                         fallback: true, expected: "Tag Arun, on the PR.")
+        let field = "Raghav and Priya are on call."
+        for said in ["I'm running late, sorry. I'll join in five.", "Thanks for catching that, sorry. I'll push a fix.",
+                     "Good catch. So, wait, is that in prod too?", "It's a small change. Okay, I mean, we can ship it today.",
+                     "Did you check the logs? Actually, no, I haven't yet.", "Did you check the logs? Actually, no. I'll check now.",
+                     "I checked the logs. Actually, no, it failed on CI."] {
+            try await replay(said, before: field, transcript: said)
+        }
+        try await replay("Please tell Priya yes.", before: field,
+                         transcript: "Tell Priya no, scratch that, please tell Priya yes.", fallback: true)
+        for (written, said) in [("Ask Raghav, ask Imran.", "Ask Raghav, actually, no, scratch that, ask Imran."),
+                                ("Looks okay, needs work.", "Looks okay, scratch that, needs work."),
+                                ("Say no, say yes.", "Say no, scratch that, say yes."),
+                                ("Run it on the whole repo, only on the changed files.",
+                                 "Run it on the whole repo, scratch that only on the changed files."),
+                                ("Ask Raghav – ask Imran to look.", "Ask Raghav – wait – ask Imran to look."),
+                                ("Ask Raghav - ask Imran to look.", "Ask Raghav - wait - ask Imran to look."),
+                                ("Send it to Priya. Send it to Arun.", "Send it to Priya. No wait, send it to Arun."),
+                                (#"Label it "beta." Label it "alpha.""#, #"Label it "beta." Scratch that, label it "alpha.""#)] {
+            try await replay(written, before: field, transcript: said, fallback: true)
+        }
+        try await replay("Send it to Arun.", before: field,
+                         transcript: "Send it to Priya. No wait, send it to Arun.", fallback: true)
+        try await replay("Meet on Tuesday.", before: "Monday is busy.",
+                         transcript: "Meet on Monday, sorry Tuesday.")
+        let devika = "Hi Devika, thanks for the draft."
+        for (written, said) in [("Tell her it looks good.", "Tell Devika it looks good, actually."),
+                                ("Tell her I'll be late. I'll call later.", "Tell Devika I'll be late, sorry. I'll call later."),
+                                ("Tell her, no need to rush.", "No, tell Devika, no need to rush.")] {
+            try await replay(written, before: devika, transcript: said, fallback: true)
+        }
+        try await replay("Send it to him, no rush.", before: "Karthik and Imran have the draft.",
+                         transcript: "Send it to Karthik, no Imran, no rush.", fallback: true)
+        try await replay("Tell her, no, we're good.", before: devika,
+                         transcript: "No, tell Devika, no, we're good.", fallback: true)
+        let hold = "The tests are green. So, on second thought, let's hold the deploy."
+        try await replay("The tests are green. Let's hold the deploy.", before: field, transcript: hold)
+        try await replay("Tell Imran, sorry, I missed your ping.", before: "Karthik and Imran have the draft.",
+                         transcript: "Tell Karthik, sorry, I meant Imran, sorry, I missed your ping.", fallback: true)
+        let sorry = "Send it to Priya. Sorry, never mind, send it to Arun."
+        try await replay("Send it to Arun.", before: "Priya has the file.", transcript: sorry, fallback: true)
+        try await replay("Send it to Priya. Send it to Arun.", before: "Priya has the file.", transcript: sorry, fallback: true)
+        try await replay("Ask Raghav, wait, ask Imran to look at the pager alert.",
+                         before: "Raghav is on call this week.",
+                         transcript: "Ask Raghav, hmm, wait, ask Imran to look at the pager alert.", fallback: true)
+        for said in ["Did you check the logs? Okay, never mind.", "Did you check the logs? Sorry, never mind.",
+                     "Did you check the logs? So, actually no."] {
+            try await replay(said, before: field, transcript: said)
+        }
+        try await replay("Ask Jones.", before: "Smith is available.",
+                         transcript: "Ask Smith. No, wait, ask Jones.", fallback: true)
+        try await replay("Ask Smith. Ask Jones.", before: "Smith is available.",
+                         transcript: "Ask Smith. No, wait, ask Jones.", fallback: true)
+        for (written, before, said, fallback) in [
+            ("Ask Jones to review it.", "Reviewers: Smith, Jones.", "Ask Smith to review the draft. No, wait. Ask Jones to review it.", true),
+            ("Push the release Tomorrow.", "Release: Today", "Push the release Today. I mean Tomorrow.", false),
+            ("Send the invoice to Aaron before Friday.", "Owner: Priya", "Send the invoice to Priya- I mean Aaron- before Friday.", false),
+            ("Let's meet on Wednesday.", "Notes: Tuesday sync.", "Let's meet on Tuesday. Not Tuesday, Wednesday.", false),
+            ("Book the Green Room for the review.", "Rooms: Blue Room, Green Room.", "Book the Blue Room for the review. Not the Blue Room, the Green Room.", true),
+            ("The bug is in the Signup screen.", "Status: Login screen done.", "The bug is in the Login screen. Not that one, the Signup screen.", true),
+            ("I tested it on the MacBook, and it froze.", "Devices: Mac Mini, MacBook.", "I tested it on the Mac Mini- oh, I mean on the MacBook, and it froze.", true),
+        ] {
+            try await replay(written, before: before, transcript: said, fallback: fallback)
+        }
+        try await replay("We meet to plan.", before: "Notes: Tuesday sync.",
+                         transcript: "We meet on Tuesday, not Monday, to plan.", fallback: true)
+        try await replay("Ask her to review it on Tuesday.", before: "Owner: Priya.",
+                         transcript: "Ask Priya to review it on Monday, I mean, on Tuesday.", fallback: true)
+        for (written, said) in [("We should ship it today, the tests are already green.", "We should ship it today, I mean, the tests are already green."),
+                                ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
+                                ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
+                                ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
+                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("We should ship it today, we already tested everything.", "We should ship it today, I mean, we already tested everything."),
+                                ("It's a small change, it only touches two files.", "It's a small change, I mean, it only touches two files."),
+                                ("I'm running late, sorry, I hit traffic on the highway.", "I'm running late, sorry, I hit traffic on the highway."),
+                                ("It's a small change, so we can ship it today.", "It's a small change, I mean, so, we can ship it today."),
+                                ("It's a small change, okay.", "It's a small change, I mean, okay."),
+                                ("I'm running late, sorry, traffic is bad.", "I'm running late, sorry, traffic is bad."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we're ready."),
+                                ("It's a small change, okay. Thanks.", "It's a small change, I mean, okay. Thanks."),
+                                ("Send it to Priya, okay. Send it to Arun too.", "Send it to Priya, I mean, okay. Send it to Arun too."),
+                                ("It's a small change, sorry, okay. Thanks.", "It's a small change, sorry, okay. Thanks."),
+                                ("I'm running late, sorry, 5 minutes behind.", "I'm running late, sorry, five minutes behind."),
+                                ("It's a small change, sorry, we're ready.", "It's a small change, sorry, we are ready."),
+                                ("I'm running late, sorry, I'm stuck in traffic.", "I'm running late, sorry, I'm stuck in traffic."),
+                                ("I can't go, sorry, I won't be back in time.", "I can't go, sorry, I won't be back in time."),
+                                ("It's pretty small, it's only two files.", "It's pretty small, I mean, it's only two files."),
+                                ("Step by step, take it one step at a time.", "Step by step, I mean, take it one step at a time.")] {
+            try await replay(written, before: "Sounds good.", transcript: said)
+        }
+        let mean = "It's a small change, I mean, we can ship it today."
+        try await replay("It's a small change, we can ship it today.",
+                         before: "Thanks, that fixed the build.", transcript: mean)
+        try await replay("Forward it to Arun.", before: "Priya has the file.",
+                         transcript: "Send it to Priya, I mean, forward it to Arun.", fallback: true)
+        try await replay("Arun should review it.", before: "Priya has the file.",
+                         transcript: "Send it to Priya, I mean, Arun should review it.", fallback: true)
+        try await replay("Arun should review it.", before: "Priya has the file.",
+                         transcript: "Ask Priya to send it, I mean, Arun should review it.", fallback: true)
+        for (written, said) in [("Tell her, we can ship it today.", "Tell Devika, I mean, we can ship it today."),
+                                ("Tell her we need 5, we can order more tomorrow.", "Tell Devika we need five, I mean, we can order more tomorrow.")] {
+            try await replay(written, before: "Hi Devika, thanks for the draft.", transcript: said, fallback: true)
+        }
+        try await replay("Tell her it's a small change, we can ship it today.",
+                         before: "Hi Devika, thanks for the draft.",
+                         transcript: "Tell Devika it's a small change, I mean, we can ship it today.", fallback: true)
+        for (written, said) in [("Send it to Priya, send it to Arun.", "Send it to Priya, I mean, send it to Arun."),
+                                ("Send it to Priya, send it to Arun on Monday.", "Send it to Priya, no, I mean, send it to Arun on Monday."),
+                                ("So send it to Priya, send it to Arun on Monday.", "So send it to Priya, I mean, send it to Arun on Monday."),
+                                ("I asked Priya, I asked Arun about it.", "I asked Priya, I mean, I asked Arun about it."),
+                                ("It's on Monday, it's on Tuesday this week.", "It's on Monday, I mean, it's on Tuesday this week."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, I mean, forward it to Arun."),
+                                ("Send it to Priya, forward it to Arun.", "Send it to Priya, sorry, forward it to Arun.")] {
+            try await replay(written, before: "Priya has the file.", transcript: said, fallback: true)
+        }
+        try await replay("Tell her, no rush. Ask Arun.", before: "Hi Devika, thanks for the draft.",
+                         transcript: "No, tell Devika, no rush. Send it to Priya, scratch that, ask Arun.", fallback: true)
+        let chain = "Ask Raghav. No, scratch that, ask Imran."
+        try await replay("Ask Raghav. Ask Imran.", before: field, transcript: chain, fallback: true)
+        try await replay("Ask Imran.", before: field, transcript: chain, fallback: true)
+        try await replay("Ask Raghav, ask Imran.", before: field,
+                         transcript: "Ask Raghav, ok, scratch that, ask Imran.", fallback: true)
+        for said in ["Did you check the logs? Actually no.", "Did you check the logs? Never mind.", "Tell Devika, sorry I'm late."] {
+            try await replay(said, before: field, transcript: said)
+        }
+    }
+
     func testTidyKeepsDistinctNames() async throws {
         SettingsStore().setCleanupSource(.none)
         SettingsStore().setLocalSpeechLanguage("en-US")
@@ -64,6 +206,28 @@ final class OnDeviceDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, "Ask Hanna to join.", model)
             XCTAssertEqual(result.rawTranscript, raw)
         }
+
+        _ = DictionaryStore().add(term: "Smith", misspelling: "Smyth")
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Draft ready.", after: ""))
+        let text = "Please ask Smyth, with a Y, to send the report before lunch."
+        let input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "universal-3-7")
+        let retry = expectation(description: "Retry without the field")
+        let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { prompt, _, deadline in
+                if deadline == 15 {
+                    XCTAssertTrue(prompt.contains("Draft ready."))
+                    return ("Smyth.", .sameLine)
+                }
+                XCTAssertEqual(deadline, 8)
+                XCTAssertFalse(prompt.contains("Draft ready."))
+                retry.fulfill()
+                return ("Please ask Smith to send the report before lunch.", .sameLine)
+            }
+        }
+        await fulfillment(of: [retry], timeout: 1)
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+        XCTAssertEqual(result.cleanedTranscript, text)
     }
 
     func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {

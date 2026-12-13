@@ -177,3 +177,11 @@ On `dcc142ea`, CI, 33 Mac tests and 78 replay cases passed. Codex found that “
 On `898c90af`, CI, 33 Mac tests and 84 replay cases passed. Codex found that the single-number check missed “6:30”. Five assertions failed before the fix. The resolver now checks the hour and optional minutes separately. Seven offline cases passed, including spoken minutes, an explicit AM override and 18:30. The cue tests and 24 doctests passed. Only the two baseline Spanish assertions failed on Linux.
 
 On `e06acd76`, CI, 33 Mac tests and 93 replay cases passed. Codex found that As spoken removed a repeated field prefix with writing off. An isolated Swift check returned “the file?” for both styles before the fix. As spoken now keeps “Can you send me the file?” while Sentences still returns “the file?”. The service test covers both styles with the same focused field.
+
+### 2026-12-13: Only adjacent names can be taken back automatically
+
+Neon 384h scored `82c80513` 62/100. It closed 41 findings and found four High, four Medium and three Low. The review used 239,848 input and 88,959 output tokens (328,807 total). Weekly quota fell from 68% to 66% and five-hour quota from 92% to 83%.
+
+The broad resolver could turn “Ask Priya to meet on Monday, no wait, Tuesday” into “Tuesday.” The replacement now needs a complete adjacent name on the left. The writer handles other shapes. If the reply loses a protected name, Tidy keeps the original instruction. This supersedes the earlier calendar, amount, restart and partial-name rules. We also fixed modal May and protected spoken spellings against both explicit and sound-alike replacements.
+
+The service test replays all 85 original cue rows with fixed replies and checks the inserted words and notice. The Linux gate replay kept 40 replies, requested 21 retries and sent 24 directly to Tidy. Only the two known Spanish assertions failed with the English stub. All 25 offline writer checks passed. No paid writer calls.

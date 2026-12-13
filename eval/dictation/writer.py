@@ -107,6 +107,8 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ...     return result['text'], result['start'], usage.get('as_heard', False)
     >>> replay(dict(transcript='Ask Smith, with a Y.', spellings=[['Smith', 'Jones']]), 'Ask Smyth.')
     ('Ask Smyth.', 'same line', False)
+    >>> replay(dict(transcript='Ask Smyth, with a Y, to review.', terms=['Smith'], spellings=[['Smyth', 'Smith']]), 'Ask her to review.')
+    ('Ask Smyth, with a Y, to review.', 'same line', True)
     >>> replay(dict(transcript='завтра утром встретимся около новой школы вместе', before='Draft.', outputScript='roman'),
     ...        'zavtra utrom vstretimsya okolo novoy shkoly vmeste')
     ('zavtra utrom vstretimsya okolo novoy shkoly vmeste', 'same line', False)
@@ -128,7 +130,7 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     >>> replay(review, 'to review it.')
     ('to review it.', 'same line', False)
     >>> replay(dict(transcript='Open Web and ask web with two Bs for it. Scratch that, ask Sam.', screenText=['webb']), 'Ask Sam.')
-    ('Ask Sam.', 'same line', False)
+    ('Open Web and ask webb for it. Scratch that, ask Sam.', 'same line', True)
     >>> [dump(binary, dict(transcript='Ask Priya.', decision=reply(text)[2]['content'])) for text in ('', '  ', '<<NO_SPEECH>>')]
     ['invalid', 'invalid', 'keep']
     >>> def same_field(req):

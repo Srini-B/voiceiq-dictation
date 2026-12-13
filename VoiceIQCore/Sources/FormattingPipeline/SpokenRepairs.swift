@@ -24,12 +24,12 @@ enum SpokenRepairs {
         "yesterday",
     ]
     /// Words that may follow a corrected number: "15,000, I mean, 50,000 dollars".
-    fileprivate static let units: Set<String> = [
+    private static let units: Set<String> = [
         "dollars", "euros", "pounds", "rupees", "percent", "people", "minutes", "hours", "days", "weeks", "months",
         "years", "am", "pm", "a.m", "p.m",
     ]
     /// Words a number names a thing after: "flight 101", "room 12".
-    fileprivate static let labels: Set<String> = [
+    private static let labels: Set<String> = [
         "flight", "room", "gate", "platform", "bus", "train", "route", "seat", "page", "chapter", "line", "order",
         "ticket", "table", "number", "no", "apartment", "suite", "floor", "level", "terminal", "track", "exit",
         "version", "case", "item", "step", "row", "unit", "bay", "lane", "channel", "extension", "invoice", "account",
@@ -263,7 +263,14 @@ enum SpokenRepairs {
 
 /// Resolve spoken corrections without seeing a field or a writer answer.
 enum TakebackResolver {
-    private enum Cue { case firm, alone, aside, lead, negation }
+    private static let markers = [["i", "mean"], ["no", "wait"], ["sorry"], ["actually"], ["not"]]
+    private static let groups: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
+    private static let leadWords: Set<String> = [
+        "ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping", "remind",
+        "use", "open", "test", "check", "tag", "meet", "add", "book", "include", "cc", "copy", "hi", "hey", "hello",
+        "the", "a", "an", "for", "to", "from", "with", "and", "or", "at", "on", "in", "dear", "thanks", "thank"
+    ]
+    private static let pronouns: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "me", "us", "him", "her", "them"]
 
     struct ResolvedTranscript {
         var text: String
@@ -283,255 +290,71 @@ enum TakebackResolver {
     private static func takeback(_ result: inout ResolvedTranscript, terms: [String]) -> Bool {
         let text = result.text
         let tokens = ValidationGate.tokens(text)
-        guard tokens.dropFirst().contains(where: { $0.startsClause && correctionOpeners.contains($0.word) }) else { return false }
-        let notes = PromptV1.spelledWords(text)
-        let spoken = tokens.filter { token in
-            !notes.contains { $0.span.contains(token.original.startIndex) && $0.span.lowerBound != token.original.startIndex }
+        let words = tokens.map(\.word)
+        let cues = tokens.indices.compactMap { i -> (Int, [String])? in
+            guard i > 0, tokens[i].startsClause, !tokens[i].startsSentence,
+                  let marker = markers.first(where: { words[i...].starts(with: $0) }) else { return nil }
+            return (i, marker)
         }
-        let said = spoken.map(\.word)
-        var names = Set(spoken.indices.filter { spoken[$0].isName })
-        for i in spoken.indices where i > 0 && spoken[i].capitalized && !spoken[i].startsClause &&
-            ValidationGate.months.contains(said[i]) && recipientVerbs.contains(said[i - 1]) {
-            names.insert(i)
-        }
-        var dictionary: [Int: (start: Int, term: String)] = [:]
-        for term in terms.sorted(by: { $0.count > $1.count }) where !term.isEmpty {
+        guard !cues.isEmpty else { return false }
+        var names = Set(tokens.indices.filter { i in
+            guard tokens[i].capitalized, !pronouns.contains(words[i]) else { return false }
+            if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
+            return tokens[i].isName || (tokens[i].startsSentence && !leadWords.contains(words[i]) && !ValidationGate.calendarWords.contains(words[i]))
+        })
+        for term in terms where !term.isEmpty {
             for range in ReplacementEngine.protectedRanges([term], in: text) {
-                let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
-                guard let first = indices.first, let last = indices.last else { continue }
-                names.formUnion(indices)
-                if dictionary[last] == nil { dictionary[last] = (first, term) }
+                names.formUnion(tokens.indices.filter { range.contains(tokens[$0].original.startIndex) })
             }
         }
-        func negates(_ local: ArraySlice<String>, at: Int, until next: Int) -> Bool {
-            var phrase = said[(at + 1)..<next]
-            // "The Blue one" refers to "Blue Room", but "room one" after
-            // "room five" names a different room. Resolve this before digits.
-            for i in phrase.indices where phrase[i] == "one" {
-                guard ValidationGate.openingNumber(Array(phrase[i...]))?.count == 1 else { continue }
-                let beforeOne = phrase[..<i]
-                guard let previous = beforeOne.last, !ValidationGate.numberLike(previous),
-                      ["this", "that", "the"].contains(previous) || (beforeOne.dropLast().last == "the" &&
-                        !zip(local, local.dropFirst()).contains { $0 == previous && ValidationGate.numberLike($1) }),
-                      i + 1 == next || articlesAndPrepositions.contains(said[i + 1]) || courtesies.contains(said[i + 1]) else { continue }
-                phrase[i] = "it"
+        func wrapped(_ range: Range<Int>) -> Range<String.Index> {
+            var lower = tokens[range.lowerBound].original.startIndex
+            var upper = tokens[range.upperBound - 1].original.endIndex
+            while lower > text.startIndex, upper < text.endIndex {
+                var opening = text.index(before: lower)
+                var closing = upper
+                while opening > text.startIndex, text[opening].isWhitespace { opening = text.index(before: opening) }
+                while closing < text.endIndex, text[closing].isWhitespace { closing = text.index(after: closing) }
+                guard closing < text.endIndex, closingDelimiter[text[opening]] == text[closing] else { break }
+                lower = opening
+                upper = text.index(after: closing)
             }
-            func quantities(_ words: ArraySlice<String>) -> [String] {
-                let values = words.indices.map { i in
-                    String(spoken[i].numberPrefix).replacingOccurrences(of: "−", with: "-") + words[i]
+            return lower..<upper
+        }
+        for (cue, marker) in cues {
+            let last = cue - 1
+            guard names.contains(last), words[last].count > 1 else { continue }
+            var start = last
+            while start > 0, !tokens[start].startsClause, names.contains(start - 1) { start -= 1 }
+            if start > 0, !tokens[start].startsClause, ["van", "von", "de", "del", "da", "di", "al"].contains(words[start - 1]) { continue }
+            var next = cue + marker.count
+            if words[cue] == "not" {
+                guard let split = tokens[next...].firstIndex(where: \.startsClause),
+                      words[next..<split].elementsEqual(words[start..<cue]) else { continue }
+                next = split
+            }
+            guard next < tokens.count, !tokens[cue...next].contains(where: \.startsSentence) else { continue }
+            let end = tokens[(next + 1)...].firstIndex(where: \.startsClause) ?? tokens.count
+            let replacement = Array(words[next..<end])
+            let label = groups.contains(replacement) || ValidationGate.openingNumber(replacement)?.count == replacement.count
+            guard label || (next..<end).allSatisfy(names.contains) else { continue }
+            if !label, words[next] == "the" { continue }
+            // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
+            guard (start..<(end - 1)).allSatisfy({ i in
+                text[tokens[i].original.endIndex..<tokens[i + 1].original.startIndex].allSatisfy {
+                    $0.isWhitespace && !$0.isNewline || ",.-–—()[]{}\"“”‘’«»'".contains($0)
                 }
-                return ValidationGate.withDigits(values[...])
-            }
-            let negated = quantities(phrase).filter { !articlesAndPrepositions.contains($0) && !courtesies.contains($0) }
-            guard !negated.isEmpty else { return false }
-            let earlier = quantities(local).filter { !articlesAndPrepositions.contains($0) }
-            // "That one" can stand for an omitted noun phrase. Each explicit
-            // part on either side must still occur in order in this clause.
-            var rest = earlier[...]
-            for part in negated.split(whereSeparator: { ["this", "that", "it"].contains($0) }) {
-                guard let start = rest.indices.first(where: { rest[$0...].starts(with: part) }) else { return false }
-                rest = rest[(start + part.count)...]
-            }
-            return true
-        }
-
-        var quote = SpokenRepairs.Quote()
-        var cursor = text.startIndex
-        for at in spoken.indices where at > 0 && spoken[at].startsClause {
-            guard let (phrase, cue) = corrections.first(where: { said[at...].starts(with: $0.0) }) else { continue }
-            let marker = spoken[at].original.startIndex
-            quote.read(text[cursor..<marker])
-            cursor = marker
+            }) else { continue }
+            let old = wrapped(start..<cue), new = wrapped(next..<end)
+            var quote = SpokenRepairs.Quote()
+            quote.read(text[..<old.lowerBound])
             guard !quote.isOpen else { continue }
-            var next = at + phrase.count
-            let inside = spoken[(at + 1)..<next]
-            guard !inside.contains(where: \.startsSentence), commaInside.contains(phrase) || !inside.contains(where: \.startsClause) else { continue }
-            if cue == .alone, next < said.count, !spoken[next].startsClause { continue }
-            var end = at
-            var start = spoken[..<end].lastIndex(where: \.startsClause) ?? 0
-            let whole = cue == .firm || cue == .alone
-            while start > 0, end == start + 1, chained.contains(said[start]),
-                  !spoken[start].startsSentence || scratches.contains(phrase) || cue == .alone {
-                end = start
-                start = spoken[..<end].lastIndex(where: \.startsClause) ?? 0
+            result.withdrawn.append(Array(words[start..<cue]))
+            if tokens[start].startsSentence && !label {
+                result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
-            if let note = notes.last(where: { $0.span.upperBound <= spoken[at].original.startIndex }),
-               start > 0, note.span.contains(spoken[start - 1].original.startIndex), !spoken[start].startsSentence {
-                start = spoken[..<start].lastIndex(where: \.startsClause) ?? 0
-            }
-            let clause = start..<end
-            let previous = said[end - 1]
-            if next == said.count {
-                guard start > 0, !spoken[at].startsSentence, scratches.contains(phrase) || phrase == ["delete", "that"] || phrase == ["never", "mind"] else { continue }
-                result.text = String(text[..<spoken[start].original.startIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
-                result.withdrawn.append(Array(said[clause]))
-                result.preserveContent = true
-                return true
-            }
-            if cue == .negation {
-                guard let replacement = spoken[(at + 1)...].firstIndex(where: \.startsClause),
-                      !spoken[replacement].startsSentence else { continue }
-                next = replacement
-            } else if !whole {
-                guard !spoken[next].startsSentence, !spoken[at].startsSentence ||
-                    (phrase == ["i", "mean"] && ValidationGate.calendarWords.contains(previous)) else { continue }
-            }
-            let cueEnd = next
-            if said[next...].starts(with: ["i", "meant"]) { next += 2 }
-            guard next < said.count else { continue }
-            let stop = spoken[(next + 1)...].firstIndex(where: \.startsClause) ?? spoken.count
-            let replacement = said[next..<stop]
-            let item = replacement.drop(while: { $0 == "the" }).dropLast(replacement.last == "instead" ? 1 : 0)
-            let name = (1...3).contains(item.count) && item.indices.allSatisfy(names.contains) && !item.contains(where: pronouns.contains)
-            let amount = ValidationGate.openingNumber(Array(replacement)).flatMap { $0.count == replacement.count ? $0.value : nil }
-            let label = collectiveRecipients.contains(Array(replacement)) || amount != nil
-            let standalone = clause.count == 1 && spoken[start].capitalized && !ValidationGate.calendarWords.contains(previous)
-            let targets = standalone ? [start] : clause.filter(names.contains)
-            let calendar = isCalendar(replacement)
-            let quantity = replacement.count == 2 && Int(said[next]) != nil && SpokenRepairs.units.contains(said[next + 1])
-            var cut = end
-            var tail = end
-            let anchor = clause.last(where: { said[$0] == replacement.first && names.contains($0 + 1) })
-                ?? clause.last(where: { said[$0] == replacement.first })
-            if cue == .negation, cueEnd == at + 2, name, item.count == 1,
-               let target = targets.first(where: { said[$0] == said[at + 1] }),
-               !names.contains(target - 1), !names.contains(target + 1),
-               targets.last(where: { said[$0] == said[at + 1] }) == target {
-                cut = target
-                tail = target + 1
-            } else if whole && !name {
-                cut = start
-                if replacement.first == "only", let on = clause.last(where: { said[$0] == "on" }), replacement.dropFirst().first == "on" { cut = on }
-            } else if quantity, !calendar, Int(previous) != nil,
-                      end == start + 1 || (!SpokenRepairs.labels.contains(said[end - 2]) && !ValidationGate.numberLike(said[end - 2])) {
-                cut = numberStart(said[clause])
-            } else if calendar, isCalendar(said[(end - 1)..<end]) || ValidationGate.numberLike(previous) ||
-                        said[clause].suffix(2).elementsEqual(["p", "m"]) || said[clause].suffix(2).elementsEqual(["a", "m"]) {
-                let suffix = ValidationGate.numberLike(previous) ? 0 : (previous == "m" ? 2 : 1)
-                cut = numberStart(said[clause].dropLast(suffix))
-                if ["am", "pm", "m"].contains(previous), cut < end - suffix,
-                   isUnqualifiedTime(spoken[next..<stop]) {
-                    tail = end - suffix
-                }
-                if start == end - 1, start >= 2, previous.count == 4, Int(previous) != nil,
-                   !spoken[start].startsSentence,
-                   text[spoken[start - 1].original.endIndex..<spoken[start].original.startIndex].trimmingCharacters(in: .whitespaces) == ",",
-                   let month = said[..<start].suffix(4).lastIndex(where: ValidationGate.months.contains),
-                   !spoken[(month + 1)..<start].contains(where: \.startsClause), isDayOfMonth(said[(month + 1)..<start]) {
-                    if replacement.contains(where: ValidationGate.calendarWords.contains) {
-                        start = spoken[...month].lastIndex(where: \.startsClause) ?? 0
-                        cut = month
-                        if month > start, said[month - 1] == said[next], articlesAndPrepositions.contains(said[next]) { cut -= 1 }
-                    } else if replacement.count != 1 || said[next].count != 4 || amount == nil { continue }
-                } else if let anchor, articlesAndPrepositions.contains(said[anchor]), isCalendar(said[(anchor + 1)..<end]) {
-                    cut = anchor
-                } else if cut > start, isDayOfMonth(said[cut..<end]) {
-                    let day = said[cut - 1] == "the" ? cut - 1 : cut
-                    if day > start, ValidationGate.months.contains(said[day - 1]) {
-                        if !isDayOfMonth(replacement) { cut = day - 1 }
-                        else if replacement.first == "the" { cut = day }
-                    }
-                } else if cut > start, ["morning", "afternoon", "evening", "noon", "midnight"].contains(previous),
-                          ValidationGate.calendarWords.contains(said[cut - 1]) {
-                    cut -= 1
-                }
-                if ["today", "tomorrow", "yesterday", "tonight"].contains(said[next]) {
-                    if cut > start, ["next", "last", "this", "the"].contains(said[cut - 1]) { cut -= 1 }
-                    if cut > start, ["on", "at", "in"].contains(said[cut - 1]) { cut -= 1 }
-                }
-            } else if let anchor, articlesAndPrepositions.contains(said[anchor]),
-                      let boundary = anchoredEnd(said, names: names, anchor: anchor, end: end, replacement: replacement,
-                                                 negation: cue == .negation ? said[(at + 1)..<cueEnd] : nil) {
-                cut = anchor
-                tail = boundary
-            } else if let target = targets.last, target == end - 1, name || label {
-                cut = target
-                if let entry = dictionary[target], entry.start >= start, entry.start < target {
-                    let canonical = ValidationGate.tokens(entry.term)
-                    if canonical.count > 1, name, item.count == 1, canonical.count == target - entry.start + 1,
-                       !entry.term.contains("-") || canonical.count > 2 {
-                        result.retainedTerms.append(String(entry.term[..<canonical[canonical.count - 2].original.endIndex]))
-                    } else { cut = entry.start }
-                } else if cut > start, ValidationGate.honorifics.contains(said[cut - 1]) {
-                    cut -= 1
-                } else if cut > start, names.contains(cut - 1) {
-                    guard cut > start + 1, ["the", "on"].contains(said[cut - 2]) else { continue }
-                    cut -= 1
-                } else if cut == start + 1, spoken[start].startsSentence, spoken[start].capitalized,
-                          name, item.count > 1, !recipientVerbs.contains(said[start]) {
-                    // The first word could belong to the old name. Don't
-                    // splice a full replacement onto a possible first name.
-                    continue
-                }
-                if cut > start, said[cut - 1] == "the", replacement.first == "the" { cut -= 1 }
-            } else if let target = targets.last, name, item.count == 1, targets.count == 1, cue != .negation {
-                let ending = said[(target + 1)..<end]
-                guard !ending.contains(where: personalPronouns.contains),
-                      !ending.indices.contains(where: { i in collectiveRecipients.contains { ending[i...].starts(with: $0) } }) else { continue }
-                cut = target
-                tail = target + 1
-            } else if let match = repeatedInstruction(said, clause: clause, replacement: replacement, names: names) {
-                cut = dictionary[match]?.start ?? match
-            }
-            guard cut < end, cue != .negation || negates(said[cut..<tail], at: at, until: cueEnd) else { continue }
-            if cut > start, said[cut - 1] == "point", ValidationGate.numberLike(said[cut]) { continue }
-            if name, spoken[cut].startsSentence {
-                result.retainedTerms.append(String(spoken[item.startIndex].original))
-            }
-            // Paired delimiters belong to the item. A bracket around the
-            // whole correction, as in "(Priya, I mean Arun)", stays outside.
-            func wrapped(_ range: Range<Int>) -> Range<String.Index> {
-                var lower = spoken[range.lowerBound].numberPrefix.startIndex
-                let last = spoken[range.upperBound - 1]
-                var upper = last.original.endIndex
-                if last.hasPercent { upper = text.index(after: upper) }
-                while lower > text.startIndex, upper < text.endIndex {
-                    var opening = text.index(before: lower)
-                    var closing = upper
-                    while opening > text.startIndex, text[opening].isWhitespace { opening = text.index(before: opening) }
-                    while closing < text.endIndex, text[closing].isWhitespace { closing = text.index(after: closing) }
-                    guard closing < text.endIndex, closingDelimiter[text[opening]] == text[closing] else { break }
-                    lower = opening
-                    upper = text.index(after: closing)
-                }
-                return lower..<upper
-            }
-            let old = wrapped(cut..<tail)
-            let new = wrapped(next..<stop)
-            var resolved = String(text[..<old.lowerBound])
-            if tail < end {
-                resolved += text[new]
-                resolved += text[old.upperBound..<spoken[end - 1].original.endIndex]
-                resolved += text[new.upperBound...]
-            } else {
-                // A quoted instruction may continue past the first clause.
-                var replacementStart = new.lowerBound
-                while replacementStart > spoken[next - 1].original.endIndex,
-                      closingDelimiter[text[text.index(before: replacementStart)]] != nil {
-                    replacementStart = text.index(before: replacementStart)
-                }
-                let currency = spoken[cut].currencySymbol
-                let percent = spoken[tail - 1].hasPercent
-                if !whole, currency != nil || percent, spoken[next].currencySymbol == nil, !quantity, !spoken[stop - 1].hasPercent {
-                    let digits = text[spoken[next].original.startIndex..<spoken[stop - 1].original.endIndex]
-                    let value: String
-                    if digits.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) { value = String(digits) }
-                    else if let amount { value = String(amount) }
-                    else { continue }
-                    resolved += text[replacementStart..<spoken[next].original.startIndex]
-                    if let currency { resolved.append(currency) }
-                    resolved += value
-                    if percent { resolved.append("%") }
-                    resolved += text[spoken[stop - 1].original.endIndex...]
-                } else {
-                    resolved += text[replacementStart...]
-                }
-            }
-            result.text = resolved
-            result.withdrawn.append(Array(said[cut..<tail]))
-            // Dropping a retained ending or changing a number can leave all
-            // names intact. These edits also require the words in order.
-            if tail < end || label || calendar || quantity { result.preserveContent = true }
+            result.preserveContent = result.preserveContent || label
+            result.text.removeSubrange(old.lowerBound..<new.lowerBound)
             return true
         }
         return false
@@ -540,133 +363,4 @@ enum TakebackResolver {
     private static let closingDelimiter: [Character: Character] = [
         "(": ")", "[": "]", "{": "}", "\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"
     ]
-
-    private static func isUnqualifiedTime(_ tokens: ArraySlice<ValidationGate.Token>) -> Bool {
-        let time = tokens.dropFirst(tokens.first?.word == "at" ? 1 : 0)
-        guard let hour = time.first, let value = ValidationGate.openingNumber([hour.word])?.value,
-              (1...12).contains(value), time.allSatisfy({ $0.numberPrefix.isEmpty && !$0.hasPercent }) else { return false }
-        let minutes = time.dropFirst()
-        guard let first = minutes.first else { return true }
-        let separator = hour.original.base[hour.original.endIndex..<first.original.startIndex]
-        guard separator == ":" || separator.allSatisfy(\.isWhitespace),
-              let number = ValidationGate.openingNumber(minutes.map(\.word)) else { return false }
-        return number.count == minutes.count && (0...59).contains(number.value)
-    }
-
-    private static func numberStart(_ words: ArraySlice<String>) -> Int {
-        var start = words.endIndex
-        while start > words.startIndex, ValidationGate.numberLike(words[start - 1]) { start -= 1 }
-        guard start < words.endIndex else { return start }
-        var integerEnd = words.endIndex
-        if start >= words.startIndex + 2, words[start - 1] == "point", ValidationGate.numberLike(words[start - 2]) {
-            integerEnd = start - 1
-            start = integerEnd
-            while start > words.startIndex, ValidationGate.numberLike(words[start - 1]) { start -= 1 }
-        }
-        // Only join “and” within a cardinal, not between two amounts.
-        var candidate = start
-        while candidate > words.startIndex, words[candidate - 1] == "and" || words[candidate - 1] == "a" {
-            candidate -= 1
-            if words[candidate] == "and", candidate == words.startIndex || !ValidationGate.numberLike(words[candidate - 1]) { break }
-            while candidate > words.startIndex, ValidationGate.numberLike(words[candidate - 1]) { candidate -= 1 }
-            let integer = words[candidate..<integerEnd]
-            if ValidationGate.openingNumber(Array(integer))?.count == integer.count { start = candidate }
-            if words[candidate] == "a" { break }
-        }
-        if start > words.startIndex, ["minus", "negative", "plus", "positive"].contains(words[start - 1]),
-           start == words.startIndex + 1 || !ValidationGate.numberLike(words[start - 2]) { start -= 1 }
-        return start
-    }
-
-    private static func isDayOfMonth(_ phrase: ArraySlice<String>) -> Bool {
-        let words = ValidationGate.withDigits(phrase.drop(while: { $0 == "the" }))
-        return words.count == 1 && ValidationGate.dayOfMonth(words[0]) != nil
-    }
-
-    private static func isCalendar(_ phrase: ArraySlice<String>) -> Bool {
-        let content = ValidationGate.withDigits(phrase).filter { !articlesAndPrepositions.contains($0) && $0 != "slot" }
-        return !content.isEmpty && content.allSatisfy { ValidationGate.calendarWords.contains($0) || Int($0) != nil || $0.hasPrefix("ordinal") }
-    }
-
-    private static func anchoredEnd(_ said: [String], names: Set<Int>, anchor: Int, end: Int,
-                                    replacement: ArraySlice<String>, negation: ArraySlice<String>?) -> Int? {
-        let old = said[(anchor + 1)..<end].drop(while: { $0 == "the" })
-        let new = replacement.dropFirst().drop(while: { $0 == "the" })
-        guard !old.isEmpty, !new.isEmpty else { return nil }
-        if isCalendar(old), isCalendar(new) { return end }
-        let oldName = old.indices.prefix(while: names.contains)
-        let newName = new.indices.prefix(while: names.contains)
-        if oldName.isEmpty {
-            guard negation != nil, old.count <= 2, new.count <= 2, !old.indices.contains(where: names.contains) else { return nil }
-            return end
-        }
-        guard oldName.count <= 2 else { return nil }
-        let boundary = old.startIndex + oldName.count
-        if newName.isEmpty {
-            guard oldName.count == 2, boundary == end, said[anchor...].starts(with: ["on", "the"]),
-                  replacement.starts(with: ["on", "the"]), new.count == 1,
-                  !new.contains(where: ValidationGate.calendarWords.contains), !new.contains(where: pronouns.contains), !new.indices.contains(where: names.contains) else { return nil }
-            return end
-        }
-        let rest = new.dropFirst(newName.count)
-        let ending = old[boundary...]
-        let normalized = ValidationGate.withDigits(ending)
-        let repeatsEnding = negation.map { ValidationGate.withDigits($0).suffix(normalized.count).elementsEqual(normalized) } ?? false
-        if rest.isEmpty && !repeatsEnding { return boundary }
-        guard rest.elementsEqual(ending) || (repeatsEnding && !ending.indices.contains(where: names.contains)) else { return nil }
-        return end
-    }
-
-    private static func repeatedInstruction(_ said: [String], clause: Range<Int>, replacement: ArraySlice<String>, names: Set<Int>) -> Int? {
-        let end = clause.upperBound
-        let next = replacement.startIndex
-        if replacement.count >= 2, said[clause.lowerBound] == replacement.first,
-           clause.count == 3, ValidationGate.honorifics.contains(said[clause.lowerBound + 1]), names.contains(next + 1) { return clause.lowerBound }
-        for start in clause {
-            let old = said[start..<end]
-            guard old.count >= 2 else { continue }
-            let prefix = zip(old, replacement).prefix(while: ==).count
-            if prefix >= 2, old.dropFirst(prefix).count <= 2, !old.dropFirst(prefix).isEmpty,
-               old.dropFirst(prefix).indices.allSatisfy(names.contains), names.contains(next + prefix), next + prefix < replacement.endIndex { return start }
-            guard replacement.count >= old.count else { continue }
-            let differences = zip(old.indices, replacement.indices).filter { said[$0] != said[$1] }
-            if old.count >= 4, old.count == replacement.count, old.dropFirst().dropLast().elementsEqual(replacement.dropFirst().dropLast()),
-               names.contains(end - 1), names.contains(replacement.endIndex - 1), !names.contains(start), !names.contains(next) { return start }
-            guard differences.count == 1, let (a, b) = differences.first,
-                  names.contains(a) && names.contains(b) || ValidationGate.calendarWords.contains(said[a]) && ValidationGate.calendarWords.contains(said[b]) ||
-                  (prefix >= 2 && old.last == replacement.last && !names.contains(a)) else { continue }
-            return start
-        }
-        return nil
-    }
-
-    private static let correctionOpeners = Set(corrections.compactMap { $0.0.first })
-    private static let recipientVerbs: Set<String> = ["ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping"]
-    private static let personalPronouns: Set<String> = ["him", "her", "them", "us", "me", "you"]
-    private static let pronouns = personalPronouns.union(["it", "that", "this"])
-    private static let collectiveRecipients: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
-    private static let articlesAndPrepositions: Set<String> = ["a", "an", "the", "on", "at", "in", "to", "of", "for"]
-
-    private static let courtesies: Set<String> = ["please", "kindly", "thanks"]
-
-    /// The cues still one cue with a comma inside ("No, wait, ask Jones").
-    private static let commaInside: Set<[String]> = [["no", "wait"], ["wait", "no"]]
-
-    /// The `firm` cues that reach past a sentence-opening cue word into the sentence before.
-    private static let scratches: Set<[String]> = [["scratch", "that"], ["strike", "that"]]
-
-    private static let corrections: [([String], Cue)] = [
-        (["scratch", "that"], .firm), (["strike", "that"], .firm), (["on", "second", "thought"], .firm),
-        (["no", "wait"], .alone), (["wait", "no"], .alone), (["actually", "no"], .alone),
-        (["actually", "wait"], .alone), (["never", "mind"], .alone), (["start", "over"], .alone),
-        (["delete", "that"], .alone), (["forget", "that"], .alone), (["i", "changed", "my", "mind"], .alone),
-        (["changed", "my", "mind"], .alone),
-        (["wait"], .aside), (["sorry"], .aside), (["i", "mean"], .aside), (["or", "rather"], .aside),
-        (["make", "that"], .lead), (["no"], .lead), (["actually"], .lead), (["not"], .negation),
-    ]
-
-    /// Cue words that can open the clause of a following correction
-    /// (", no, scratch that,"), so that correction reaches past them. STT-3.7
-    /// sometimes writes "uh" as "oh" ("Mac Mini- oh, I mean on the MacBook").
-    private static let chained: Set<String> = ["no", "actually", "sorry", "wait", "okay", "ok", "so", "oh"]
 }

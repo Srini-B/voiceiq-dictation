@@ -135,8 +135,8 @@ func process(_ output: String, start: LineStart) -> (decision: ValidationGate.Wr
 }
 func tidied(_ raw: String, protecting phrases: [String]) -> String {
     let spoken = Tidy.spoken(raw, style: .sentences, language: "en")
-    let replaced = ReplacementEngine.apply(dictionary, to: spoken, protected: phrases)
-    let ranges = ReplacementEngine.protectedRanges(phrases, in: replaced)
+    let replaced = ReplacementEngine.apply(rules, to: spoken, protected: phrases)
+    let ranges = ReplacementEngine.protectedRanges(phrases, in: replaced) + PromptV1.spelledWords(replaced).map(\.span)
     let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: "en", protected: ranges)
     let styled = Tidy.styled(corrected, style: .sentences, language: "en")
     return ValidationGate.droppingRestart(styled, before: spec.before ?? "", transcript: raw) ?? styled
