@@ -153,6 +153,11 @@ import VoiceIQSpeech
 
     private let network = NWPathMonitor()
     private var online = false
+    private var serviceObserver: AnyCancellable?
+
+    static var serviceChanges: some Publisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: .apiKeySaved)
+    }
 
     /// Meetings that waited for the cloud provider go again at launch, when the network
     /// comes back, and when a key is saved. No on-device transcript stands
@@ -174,7 +179,7 @@ import VoiceIQSpeech
             }
         }
         network.start(queue: .main)
-        NotificationCenter.default.addObserver(forName: .apiKeySaved, object: nil, queue: .main) { [weak self] _ in
+        serviceObserver = Self.serviceChanges.sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.transcribeWaiting() }
         }
     }

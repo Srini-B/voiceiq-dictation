@@ -132,26 +132,17 @@ public actor GeminiClient {
         if !config.isEmpty { body["generation_config"] = ["transcription_config": config] }
         if background { body["background"] = true }
         let label = request.smart ? "\(model)-smart" : model
-        var (data, _) = try await send(path: "v1beta/interactions", body: try JSONSerialization.data(withJSONObject: body),
+        let (data, _) = try await send(path: "v1beta/interactions", body: try JSONSerialization.data(withJSONObject: body),
                                        deadline: try left(), modelLabel: label, stage: stage)
         var json = try Self.object(data)
         if background {
             guard let id = json["id"] as? String else { throw TranscriptionError.network("interaction_unparseable") }
             Log.transcription.notice("gemini: background interaction for \(Int(seconds), privacy: .public) s of audio")
             defer { Task { await self.delete(path: "v1beta/interactions/\(id)") } }
-            var wait: UInt64 = 2_000_000_000
-            while Self.isRunning(json) {
-                guard Double(wait) / 1_000_000_000 + 1 < (try left()) else { throw TranscriptionError.timeout }
-                try await Task.sleep(nanoseconds: wait)
-                wait = min(wait * 3 / 2, 15_000_000_000)
-                do {
-                    (data, _) = try await send(path: "v1beta/interactions/\(id)", body: nil,
-                                               deadline: min(30, try left()), modelLabel: label, stage: stage)
-                    json = try Self.object(data)
-                } catch TranscriptionError.network, TranscriptionError.timeout, TranscriptionError.offline,
-                        TranscriptionError.rateLimitedTransient {
-                    // The job is running and billed; a failed poll asks again.
-                    continue
+            if Self.isRunning(json) {
+                json = try await Self.poll(until: end) { deadline in
+                    try await self.send(path: "v1beta/interactions/\(id)", body: nil,
+                                        deadline: deadline, modelLabel: label, stage: stage).0
                 }
             }
         }
@@ -163,6 +154,25 @@ public actor GeminiClient {
             throw TranscriptionError.emptyTranscript
         }
         return transcript
+    }
+
+    static func poll(until end: Date, fetch: @Sendable (TimeInterval) async throws -> Data) async throws -> sending [String: Any] {
+        var wait: UInt64 = 2_000_000_000
+        while true {
+            guard Double(wait) / 1_000_000_000 + 1 < end.timeIntervalSinceNow else { throw TranscriptionError.timeout }
+            try await Task.sleep(nanoseconds: wait)
+            wait = min(wait * 3 / 2, 15_000_000_000)
+            let remaining = end.timeIntervalSinceNow
+            guard remaining > 0 else { throw TranscriptionError.timeout }
+            do {
+                let json = try object(await fetch(min(30, remaining)))
+                if !isRunning(json) { return json }
+            } catch TranscriptionError.network, TranscriptionError.timeout, TranscriptionError.offline,
+                    TranscriptionError.rateLimitedTransient {
+                // The job is running and billed; a failed poll asks again.
+                continue
+            }
+        }
     }
 
     static func isRunning(_ json: [String: Any]) -> Bool {
