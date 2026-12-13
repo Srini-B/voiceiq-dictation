@@ -93,6 +93,8 @@ Before a Mac download starts, VoiceiQ checks for space for the model and
 [meeting recordings](MEETINGS.md#low-disk-space-on-mac). It leaves 1 GiB for
 recordings, or 2 GiB if the full Cohere Transcribe 2 is among the downloads.
 The check counts the full size of other active downloads until they finish.
+If the disk fills during a download, the retry message includes the same
+recording reserve. VoiceiQ removes the partial download before you retry.
 If space is tight, wait for those downloads to finish before trying again.
 This check doesn't reserve blocks against writes by other apps.
 

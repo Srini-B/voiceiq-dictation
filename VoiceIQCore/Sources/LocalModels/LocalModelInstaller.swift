@@ -26,7 +26,7 @@ enum LocalModelInstallError: LocalizedError {
 
     /// Folds system errors into the cases the UI shows. Cancellation maps to
     /// `CancellationError` so callers treat it as a user action, not a failure.
-    static func normalize(_ error: Error, required: Int64) -> Error {
+    static func normalize(_ error: Error, for manifest: LocalModelManifest) -> Error {
         if error is CancellationError || error is LocalModelInstallError { return error }
         let ns = error as NSError
         switch (ns.domain, ns.code) {
@@ -35,7 +35,11 @@ enum LocalModelInstallError: LocalizedError {
         case (NSURLErrorDomain, NSURLErrorCannotWriteToFile),
              (NSCocoaErrorDomain, NSFileWriteOutOfSpaceError),
              (NSPOSIXErrorDomain, Int(ENOSPC)):
-            return LocalModelInstallError.insufficientSpace(required: required)
+            #if os(macOS)
+            return LocalModelInstallError.insufficientSpace(required: LocalModelInstaller.retrySpace(for: manifest))
+            #else
+            return LocalModelInstallError.insufficientSpace(required: manifest.totalBytes)
+            #endif
         default:
             return error
         }
@@ -168,16 +172,25 @@ enum LocalModelInstaller {
             try fileManager.moveItem(at: staging, to: target)
         } catch {
             try? fileManager.removeItem(at: staging)
-            throw LocalModelInstallError.normalize(error, required: manifest.totalBytes)
+            throw LocalModelInstallError.normalize(error, for: manifest)
         }
     }
 
     #if os(macOS)
-    static func checkFreeSpace(at url: URL, for models: [LocalModelManifest],
-                               read: (URL) throws -> Int64? = RecordingSpace.available) throws {
+    fileprivate static func retrySpace(for manifest: LocalModelManifest) -> Int64 {
+        // The install's defer has removed this attempt. Other downloads may still be running.
+        downloads.withLock { requiredSpace(for: [manifest] + $0.values) }
+    }
+
+    private static func requiredSpace(for models: [LocalModelManifest]) -> Int64 {
         let full = models.contains { $0.directoryName == LocalModelManifest.cohereTranscribe2GGUF.directoryName }
         let reserve: Int64 = full ? 2_147_483_648 : 1_073_741_824
-        let required = models.reduce(reserve) { $0 + $1.totalBytes }
+        return models.reduce(reserve) { $0 + $1.totalBytes }
+    }
+
+    static func checkFreeSpace(at url: URL, for models: [LocalModelManifest],
+                               read: (URL) throws -> Int64? = RecordingSpace.available) throws {
+        let required = requiredSpace(for: models)
         guard let available = try read(url), available >= required else {
             throw LocalModelInstallError.insufficientSpace(required: required)
         }
