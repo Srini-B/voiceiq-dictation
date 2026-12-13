@@ -234,14 +234,29 @@ private struct KeyCard: View {
         }
         .sheet(isPresented: Binding(get: { awaitingConsent != nil || reviewingStored },
                                     set: { if !$0 { awaitingConsent = nil; reviewingStored = false } })) {
-            ProviderConsentSheet(provider: provider, agree: {
-                KeychainStore.recordConsent(for: provider)
-                if let key = awaitingConsent { save(key) }
-                awaitingConsent = nil
-                reviewingStored = false
-                refresh()
-            }, decline: { awaitingConsent = nil; reviewingStored = false })
+            ProviderConsentSheet(provider: provider, agree: agreeAndUse,
+                                 decline: { awaitingConsent = nil; reviewingStored = false })
         }
+    }
+
+    private func agreeAndUse() {
+        defer {
+            awaitingConsent = nil
+            reviewingStored = false
+            refresh()
+        }
+        if let key = awaitingConsent {
+            guard save(key) else { return }
+        } else if KeychainStore.storedAPIKey(for: provider) == nil {
+            message = "The key is no longer in your Keychain. Add it again."
+            return
+        }
+        KeychainStore.recordConsent(for: provider)
+        guard KeychainStore.loadAPIKey(for: provider) != nil else {
+            message = "Couldn't use this key. Try again."
+            return
+        }
+        SettingsStore().setCloudProvider(provider)
     }
 
     private var fieldBackground: some View {
@@ -305,15 +320,17 @@ private struct KeyCard: View {
         if consented { save(key) } else { awaitingConsent = key }
     }
 
-    private func save(_ key: String) {
+    @discardableResult
+    private func save(_ key: String) -> Bool {
         guard KeychainStore.saveAPIKey(key, for: provider) else {
             message = "Couldn't save to the Keychain. Try again."
-            return
+            return false
         }
         text = ""
         refresh()
         replacing = false
         message = unchecked ? "Saved. It will be checked on your first dictation." : nil
+        return true
     }
 }
 
