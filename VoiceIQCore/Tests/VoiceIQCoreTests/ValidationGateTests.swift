@@ -1073,6 +1073,17 @@ final class ValidationGateTests: XCTestCase {
         }
     }
 
+    func testScreenConfirmsOtherwiseMissedClauseEndSpelling() {
+        let raw = "Book it with Web with two Bs."
+        XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: ["Contact: Webb"]), "Book it with Webb.")
+        XCTAssertEqual(PromptV1.withShownSpellings("Ask web with two Bs, please.", shown: ["Webb"]), "Ask Webb, please.")
+        for shown in [[], ["Web"], ["Webbing"]] {
+            XCTAssertEqual(PromptV1.withShownSpellings(raw, shown: shown), raw)
+        }
+        let grade = "She passed with two As."
+        XCTAssertEqual(PromptV1.withShownSpellings(grade, shown: ["Passed: 12 students"]), grade)
+    }
+
     func testOnlyASpellingNoteAddsTheSpellingSection() {
         func line(_ raw: String) -> String? {
             let prompt = PromptV1.dictationPrompt(transcript: raw)
