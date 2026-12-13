@@ -59,7 +59,8 @@ enum SpokenRepairs {
         var straight = false
         var curly = 0
         var single = false
-        var isOpen: Bool { straight || curly > 0 || single }
+        var straightSingle = false
+        var isOpen: Bool { straight || curly > 0 || single || straightSingle }
 
         mutating func read(_ text: some StringProtocol) {
             for i in text.indices {
@@ -67,6 +68,15 @@ enum SpokenRepairs {
                 case "‘": single = true
                 case "’":
                     if text[text.index(after: i)...].first?.isLetter != true { single = false }
+                case "'":
+                    // An apostrophe in don't or clients' cannot open a quotation.
+                    if straightSingle {
+                        if text[text.index(after: i)...].first?.isLetter != true { straightSingle = false }
+                    } else if let previous = text[..<i].last {
+                        straightSingle = !previous.isLetter && !previous.isNumber
+                    } else {
+                        straightSingle = true
+                    }
                 case "\"": straight.toggle()
                 case "“", "«": curly += 1
                 case "”", "»": curly = max(0, curly - 1)
