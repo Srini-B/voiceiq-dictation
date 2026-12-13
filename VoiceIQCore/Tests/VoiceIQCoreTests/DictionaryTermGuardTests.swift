@@ -3,6 +3,70 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testNamesAcrossSkippedSpeechAndAdjacentWriterEdits() {
+        for (raw, expected) in [
+            ("Invite Hanna, uh, Hannah, and John tomorrow.", "Invite Hanna, Hannah, and John tomorrow."),
+            ("Invite Hanna comma Hannah and John tomorrow.", "Invite Hanna, Hannah, and John tomorrow."),
+            ("Invite Hannah um Hanna.", "Invite Hannah, Hanna."),
+            ("Ask, you know, Hanna to review.", "Ask Hanna to review."),
+            ("Ask, I mean, Hanna to review.", "Ask Hanna to review."),
+            ("Ask John, sorry, Hanna to review.", "Ask Hanna to review."),
+            ("That is Hanna tomorrow.", "That's Hanna tomorrow."),
+            ("Ask Hanna, Hanna to review.", "Ask Hanna to review.")
+        ] {
+            let answer = expected.replacingOccurrences(of: #"\bHanna\b"#, with: "Hannah", options: .regularExpression)
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]),
+                           expected, raw)
+        }
+    }
+
+    func testConnectorChangesKeepTheRightHanna() {
+        for (said, written) in [("vs.", "versus"), ("/", "or"), ("&", "and")] {
+            let answer = "Ask Hannah \(written) Hannah tomorrow."
+            for (left, right) in [("Hanna", "Hannah"), ("Hannah", "Hanna")] {
+                for tail in ["tomorrow", "tomorrow uh"] {
+                    let raw = "Ask \(left) \(said) \(right) \(tail)."
+                    XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Hannah"], protected: ["Hanna"]),
+                                   "Ask \(left) \(written) \(right) tomorrow.", raw)
+                }
+            }
+        }
+    }
+
+    func testAmbiguousDuplicatesStayAsWritten() {
+        let answer = "Ask Hannah and Hannah tomorrow."
+        XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Ask Hanna tomorrow.",
+                                                 terms: ["Hannah"], protected: ["Hanna"]), answer)
+        XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: "Ask Hanna and Hannah and Hanna tomorrow.",
+                                                 terms: ["Hannah"], protected: ["Hanna"]), answer)
+    }
+
+    func testProtectedNameKeepsSentenceCapitalization() {
+        for term in ["Hanna", "Hannah"] {
+            XCTAssertEqual(DictionaryTermGuard.apply("\(term) will join, and ask Hanna tomorrow.",
+                                                     transcript: "hanna will join, and ask Hanna tomorrow.",
+                                                     terms: [term], protected: ["Hanna"]),
+                           "Hanna will join, and ask Hanna tomorrow.")
+        }
+    }
+
+    func testHesitationDoesNotHideDistinctName() {
+        XCTAssertEqual(DictionaryTermGuard.apply("Kiran Petrova is presenting.", transcript: "Uh Karan Petrova is presenting.",
+                                                 terms: ["Kiran"]), "Karan Petrova is presenting.")
+        XCTAssertEqual(DictionaryTermGuard.apply("Ask Kiran tomorrow.", transcript: "Ask Karan uh tomorrow.",
+                                                 terms: ["Kiran"]), "Ask Karan tomorrow.")
+    }
+
+    func testStackedNotesBeforeTimePhrases() {
+        for when in ["today", "tonight", "by Friday", "on Monday", "tomorrow"] {
+            let lead = "Send the draft to John, and send the invite to "
+            let resolved = PromptV1.resolvedSpellings(lead + "Hannah with two Ns without the H \(when).", shown: [])
+            XCTAssertEqual(resolved.protected, ["Hanna"], when)
+            XCTAssertEqual(DictionaryTermGuard.apply(lead + "Hannah \(when).", transcript: resolved.text,
+                                                     terms: ["Hannah"], protected: resolved.protected), lead + "Hanna \(when).")
+        }
+    }
+
     func testAdjacentNamesKeepTheirOwnSpelling() {
         for (names, written) in [("Hanna, Hannah", "Hannah, Hannah"),
                                  ("Hannah, Hanna", "Hannah, Hannah"),
