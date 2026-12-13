@@ -29,3 +29,9 @@ On the Mac mini, 38ae2575 failed 30 assertions in six tests. Nine of twelve conn
 Neon scored 01405611 82/100 after CI and 72 focused tests passed. Ten earlier findings closed, but edits beside a name and hesitations still caused mistakes. `voiceiq-c54f-388d.json` recorded 168,205 tokens (114,806 input, 53,399 output including 49,313 thinking), 574,188 cache reads, weekly quota 78% to 77% and five-hour quota 14% to 10%.
 
 Cyron chose the tidied transcript over a polished answer with an uncertain name. The guard now checks the entire protected spelling without patching any part of it. The writer can add a possessive when the spelling and its neighbours still match. The normal Dictionary check still runs for unrelated words. On the Mac mini, 36a0a4ec failed 19 assertions in four tests, including all 12 whole-answer rejection cases. The PR records the replay and final checks.
+
+## Keep resolved names after rejection in As spoken
+
+edeaef08 passed 76 Mac checks and CI. Both 01405611 and edeaef08 kept all seven recorded replies from four synthetic prompts. Neon scored edeaef08 84/100 and closed 17 of 18 earlier findings. `voiceiq-c54f-388e.json` recorded 240,046 tokens (173,609 input and 66,437 output), weekly quota 76% to 75% and five-hour quota 100% to 94%.
+
+As spoken used the original notes on rejection even when the writer had received the resolved name. Only writing off should do that. The regression supplies a writer answer without a key or network call and checks both engine paths with a conflicting Hanna → Hannah replacement. The guard also used to strip uppercase and repeated possessive endings. It now strips at most one lowercase possessive.

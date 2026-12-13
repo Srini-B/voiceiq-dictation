@@ -35,6 +35,13 @@ final class DictionaryTermGuardTests: XCTestCase {
                                                terms: ["Web"], protected: ["WMIR Webb Dock West"]))
     }
 
+    func testRejectsMalformedProtectedPossessives() {
+        for name in ["Hanna'S", "Hanna’S", "Hanna’s's", "Hanna's’s", "Hanna's's"] {
+            XCTAssertNil(DictionaryTermGuard.apply("Ask \(name) team.", transcript: "Ask Hanna team.",
+                                                   terms: [], protected: ["Hanna"]), name)
+        }
+    }
+
     func testUnrelatedTermStillGetsChecked() {
         let raw = "Email Hanna to review. Ask Nkechi to, like, send it, and to go."
         let answer = "Email Hanna to review. Ask VoiceiQ to send it, and go."

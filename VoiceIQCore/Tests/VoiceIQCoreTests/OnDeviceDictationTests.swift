@@ -1,4 +1,5 @@
 import XCTest
+import VoiceIQBridge
 import VoiceIQSpeech
 import Combine
 @testable import VoiceIQCore
@@ -47,6 +48,22 @@ final class OnDeviceDictationTests: XCTestCase {
         settings.setTidyStyle(.asSpoken)
         let literal = try await service.write(input, context: DictationContext())
         XCTAssertEqual(literal.cleanedTranscript, digits)
+    }
+
+    func testTidyAsSpokenProtectsResolvedNameAfterWriterRejection() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        SettingsStore().setTidyStyle(.asSpoken)
+        _ = DictionaryStore().add(term: "Hannah", misspelling: "Hanna")
+        let raw = "Ask Hannah with two Ns without the H to join."
+        for model in ["universal-3-7", "cohere-transcribe-2-local"] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: model)
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in ("Ask Hannah to join.", .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+            XCTAssertEqual(result.cleanedTranscript, "Ask Hanna to join.", model)
+            XCTAssertEqual(result.rawTranscript, raw)
+        }
     }
 
     func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {

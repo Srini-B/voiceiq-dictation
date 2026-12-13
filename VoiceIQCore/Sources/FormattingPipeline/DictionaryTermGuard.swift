@@ -340,7 +340,7 @@ public enum DictionaryTermGuard {
             while end > from, ["'", "’"].contains(text[text.index(before: end)]) { end = text.index(before: end) }
             guard end > from else { return }
             var word = text[from..<end]
-            for suffix in ["'s", "’s"] where word.lowercased().hasSuffix(suffix) { word.removeLast(2) }
+            if word.hasSuffix("'s") || word.hasSuffix("’s") { word.removeLast(2) }
             let key = SoundAlikeSpelling.letters(String(word)) + String(word.filter(\.isNumber))
             if !key.isEmpty { out.append(Token(key: key, range: from..<end, stemEnd: word.endIndex)) }
         }

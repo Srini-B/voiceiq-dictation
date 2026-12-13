@@ -265,13 +265,27 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     public func write(_ transcript: TranscriptionResult, context: DictationContext,
                       onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+        try await write(transcript, context: context, onHeard: onHeard) { provider in
+            guard KeychainStore.loadAPIKey(for: provider) != nil else { return nil }
+            let client = clients[provider]
+            return { prompt, model, deadline in
+                try await client.write(prompt: prompt, model: model, deadline: deadline)
+            }
+        }
+    }
+
+    typealias Writer = @Sendable (String, String, TimeInterval) async throws -> (text: String, start: LineStart)
+
+    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard: (@Sendable (String) -> Void)?,
+               writerFor: (CloudProvider) -> Writer?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
         let original = transcript.cleanedTranscript
         guard !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
         let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel].contains { transcript.modelID.hasPrefix($0) }
         let style = settings.tidyStyle
         let provider = settings.cloudProvider
-        let writing = (heardInCloud || settings.cleanupSource != .none) && KeychainStore.loadAPIKey(for: provider) != nil
+        let writer = heardInCloud || settings.cleanupSource != .none ? writerFor(provider) : nil
+        let writing = writer != nil
         if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
         let needsScreen = writing || (style != .asSpoken && original.range(of: "with", options: .caseInsensitive) != nil)
@@ -291,8 +305,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let local = settings.localSpeechLanguage
             let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
-            let text = style == .asSpoken ? original : raw
-            let spelled = style == .asSpoken ? [] : protected
+            let keepNotes = !writing && style == .asSpoken
+            let text = keepNotes ? original : raw
+            let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let spoken = Tidy.spoken(text, style: style, language: language)
@@ -305,8 +320,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
         }
-        guard writing else { return try tidied(notice: nil) }
-        let client = clients[provider]
+        guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
@@ -314,7 +328,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // attempt starts after 5 s or a lost connection, and the tidied
             // transcript goes in once both have had 15 s.
             let attempt: @Sendable () async throws -> (text: String, start: LineStart) = {
-                try await client.write(prompt: prompt, model: model, deadline: 15)
+                try await writer(prompt, model, 15)
             }
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
@@ -326,8 +340,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // only the field-aware prompt could judge it.
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
                                                       transcript: raw, outputScript: context.outputScript) {
-                let again = try? await client.write(prompt: dictationPrompt(context: context, transcript: raw, field: false),
-                                                    model: model, deadline: 8)
+                let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript) else {
