@@ -16,6 +16,16 @@ final class ValidationGateTests: XCTestCase {
     }
 
     func testWriterHonorsExplicitDictionaryReplacements() {
+        let heard = "Ask Stacy to review it at nine."
+        let answer = "Ask Stacey to review it at 9."
+        for before in ["", "Draft."] {
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(answer, before: before, transcript: heard, terms: ["Stacey"]))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField(answer, before: before, transcript: heard, terms: ["Stacey", "Stacie"]))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField(answer, before: before, transcript: heard, terms: ["Stacey", "Stacy"]))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField(answer, before: before, transcript: heard, terms: ["Stacey"], protected: ["Stacy"]))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("Ask Kiran to review it.", before: before, transcript: "Ask Karan to review it.", terms: ["Kiran"]))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("Ask her to review it. Stacey agreed.", before: before, transcript: heard, terms: ["Stacey"]))
+        }
         let rules = [ReplacementEngine.Rule(wrong: "Voice IQ", right: "VoiceiQ"),
                      ReplacementEngine.Rule(wrong: "Laxmi", right: "Lakshmi")]
         for (raw, written) in [("Please open Voice IQ and send the summary.", "Please open VoiceiQ and send the summary."),

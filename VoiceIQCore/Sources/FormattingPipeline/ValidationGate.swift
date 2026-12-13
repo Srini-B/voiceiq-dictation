@@ -309,9 +309,11 @@ public enum ValidationGate {
         // A spelling instruction applies only to its own occurrence. Keep the
         // heard words for detecting retractions and align the requested spelling.
         var spellings: [Int: String] = [:]
+        var noted = Set<Int>()
         var cursor = corrected.startIndex, position = 0
         for note in PromptV1.spelledWords(corrected) {
             position += tokens(String(corrected[cursor..<note.span.lowerBound])).count
+            noted.insert(position)
             if let spelled = note.spelled, tokens(note.word ?? spelled).count == 1, tokens(spelled).count == 1 {
                 spellings[position] = spelled
             }
@@ -428,7 +430,14 @@ public enum ValidationGate {
                     let next = said[i + 1]
                     guard next.first?.isNumber == true || numberWords[next] != nil || tens[next] != nil || dayOrdinals[next] != nil else { continue }
                 }
-                guard let j = retained[i], token.original == answer[j].original else { return .tidy }
+                if let j = retained[i], token.original == answer[j].original { continue }
+                // Only a one-word gap between aligned neighbours can take a
+                // Dictionary spelling. A name elsewhere cannot fill the gap.
+                guard token.isName, !terms.isEmpty, !noted.contains(i), retained[i] == nil, let left = retained[i - 1],
+                      left + 1 < answer.count, (i + 1 == said.count ? answer.count : retained[i + 1]) == left + 2,
+                      SoundAlikeSpelling.dictionarySpelling(of: String(token.original), terms: terms) == String(answer[left + 1].original)
+                else { return .tidy }
+                retained[i] = left + 1
             }
         }
         for name in resolved.withdrawn {

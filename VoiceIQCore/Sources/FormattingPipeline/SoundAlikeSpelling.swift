@@ -27,7 +27,7 @@ public enum SoundAlikeSpelling {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
-        let listed = Set(terms.flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
+        let listed = listedWords(terms)
         let candidates = terms.compactMap(Term.init)
         guard !candidates.isEmpty else { return text }
 
@@ -42,7 +42,7 @@ public enum SoundAlikeSpelling {
             // Every word opening a sentence has a capital, so there a common word ("Feel",
             // "Carry") could pass for a name: VoiceiQ leaves it as heard.
             guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
-                  let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
+                  let term = match(word.stem, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
             output.append(contentsOf: text[copied..<word.range.lowerBound])
             output.append(term)
@@ -79,8 +79,17 @@ public enum SoundAlikeSpelling {
         let possessive: String
     }
 
-    private static func match(_ word: Word, candidates: [Term], listed: Set<String>, soundsAlike: Bool) -> String? {
-        let stem = word.stem
+    /// Writer validation accepts a unique folded spelling (Stacy → Stacey),
+    /// never the looser phonetic or edit-distance guesses used by Tidy.
+    static func dictionarySpelling(of name: String, terms: [String]) -> String? {
+        match(name, candidates: terms.compactMap(Term.init), listed: listedWords(terms), soundsAlike: false)
+    }
+
+    private static func listedWords(_ terms: [String]) -> Set<String> {
+        Set(terms.flatMap { $0.split(whereSeparator: \.isWhitespace).map { letters(String($0)) } })
+    }
+
+    private static func match(_ stem: String, candidates: [Term], listed: Set<String>, soundsAlike: Bool) -> String? {
         guard stem.count >= 3, stem.allSatisfy(\.isLetter), stem.first?.isUppercase == true,
               !(stem.count > 1 && stem == stem.uppercased()) else { return nil }
         let heard = letters(stem)
