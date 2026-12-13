@@ -486,12 +486,13 @@ public enum ValidationGate {
                 if !whole, let first = lost.first, let last = lost.last {
                     guard (first...last).allSatisfy({ names.contains(start + $0) }) else { continue }
                     // Adjacent capitals can be separate people ("Tell Devika
-                    // Priya has ..."). A matched term or an introduced noun
-                    // phrase ("on the Mac Mini") identifies a single target.
+                    // Priya has ..."). A title belongs to the following name.
                     if first != last {
                         let begin = start + first
-                        let oneTerm = matchesByRange.values.contains { $0.indices.contains(begin) && $0.indices.contains(start + last) }
-                        guard oneTerm || (begin > clauseStart && ["a", "an", "the", "on"].contains(said[begin - 1])) else { continue }
+                        let name = honorifics.contains(said[begin]) ? begin + 1 : begin
+                        let oneTerm = matchesByRange.values.contains { $0.indices.contains(name) && $0.indices.contains(start + last) }
+                        guard name == start + last || oneTerm ||
+                            (begin > clauseStart && ["a", "an", "the", "on"].contains(said[begin - 1])) else { continue }
                     }
                     // In a repeated opener, a deletion between two unchanged
                     // neighbors has no corresponding replacement words.
@@ -1064,7 +1065,8 @@ public enum ValidationGate {
         return field
     }
 
-    private static let titles: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "st"]
+    private static let honorifics: Set<String> = ["dr", "mr", "mrs", "ms", "prof"]
+    private static let titles = honorifics.union(["st"])
     /// Abbreviations whose period ends a sentence only before a capital.
     private static let abbreviations: Set<String> = ["jr", "sr", "inc", "ltd", "co", "corp", "etc", "vs"]
 

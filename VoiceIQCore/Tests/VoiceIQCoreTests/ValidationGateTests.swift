@@ -216,6 +216,9 @@ final class ValidationGateTests: XCTestCase {
                 ("Check the report \($0) Devika, I mean, the team needs it today.", "Check the report the team needs it today.")
             }
             for (raw, written) in explanations + [
+                ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. her."),
+                ("Tell Dr. Priya Morgan has the key, I mean Arun has the key.", "Tell Arun has the key."),
+                ("Ask Dr. Priya, I mean her.", "Ask her."),
                 ("Tell Devika the report is ready. Ask Priya to review it, scratch that.", "Tell her the report is ready."),
                 ("The report is ready. Ask Priya to review it, sorry.", "The report is ready."),
                 ("The report is ready. Ask Priya to review it, scratch that.", "The report is ready. Ask her to review it."),
@@ -239,6 +242,8 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(ValidationGate.writerDecision("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
             for (raw, written) in [
+                ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),
+                ("Ask Prof. Priya, I mean Arun.", "Ask Arun."),
                 ("The report is ready. Ask Priya to review it, scratch that.", "The report is ready."),
                 ("The report is ready. Ask Priya to review it, delete that.", "The report is ready."),
                 ("The report is ready. Ask Priya to review it, never mind.", "The report is ready."),
