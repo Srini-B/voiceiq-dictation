@@ -302,7 +302,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let before = field?.before ?? ""
         let terms = DictionaryStore().entries().map(\.term)
         let writerRules = ReplacementEngine.rules(rules, sparing: original)
-        let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected + writerRules.map(\.wrong))
+        let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected)
         let raw = resolved.text
         func tidied(notice: String?) throws -> TranscriptionResult {
             // The language the transcript was heard in: as the provider

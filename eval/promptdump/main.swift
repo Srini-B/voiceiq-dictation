@@ -120,7 +120,7 @@ let rules = ReplacementEngine.rules(dictionary, sparing: original)
 let script = spec.outputScript.flatMap(OutputScript.init(rawValue:)) ?? .native
 let vocabulary = spec.vocabulary ?? []
 let terms = spec.terms ?? vocabulary
-let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected + rules.map(\.wrong))
+let resolved = TakebackResolver.resolve(spelledText, terms: terms + protected)
 let transcript = resolved.text
 func process(_ output: String, start: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
     let first = spec.firstReply.flatMap { PromptV1.dictationAnswer(fromJSON: $0) }

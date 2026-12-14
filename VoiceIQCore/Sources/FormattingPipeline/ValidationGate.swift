@@ -242,7 +242,7 @@ public enum ValidationGate {
                                 outputScript: OutputScript = .native, terms: [String] = [], vocabulary: [String],
                                 protected: [String] = [], rules: [ReplacementEngine.Rule] = [], customRules: String = "")
         -> (decision: WriterDecision, text: String, start: LineStart) {
-        let resolved = TakebackResolver.resolve(transcript, terms: terms + protected + rules.map(\.wrong))
+        let resolved = TakebackResolver.resolve(transcript, terms: terms + protected)
         return processedAnswer(answer, start: start, before: before, resolved: resolved, outputScript: outputScript,
                                terms: terms, vocabulary: vocabulary, protected: protected, rules: rules, customRules: customRules)
     }
@@ -293,7 +293,7 @@ public enum ValidationGate {
     static func writerDecision(_ answerText: String, before: String, transcript raw: String,
                                outputScript: OutputScript = .native, terms: [String] = [], protected: [String] = [],
                                rules: [ReplacementEngine.Rule] = []) -> WriterDecision {
-        let resolved = TakebackResolver.resolve(raw, terms: terms + protected + rules.map(\.wrong))
+        let resolved = TakebackResolver.resolve(raw, terms: terms + protected)
         return writerDecision(answerText, before: before, resolved: resolved, outputScript: outputScript,
                               terms: terms, protected: protected, rules: rules)
     }
@@ -340,16 +340,22 @@ public enum ValidationGate {
             }
         }
         var retained = DictionaryTermGuard.alignedWords(said.indices.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
-        // Most of what was said is gone (the field made a reply look like a
-        // continuation), or a new sentence lost its first word because the
-        // field's finished sentence ends with it ("Deploy to staging." then
-        // "Staging needs a new key").
+        // The field supplies a prefix only if the reply starts at its continuation.
+        // A verbatim echo is checked here and again after droppingRestart removes it.
         let restart = line == .sameLine ? restartFragment(before: before, said: said) : []
         let opening = said.firstIndex { !fillers.contains($0) } ?? said.count
+        let continuation = opening + restart.count
+        let lead = output.prefix(while: fillers.contains).count
+        let omitted = !restart.isEmpty && continuation < said.count && retained[continuation] == lead
+        if !omitted, !restart.isEmpty, continuation < said.count, spoken[opening..<continuation].contains(where: \.isName) {
+            guard output.dropFirst(lead).starts(with: restart),
+                  !output.dropFirst(lead + restart.count).starts(with: restart) else { return .tidy }
+        }
+        let restarted = omitted ? opening..<continuation : 0..<0
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
             !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
-                && Int(said[$0]) == nil && !($0 >= opening && $0 < opening + restart.count)
+                && Int(said[$0]) == nil && !restarted.contains($0)
         }
         // One written copy covers a stutter or immediate restart, but
         // never a separate mention later in the sentence.
@@ -361,19 +367,22 @@ public enum ValidationGate {
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
                   said[first].elementsEqual(said[second]),
                   !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(where: ";:".contains) else { continue }
-            if spoken[i].startsClause {
-                // A restart continues the repeated phrase directly in the answer.
-                // "Ask Priya Shah, she ..." starts another clause instead.
-                guard let last = retained[i - 1] ?? retained[second.upperBound - 1],
-                      retained[second.upperBound] == last + 1, !answer[last + 1].startsClause else { continue }
-                if first.count == 1 {
-                    // “Ask Priya, Priya to review” continues the instruction. “Priya has…” does not.
-                    guard spoken[start].isName, !spoken[start].startsClause, retained[start - 1] == last - 1,
-                          !answer[last].startsClause, i + 2 < said.count,
-                          said[i + 1] == "to", !spoken[i + 1].startsClause, !spoken[i + 2].startsClause,
-                          retained[i + 2] == last + 2, !answer[last + 2].startsClause else { continue }
-                }
+            // A single retained occurrence can cover a run only if the instruction
+            // continues immediately after it, even when recognition omitted the pause.
+            if first.count == 1 {
+                guard spoken[start].isName, !spoken[start].startsClause, let name = retained[start],
+                      retained[start - 1] == name - 1, !answer[name].startsClause else { continue }
+                var end = i + 1
+                while end < said.count, said[end] == said[start], !spoken[end].startsClause { end += 1 }
+                guard end + 1 < said.count, ["to", "for"].contains(said[end]),
+                      !spoken[end].startsClause, !spoken[end + 1].startsClause,
+                      retained[end] == name + 1, retained[end + 1] == name + 2,
+                      !answer[name + 1].startsClause, !answer[name + 2].startsClause else { continue }
+                for copy in i..<end { retained[copy] = name }
+                continue
             }
+            guard let last = retained[i - 1] ?? retained[second.upperBound - 1],
+                  retained[second.upperBound] == last + 1, !answer[last + 1].startsClause else { continue }
             for (a, b) in zip(first, second) {
                 if retained[b] == nil { retained[b] = retained[a] }
                 if retained[a] == nil { retained[a] = retained[b] }
@@ -384,7 +393,6 @@ public enum ValidationGate {
         func changesScript(_ word: String) -> Bool {
             outputScript == .roman && word.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
         }
-        let restarted = opening..<(opening + restart.count)
         // A spoken correction can withdraw part of a matched term. Keep the
         // Dictionary's case and connectors within each surviving piece.
         // A spoken spelling wins first, then the longest matching term.
@@ -430,13 +438,7 @@ public enum ValidationGate {
                 guard let j = retained[i], spelling.lowercased() == output[j],
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
-                // Sentence-initial “May I …” can join a previous sentence.
-                // Keep “Ask May” and dates such as “May fifth” protected.
-                if token.word == "may", token.startsSentence {
-                    guard i + 1 < said.count, !spoken[i + 1].startsClause else { continue }
-                    let next = said[i + 1]
-                    guard next.first?.isNumber == true || numberWords[next] != nil || tens[next] != nil || dayOrdinals[next] != nil else { continue }
-                }
+                if token.word == "may", !isDate(at: i, in: spoken), token.startsSentence || retained[i] != nil { continue }
                 if let j = retained[i], token.original == answer[j].original { continue }
                 // Only a one-word gap between aligned neighbours can take a
                 // Dictionary spelling. A name elsewhere cannot fill the gap.
@@ -447,12 +449,21 @@ public enum ValidationGate {
                 retained[i] = left + 1
             }
         }
+        // The alignment accounts for each spoken mention above. An extra written
+        // copy of a protected name has no matching occurrence in the transcript.
+        let matched = Set(retained.values)
+        if matched.count < output.count {
+            let extra = Set(output.indices.filter { !matched.contains($0) }.map { output[$0] })
+            for (i, j) in retained where spoken[i].isName || checked.contains(i) || spellings[i] != nil {
+                if extra.contains(output[j]) { return .tidy }
+            }
+        }
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
         if resolved.preserveContent {
             let actual = content(answer[...])
-            guard content(spoken[...]) == actual || !restart.isEmpty && content(spoken.dropFirst(restarted.upperBound)) == actual else { return .tidy }
+            guard content(spoken[...]) == actual || omitted && content(spoken.dropFirst(continuation)) == actual else { return .tidy }
         }
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
@@ -526,6 +537,17 @@ public enum ValidationGate {
         let digits = word.hasPrefix("ordinal") ? word.dropFirst("ordinal".count) : word[...]
         guard let day = Int(digits), (1...31).contains(day) else { return nil }
         return day
+    }
+
+    private static func isDate(at index: Int, in tokens: [Token]) -> Bool {
+        func dayOrYear(_ word: String?) -> Bool {
+            guard let word else { return false }
+            return dayOfMonth(word) != nil || (1000...9999).contains(Int(word) ?? 0)
+        }
+        let before = tokens[..<index].suffix(from: tokens[..<index].lastIndex(where: \.startsClause) ?? 0)
+        let after = tokens[(index + 1)...].prefix { !$0.startsClause }
+        return !tokens[index].startsClause && dayOrYear(withDigits(before.map(\.word)[...]).last)
+            || dayOrYear(withDigits(after.map(\.word)[...]).first)
     }
 
     static let months: Set<String> = [
@@ -690,13 +712,8 @@ public enum ValidationGate {
     /// isn't a restart. MEASURED 2026-12-01 (Fable 5.2 review of #226):
     /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
     static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
-        // Only spaces: a cursor on a fresh line starts a new entry, not a restart.
-        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
-        guard let last = field.last, last.isLetter || last.isNumber else { return nil }
-        let fragment = words(lastFragment(of: field))
-        guard (1...12).contains(fragment.count) else { return nil }
-        let said = Array(words(transcript).drop { fillers.contains($0) })
-        guard said.starts(with: fragment) else { return nil }
+        let fragment = restartFragment(before: before, said: words(transcript))
+        guard (1...12).contains(fragment.count), FieldLayout.expectedStart(before: before, text: text) != .newParagraph else { return nil }
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
         // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
@@ -708,7 +725,8 @@ public enum ValidationGate {
                 let index = end(ofWords: skip + count, in: text)
                 // Never inside a word: "that" before "that's", "user" before "user-facing".
                 if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
-                let rest = text[index...].drop { $0.isWhitespace }
+                let comma = before.trimmingCharacters(in: .whitespaces).last == ","
+                let rest = text[index...].drop { $0.isWhitespace || comma && $0 == "," }
                 return rest.isEmpty ? nil : String(rest)
             }
         }

@@ -199,3 +199,11 @@ On `e6f133c7`, the Mac passed 81 tests, 85 fixtures and 33 offline checks. Codex
 On `596c00d1`, the Mac passed 81 tests and 331 cleanup cases after excluding the three Hindi rows from the scratch bundle. Codex found that a comma in “Ask Priya, Priya to review it” blocked stutter cleanup. Both gate paths rejected the comma and dash examples in three field states. The gate now requires the surrounding instruction to stay aligned across the pause. A separate mention, a semicolon or a missing command still blocks cleanup.
 
 On `adcf7550`, the Mac passed all 16 paused-name checks. Codex found that capitalized “AND” joined two recipients into one name. The resolver dropped PRIYA and the gate rejected the correct reply. Fifteen assertions failed before the fix. Connectors now separate inferred names regardless of case. The cue tests, 85 fixtures and 33 offline checks passed in the orb. Both gate paths retained the first recipient with and without a field or Dictionary entries. Only the two baseline Spanish assertions failed with the English stub.
+
+### 2026-12-14: Keep term boundaries through corrections
+
+Neon 384i scored `5512b6da` 68/100 with three High and three Medium findings. It closed all four prior Highs and 51 of 52 prior findings. The review used 310,394 input and 84,975 output tokens (395,369 total). Weekly quota fell from 66% to 64% and five-hour quota from 100% to 92%.
+
+The resolver now uses exact Dictionary spans, excludes spelling units, and infers names only in mixed-case text. Neither the app nor the replay treats a rule's input as a Dictionary name. The gate checks aligned occurrences even when recognition omitted punctuation. Only an omitted prefix counts as already inserted. Tidy and the writer strip the same repeated field fragment. May needs an adjacent day or year to count as a month.
+
+The first replay of the new assertions failed 72 times on `5512b6da`. The expanded cue test passed after the fix. The 85 fixtures still gave 40 keep, 21 retry and 24 Tidy. All 33 offline checks passed. Only the two baseline Spanish echo assertions failed with the English stub. No paid calls ran. The merge still needs a fresh Neon decision.

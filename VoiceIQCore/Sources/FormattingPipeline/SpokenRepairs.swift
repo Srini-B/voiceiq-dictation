@@ -287,15 +287,16 @@ enum SpokenRepairs {
 enum TakebackResolver {
     private static let markers = [["i", "mean"], ["no", "wait"], ["sorry"], ["actually"], ["not"]]
     private static let groups: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
-    private static let connectors: Set<String> = [
-        "and", "or", "nor", "but", "yet", "so", "plus", "for", "to", "from", "with", "at", "on", "in", "by", "about"
-    ]
-    private static let leadWords = connectors.union([
+    private static let leadWords: Set<String> = [
+        "and", "or", "nor", "but", "yet", "so", "plus", "for", "to", "from", "with", "at", "on", "in", "by", "about",
+        "not", "before", "after", "without", "over", "under", "between", "into", "onto", "through", "during", "until",
+        "since", "against", "except", "than", "then", "only", "also", "even", "just", "never", "mind", "wait", "versus",
+        "vs", "maybe", "skip", "review",
         "ask", "call", "tell", "email", "message", "invite", "notify", "contact", "text", "send", "ping", "remind",
         "choose", "select", "pick", "assign", "appoint", "nominate", "prefer", "keep", "remove", "exclude", "replace",
         "use", "open", "test", "check", "tag", "meet", "add", "book", "include", "cc", "copy", "hi", "hey", "hello",
         "the", "a", "an", "dear", "thanks", "thank"
-    ])
+    ]
     private static let pronouns: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "me", "us", "him", "her", "them"]
     private static let asides = SpokenMarks.exclamations.union([
         "honestly", "frankly", "literally", "obviously", "anyway", "basically", "actually", "please", "well", "lol", "sir", "maam"
@@ -326,16 +327,36 @@ enum TakebackResolver {
             return (i, marker)
         }
         guard !cues.isEmpty else { return false }
-        var names = Set(tokens.indices.filter { i in
-            guard tokens[i].capitalized, !connectors.contains(words[i]), !pronouns.contains(words[i]),
-                  !asides.contains(words[i]) else { return false }
+        let notes = PromptV1.spelledWords(text).map(\.span)
+        let dictionary = ReplacementEngine.protectedRanges(terms.filter { !$0.isEmpty }, in: text)
+        let mixedCase = text.contains(where: \.isLowercase)
+        let excluded = leadWords.union(pronouns).union(asides)
+        func spellingUnit(_ i: Int) -> Bool {
+            if notes.contains(where: { $0.contains(tokens[i].original.startIndex) }) { return true }
+            // A detached “two Bs” has no preceding word for the spelling parser.
+            return i > 0 && words[i].count == 2 && words[i].last == "s"
+                && ["two", "three", "2", "3", "double", "triple"].contains(words[i - 1])
+        }
+        func inferred(_ i: Int) -> Bool {
+            guard mixedCase, tokens[i].capitalized, !excluded.contains(words[i]), !spellingUnit(i),
+                  !dictionary.contains(where: { $0.contains(tokens[i].original.startIndex) }) else { return false }
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
-            return tokens[i].isName || (tokens[i].startsSentence && !leadWords.contains(words[i]) && !ValidationGate.calendarWords.contains(words[i]))
-        })
-        for term in terms where !term.isEmpty {
-            for range in ReplacementEngine.protectedRanges([term], in: text) {
-                names.formUnion(tokens.indices.filter { range.contains(tokens[$0].original.startIndex) })
+            return !ValidationGate.calendarWords.contains(words[i])
+        }
+        // A Dictionary entry is indivisible. Never extend it with adjacent capitals.
+        func nameEnding(at end: Int) -> Range<Int>? {
+            let last = end - 1
+            let matches = dictionary.filter { $0.contains(tokens[last].original.startIndex) }
+            if let match = matches.min(by: { $0.lowerBound < $1.lowerBound }) {
+                guard matches.allSatisfy({ $0.upperBound == tokens[last].original.endIndex }),
+                      let start = tokens.firstIndex(where: { $0.original.startIndex == match.lowerBound }),
+                      start < last || !excluded.contains(words[last]), !(start..<end).contains(where: spellingUnit) else { return nil }
+                return start..<end
             }
+            guard inferred(last) else { return nil }
+            var start = last
+            while start > 0, !tokens[start].startsClause, inferred(start - 1) { start -= 1 }
+            return start..<end
         }
         func wrapped(_ range: Range<Int>) -> Range<String.Index> {
             var lower = tokens[range.lowerBound].numberPrefix.startIndex
@@ -352,10 +373,8 @@ enum TakebackResolver {
             return lower..<upper
         }
         for (cue, marker) in cues {
-            let last = cue - 1
-            guard names.contains(last), words[last].count > 1 else { continue }
-            var start = last
-            while start > 0, !tokens[start].startsClause, names.contains(start - 1) { start -= 1 }
+            guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
+            let start = name.lowerBound
             if start > 0, !tokens[start].startsClause, ["van", "von", "de", "del", "da", "di", "al"].contains(words[start - 1]) { continue }
             var next = cue + marker.count
             if words[cue] == "not" {
@@ -367,8 +386,7 @@ enum TakebackResolver {
             let end = tokens[(next + 1)...].firstIndex(where: \.startsClause) ?? tokens.count
             let replacement = Array(words[next..<end])
             let label = groups.contains(replacement) || ValidationGate.openingNumber(replacement)?.count == replacement.count
-            guard label || (next..<end).allSatisfy(names.contains) else { continue }
-            if !label, words[next] == "the" { continue }
+            guard label || nameEnding(at: end) == next..<end else { continue }
             // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
             guard (start..<(end - 1)).allSatisfy({ i in
                 let token = tokens[i + 1]
@@ -381,6 +399,8 @@ enum TakebackResolver {
                 }
             }) else { continue }
             let old = wrapped(start..<cue), new = wrapped(next..<end)
+            if let previous = text[..<old.lowerBound].last, TidyText.isWordCharacter(previous),
+               TidyText.isWordCharacter(text[new.lowerBound]) { continue }
             var quote = SpokenRepairs.Quote()
             quote.read(text[..<old.lowerBound])
             guard !quote.isOpen else { continue }
