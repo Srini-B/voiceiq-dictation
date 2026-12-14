@@ -3,10 +3,7 @@ import Combine
 import SwiftUI
 import VoiceIQCore
 
-/// The pill — geometry, states, and transitions per docs/design/experience.md §1.
-/// Heights 48pt (full pill), each state as wide as its content, M3 motion tokens throughout:
-/// spatial springs move things, effects springs fade things, expressive springs
-/// only on hero moments (appear, lock, success).
+/// See docs/design/experience.md §1 for the Beacon interaction rules.
 struct PillView: View {
     @ObservedObject var model: PillModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -85,8 +82,8 @@ struct PillView: View {
                 .padding(.vertical, 20) // stable panel hit area
 
         case .listening(let locked):
-            pillSurface(collapsible: true) {
-                HStack(spacing: VoiceIQUI.Spacing.s) {
+            beacon(ring: VQ.Colors.accent) {
+                HStack(spacing: 5) {
                     if expanded {
                         if locked {
                             Image(systemName: "lock.fill")
@@ -98,26 +95,22 @@ struct PillView: View {
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                     DictationWave(level: model.level)
-                        // 21 bars on a 5 pt pitch span 103 pt; a wider frame sits them off centre.
-                        .frame(width: 103, height: 32)
+                        .frame(width: 15, height: 15)
                         .opacity(model.micReady ? 1 : 0.35)
                         .animation(.easeOut(duration: 0.15), value: model.micReady)
                     if expanded && locked {
-                        HStack(spacing: VQ.Spacing.xs) {
-                            cancelButton
-                            stopButton
-                        }
-                        .padding(.leading, VQ.Spacing.xxs)
+                        cancelButton
+                        stopButton
                     }
                 }
             }
 
         case .processing:
-            pillSurface(collapsible: true) {
-                HStack(spacing: VoiceIQUI.Spacing.s) {
+            beacon(ring: VQ.Colors.accent, warning: model.slow) {
+                HStack(spacing: 5) {
                     WaveformView(writing: model.writing)
-                    if model.slow {
-                        Text("Still working…")
+                    if model.slow || expanded {
+                        Text(processingLabel)
                             .font(VoiceIQUI.TypeScale.label())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                             .transition(.opacity)
@@ -147,8 +140,7 @@ struct PillView: View {
             }
 
         case let .meetingRecording(since, micMuted, lowDiskSpace):
-            // As wide as its content: at a fixed 340 pt the label clipped to "Recording m…" (live-call probe).
-            pillSurface(collapsible: true) {
+            beacon(ring: VQ.Colors.record, warning: lowDiskSpace) {
                 MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
@@ -159,7 +151,7 @@ struct PillView: View {
             }
 
         case .meetingNotes:
-            pillSurface {
+            beacon(ring: nil) {
                 MeetingNotesContent()
             }
         }
@@ -167,23 +159,47 @@ struct PillView: View {
 
     // MARK: - Pieces
 
+    private var processingLabel: String {
+        if model.slow { return "Still working…" }
+        return model.writing ? "Writing" : "Processing"
+    }
+
+    /// Warnings keep their text without exposing recording controls until hover.
+    private func beacon<Content: View>(ring: Color?, warning: Bool = false,
+                                       @ViewBuilder content: () -> Content) -> some View {
+        let open = ring != nil && expanded
+        let compact = ring != nil && !open && !warning
+        return HStack(spacing: 5) {
+            if open || ring == nil { PillDragHandle() }
+            content()
+        }
+        .allowsHitTesting(ring == nil || armed || assistive)
+        .padding(.leading, compact ? 0 : 8)
+        .padding(.trailing, compact ? 0 : (open ? 5 : 12))
+        .frame(minWidth: 32)
+        .frame(height: open ? 36 : 32)
+        .fixedSize(horizontal: true, vertical: false)
+        .clipShape(Capsule())
+        .background(Capsule().fill(VQ.Colors.pill).shadow(color: .black.opacity(0.25), radius: 5, y: 3))
+        .overlay(Capsule().strokeBorder(pillRim, lineWidth: 1))
+        .overlay {
+            if compact, let ring {
+                Circle().strokeBorder(ring, lineWidth: 1).padding(3)
+            }
+        }
+        .contentShape(Capsule())
+        .onHover { inside in if ring != nil { hover(inside) } }
+    }
+
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly
     /// where the HIG wants glass); a plain Material-surface capsule earlier.
     /// No edge glows; a light rim keeps the edge visible over a dark window.
-    /// `collapsible`: a waveform state, which hides the grip until hovered
-    /// (with the controls its content hides) and hugs the waveform.
-    private func pillSurface<Content: View>(
-        collapsible: Bool = false,
-        tint: Color? = nil,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        let compact = collapsible && !expanded
-        return HStack(spacing: VoiceIQUI.Spacing.xs) {
-            if !compact { PillDragHandle() }
+    private func pillSurface<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: VoiceIQUI.Spacing.xs) {
+            PillDragHandle()
             content()
         }
-            .allowsHitTesting(!collapsible || armed || assistive)
-            .padding(.leading, compact ? VoiceIQUI.Spacing.m : VoiceIQUI.Spacing.s)
+            .padding(.leading, VoiceIQUI.Spacing.s)
             .padding(.trailing, VoiceIQUI.Spacing.m)
             .frame(height: 48)
             .frame(maxWidth: 560)
@@ -197,9 +213,8 @@ struct PillView: View {
             // surface and past its edge. Every state gets this, not just the one
             // that happened to overflow first.
             .clipShape(Capsule())
-            .gtGlassCapsule(tint: tint)
+            .gtGlassCapsule()
             .contentShape(Capsule())
-            .onHover { inside in if collapsible { hover(inside) } }
     }
 
     private var stopButton: some View {
@@ -210,9 +225,9 @@ struct PillView: View {
                 Circle().fill(VoiceIQUI.Colors.primary)
                 RoundedRectangle(cornerRadius: 2.5)
                     .fill(VoiceIQUI.Colors.onPrimary)
-                    .frame(width: 10, height: 10)
+                    .frame(width: 9, height: 9)
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 28, height: 28)
         }
         .buttonStyle(.plain)
         .help("Stop and insert")
@@ -232,7 +247,7 @@ struct PillView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 25, height: 25)
         }
         .buttonStyle(.plain)
         .help("Cancel without inserting (⌘Esc)")
@@ -286,7 +301,7 @@ struct PillView: View {
         case .hidden, .idleDot: return "VoiceiQ — ready"
         case .listening(true): return model.micReady ? "Listening — hands-free locked" : "Starting the microphone — hands-free locked"
         case .listening(false): return model.micReady ? "Listening" : "Starting the microphone"
-        case .processing: return "Processing"
+        case .processing: return processingLabel
         case .success(let words): return "Inserted\(words.map { " \($0) words" } ?? "")"
         case .notice(let message): return message
         case .error(let message): return "Error — \(message)"

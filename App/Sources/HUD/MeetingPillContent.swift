@@ -70,15 +70,14 @@ struct MeetingEndingContent: View {
 /// Stop and the check with the Meetings window closed (Fable, M6).
 struct MeetingNotesContent: View {
     var body: some View {
-        HStack(spacing: VoiceIQUI.Spacing.s) {
-            WaveformView(tint: VQ.Colors.accent)
+        HStack(spacing: 5) {
+            WaveformView()
             Text("Making notes…")
                 .font(VoiceIQUI.TypeScale.label())
                 .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.trailing, VoiceIQUI.Spacing.xs)
     }
 }
 
@@ -137,13 +136,21 @@ struct MeetingRecordingContent: View {
     @State private var confirmingDiscard = false
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            HStack(spacing: VoiceIQUI.Spacing.s) { recording }
-                .opacity(confirmingDiscard ? 0 : 1)
-                .allowsHitTesting(!confirmingDiscard)
-                .accessibilityHidden(confirmingDiscard)
-            if confirmingDiscard {
-                HStack(spacing: VoiceIQUI.Spacing.s) { discardQuestion }
+        HStack(spacing: 5) {
+            if lowDiskSpace {
+                Text("Low disk space · Recording may stop")
+                    .font(VoiceIQUI.TypeScale.label())
+                    .foregroundStyle(VoiceIQUI.Colors.error)
+                    .fixedSize()
+            }
+            ZStack(alignment: .trailing) {
+                HStack(spacing: 5) { recording }
+                    .opacity(confirmingDiscard ? 0 : 1)
+                    .allowsHitTesting(!confirmingDiscard)
+                    .accessibilityHidden(confirmingDiscard)
+                if confirmingDiscard && expanded {
+                    HStack(spacing: 5) { discardQuestion }
+                }
             }
         }
         .onHover { inside in if !inside { confirmingDiscard = false } }
@@ -153,54 +160,41 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var recording: some View {
-        if lowDiskSpace {
-            Text("Low disk space · Recording may stop")
-                .font(VoiceIQUI.TypeScale.label())
-                .foregroundStyle(VoiceIQUI.Colors.error)
-                .fixedSize()
-        }
         if expanded {
             TimelineView(.periodic(from: since, by: 1)) { context in
                 Text(Self.clock(context.date.timeIntervalSince(since)))
                     .font(VoiceIQUI.TypeScale.numeric())
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+                    .frame(minWidth: 28)
             }
         }
-        if !lowDiskSpace || !expanded {
+        if micMuted && !expanded {
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VQ.Colors.record)
+                .accessibilityLabel("Mic muted")
+        } else {
             LiveWaveBars { [levels] in
                 let level = levels() ?? (0, 0)
                 return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
             }
-            // 20 whole bars on a 5 pt pitch span 98 pt; 102 centres them with the left guard.
-            .frame(width: 102, height: 32)
+            // LiveWaveBars leaves a 2pt trailing gap. Centre three 3pt bars at x = 1, 6, 11.
+            .frame(width: 15, height: 15)
+            .offset(x: 1)
+            .clipped()
         }
-        if expanded { controls } else if micMuted {
-            // Not colour alone: grey dots on your side read much like a quiet mic.
-            Image(systemName: "mic.slash.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VoiceIQUI.Colors.error)
-                .accessibilityLabel("Mic muted")
-        }
+        if expanded { controls }
     }
 
     @ViewBuilder
     private var controls: some View {
-        // The longer label always holds its place, so muting doesn't move the buttons.
-        ZStack(alignment: .leading) {
-            Text("Recording meeting").opacity(micMuted ? 0 : 1).accessibilityHidden(micMuted)
-            if micMuted { Text("Mic muted") }
-        }
-        .font(VoiceIQUI.TypeScale.label())
-        .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
         Button {
             NotificationCenter.default.post(name: .pillMeetingMuteTapped, object: nil)
         } label: {
             Image(systemName: micMuted ? "mic.slash.fill" : "mic.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(micMuted ? VoiceIQUI.Colors.error : VoiceIQUI.Colors.onSurfaceVariant)
-                .frame(width: 24, height: 24)
+                .frame(width: 25, height: 25)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -213,7 +207,7 @@ struct MeetingRecordingContent: View {
             Image(systemName: "trash")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
-                .frame(width: 24, height: 24)
+                .frame(width: 25, height: 25)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -227,9 +221,9 @@ struct MeetingRecordingContent: View {
                 Circle().fill(VQ.Colors.record)
                 RoundedRectangle(cornerRadius: 2.5)
                     .fill(Color.white)
-                    .frame(width: 10, height: 10)
+                    .frame(width: 9, height: 9)
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 28, height: 28)
         }
         .buttonStyle(.plain)
         .help("Stop recording and make notes")
@@ -238,21 +232,17 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var discardQuestion: some View {
-        Text("Discard this recording?")
-            .font(VoiceIQUI.TypeScale.label())
-            .foregroundStyle(VoiceIQUI.Colors.onSurface)
-            .lineLimit(1)
-            // Sized to the text: the pill has no fixed width, so a flexible frame would stretch it to 560 pt (Neon on #137).
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("Discard this recording? Its audio is deleted and no notes are made.")
-        PillChip(title: "Discard", role: .destructive) {
+        // Put the question on the button so both choices fit over the normal row
+        // even at the left anchor, where a wider question would move Keep away.
+        PillChip(title: "Discard?", role: .destructive) {
             confirmingDiscard = false
             NotificationCenter.default.post(name: .pillMeetingDiscardTapped, object: nil)
         }
         .accessibilityLabel("Discard the recording without notes")
+        .accessibilityHint("Its audio is deleted and no notes are made.")
         // Keep last and as wide as trash, Stop and their gaps, so it covers the
         // whole trash can: a double click on the trash keeps (Neon on #143).
-        PillChip(title: "Keep", role: .neutral, minWidth: 24 + 32 + 2 * VoiceIQUI.Spacing.s) { confirmingDiscard = false }
+        PillChip(title: "Keep", role: .neutral, minWidth: 25 + 5 + 28) { confirmingDiscard = false }
             .accessibilityLabel("Keep recording")
     }
 

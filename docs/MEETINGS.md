@@ -427,16 +427,14 @@ measured on a live call.
 my mic** under Stop recording, and the pill, when the pointer is on it, has a
 mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the pill reads "Mic muted" on hover, and its waveform draws your side as dots. **Unmute my mic** records your voice again.
+the compact pill shows a red slashed mic. Hover to see the call waveform with dots on your side. **Unmute my mic** records your voice again.
 Every recording starts unmuted. Hex has the same switch (`6118eb82`).
 
-**Discard.** A recording you don't want can be thrown away instead of
-stopped. Hovered, the pill shows a trash can beside its red Stop; it asks "Discard this
-recording?" with a red Discard and a grey Keep in the pill itself (Keep
-where the trash can was, so a double click keeps; the question lies over the
-recording row, so the pill doesn't shrink under the pointer), and moving the pointer
-off the pill answers Keep. The Meetings window has a trash button beside
-Mute my mic, which asks the same in a dialog. Discard
+**Discard.** Hover over the pill and click the trash can beside Stop.
+Choose **Discard?** to delete the recording or **Keep** to continue.
+Keep covers the trash can so a double-click keeps the recording.
+Moving the pointer away also keeps it. The Meetings window has a trash button beside
+Mute my mic, which asks for confirmation in a dialog. Discard
 (`MeetingEngine.discardRecording`) stops both tracks, skips transcription
 and notes, and deletes the meeting's folder through `MeetingStore.delete`,
 not to the Trash; the pill shows "Recording discarded". Nothing was sent to
@@ -1204,9 +1202,8 @@ figures.
 
 ## The pill in screen shares
 
-The pill shows the meeting's live waveform (you above the line, the call below)
-while a meeting records, and the recording clock when
-the pointer is on it. When you share
+The red ring marks a meeting recording. Inside it, the meter shows your mic above the line and the call below, or a slashed mic when muted.
+Hover to see the recording clock and controls. When you share
 your whole screen, the other people would see it. **Hide pill from screen
 sharing** in Settings → Dictation (`SettingsStore.hidePillFromScreenSharing`,
 key `hidePillFromScreenSharing`, default on) keeps it out of other apps'

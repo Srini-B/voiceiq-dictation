@@ -8,14 +8,12 @@ import VoiceIQCore
 /// level is `DictationWave` and `LiveWaveBars`.
 struct WaveformView: View {
     var writing = false
-    /// One colour for every bar; nil keeps the brand colour.
-    var tint: Color? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let barWidth: CGFloat = 6
-    private static let gap: CGFloat = 4
-    private static let maxHeight: CGFloat = 38
+    private static let barWidth: CGFloat = 2
+    private static let gap: CGFloat = 1.5
+    private static let maxHeight: CGFloat = 18
     private static let weights: [CGFloat] = [0.6, 0.88, 1.0, 0.8, 0.55]
     private static let phases: [Double] = [0.0, 0.9, 1.7, 2.6, 3.4]
 
@@ -46,7 +44,7 @@ struct WaveformView: View {
             let rect = CGRect(x: x, y: (size.height - height) / 2, width: Self.barWidth, height: height)
             let path = Path(roundedRect: rect, cornerRadius: Self.barWidth / 2)
             let hue = (Double(index) / 5.0 + sweep).truncatingRemainder(dividingBy: 1.0)
-            context.fill(path, with: .color(tint ?? (writing ? shimmerColor(at: hue) : VQ.Colors.accent)))
+            context.fill(path, with: .color(writing ? shimmerColor(at: hue) : VQ.Colors.accent))
         }
     }
 
@@ -56,11 +54,11 @@ struct WaveformView: View {
             // rest before the next.
             let crest = (time / 0.9).truncatingRemainder(dividingBy: 1.0) * 7 - 1
             let distance = Double(index) - crest
-            return 8 + 26 * CGFloat(exp(-distance * distance / 0.9))
+            return 4 + 14 * CGFloat(exp(-distance * distance / 0.9))
         }
-        // Gentle 4-phase chase between 10 and 22pt, staggered — "thinking".
+        // Gentle staggered chase between 5 and 11pt — "thinking".
         let phase = sin(time * 2 * .pi / 1.4 + Self.phases[index])
-        return 16 + phase * 6
+        return 8 + phase * 3
     }
 
     private func shimmerColor(at position: Double) -> Color {
@@ -74,8 +72,8 @@ struct WaveformView: View {
         HStack(spacing: Self.gap) {
             ForEach(0..<5, id: \.self) { index in
                 RoundedRectangle(cornerRadius: Self.barWidth / 2)
-                    .fill(tint ?? VQ.Colors.accent)
-                    .frame(width: Self.barWidth, height: 6 + Self.weights[index] * 14)
+                    .fill(VQ.Colors.accent)
+                    .frame(width: Self.barWidth, height: 3 + Self.weights[index] * 8)
                     .opacity(0.8)
             }
         }
