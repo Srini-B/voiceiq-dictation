@@ -63,11 +63,19 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                            live: LiveDictation?,
                            onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let provider = settings.cloudProvider
+        // A second recognizer may spell the command differently. In that case
+        // keep the live words that actually triggered the stop.
+        func withoutCommand(_ text: String) -> String {
+            context.stopPhrase?.removingSuffix(from: text) ?? context.stoppedTranscript ?? text
+        }
         // A stream opened for AssemblyAI before the provider changed is dropped.
         let dictation = provider == .assemblyAI ? live : nil
         if provider != .assemblyAI { live?.cancel() }
         if provider == .gemini, settings.geminiConfig.dictation == .smart {
-            return try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
+            var result = try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
+            result.cleanedTranscript = withoutCommand(result.cleanedTranscript)
+            guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
+            return result
         }
         let clock = ContinuousClock()
         let started = clock.now
@@ -89,14 +97,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
             onStream: { text in
                 Log.transcription.notice("timing: streamed draft \(ms(clock.now - started))ms")
-                show(text)
+                let draft = withoutCommand(text)
+                if !draft.isEmpty { show(draft) }
             })
-        guard !heard.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let body = withoutCommand(heard.text)
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             // The coordinator classifies silence vs dropped-transcript by energy.
             throw TranscriptionError.emptyTranscript
         }
         Log.transcription.notice("timing: transcript \(ms(clock.now - started))ms (\(heard.model, privacy: .public)), \(String(format: "%.1f", durationSeconds), privacy: .public)s audio")
-        var transcript = TranscriptionResult(rawTranscript: heard.text, cleanedTranscript: heard.text, modelID: heard.model)
+        var transcript = TranscriptionResult(rawTranscript: body, cleanedTranscript: body, modelID: heard.model)
         transcript.language = heard.language
         // Without a stream (Detect, Universal-2's languages, a failed stream)
         // the recording's transcript is the draft.
