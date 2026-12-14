@@ -66,6 +66,37 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
+    func testWriterCanPolishAroundAResolvedNameWithoutWarning() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        SettingsStore().setScreenContextEnabled(true)
+        _ = DictionaryStore().add(term: "Monday", misspelling: "today")
+        let context = DictationContext(screen: ScreenTextCapture(["webb@example.com"]))
+        for (raw, answer, expected) in [
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join."),
+            ("Ask Hannah with two Ns without the H today.", "Ask Hanna today.", "Ask Hanna Monday."),
+            ("Web with two Bs is ready.", "Webb is ready.", "Webb is ready.")
+        ] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+            let result = try await service.write(input, context: context, onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testWritingOffReadsCommaSeparatedScreenNotes() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setScreenContextEnabled(true)
+        SettingsStore().setTidyStyle(.sentences)
+        let context = DictationContext(screen: ScreenTextCapture(["Contact: Webb"]))
+        for raw in ["Ask web, double B, please.", "Ask web, two Bs, please."] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
+            let result = try await service.write(input, context: context)
+            XCTAssertEqual(result.cleanedTranscript, "Ask Webb, please.", raw)
+        }
+    }
+
     func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {
         SettingsStore().setCleanupSource(.none)
         SettingsStore().setScreenContextEnabled(true)

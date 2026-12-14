@@ -3,6 +3,29 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testPolishBesideAResolvedNameDoesNotMoveIt() {
+        for (raw, answer) in [
+            ("Ask uh Hanna to join.", "Ask Hanna to join."),
+            ("Hi Hanna comma please send it.", "Hi Hanna, please send it."),
+            ("Ask John, I mean, Hanna to review.", "Ask Hanna to review."),
+            ("That is Hanna tomorrow.", "That's Hanna tomorrow."),
+            ("Hanna is ready.", "Hanna’s ready."),
+            ("Ask Hanna. Neil will join.", "Ask Hanna. Anil will join."),
+            ("Ask Hanna pls.", "Ask Hanna please."),
+            ("2. Hanna will join.", "Hanna will join."),
+            ("Ask uh Hanna to meet Hanna tomorrow.", "Ask Hanna to meet Hanna tomorrow.")
+        ] {
+            XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Anil", "please"],
+                                                     protected: ["Hanna"]), answer, raw)
+        }
+        for (raw, answer) in [("Ask Hanna tomorrow.", "Ask tomorrow Hanna."),
+                              ("Ask Hanna and John.", "Ask John and Hanna."),
+                              ("Ask Hanna and Hannah.", "Ask Hannah and Hanna."),
+                              ("Ask uh Hanna today.", "Ask Hanna Patel today.")] {
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+        }
+    }
+
     func testRejectsWholeAnswerForPartialOrAdjacentNameEdits() {
         for (raw, answer, term) in [
             ("Ask Hanna Patel to join.", "Ask Hannah Patel to join.", "Hannah Patel"),
@@ -102,6 +125,11 @@ final class DictionaryTermGuardTests: XCTestCase {
     }
 
     func testProtectedNameKeepsSentenceCapitalization() {
+        let resolved = PromptV1.resolvedSpellings("Web with two Bs is ready.", shown: ["webb@example.com"])
+        XCTAssertEqual(resolved.protected, ["webb"])
+        XCTAssertTrue(DictionaryTermGuard.preservesSpellings(resolved.protected, in: "Webb is ready.", transcript: resolved.text))
+        XCTAssertFalse(DictionaryTermGuard.preservesSpellings(["webb"], in: "Ask Webb.", transcript: "Ask webb."))
+        XCTAssertFalse(DictionaryTermGuard.preservesSpellings(["webb"], in: "WEBB is ready.", transcript: resolved.text))
         for term in ["Hanna", "Hannah"] {
             XCTAssertEqual(DictionaryTermGuard.apply("\(term) will join, and ask Hanna tomorrow.",
                                                      transcript: "hanna will join, and ask Hanna tomorrow.",
