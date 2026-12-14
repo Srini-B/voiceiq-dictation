@@ -128,6 +128,16 @@ public enum DictionaryTermGuard {
         var aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
         aligned[-1] = -1
         aligned[heard.count] = written.count
+        // A bare hesitation may disappear only if the rest of the reply, including punctuation, is unchanged.
+        func onlyDroppedHesitation() -> Bool {
+            guard inserted.isEmpty, removed.count == 1, let i = removed.first else { return false }
+            let range = heard[i].range
+            guard ["uh", "um", "er", "ah", "hmm"].contains(transcript[range]) else { return false }
+            let left = transcript[..<range.lowerBound], right = transcript[range.upperBound...]
+            guard left.isEmpty || left.last == " " else { return false }
+            if right.isEmpty { return left.dropLast() == text }
+            return right.first == " " && left + right.dropFirst() == text
+        }
         for phrase in Set(phrases) {
             let before = ReplacementEngine.protectedRanges([phrase], in: transcript)
             let after = ReplacementEngine.protectedRanges([phrase], in: text)
@@ -140,7 +150,9 @@ public enum DictionaryTermGuard {
                       let end = aligned[last], written[end].stemEnd == b.upperBound,
                       (first...last).allSatisfy({ aligned[$0] == start + ($0 - first) }) else { return false }
                 // A dropped or inserted neighbour can shift a duplicate to a different person.
-                if aligned[first - 1] != start - 1 || aligned[last + 1] != end + 1 { return false }
+                if aligned[first - 1] != start - 1 || aligned[last + 1] != end + 1 {
+                    guard onlyDroppedHesitation() else { return false }
+                }
                 if heard[last].stemEnd != heard[last].range.upperBound,
                    written[end].stemEnd == written[end].range.upperBound { return false }
             }

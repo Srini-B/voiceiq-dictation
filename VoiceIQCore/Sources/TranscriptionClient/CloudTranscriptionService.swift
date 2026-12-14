@@ -288,7 +288,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let writing = writer != nil
         if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
-        let needsScreen = writing || (style != .asSpoken && original.range(of: "with", options: .caseInsensitive) != nil)
+        let needsScreen = writing || (style != .asSpoken && PromptV1.needsSpellingScreen(original))
         if needsScreen, let screen {
             let asked = ContinuousClock.now
             await screen.settle()

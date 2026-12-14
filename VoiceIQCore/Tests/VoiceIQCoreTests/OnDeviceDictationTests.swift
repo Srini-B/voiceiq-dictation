@@ -66,6 +66,37 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
+    func testWriterCanDropAHesitationButNotJoinNamesWithADictionaryRule() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        SettingsStore().setScreenContextEnabled(true)
+        _ = DictionaryStore().add(term: "Anil", misspelling: "Neil")
+        let cases: [(String, String, String, String?)] = [
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join.", nil),
+            ("Ask web with two Bs, Neil.", "Ask Webb Anil.", "Ask Webb, Anil.", CloudTranscriptionService.changedNotice)
+        ]
+        for (raw, answer, expected, notice) in cases {
+            let context = DictationContext(screen: ScreenTextCapture(["Webb"]))
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+            let result = try await service.write(input, context: context, onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.notice, notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testWritingOffReadsCommaSeparatedScreenNotes() async throws {
+        SettingsStore().setCleanupSource(.none)
+        SettingsStore().setScreenContextEnabled(true)
+        SettingsStore().setTidyStyle(.sentences)
+        let context = DictationContext(screen: ScreenTextCapture(["Contact: Webb"]))
+        for raw in ["Ask web, double B, please.", "Ask web, two Bs, please."] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
+            let result = try await service.write(input, context: context)
+            XCTAssertEqual(result.cleanedTranscript, "Ask Webb, please.", raw)
+        }
+    }
+
     func testTidyProtectsTheScreenSpellingFromDictionaryChanges() async throws {
         SettingsStore().setCleanupSource(.none)
         SettingsStore().setScreenContextEnabled(true)

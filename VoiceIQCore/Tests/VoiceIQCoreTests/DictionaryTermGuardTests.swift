@@ -3,6 +3,37 @@ import XCTest
 
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
+    func testOnlyBareHesitationsCanDisappearNextToAResolvedName() {
+        for sound in ["uh", "um", "er", "ah", "hmm"] {
+            for raw in ["Ask \(sound) Hanna to join.", "Ask Hanna \(sound) to join."] {
+                let answer = "Ask Hanna to join."
+                XCTAssertEqual(DictionaryTermGuard.apply(answer, transcript: raw, terms: [], protected: ["Hanna"]), answer, raw)
+            }
+        }
+        for (raw, answer) in [
+            ("Ask Hanna, well, Patel.", "Ask Hanna Patel."),
+            ("Ask Hanna like Patel.", "Ask Hanna Patel."),
+            ("Ask just Hanna.", "Ask Hanna."),
+            ("Ask you know Hanna.", "Ask Hanna."),
+            ("Ask Patel, John, I mean, Hanna.", "Ask Patel Hanna."),
+            ("Ask John Smith, I mean, Hanna.", "Ask John Hanna."),
+            ("Ask Patel and J. Hanna.", "Ask K. Hanna."),
+            ("Ask Patel and Dr. Hanna.", "Ask Mr. Hanna."),
+            ("Ask Hanna. Patel and John will join.", "Ask Hanna. James will join."),
+            ("Ask Hanna, Neil.", "Ask Hanna Anil."),
+            ("Ask Hanna patel today.", "Ask Hanna today."),
+            ("Ask Hanna Colon Patel.", "Ask Hanna, Patel."),
+            ("Ask Hanna, uh, Patel.", "Ask Hanna Patel."),
+            ("Ask uh Hanna, Patel.", "Ask Hanna Patel."),
+            ("Ask uh Hanna and Patel.", "Ask Hanna or Patel."),
+            ("Ask uh Hanna and Patel.", "Ask Hanna and patel."),
+            ("Ask uh Hanna and Patel.", "Ask Hanna and Patel Patel."),
+            ("Ask uh Hanna and Patel.", "Ask Patel and Hanna.")
+        ] {
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: ["Patel", "Anil"], protected: ["Hanna"]), raw)
+        }
+    }
+
     func testRejectsWholeAnswerForPartialOrAdjacentNameEdits() {
         for (raw, answer, term) in [
             ("Ask Hanna Patel to join.", "Ask Hannah Patel to join.", "Hannah Patel"),
