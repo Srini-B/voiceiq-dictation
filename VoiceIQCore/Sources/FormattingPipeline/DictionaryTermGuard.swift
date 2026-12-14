@@ -150,8 +150,7 @@ public enum DictionaryTermGuard {
             let hasName = adjacentCapital(written, in: text, at: j, beside: j - step)
             if hadName || hasName {
                 let original = String(transcript[heard[neighbour].range.lowerBound..<heard[neighbour].stemEnd])
-                let respelled = hadName && hasName && soundsLike([heard[neighbour].key], word)
-                guard respelled || ReplacementEngine.apply(rules, to: original) == word else { return false }
+                guard ReplacementEngine.apply(rules, to: original) == word else { return false }
                 if (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
             }
             return !isDistinctName(neighbour, in: heard, transcript: transcript, term: word)

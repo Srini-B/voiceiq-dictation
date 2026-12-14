@@ -22,6 +22,8 @@ final class DictionaryTermGuardTests: XCTestCase {
         for (raw, answer) in [("Ask Hanna tomorrow.", "Ask tomorrow Hanna."),
                               ("Ask Hanna and John.", "Ask John and Hanna."),
                               ("Ask Hanna and Hannah.", "Ask Hannah and Hanna."),
+                              ("Ask Hanna Jones to join.", "Ask Hanna James to join."),
+                              ("Ask Jones Hanna to join.", "Ask James Hanna to join."),
                               ("Ask Hanna Patel to join.", "Ask Hanna to join."),
                               ("Ask Hanna Patel to join.", "Ask Hanna today to join."),
                               ("Ask Hanna uh Patel to join.", "Ask Hanna to join."),
