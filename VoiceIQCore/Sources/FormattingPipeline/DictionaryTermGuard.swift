@@ -136,13 +136,13 @@ public enum DictionaryTermGuard {
             let run = step > 0 ? words[start..<limit] : words[(limit + 1)..<(start + 1)]
             return run.filter { !hesitations.contains($0.key) && !fillers.contains($0.key) }
         }
+        func touches(_ token: Token, _ edge: Token, in value: String) -> Bool {
+            let gap = token.range.lowerBound < edge.range.lowerBound
+                ? token.range.upperBound..<edge.range.lowerBound : edge.range.upperBound..<token.range.lowerBound
+            return !value[gap].contains { ",.;:!?\n\r".contains($0) }
+        }
         func containsName(_ run: [Token], in value: String, beside edge: Token) -> Bool {
-            withoutCommands(run[...]).contains { token in
-                guard value[token.range.lowerBound].isUppercase else { return false }
-                let gap = token.range.lowerBound < edge.range.lowerBound
-                    ? token.range.upperBound..<edge.range.lowerBound : edge.range.upperBound..<token.range.lowerBound
-                return !value[gap].contains { ",.;:!?\n\r".contains($0) }
-            }
+            withoutCommands(run[...]).contains { value[$0.range.lowerBound].isUppercase && touches($0, edge, in: value) }
         }
         func keepsNeighbour(_ i: Int, _ j: Int, step: Int) -> Bool {
             guard removed.contains(i) || inserted.contains(j) else { return true }
@@ -153,16 +153,25 @@ public enum DictionaryTermGuard {
                 // “That's Hanna” expanded to “That is Hanna”.
                 return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && new.count == 1 && ["is", "has"].contains(new[0].key)
             }
-            if containsName(old, in: transcript, beside: heard[i - step]) || containsName(new, in: text, beside: written[j - step]) {
+            var next = j
+            while inserted.contains(next) { next += step }
+            let connectors = ["&": "and", "/": "or", "vs": "versus"]
+            let separator = old.contains { connectors[$0.key] != nil || connectors.values.contains($0.key) }
+                || withoutCommands(old[...]).isEmpty
+            let betweenNames = written.indices.contains(next) && touches(written[next], written[j - step], in: text)
+                && (separator || text[written[next].range.lowerBound].isUppercase)
+            if betweenNames, old.count == 1, new.count == 1 {
+                if connectors[old[0].key] == new[0].key || connectors[new[0].key] == old[0].key { return true }
+            }
+            if (betweenNames && !new.isEmpty) || containsName(old, in: transcript, beside: heard[i - step])
+                || containsName(new, in: text, beside: written[j - step]) {
                 guard !new.isEmpty, !rules.isEmpty else { return false }
                 let original = old.map { transcript[$0.range] }.joined(separator: " ")
                 return ReplacementEngine.apply(rules, to: original) == new.map { text[$0.range] }.joined(separator: " ")
             }
             // A connector or spoken comma can disappear only if the names stay separate.
             if new.isEmpty {
-                var next = j
-                while inserted.contains(next) { next += step }
-                guard written.indices.contains(next), containsName([written[next]], in: text, beside: written[j - step]) else { return true }
+                guard betweenNames else { return true }
                 let contracted = step < 0 && written[next].stemEnd != written[next].range.upperBound
                     && old.count == 1 && ["is", "has"].contains(old[0].key)
                 return contracted || (step < 0 && old.suffix(2).map(\.key) == ["i", "mean"])

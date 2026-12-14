@@ -125,6 +125,18 @@ final class DictionaryTermGuardTests: XCTestCase {
     }
 
     func testConnectorChangesKeepTheRightHanna() {
+        for (raw, reply) in [("Ask Hanna and van der Meer.", "Ask Hanna van der Meer."),
+                             ("Ask Hanna and Meer.", "Ask Hanna van meer."),
+                             ("Ask Hanna comma van der Meer.", "Ask Hanna van der Meer.")] {
+            XCTAssertNil(DictionaryTermGuard.apply(reply, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+        }
+        for (first, second) in [("Hanna", "Meer"), ("Meer", "Hanna")] {
+            for (spoken, written) in [("and", "van"), ("or", "de la"), ("comma", "van der"), ("van", "and")] {
+                let raw = "Ask \(first) \(spoken) \(second) to join."
+                let changed = "Ask \(first) \(written) \(second) to join."
+                XCTAssertNil(DictionaryTermGuard.apply(changed, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+            }
+        }
         for (first, second) in [("Hanna", "Patel"), ("Patel", "Hanna")] {
             for (command, mark) in [("comma", ", "), ("uh comma", ", "), ("new line", "\n"), ("full stop", ". ")] {
                 let raw = "Invite \(first) \(command) \(second) comma and John."
