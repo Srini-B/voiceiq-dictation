@@ -355,8 +355,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // A copied field prefix isn't part of a resolved name at the start of the reply.
             let answer = ValidationGate.stripArtifacts(written)
             let candidate = protected.isEmpty ? answer : ValidationGate.droppingEcho(answer, before: before, transcript: raw, start: start)
+            let replacements = Self.rules(rules, sparing: original)
             guard let guarded = DictionaryTermGuard.apply(candidate, transcript: raw,
-                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
+                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected,
+                                                          rules: replacements) else {
                 return try tidied(notice: Self.changedNotice)
             }
             let unechoed = protected.isEmpty ? ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start) : guarded
@@ -371,7 +373,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            let replacements = Self.rules(rules, sparing: original)
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
                                              cleanedTranscript: ReplacementEngine.apply(replacements, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")

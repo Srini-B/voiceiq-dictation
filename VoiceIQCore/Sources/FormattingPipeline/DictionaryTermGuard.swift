@@ -18,8 +18,9 @@ public enum DictionaryTermGuard {
 
     /// A changed or unverified explicit spelling rejects the entire answer. The caller
     /// tidies the resolved transcript instead of mixing it with the writer's edits.
-    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String? {
-        guard preservesSpellings(protected, in: text, transcript: transcript) else { return nil }
+    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = [],
+                             rules: [ReplacementEngine.Rule] = []) -> String? {
+        guard preservesSpellings(protected, in: text, transcript: transcript, rules: rules) else { return nil }
         let resolved = ReplacementEngine.protectedRanges(protected, in: transcript)
         let heard = tokens(transcript)
         // Words the speaker spelled out: a run holding one keeps a term the note spells, or any
@@ -109,7 +110,7 @@ public enum DictionaryTermGuard {
            !notes.contains(where: { $0.span.overlaps(heard[1].range) }) {
             output = correctingGreeting(output, transcript: transcript, terms: terms)
         }
-        return output == text || preservesSpellings(protected, in: output, transcript: transcript) ? output : nil
+        return output == text || preservesSpellings(protected, in: output, transcript: transcript, rules: rules) ? output : nil
     }
 
     static func preservesSpellings(_ phrases: [String], in text: String, transcript: String,
@@ -127,33 +128,39 @@ public enum DictionaryTermGuard {
         let source = heard.indices.filter { !removed.contains($0) }
         let target = written.indices.filter { !inserted.contains($0) }
         let aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
-        // A capital touching the protected phrase can be part of the same name.
-        func adjacentCapital(_ words: [Token], in value: String, at index: Int, beside edge: Int) -> Bool {
-            guard value[words[index].range.lowerBound].isUppercase else { return false }
-            let gap = words[min(index, edge)].range.upperBound..<words[max(index, edge)].range.lowerBound
-            return !value[gap].contains { ",.;:!?\n\r".contains($0) }
+        // Compare the whole changed span up to the next aligned word. A surname
+        // such as “van der Meer” can start with several lowercase words.
+        func changedWords(_ words: [Token], edits: Set<Int>, from start: Int, step: Int) -> [Token] {
+            var limit = start
+            while edits.contains(limit) { limit += step }
+            let run = step > 0 ? words[start..<limit] : words[(limit + 1)..<(start + 1)]
+            return withoutCommands(run).filter { !hesitations.contains($0.key) && !fillers.contains($0.key) }
+        }
+        func containsName(_ run: [Token], in value: String, beside edge: Token) -> Bool {
+            run.contains { token in
+                guard value[token.range.lowerBound].isUppercase else { return false }
+                let gap = token.range.lowerBound < edge.range.lowerBound
+                    ? token.range.upperBound..<edge.range.lowerBound : edge.range.upperBound..<token.range.lowerBound
+                return !value[gap].contains { ",.;:!?\n\r".contains($0) }
+            }
         }
         func keepsNeighbour(_ i: Int, _ j: Int, step: Int) -> Bool {
             guard removed.contains(i) || inserted.contains(j) else { return true }
-            var limit = i
-            while removed.contains(limit) { limit += step }
-            let run = step > 0 ? heard[i..<limit] : heard[(limit + 1)..<(i + 1)]
-            let content = withoutCommands(run).indices.filter { !hesitations.contains(heard[$0].key) && !fillers.contains(heard[$0].key) }
-            guard let neighbour = step > 0 ? content.first : content.last else {
-                guard inserted.contains(j) else { return true }
+            let old = changedWords(heard, edits: removed, from: i, step: step)
+            let new = changedWords(written, edits: inserted, from: j, step: step)
+            if old.isEmpty {
+                guard !new.isEmpty else { return true }
                 // “That's Hanna” expanded to “That is Hanna”.
-                return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && ["is", "has"].contains(written[j].key)
+                return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && new.count == 1 && ["is", "has"].contains(new[0].key)
             }
-            let hadName = adjacentCapital(heard, in: transcript, at: neighbour, beside: i - step)
-            guard inserted.contains(j) else { return !hadName }
+            if containsName(old, in: transcript, beside: heard[i - step]) || containsName(new, in: text, beside: written[j - step]) {
+                guard !new.isEmpty, !rules.isEmpty else { return false }
+                let original = old.map { transcript[$0.range] }.joined(separator: " ")
+                return ReplacementEngine.apply(rules, to: original) == new.map { text[$0.range] }.joined(separator: " ")
+            }
+            guard removed.contains(i), inserted.contains(j) else { return true }
             let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
-            let hasName = adjacentCapital(written, in: text, at: j, beside: j - step)
-            if hadName || hasName {
-                let original = String(transcript[heard[neighbour].range.lowerBound..<heard[neighbour].stemEnd])
-                guard ReplacementEngine.apply(rules, to: original) == word else { return false }
-                if (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
-            }
-            return !isDistinctName(neighbour, in: heard, transcript: transcript, term: word)
+            return !isDistinctName(i, in: heard, transcript: transcript, term: word)
         }
         for phrase in Set(phrases) {
             let before = ReplacementEngine.protectedRanges([phrase], in: transcript)

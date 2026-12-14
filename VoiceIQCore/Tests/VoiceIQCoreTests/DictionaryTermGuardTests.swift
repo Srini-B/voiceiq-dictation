@@ -4,6 +4,10 @@ import XCTest
 /// The writer never puts a Dictionary term in place of a spoken word it doesn't sound like.
 final class DictionaryTermGuardTests: XCTestCase {
     func testPolishBesideAResolvedNameDoesNotMoveIt() {
+        let raw = "Ask Hanna Neil today.", reply = "Ask Hanna Anil today."
+        XCTAssertNil(DictionaryTermGuard.apply(reply, transcript: raw, terms: ["Anil"], protected: ["Hanna"]))
+        XCTAssertEqual(DictionaryTermGuard.apply(reply, transcript: raw, terms: ["Anil"], protected: ["Hanna"],
+                                                 rules: [.init(wrong: "Neil", right: "Anil")]), reply)
         for (raw, answer) in [
             ("Ask uh Hanna to join.", "Ask Hanna to join."),
             ("Hi Hanna comma please send it.", "Hi Hanna, please send it."),
@@ -25,6 +29,10 @@ final class DictionaryTermGuardTests: XCTestCase {
                               ("Ask Hanna Jones to join.", "Ask Hanna James to join."),
                               ("Ask Jones Hanna to join.", "Ask James Hanna to join."),
                               ("Ask Hanna Patel to join.", "Ask Hanna to join."),
+                              ("Ask Hanna van der Meer to join.", "Ask Hanna to join."),
+                              ("Ask Hanna van der Meer to join.", "Ask Hanna de la Cruz to join."),
+                              ("Ask Hanna today to join.", "Ask Hanna van der Meer to join."),
+                              ("Ask María del Hanna to join.", "Ask Hanna to join."),
                               ("Ask Hanna Patel to join.", "Ask Hanna today to join."),
                               ("Ask Hanna uh Patel to join.", "Ask Hanna to join."),
                               ("Ask Mary Hanna to join.", "Ask Hanna to join."),

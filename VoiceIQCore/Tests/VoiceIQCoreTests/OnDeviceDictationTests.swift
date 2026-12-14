@@ -73,6 +73,7 @@ final class OnDeviceDictationTests: XCTestCase {
         for (before, raw, answer, expected) in [
             ("", "Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join."),
             ("", "Ask Hannah with two Ns without the H today.", "Ask Hanna today.", "Ask Hanna Monday."),
+            ("", "Ask Hannah with two Ns without the H today.", "Ask Hanna Monday.", "Ask Hanna Monday."),
             ("", "Web with two Bs is ready.", "Webb is ready.", "Webb is ready."),
             ("Please ask ", "Web with two Bs is ready.", "Please ask Webb is ready.", "Webb is ready.")
         ] {

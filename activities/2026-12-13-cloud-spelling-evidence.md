@@ -43,3 +43,5 @@ Neon scored main `9c347c56` 82/100 before 0.16.0. A removed “uh” beside Hann
 The Linux Swift harness reproduced eleven failed assertions on main. All 28 DictionaryTermGuard tests passed after the change, including the existing corrupted-name and duplicate controls. The service tests use a stub writer and local screen text.
 
 Codex caught three regressions beside Hanna. The writer could replace “today” with “Patel” on `774acf74`, drop “Patel” on `e417f58c` or substitute “James” for “Jones” on `d14f3bea`. The focused tests reproduced each change. The guard now checks both sides of the name for additions and deletions. A changed capitalized neighbour needs an explicit replacement when no punctuation separates it from the name. Phonetic similarity alone cannot establish identity.
+
+On `b7e6e217`, four compound-name controls showed why the nearest word was insufficient: “van” hid “Meer”. The guard now checks the entire changed span on either side. CodeRabbit also found that the first check rejected Neil → Anil even with an explicit rule. The first and final checks now use the same filtered rules.
