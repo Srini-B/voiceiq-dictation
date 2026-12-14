@@ -6,12 +6,13 @@ import VoiceIQCore
 /// See docs/design/experience.md §1 for the Beacon interaction rules.
 struct PillView: View {
     @ObservedObject var model: PillModel
+    let pointerInPanel: () -> CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
     @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
-    @State private var meetingFrame = CGRect.zero
+    @State private var beaconFrame = CGRect.zero
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
     /// waveform was, so a click aimed at the waveform would stop.
@@ -65,6 +66,12 @@ struct PillView: View {
             hovering = true
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
+            // SwiftUI can miss an exit through the transparent margin while the pill grows.
+            guard let point = pointerInPanel(), Capsule().path(in: beaconFrame).contains(point) else {
+                hovering = false
+                armed = false
+                return
+            }
             armed = true
         }
     }
@@ -146,10 +153,9 @@ struct PillView: View {
                 MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { meetingFrame = $0 }
             .onReceive(model.meetingPointerMoved) { point in
-                guard armed, !meetingFrame.isEmpty else { return }
-                if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
+                guard armed, !beaconFrame.isEmpty else { return }
+                if !Capsule().path(in: beaconFrame).contains(point) { hover(false) }
             }
 
         case .meetingEnding(let until):
@@ -196,6 +202,7 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { beaconFrame = $0 }
         .onHover { inside in if ring != nil { hover(inside) } }
     }
 
