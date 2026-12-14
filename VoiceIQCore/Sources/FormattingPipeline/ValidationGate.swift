@@ -562,8 +562,9 @@ public enum ValidationGate {
         let word: String
         let startsClause: Bool
         let startsSentence: Bool
+        let followsInitial: Bool
         var capitalized: Bool { original.first?.isUppercase == true }
-        var isName: Bool { capitalized && !startsSentence && word != "i" && !calendarWords.contains(word) }
+        var isName: Bool { capitalized && (!startsSentence || followsInitial) && word != "i" && !calendarWords.contains(word) }
         var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
         var hasPercent: Bool { original.last?.isNumber == true && original.base[original.endIndex...].first == "%" }
 
@@ -594,7 +595,14 @@ public enum ValidationGate {
             let original = text[start..<end]
             let word = original.contains(",") ? original.replacingOccurrences(of: ",", with: "") : original.lowercased()
             if !word.isEmpty, !hesitations.contains(word) {
-                out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence))
+                let followsInitial = out.last.map { previous in
+                    let letter = previous.original
+                    guard letter.count == 1, letter.first?.isLetter == true else { return false }
+                    let gap = text[letter.endIndex..<start]
+                    return gap.first == "." && gap.dropFirst().allSatisfy { $0.isWhitespace && !$0.isNewline }
+                } ?? false
+                out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence,
+                                 followsInitial: followsInitial))
                 clause = false
                 sentence = false
             }

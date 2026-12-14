@@ -278,6 +278,11 @@ final class ValidationGateTests: XCTestCase {
             let raw = "Ask \(name), I mean Arun."
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
             XCTAssertEqual(TakebackResolver.resolve(raw, terms: [name]).text, "Ask Arun.")
+            let hybrid = "Ask \(name.split(separator: " ").dropLast().joined(separator: " ")) Arun."
+            for before in ["", "Draft.", "\(name) is on call."] {
+                XCTAssertEqual(ValidationGate.writerDecision(hybrid, before: before, transcript: raw), .tidy, hybrid)
+                XCTAssertEqual(ValidationGate.writerDecision(raw, before: before, transcript: raw), .keep, raw)
+            }
         }
         for unchanged in [
             "Ask(Priya), I mean Arun.",
