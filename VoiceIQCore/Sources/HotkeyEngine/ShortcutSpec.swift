@@ -141,6 +141,7 @@ public struct KeyShortcut: Codable, Equatable, Sendable {
             119: "End", 120: "F2", 121: "Page Down", 122: "F1", 123: "←",
             124: "→", 125: "↓", 126: "↑", 105: "F13", 107: "F14", 113: "F15",
             106: "F16", 64: "F17", 79: "F18", 80: "F19",
+            HotkeyKey.microphone.keyCode: "Mic key",
         ]
         return labels[keyCode] ?? "Key \(keyCode)"
     }

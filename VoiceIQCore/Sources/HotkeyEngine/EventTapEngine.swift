@@ -85,7 +85,6 @@ public final class EventTapEngine: @unchecked Sendable {
         if trigger != newTrigger {
             trigger = newTrigger
             keyIsDown = false
-            comboKeyHeld = nil
         }
         lock.unlock()
     }
@@ -211,9 +210,10 @@ public final class EventTapEngine: @unchecked Sendable {
         keyCode == 53 && flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskCommand
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // Tap health: the OS silently disables taps that are slow or during login events.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            lock.withLock { comboKeyHeld = nil }
             if reviveTap(onlyIfDisabled: false) {
                 Log.hotkey.warning("EventTapEngine: tap disabled by \(type == .tapDisabledByTimeout ? "timeout" : "user input", privacy: .public) — re-enabled")
                 onTapRevived?()
@@ -256,6 +256,7 @@ public final class EventTapEngine: @unchecked Sendable {
             // session started must not abort it, and repeated Space/Esc must not
             // re-fire gestures (audit #14).
             guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else {
+                if lock.withLock({ comboKeyHeld == UInt16(keyCode) }) { return nil }
                 return Unmanaged.passUnretained(event)
             }
             if keyCode == 36 || keyCode == 76 { // Return, keypad Enter

@@ -37,6 +37,11 @@ struct DictationKeySection: View {
                     .controlSize(.small)
 
                     if isRecording {
+                        Button("Use mic key") {
+                            apply(.combo(HotkeyKey.microphone))
+                            stopRecording()
+                        }
+                        .controlSize(.small)
                         Button {
                             stopRecording()
                         } label: {
@@ -63,6 +68,11 @@ struct DictationKeySection: View {
                     .buttonStyle(.plain)
                     .help("Reset to fn")
                 }
+            }
+            if trigger == .combo(HotkeyKey.microphone) {
+                Text("If Apple Dictation also opens, change its shortcut in System Settings › Keyboard › Dictation.")
+                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
             }
             if trigger == .middleMouse {
                 Text("Hold the middle button for half a second to start or stop. Clicks still reach the app.")
@@ -135,7 +145,9 @@ struct DictationKeySection: View {
                     return nil
                 }
                 pendingModifier = nil
-                guard let shortcut = KeyShortcut.recorded(from: event) else { return nil }
+                let mic = HotkeyKey.microphone
+                let isMic = mic.matches(rawFlags: UInt64(event.modifierFlags.rawValue), keyCode: event.keyCode)
+                guard let shortcut = isMic ? mic : KeyShortcut.recorded(from: event) else { return nil }
                 if let taken = boundAction(for: shortcut) {
                     conflict = "\(shortcut.displayString) is already used by \(taken.displayName)."
                     return nil
