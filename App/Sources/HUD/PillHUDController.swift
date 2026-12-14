@@ -255,6 +255,13 @@ final class PillHUDController {
 
 private struct PillRootView: View {
     @ObservedObject var model: PillModel
+    @State private var pillFrame = CGRect.zero
+    @State private var pointer: CGPoint?
+
+    private var pointerInside: Bool {
+        guard let pointer else { return false }
+        return Capsule().path(in: pillFrame).contains(pointer)
+    }
 
     var body: some View {
         VStack(alignment: alignment.horizontal, spacing: 4) {
@@ -270,11 +277,20 @@ private struct PillRootView: View {
                     .background(.black.opacity(0.88), in: Capsule())
                     .allowsHitTesting(false)
             }
-            PillView(model: model)
+            PillView(model: model, pointerInside: pointerInside)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pillFrame = $0 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .padding(.bottom, 8)
         .padding(.horizontal, 8)
+        // A fast move after clicking Mute can miss the capsule's exit while
+        // still inside the transparent panel. Track the fixed panel instead.
+        .onContinuousHover(coordinateSpace: .global) { phase in
+            switch phase {
+            case .active(let point): pointer = point
+            case .ended: pointer = nil
+            }
+        }
     }
 
     private var alignment: Alignment {

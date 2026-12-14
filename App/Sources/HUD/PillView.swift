@@ -6,6 +6,7 @@ import VoiceIQCore
 /// See docs/design/experience.md §1 for the Beacon interaction rules.
 struct PillView: View {
     @ObservedObject var model: PillModel
+    let pointerInside: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
@@ -190,7 +191,9 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
-        .onHover { inside in if ring != nil { hover(inside) } }
+        .onChange(of: pointerInside, initial: true) { _, inside in
+            if ring != nil { hover(inside) }
+        }
     }
 
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly
