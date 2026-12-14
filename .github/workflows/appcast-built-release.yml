@@ -23,9 +23,8 @@ jobs:
   appcast:
     runs-on: ubuntu-24.04
     steps:
+      # main's scripts (including linux-appcast.py); the build is the run's.
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v8
         with:
           run-id: ${{ inputs.run_id }}
