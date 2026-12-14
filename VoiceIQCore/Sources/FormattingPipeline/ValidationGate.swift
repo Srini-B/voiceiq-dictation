@@ -647,14 +647,34 @@ public enum ValidationGate {
 
     private static func content(_ tokens: ArraySlice<Token>) -> [String] {
         var words: [String] = []
-        for token in tokens {
+        var rest = tokens
+        while let token = rest.popFirst() {
             let prefix = token.numberPrefix
             if let sign = prefix.first(where: { "-−+".contains($0) }) {
                 words.append(sign == "+" ? "plus" : "minus")
             }
             words.append(token.word)
+            // Keep the fraction out of integer normalization: 1.02 and 1.2 differ.
+            var percent = token.hasPercent
+            if let next = rest.first, token.word.allSatisfy(\.isNumber), next.original.allSatisfy(\.isNumber),
+               token.original.base[token.original.endIndex..<next.original.startIndex] == "." {
+                words.append("." + next.word)
+                percent = next.hasPercent
+                rest.removeFirst()
+            } else if let next = rest.first, next.word == "point", !next.startsClause, numberLike(token.word) {
+                var fraction = ""
+                for digit in rest.dropFirst() {
+                    guard !digit.startsClause, !ordinals.contains(digit.word),
+                          let value = numberWords[digit.word], value < 10 else { break }
+                    fraction += String(value)
+                }
+                if !fraction.isEmpty {
+                    words.append("." + fraction)
+                    rest = rest.dropFirst(1 + fraction.count)
+                }
+            }
             if let symbol = token.currencySymbol, let currency = currencies[symbol] { words.append(currency) }
-            if token.hasPercent { words.append("percent") }
+            if percent { words.append("percent") }
         }
         var normalized = withDigits(words[...])
         for i in normalized.indices {

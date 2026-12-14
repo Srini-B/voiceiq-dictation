@@ -460,6 +460,13 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertEqual(ValidationGate.writerDecision("Ask \(name) to delete it.", before: before, transcript: raw), .tidy)
             }
         }
+        for (spoken, formatted, changed) in [("one point two", "1.2", "1.3"), ("one point zero two", "1.02", "1.2"),
+                                             ("twenty one point two five", "21.25", "21.05"), ("1.02", "1.02", "1.2"),
+                                             ("minus one point two", "-1.2", "1.2"), ("one point two percent", "1.2%", "1.2")] {
+            let raw = "Ask Priya, I mean Arun to read chapter \(spoken)."
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to read chapter \(formatted).", before: "", transcript: raw), .keep, raw)
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to read chapter \(changed).", before: "", transcript: raw), .tidy, raw)
+        }
         for raw in ["Ask Priya, I mean Arun to Devika.", "Ask Priya, I mean Arun should go to review it.",
                     "Ask Priya, I mean Arun-to-review it.", "Ask Priya, I mean everyone to review it."] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)

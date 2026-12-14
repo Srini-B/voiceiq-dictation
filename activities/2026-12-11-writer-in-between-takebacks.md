@@ -255,3 +255,7 @@ The gate checks new names, counts phrase restarts separately and distinguishes �
 On `8f290616`, the resolver produced “Priya Arun” and “Rahul Arun” and the gate accepted both. The release owner narrowed the exception to the 20 commands and greetings in [Spoken corrections](../docs/design/architecture.md). Both unlisted full names now stay as spoken. Listing the full name permits the swap. The generator checks 72 combinations of two names, nine boundaries and four markers.
 
 Codex also reproduced a rejected “Ask Arun to review it” without a comma after Arun. The resolver now recognizes the name before that instruction and the gate rejects a changed instruction. All 40 offline doctests passed. The 85 fixtures gave 39 keep, 22 retry and 24 Tidy. Only the two “Tag” rows changed: Tag is outside the list, so both fallbacks preserve the transcript. The English stub still fails the two baseline Spanish assertions.
+
+### 2026-12-14: Keep fractional digits after a correction
+
+CI and the Mac checks passed on `9782c240`. Codex found that “Ask Priya, I mean Arun to read chapter one point two” rejected “Ask Arun to read chapter 1.2”. The same comparison accepted a change from 1.02 to 1.2. Six assertions failed before the fix. Comparing fractional digits separately fixed all six, including the sign and percent controls. The 85 replay decisions stayed unchanged, and all 43 offline doctests passed.
