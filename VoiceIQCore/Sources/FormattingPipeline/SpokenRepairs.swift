@@ -201,7 +201,7 @@ enum SpokenRepairs {
 
     // MARK: Questions
 
-    fileprivate static let auxiliaries: Set<String> = [
+    private static let auxiliaries: Set<String> = [
         "can", "could", "would", "will", "should", "shall", "do", "does", "did", "is", "are", "was", "were", "have",
         "has", "had", "may", "might", "must", "isn't", "aren't", "don't", "doesn't", "didn't", "can't", "won't",
         "wouldn't", "couldn't", "shouldn't",
@@ -287,6 +287,10 @@ enum SpokenRepairs {
 enum TakebackResolver {
     private static let markers = [["i", "mean"], ["no", "wait"], ["sorry"], ["actually"], ["not"]]
     private static let groups: Set<[String]> = [["everyone"], ["the", "team"], ["all", "of", "us"], ["the", "group"]]
+    private static let clauseLeadIns: Set<String> = [
+        "ask", "send", "tell", "email", "call", "message", "ping", "text", "invite", "remind", "meet",
+        "forward", "ignore", "note", "thank", "thanks", "hi", "hello", "hey", "dear"
+    ]
     private static let leadWords: Set<String> = [
         "and", "or", "nor", "but", "yet", "so", "plus", "for", "to", "from", "with", "at", "on", "in", "by", "about",
         "not", "before", "after", "without", "over", "under", "between", "into", "onto", "through", "during", "until",
@@ -405,7 +409,13 @@ enum TakebackResolver {
             if start > 0, !tokens[start].startsClause, !opensClause(start) {
                 if surnameParticles.contains(words[start - 1]) || ValidationGate.honorifics.contains(words[start - 1]) { continue }
                 if dictionary.contains(where: { $0.contains(tokens[start - 1].original.startIndex) }) { continue }
-                if tokens[start - 1].capitalized, !opensClause(start - 1) { continue }
+                if tokens[start - 1].capitalized {
+                    guard opensClause(start - 1) else { continue }
+                    guard clauseLeadIns.contains(words[start - 1]) else {
+                        result.retainedTerms.append(String(tokens[start - 1].original))
+                        continue
+                    }
+                }
             }
             var next = cue + marker.count
             if words[cue] == "not" {
@@ -414,13 +424,17 @@ enum TakebackResolver {
                 next = split
             }
             guard next < tokens.count, !tokens[cue...next].contains(where: \.startsSentence) else { continue }
-            let end = tokens[(next + 1)...].firstIndex(where: \.startsClause) ?? tokens.count
-            // In “Priya Shah, I mean Arun, will attend” the opener can be
-            // part of the subject. Never swap just its apparent surname.
-            if start > 0, opensClause(start - 1), inferred(start - 1),
-               end < words.count, !tokens[end].startsSentence, SpokenRepairs.auxiliaries.contains(words[end]) { continue }
-            let replacement = Array(words[next..<end])
+            let clauseEnd = tokens[(next + 1)...].firstIndex(where: \.startsClause) ?? tokens.count
+            let replacement = Array(words[next..<clauseEnd])
             let label = groups.contains(replacement) || ValidationGate.openingNumber(replacement)?.count == replacement.count
+            var end = clauseEnd
+            // In “Ask Priya, I mean Arun to review it”, the instruction belongs to the command.
+            if start > 0, ["ask", "tell", "invite", "remind"].contains(words[start - 1]),
+               let to = words[(next + 1)..<clauseEnd].firstIndex(of: "to"), to + 1 < clauseEnd,
+               tokens[to].original == "to", tokens[to + 1].original.first?.isLowercase == true,
+               text[tokens[to - 1].original.endIndex..<tokens[to].original.startIndex].allSatisfy(\.isWhitespace) {
+                end = to
+            }
             guard label || nameEnding(at: end) == next..<end && whole(next..<end) else { continue }
             // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
             guard (start..<(end - 1)).allSatisfy({ i in
@@ -462,7 +476,7 @@ enum TakebackResolver {
                 result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
             let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count
-            result.preserveContent = result.preserveContent || label || shortCommand
+            result.preserveContent = result.preserveContent || label || shortCommand || end < clauseEnd
             result.text = candidate
             return true
         }

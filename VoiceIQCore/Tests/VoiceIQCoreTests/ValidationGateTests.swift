@@ -248,6 +248,16 @@ final class ValidationGateTests: XCTestCase {
         }
         let boundaries = [("Note: ", ""), ("Note; ", ""), ("Note — ", ""), ("Check (", ")"), ("Check [", "]"),
                           ("Note\n", ""), ("Note: \"", "\""), ("Note. ", "")]
+        for name in ["Priya Shah", "Rahul Priya"] {
+            for (prefix, suffix) in boundaries + [("", "")] {
+                for marker in ["I mean", "actually", "sorry", "no wait"] {
+                    let raw = "\(prefix)\(name), \(marker) Arun\(suffix)."
+                    let hybrid = "\(prefix)\(name.split(separator: " ")[0]) Arun\(suffix)."
+                    XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+                    XCTAssertEqual(ValidationGate.writerDecision(hybrid, before: "Draft.", transcript: raw), .tidy, raw)
+                }
+            }
+        }
         for name in ["Priya", "Devika", "Priya Shah", "Devika Rao"] {
             for terms in [[String](), [name]] {
                 for joined in ["ex-", "d'", "d’", "user_", "api."] {
@@ -259,7 +269,7 @@ final class ValidationGateTests: XCTestCase {
                     for verb in ["Ignore", "Block", "ask"] {
                         let raw = "\(prefix)\(verb) \(name), I mean Arun\(suffix)."
                         let clean = "\(prefix)\(verb) Arun\(suffix)."
-                        let expected = suffix == "\"" ? raw : clean
+                        let expected = suffix == "\"" || verb == "Block" ? raw : clean
                         XCTAssertEqual(TakebackResolver.resolve(raw, terms: terms).text, expected, raw)
                         for line in [LineStart.sameLine, .newLine, .newParagraph] {
                             let field = SurroundingText(before: "Hi \(name),", after: "", kind: .document)
@@ -281,18 +291,30 @@ final class ValidationGateTests: XCTestCase {
 
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
-        for raw in ["Note: Ignore Priya, I mean Arun.", "Todo: Block Priya, I mean Arun.",
-                    "Rule: Unless Priya, I mean Arun, objects.", "Action — Ignore Priya, I mean Arun.",
+        for verb in ["Ask", "Send", "Tell", "Email", "Call", "Message", "Ping", "Text", "Invite", "Remind", "Meet",
+                     "Forward", "Ignore", "Note", "Thank", "Thanks", "Hi", "Hello", "Hey", "Dear"] {
+            XCTAssertEqual(TakebackResolver.resolve("\(verb) Priya, I mean Arun.").text, "\(verb) Arun.")
+        }
+        for (name, hybrid) in [("Priya Shah", "Priya Arun."), ("Rahul Priya", "Rahul Arun.")] {
+            let raw = "\(name), I mean Arun."
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+            XCTAssertEqual(TakebackResolver.resolve(raw, terms: [name]).text, "Arun.")
+            for reply in [hybrid, "Arun."] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: "", transcript: raw), .tidy, raw)
+            }
+        }
+        for raw in ["Note: Ignore Priya, I mean Arun.", "Action — Ignore Priya, I mean Arun.",
                     "Check (Ignore Priya, I mean Arun).", "Note; Ignore Priya, I mean Arun.",
                     "Check [Ignore Priya, I mean Arun].", "Note\nIgnore Priya, I mean Arun.",
-                    "Ignore Priya, I mean Arun.", "Block Priya, I mean Arun.", "Unless Priya, I mean Arun, objects.",
-                    "Neither Priya, I mean Arun, nor Devika.", "Did Priya, I mean Arun, reply?", "Give Priya, I mean Arun, access.",
-                    "Forward Priya, I mean Arun."] {
+                    "Ignore Priya, I mean Arun.", "Forward Priya, I mean Arun."] {
             let expected = raw.replacingOccurrences(of: "Priya, I mean Arun", with: "Arun")
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
             XCTAssertEqual(ValidationGate.writerDecision(expected, before: "", transcript: raw), .keep, raw)
         }
-        for raw in ["Note: Stop, I mean, everyone.", "Stop, I mean, everyone.", "Hold, I mean, Arun.",
+        for raw in ["Todo: Block Priya, I mean Arun.", "Rule: Unless Priya, I mean Arun, objects.",
+                    "Block Priya, I mean Arun.", "Unless Priya, I mean Arun, objects.",
+                    "Neither Priya, I mean Arun, nor Devika.", "Did Priya, I mean Arun, reply?", "Give Priya, I mean Arun, access.",
+                    "Note: Stop, I mean, everyone.", "Stop, I mean, everyone.", "Hold, I mean, Arun.",
                     "Email d'Souza, I mean Arun.", "Email d’Souza, I mean Arun.", "Ask ex-Priya, I mean Arun.",
                     "Check user_Priya, I mean Arun.", "Check api.Priya, I mean Arun.",
                     "Ask Priya, I mean D'Souza.", "Ask Priya, I mean Arun-Patel.",
@@ -425,12 +447,24 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(TakebackResolver.resolve(aside, terms: ["OK", "okay"]).text, aside)
         XCTAssertEqual(ValidationGate.writerDecision("Ask OK, let's ship it.", before: "", transcript: aside,
             terms: ["OK"], rules: [.init(wrong: "okay", right: "OK")]), .tidy)
+        for raw in ["Not Priya, I mean Arun.", "Skip Priya, I mean Arun.", "Without Priya, I mean Arun, we can't ship.",
+                    "Only Priya, I mean Arun, can deploy.", "Review Priya, I mean Arun."] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+        }
+        for before in ["", "Draft."] {
+            for name in ["Arun", "Arun Rao"] {
+                let raw = "Ask Priya, I mean \(name) to review it."
+                let reply = "Ask \(name) to review it."
+                XCTAssertEqual(TakebackResolver.resolve(raw).text, reply)
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep)
+                XCTAssertEqual(ValidationGate.writerDecision("Ask \(name) to delete it.", before: before, transcript: raw), .tidy)
+            }
+        }
+        for raw in ["Ask Priya, I mean Arun to Devika.", "Ask Priya, I mean Arun should go to review it.",
+                    "Ask Priya, I mean Arun-to-review it.", "Ask Priya, I mean everyone to review it."] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+        }
         for (raw, expected) in [
-            ("Not Priya, I mean Arun.", "Not Arun."),
-            ("Skip Priya, I mean Arun.", "Skip Arun."),
-            ("Without Priya, I mean Arun, we can't ship.", "Without Arun, we can't ship."),
-            ("Only Priya, I mean Arun, can deploy.", "Only Arun, can deploy."),
-            ("Review Priya, I mean Arun.", "Review Arun."),
             ("Ask Priya or Devika Rao, I mean Arun.", "Ask Priya or Arun."),
             ("Ask Priya Shah, I mean, Arun.", "Ask Arun."),
             ("Test on the Mac Mini, I mean, MacBook.", "Test on the MacBook."),
@@ -705,11 +739,14 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertEqual(ValidationGate.writerDecision("Privet Moskva zavtra.", before: "", transcript: "Привет москва завтра",
             outputScript: .roman, terms: ["москва"]), .tidy)
         for before in ["", "Draft."] {
-            let answer = ValidationGate.processedAnswer("Open VoiceiQ.", start: .sameLine, before: before,
+            XCTAssertEqual(ValidationGate.processedAnswer("Open VoiceiQ.", start: .sameLine, before: before,
                 transcript: "Open Slack, I mean, VQ.", terms: ["VoiceiQ", "VQ"], vocabulary: ["VoiceiQ"],
+                rules: [.init(wrong: "VQ", right: "VoiceiQ")]).decision, .tidy)
+            let answer = ValidationGate.processedAnswer("Message VoiceiQ.", start: .sameLine, before: before,
+                transcript: "Message Slack, I mean, VQ.", terms: ["VoiceiQ", "VQ"], vocabulary: ["VoiceiQ"],
                 rules: [.init(wrong: "VQ", right: "VoiceiQ")])
             XCTAssertEqual(answer.decision, .keep)
-            XCTAssertEqual(answer.text, "Open VoiceiQ.")
+            XCTAssertEqual(answer.text, "Message VoiceiQ.")
         }
         let mail = "Hi Sam, follow-up is ready. Best, Dana"
         let item = "Two, rent a car."
@@ -867,11 +904,13 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Priya Shah to review it.", "Owner: Priya Shah.", "Ask Priya Shah, Priya Shah to review it."),
             ("Send it to the team before Friday.", "Owner: Priya.", "Send it to Priya, I mean, the team, before Friday."),
             ("Push the release tomorrow.", "Release: Today", "Push the release Today. I mean tomorrow."),
-            ("Use 25.", "Build: Main.", "Use Main, I mean, twenty five."),
+            ("Send 25.", "Build: Main.", "Send Main, I mean, twenty five."),
         ] {
             XCTAssertFalse(ValidationGate.writesAgainWithoutField(written, before: before, transcript: said), said)
         }
         for (written, before, said) in [
+            ("Use 25.", "Build: Main.", "Use Main, I mean, twenty five."),
+            ("Tag Arun on the PR.", "Sounds good.", "Tag Priya, I mean, Arun, on the PR."),
             ("Ask Priya to review it.", "Owner: Priya.", "Ask Priya to, ask Priya to review it."),
             ("I ran the test on the office laptop.", "Devices: Mac Mini.",
              "I ran the test on the Mac Mini, I mean on office laptop."),
@@ -930,7 +969,7 @@ final class ValidationGateTests: XCTestCase {
                                 ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
                                 ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
                                 ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
-                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR."),
+                                ("Ping Arun on the PR.", "Ping Priya, I mean, Arun, on the PR."),
                                 ("We should ship it today, we already tested everything.", "We should ship it today, I mean, we already tested everything."),
                                 ("It's a small change, it only touches two files.", "It's a small change, I mean, it only touches two files."),
                                 ("I'm running late, sorry, I hit traffic on the highway.", "I'm running late, sorry, I hit traffic on the highway."),

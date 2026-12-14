@@ -25,18 +25,19 @@ final class OnDeviceDictationTests: XCTestCase {
     func testWriterCorrectionReplies() async throws {
         SettingsStore().setCleanupSource(.cloud)
         SettingsStore().setTidyStyle(.asSpoken)
-        func replay(_ reply: String, before: String, transcript: String, fallback: Bool = false, expected: String? = nil) async throws {
+        func replay(_ reply: String, before: String, transcript: String, fallback: Bool = false) async throws {
             let field = FocusedFieldCapture()
             field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
             let input = TranscriptionResult(rawTranscript: transcript, cleanedTranscript: transcript, modelID: "universal-3-7")
             let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
                 { _, _, _ in (reply, .sameLine) }
             }
-            XCTAssertEqual(result.cleanedTranscript, expected ?? (fallback ? transcript : reply), transcript)
+            XCTAssertEqual(result.cleanedTranscript, fallback ? transcript : reply, transcript)
             XCTAssertEqual(result.notice, fallback ? CloudTranscriptionService.changedNotice : nil, transcript)
         }
-        try await replay("Tag Priya, Arun, on the PR.", before: "Priya has the file.", transcript: "Tag Priya, I mean, Arun, on the PR.",
-                         fallback: true, expected: "Tag Arun, on the PR.")
+        let tag = "Tag Priya, I mean, Arun, on the PR."
+        try await replay("Tag Priya, Arun, on the PR.", before: "Priya has the file.", transcript: tag, fallback: true)
+        try await replay("Tag Arun on the PR.", before: "Sounds good.", transcript: tag, fallback: true)
         let field = "Raghav and Priya are on call."
         for said in ["I'm running late, sorry. I'll join in five.", "Thanks for catching that, sorry. I'll push a fix.",
                      "Good catch. So, wait, is that in prod too?", "It's a small change. Okay, I mean, we can ship it today.",
@@ -108,7 +109,6 @@ final class OnDeviceDictationTests: XCTestCase {
                                 ("It's a small change, sorry, we can ship it today.", "It's a small change, sorry, we can ship it today."),
                                 ("We should ship it today, wait, the tests are already green.", "We should ship it today, wait, the tests are already green."),
                                 ("Ship it today, or rather, the tests are green so we can.", "Ship it today, or rather, the tests are green so we can."),
-                                ("Tag Arun on the PR.", "Tag Priya, I mean, Arun, on the PR."),
                                 ("We should ship it today, we already tested everything.", "We should ship it today, I mean, we already tested everything."),
                                 ("It's a small change, it only touches two files.", "It's a small change, I mean, it only touches two files."),
                                 ("I'm running late, sorry, I hit traffic on the highway.", "I'm running late, sorry, I hit traffic on the highway."),

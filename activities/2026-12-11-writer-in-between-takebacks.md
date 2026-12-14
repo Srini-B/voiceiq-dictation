@@ -249,3 +249,9 @@ Neon 384k scored `da250e6c` 76/100. It closed or superseded 62 of 64 earlier fin
 The resolver now keeps the opening command in “Note: Ignore Priya, I mean Arun” and refuses to replace parts of compounds. The release owner chose to treat an unlisted clause opener as an ordinary word. That keeps “Ask Arun” possible but leaves an ambiguity: “Priya Shah, I mean Arun” can become “Priya Arun” when the full name is unlisted. A listed full name resolves as a unit.
 
 The gate checks new names, counts phrase restarts separately and distinguishes “Hope” from “hope”. The writer and Tidy now start the body after an existing mail greeting without repeating it. The new examples failed 54 assertions on `da250e6c`. The expanded checks passed in the orb, including 2,976 generated insertions, 80 compound boundaries, 36 doctests and 85 fixtures (40 keep, 21 retry, 24 Tidy). Only the two baseline Spanish checks failed with the English stub. CI job 151374866849 confirmed that the package suite already runs `testProtectedNamesSurviveInsertion`.
+
+### 2026-12-14: Keep ambiguous first names intact
+
+On `8f290616`, the resolver produced “Priya Arun” and “Rahul Arun” and the gate accepted both. The release owner narrowed the exception to the 20 commands and greetings in [Spoken corrections](../docs/design/architecture.md). Both unlisted full names now stay as spoken. Listing the full name permits the swap. The generator checks 72 combinations of two names, nine boundaries and four markers.
+
+Codex also reproduced a rejected “Ask Arun to review it” without a comma after Arun. The resolver now recognizes the name before that instruction and the gate rejects a changed instruction. All 40 offline doctests passed. The 85 fixtures gave 39 keep, 22 retry and 24 Tidy. Only the two “Tag” rows changed: Tag is outside the list, so both fallbacks preserve the transcript. The English stub still fails the two baseline Spanish assertions.
