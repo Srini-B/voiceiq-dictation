@@ -259,3 +259,7 @@ Codex also reproduced a rejected “Ask Arun to review it” without a comma aft
 ### 2026-12-14: Keep fractional digits after a correction
 
 CI and the Mac checks passed on `9782c240`. Codex found that “Ask Priya, I mean Arun to read chapter one point two” rejected “Ask Arun to read chapter 1.2”. The same comparison accepted a change from 1.02 to 1.2. Six assertions failed before the fix. Comparing fractional digits separately fixed all six, including the sign and percent controls. The 85 replay decisions stayed unchanged, and all 43 offline doctests passed.
+
+### 2026-12-14: Allow “and” inside a formatted amount
+
+CI and the Mac checks passed on `928abe86`. Codex found that the gate rejected “$305” because “three hundred and five dollars” lost “and”. Six checks reproduced the rejection with and without field text. The gate now compares the full instruction after number conversion instead of counting the converted words as missing. Changed amounts and dropped conjunctions between instructions still fail. All 46 offline doctests passed and the 85 replay decisions stayed unchanged.

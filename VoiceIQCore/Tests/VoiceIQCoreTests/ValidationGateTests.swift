@@ -460,6 +460,23 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertEqual(ValidationGate.writerDecision("Ask \(name) to delete it.", before: before, transcript: raw), .tidy)
             }
         }
+        for before in ["", "Draft."] {
+            for (raw, reply) in [
+                ("Ask Priya, I mean Arun to bring three hundred and five dollars.", "Ask Arun to bring $305."),
+                ("Ask Priya, I mean Arun. Bring three hundred and five dollars.", "Ask Arun. Bring $305."),
+                ("Ask Priya, I mean Arun to bring three hundred and five dollars and call.", "Ask Arun to bring $305 and call.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+                let changed = reply.replacingOccurrences(of: "$305", with: "$350")
+                XCTAssertEqual(ValidationGate.writerDecision(changed, before: before, transcript: raw), .tidy, raw)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun. Bring $305 call.", before: before,
+                transcript: "Ask Priya, I mean Arun. Bring three hundred and five dollars and call."), .tidy)
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun. Bring $305.", before: before,
+                transcript: "Ask Priya, I mean Arun. Bring three hundred, and five dollars."), .tidy)
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun. Bring lunch call.", before: before,
+                transcript: "Ask Priya, I mean Arun. Bring lunch and call."), .tidy)
+        }
         for (spoken, formatted, changed) in [("one point two", "1.2", "1.3"), ("one point zero two", "1.02", "1.2"),
                                              ("twenty one point two five", "21.25", "21.05"), ("1.02", "1.02", "1.2"),
                                              ("minus one point two", "-1.2", "1.2"), ("one point two percent", "1.2%", "1.2")] {

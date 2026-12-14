@@ -524,24 +524,28 @@ public enum ValidationGate {
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
-        if resolved.preserveContent {
-            let actual = content(answer[...])
-            guard content(spoken[...]) == actual || omitted && content(spoken.dropFirst(continuation)) == actual else { return .tidy }
-        }
+        var requireMatchingContent = resolved.preserveContent
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
                 if let j = retained[i], j > 0, answer[j].startsSentence, !spoken[i].startsSentence { return .tidy }
             }
             for i in said.indices where said[i] == "and" && retained[i] == nil {
-                guard let j = retained[i + 1], answer[j].startsSentence else { return .tidy }
+                if let j = retained[i + 1], answer[j].startsSentence { continue }
+                // “Three hundred and five” loses “and” in 305. A conjunction between instructions must survive.
+                guard !spoken[i].startsClause, i + 1 < spoken.count, !spoken[i + 1].startsClause else { return .tidy }
+                requireMatchingContent = true
             }
+        }
+        if requireMatchingContent {
+            let actual = content(answer[...])
+            guard content(spoken[...]) == actual || omitted && content(spoken.dropFirst(continuation)) == actual else { return .tidy }
         }
         guard hasField else { return .keep }
         // The writer sometimes removes just the cue, leaving both instructions.
         // Ask again without deleting anything from the transcript.
         if keptBothInstructions(spoken, output: output) { return .retry }
         if said.contains("not"), said.contains(where: calendarWords.contains), !output.contains(where: calendarWords.contains) { return .retry }
-        if distinct.count >= 6 {
+        if !requireMatchingContent, distinct.count >= 6 {
             let missing = Set(kept.filter(missingWord).map { said[$0] })
             if missing.count * 2 > distinct.count {
                 // A new Latin spelling can account for one missing non-Latin word, never a missing English word.
