@@ -502,7 +502,7 @@ public enum ValidationGate {
                 guard let j = retained[i], spelling.lowercased() == output[j],
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
-                if token.word == "may", !isDate(at: i, in: spoken), token.startsSentence || retained[i] != nil { continue }
+                if token.word == "may", retained[i] != nil, !isDate(at: i, in: spoken) { continue }
                 if let j = retained[i] {
                     if token.original == answer[j].original { continue }
                     if !noted.contains(i), shown.contains(answer[j].original) { continue }
@@ -517,19 +517,6 @@ public enum ValidationGate {
                 expected[i] = output[left + 1]
             }
         }
-        var requireMatchingContent = resolved.preserveContent
-        var allowed = Set(said).union(expected.compactMap { $0 }).union(tokens(before).map(\.word))
-        for term in dictionary { allowed.formUnion(tokens(term).map(\.word)) }
-        for token in answer where token.original.contains(where: \.isUppercase) && !allowed.contains(token.word) {
-            if capitalExceptions.contains(token.word) { continue }
-            if token.startsSentence, token.capitalized, !token.original.dropFirst().contains(where: \.isUppercase),
-               sentenceOpeners.contains(token.word) { continue }
-            if measurementUnits[String(token.original.drop(while: \.isNumber))] != nil {
-                requireMatchingContent = true
-                continue
-            }
-            return .retry
-        }
         // A greeting like “Hi Priya,” can still be a removable field echo.
         // Check missing names above on both passes, but count copies after layout.
         if stage != .beforeLayout {
@@ -541,6 +528,7 @@ public enum ValidationGate {
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
+        var requireMatchingContent = resolved.preserveContent
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
                 if let j = retained[i], j > 0, answer[j].startsSentence, !spoken[i].startsSentence { return .tidy }
@@ -554,8 +542,8 @@ public enum ValidationGate {
         }
         if requireMatchingContent {
             let actual = content(answer[...])
-            if content(spoken[...], skipping: verifiedCountries) != actual,
-               !omitted || content(spoken.dropFirst(continuation), skipping: verifiedCountries) != actual {
+            if !matchesContent(content(spoken[...], skipping: verifiedCountries), actual),
+               !omitted || !matchesContent(content(spoken.dropFirst(continuation), skipping: verifiedCountries), actual) {
                 guard written.contains(where: \.isNewline) else { return .tidy }
                 // Compare each line so moving a break cannot hide a missing instruction.
                 func lines(_ text: String) -> [[String]] {
@@ -570,7 +558,7 @@ public enum ValidationGate {
                     cursor = word.endIndex
                 }
                 source += transcript[cursor...]
-                guard lines(SpokenMarks.layout(in: source)) == lines(written) else { return .tidy }
+                guard lines(SpokenMarks.layout(in: source)).elementsEqual(lines(written), by: matchesContent) else { return .tidy }
             }
         }
         // The writer sometimes removes just the cue, leaving both instructions.
@@ -623,9 +611,13 @@ public enum ValidationGate {
         }
         if actual == wanted { return true }
         var names = Set(terms.map { tokens($0).map(\.word) })
-        for token in fieldTokens where token.isName || (token.startsSentence && token.capitalized
-            && !sentenceOpeners.contains(token.word) && !calendarWords.contains(token.word) && !capitalExceptions.contains(token.word)) {
+        for token in inserted where token.isName && token.original.dropFirst().first?.isLowercase == true {
             names.insert([token.word])
+        }
+        for token in fieldTokens where token.isName { names.insert([token.word]) }
+        if fieldTokens.indices.contains(where: { fieldTokens[$0].original == "May" && !isDate(at: $0, in: fieldTokens) })
+            || spoken.indices.contains(where: { spoken[$0].startsClause && spoken[$0].original == "May" && !isDate(at: $0, in: spoken) }) {
+            names.insert(["may"])
         }
         var run: [String] = []
         for i in spoken.indices {
@@ -688,6 +680,26 @@ public enum ValidationGate {
         "mg": "milligram", "g": "gram", "kg": "kilogram", "mm": "millimeter", "cm": "centimeter",
         "m": "meter", "km": "kilometer", "ml": "milliliter", "mL": "milliliter", "L": "liter", "l": "liter"
     ]
+
+    private static func matchesContent(_ spoken: [String], _ written: [String]) -> Bool {
+        guard spoken.count == written.count else { return false }
+        var i = 0
+        while i < spoken.count {
+            if spoken[i] == written[i] {
+                i += 1
+                continue
+            }
+            // “This tests fails” → “these tests fail”. Never strip an s from an arbitrary word.
+            guard i + 2 < spoken.count,
+                  (spoken[i] == "this" && written[i] == "these") || (spoken[i] == "that" && written[i] == "those"),
+                  spoken[i + 1] == written[i + 1], spoken[i + 1].hasSuffix("s"), !spoken[i + 1].hasSuffix("ss") else { return false }
+            let verb = written[i + 2]
+            let ending = ["s", "sh", "ch", "x", "z"].contains(where: verb.hasSuffix) ? "es" : "s"
+            guard verb.allSatisfy(\.isLetter), spoken[i + 2] == verb + ending else { return false }
+            i += 3
+        }
+        return true
+    }
 
     private static func content(_ tokens: ArraySlice<Token>, skipping verifiedCountries: Set<Int> = []) -> [String] {
         func measurement(_ token: Token) -> (digits: String, unit: String)? {
@@ -790,16 +802,8 @@ public enum ValidationGate {
     static let months: Set<String> = [
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"
     ]
-    private static let weekdays: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-    private static let capitalExceptions = months.union(weekdays).union(["i", "ok", "am", "pm"])
-    private static let sentenceOpeners: Set<String> = [
-        "a", "an", "the", "you", "he", "she", "it", "we", "they", "my", "your", "his", "her", "its", "our", "their",
-        "this", "that", "these", "those", "there", "here", "who", "what", "when", "where", "why", "how", "which",
-        "is", "are", "was", "were", "be", "do", "does", "did", "have", "has", "had", "can", "could", "will", "would",
-        "should", "shall", "might", "must", "and", "but", "or", "if", "because", "while", "as", "so", "then", "also",
-        "please", "just", "for", "from", "in", "on", "at", "to", "by", "with", "of", "about", "after", "before", "without"
-    ]
-    static let calendarWords = months.union(weekdays).union([
+    static let calendarWords = months.union([
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
     ])
     struct Token {

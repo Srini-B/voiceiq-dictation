@@ -287,3 +287,15 @@ All 56 offline doctests passed. The Linux replay kept all 85 decisions unchanged
 ### 2026-12-14: Keep unit capitals and Messages styling
 
 CI and the Mac checks passed on `92329513`. All 500 historical outputs matched `f820677f` (63 keep and 37 Tidy across 100 cases). Codex found that the capitals check rejected “5mL” and “5L”, and Messages inserted “Ask Arun.” instead of “ask Arun”. The new assertions reproduced both failures. The gate now compares the full instruction for uppercase units. Messages counts commands separately so it can lowercase them without relaxing the name check. All 58 offline doctests passed and the Linux replay matched all 85 prior decisions.
+
+### 2026-12-14: Allow paired agreement edits after a correction
+
+Codex found that `782cd8af` rejected the prompt's “if these tests fail” edit only after a name correction. Four assertions reproduced the problem in empty and populated fields. The follow-up accepts the paired change to the demonstrative and verb while keeping the plural noun. Ten changed instructions still triggered Tidy. All 61 offline doctests passed and the 85 Linux replay decisions stayed unchanged.
+
+### 2026-12-14: Separate dropped names from invented names
+
+Neon scored `782cd8af` at 68/100. It closed or superseded 73 of 74 prior findings. The capitals list missed invented names and rejected ordinary prose. Its unit exception depended on field text. `voiceiq-c54f-384n.json` recorded 244,855 input and 74,531 output tokens (319,386 total). Weekly quota fell from 58% to 56% and five-hour quota from 93% to 85%.
+
+On main `9c347c56`, the unchanged gate accepted an invented Morgan at the start or middle of a sentence, “Pay the bill” → “Pay Bill”, and an added “with Bill”. All eight cases passed both attempts in an empty or Draft. field. Dropping Priya when the field named her still triggered a retry. The scratch Linux test used an English language stub and an explicit tuple type in SpokenWords for the compiler.
+
+We restored `f820677f`'s checks instead of using capitalization to detect inventions. That work belongs after 0.16.0 with #388's word alignment. The gate now counts May in the field or at a clause start unless it adjoins a day or year. “May sent the deck” → “She sent the deck” now uses Tidy. All 57 offline doctests passed and the 85 Linux decisions stayed unchanged.
