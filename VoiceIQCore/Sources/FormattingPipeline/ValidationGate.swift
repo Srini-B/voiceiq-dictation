@@ -479,6 +479,7 @@ public enum ValidationGate {
             verifiedCountries.insert(i)
             checked.formUnion(phrase)
         }
+        var requireMatchingContent = resolved.preserveContent
         let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
         for i in said.indices where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
@@ -503,6 +504,11 @@ public enum ValidationGate {
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
                 if token.word == "may", retained[i] != nil, !isDate(at: i, in: spoken) { continue }
+                if numberLike(token.word), retained[i] == nil, !noted.contains(i) {
+                    requireMatchingContent = true
+                    expected[i] = nil
+                    continue
+                }
                 if let j = retained[i] {
                     if token.original == answer[j].original { continue }
                     if !noted.contains(i), shown.contains(answer[j].original) { continue }
@@ -528,7 +534,6 @@ public enum ValidationGate {
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
-        var requireMatchingContent = resolved.preserveContent
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
                 if let j = retained[i], j > 0, answer[j].startsSentence, !spoken[i].startsSentence { return .tidy }
@@ -657,7 +662,8 @@ public enum ValidationGate {
         let correctedText = corrected(cleaned)
         let styled = Tidy.styled(correctedText, style: style, language: language)
         if asSpoken { return (styled, .sameLine) }
-        let raw = cleaned == resolved.text ? correctedText : corrected(resolved.text)
+        let baseline = style == .asSpoken ? resolved.text : SpokenMarks.layout(in: resolved.text, language: language)
+        let raw = cleaned == baseline ? correctedText : corrected(baseline)
         let spoken = tokens(raw), said = spoken.map(\.word)
         let start = said.prefix(while: fillers.contains).count
         let end = start + restartFragment(before: before, said: said).count

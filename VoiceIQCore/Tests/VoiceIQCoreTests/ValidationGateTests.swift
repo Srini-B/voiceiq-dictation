@@ -495,6 +495,19 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(result.text, expected, raw)
         }
         for before in ["", "Draft."] {
+            let budget = "Budget: Twelve dollars."
+            XCTAssertEqual(ValidationGate.writerDecision("Budget: $12.", before: before, transcript: budget), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("People: 25.", before: before, transcript: "People: Twenty five."), .keep)
+            for changed in ["Budget: $13.", "Budget: £12.", "Budget: 12.", "Budget: $12 more."] {
+                XCTAssertEqual(ValidationGate.writerDecision(changed, before: before, transcript: budget), .tidy, changed)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Budget: $12.", before: before, transcript: budget, terms: ["Twelve"]), .tidy)
+            for (command, gap) in [("New paragraph", "\n\n"), ("New line", "\n")] {
+                let raw = "Hi Priya, \(command). Send it."
+                let result = ValidationGate.tidyInsertion(before: before, resolved: TakebackResolver.resolve(raw),
+                    style: .sentences, language: "en", terms: [], protected: [], rules: [])
+                XCTAssertEqual(result.text, "Hi Priya." + gap + "Send it.")
+            }
             let agreement = "Ask Priya, I mean Arun to check if this tests fails."
             XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to check if these tests fail.", before: before,
                 transcript: agreement), .keep)

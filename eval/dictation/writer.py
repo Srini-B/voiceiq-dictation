@@ -141,6 +141,10 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ('Ask Arun to check if these tests fail.', 'same line', False)
     >>> replay(agreement, 'Ask Arun to check if these tests pass.')
     ('Ask Arun to check if this tests fails.', 'same line', True)
+    >>> replay(dict(transcript='Budget: Twelve dollars.'), 'Budget: $12.')
+    ('Budget: $12.', 'same line', False)
+    >>> dump(binary, dict(tidy='Hi Priya, New paragraph. Send it.')).splitlines()
+    ['Hi Priya.', '', 'Send it.']
     >>> replay(dict(transcript='Priya Shah, I mean Arun.'), 'Priya Arun.')
     ('Priya Shah, I mean Arun.', 'same line', True)
     >>> replay(dict(transcript='Rahul Priya, I mean Arun.'), 'Rahul Arun.')

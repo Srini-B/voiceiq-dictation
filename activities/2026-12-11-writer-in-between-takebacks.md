@@ -299,3 +299,9 @@ Neon scored `782cd8af` at 68/100. It closed or superseded 73 of 74 prior finding
 On main `9c347c56`, the unchanged gate accepted an invented Morgan at the start or middle of a sentence, “Pay the bill” → “Pay Bill”, and an added “with Bill”. All eight cases passed both attempts in an empty or Draft. field. Dropping Priya when the field named her still triggered a retry. The scratch Linux test used an English language stub and an explicit tuple type in SpokenWords for the compiler.
 
 We restored `f820677f`'s checks instead of using capitalization to detect inventions. That work belongs after 0.16.0 with #388's word alignment. The gate now counts May in the field or at a clause start unless it adjoins a day or year. “May sent the deck” → “She sent the deck” now uses Tidy. All 57 offline doctests passed and the 85 Linux decisions stayed unchanged.
+
+### 2026-12-14: Review outage and formatting follow-up
+
+CI and Mac checks passed on `7d661d92`. Both Neon reviews returned HTTP 404 NOT_FOUND without a verdict. `voiceiq-c54f-384o.json` recorded 119,682 input and 1,144 output tokens (120,826 total), weekly 56% → 56%, five-hour 85% → 83%. A model selection probe succeeded but did not establish a cause. `voiceiq-c54f-384p.json` recorded 203,220 input and 18,159 output tokens (221,379 total), weekly 56% → 55%, five-hour 83% → 80%. Neon did not verify the local comparison with main.
+
+Codex found two valid edits that capitalization blocked. Eight assertions reproduced the failures with empty and populated fields. The local follow-up checks the value and currency of “Budget: Twelve dollars.” and recognizes “New paragraph” before counting names. All 59 offline doctests passed. The 85 correction decisions matched `7d661d92`.
