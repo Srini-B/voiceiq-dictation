@@ -5,11 +5,13 @@ import XCTest
 final class ValidationGateTests: XCTestCase {
     func testRomanLettersAllowChangedSpellingsButNotLostSpeech() {
         let raw = "நாளை காலை நாங்கள் அனைவரும் இங்கே ஒன்று கூடுவோம் meeting"
-        let roman = "Naalai kaalai naangal anaivarum inge ondru kooduvom meeting."
+        let roman = "naalai kaalai naangal anaivarum inge ondru kooduvom meeting."
         let before = "நாளை."
         XCTAssertTrue(ValidationGate.writesAgainWithoutField(roman, before: before, transcript: raw))
         XCTAssertFalse(ValidationGate.writesAgainWithoutField(roman, before: before, transcript: raw, outputScript: .roman))
         XCTAssertTrue(ValidationGate.acceptedWithoutField(roman, before: before, transcript: raw, outputScript: .roman))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Naalai kaalai naangal anaivarum inge ondru kooduvom meeting.",
+            before: before, transcript: raw, outputScript: .roman))
         XCTAssertFalse(ValidationGate.acceptedWithoutField("Meeting.", before: before, transcript: raw, outputScript: .roman))
         XCTAssertFalse(ValidationGate.acceptedWithoutField("Yes.", before: "Draft.",
             transcript: "Please reply to this email saying yes.", outputScript: .roman))
@@ -260,7 +262,7 @@ final class ValidationGateTests: XCTestCase {
         }
         for name in ["Priya", "Devika", "Priya Shah", "Devika Rao"] {
             for terms in [[String](), [name]] {
-                for joined in ["ex-", "d'", "d’", "user_", "api."] {
+                for joined in ["ex-", "d'", "d’", "user_", "api.", "Api."] {
                     for raw in ["Email \(joined)\(name), I mean Arun.", "Email Arun, I mean \(joined)\(name)."] {
                         XCTAssertEqual(TakebackResolver.resolve(raw, terms: terms).text, raw)
                     }
@@ -273,9 +275,11 @@ final class ValidationGateTests: XCTestCase {
                         XCTAssertEqual(TakebackResolver.resolve(raw, terms: terms).text, expected, raw)
                         for line in [LineStart.sameLine, .newLine, .newParagraph] {
                             let field = SurroundingText(before: "Hi \(name),", after: "", kind: .document)
-                            let answer = ValidationGate.processedAnswer(expected + "\nNotify Morgan.", start: line,
-                                before: field.before, transcript: raw, terms: terms, vocabulary: terms)
-                            XCTAssertEqual(answer.decision, .tidy, raw)
+                            for extra in ["Morgan.", "Notify Morgan.", "use OAuth.", "call IBM.", "use iCloud."] {
+                                let answer = ValidationGate.processedAnswer(expected + "\n" + extra, start: line,
+                                    before: field.before, transcript: raw, terms: terms, vocabulary: terms)
+                                XCTAssertEqual(answer.decision, .retry, raw + extra)
+                            }
                             let fallback = ValidationGate.tidyInsertion(before: field.before, resolved: TakebackResolver.resolve(raw, terms: terms),
                                 style: .sentences, language: "en", terms: terms, protected: [], rules: [])
                             let result = field.before + field.fitted(fallback.start.prefix + fallback.text)
@@ -291,6 +295,34 @@ final class ValidationGateTests: XCTestCase {
 
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for raw in ["Ask Api.Priya, I mean Arun.", "Ask Priya, I mean Api.Arun."] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+        }
+        XCTAssertFalse(ValidationGate.acceptedWithoutField("Morgan, the build is green.", before: "Morgan sent the deck.",
+                                                          transcript: "The build is green."))
+        for before in ["", "Smith is available."] {
+            let raw = "Ask Priya to review it."
+            for reply in ["Morgan, ask Priya to review it.", "Ask Priya to review it. Morgan will join.",
+                          "Arun: Ask Priya to review it.", "Ask Priya to review it.\nMorgan.",
+                          "Ask Priya and ARUN to review it.", "Ask Priya and OAuth to review it.", "Ask Priya and IBM to review it.",
+                          "Ask Priya to review iCloud.", "Ask Priya to also review Please."] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .retry, reply)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw), reply)
+            }
+            for reply in ["Please ask Priya to review it.", "Also ask Priya to review it.", "Did Priya review it?"] {
+                XCTAssertTrue(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw), reply)
+            }
+            for cue in ["scratch that", "ok, scratch that", "wait"] {
+                let scratch = "Ask Smith, with a Y, \(cue), ask Jones."
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Smyth, ask Jones.", before: before, transcript: scratch), .retry, cue)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField("Ask Smyth, ask Jones.", before: before, transcript: scratch), cue)
+            }
+            let clock = "Ask Priya, I mean Arun to call at two oh five p m."
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to call at 2:05 PM.", before: before, transcript: clock), .keep)
+            for time in ["3:05 PM", "2:50 PM", "2:05 AM", "2:05"] {
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to call at \(time).", before: before, transcript: clock), .tidy)
+            }
+        }
         for verb in ["Ask", "Send", "Tell", "Email", "Call", "Message", "Ping", "Text", "Invite", "Remind", "Meet",
                      "Forward", "Ignore", "Note", "Thank", "Thanks", "Hi", "Hello", "Hey", "Dear"] {
             XCTAssertEqual(TakebackResolver.resolve("\(verb) Priya, I mean Arun.").text, "\(verb) Arun.")
@@ -343,6 +375,17 @@ final class ValidationGateTests: XCTestCase {
         }
         let mailField = SurroundingText(before: "Hi Priya,", after: "", kind: .document)
         let deck = "Hi Priya, the deck looks good."
+        for before in ["Hi Priya,\n", "Hi Priya,\n\n", " \nHi Priya, \n\n "] {
+            let padded = " \n\(deck)\n "
+            let fallback = ValidationGate.tidyInsertion(before: before, resolved: TakebackResolver.resolve(padded),
+                style: .sentences, language: "en", terms: [], protected: [], rules: [])
+            XCTAssertEqual(fallback.text, "The deck looks good.")
+            for text in [padded, deck, "The deck looks good."] {
+                let reply = ValidationGate.processedAnswer(text, start: .newParagraph, before: before, transcript: deck, vocabulary: [])
+                XCTAssertEqual(reply.decision, .keep, text)
+                XCTAssertEqual(reply.text, "The deck looks good.")
+            }
+        }
         let fallback = ValidationGate.tidyInsertion(before: mailField.before, resolved: TakebackResolver.resolve(deck),
             style: .sentences, language: "en", terms: [], protected: [], rules: [])
         XCTAssertEqual(mailField.fitted(fallback.start.prefix + fallback.text), "\n\nThe deck looks good.")
@@ -471,7 +514,7 @@ final class ValidationGateTests: XCTestCase {
             }
             for wrong in ["5g", "50mg", "5Mg", "5 mg/kg", "5", "-5mg", "5% mg", "5mg%", "$5mg", "5mg extra"] {
                 XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(wrong).", before: before,
-                    transcript: "Ask Priya, I mean Arun to bring five milligrams."), .tidy, wrong)
+                    transcript: "Ask Priya, I mean Arun to bring five milligrams."), wrong == "5Mg" ? .retry : .tidy, wrong)
             }
             for (command, gap) in [("New line", "\n"), ("Line break", "\n"), ("New paragraph", "\n\n")] {
                 let raw = "Ask Priya, I mean Arun to send nine files. \(command). Check them."
@@ -479,7 +522,8 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
                 for wrong in ["Ask Arun to send 9 files. Check them.", "Ask Arun to send 9 files.\(gap)Delete them.",
                               "Ask Arun to send 9\(gap)files. Check them."] {
-                    XCTAssertEqual(ValidationGate.writerDecision(wrong, before: before, transcript: raw), .tidy, wrong)
+                    XCTAssertEqual(ValidationGate.writerDecision(wrong, before: before, transcript: raw),
+                                   wrong.contains("Delete") ? .retry : .tidy, wrong)
                 }
             }
             XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to type a\ninto the field.", before: before,
@@ -2026,9 +2070,8 @@ final class ValidationGateTests: XCTestCase {
         // A spelled name the field holds that the answer drops still asks again (Codex on #294).
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Please ask him to send the contract.", before: "I spoke to Smith yesterday.",
                                                              transcript: "Please ask Smith, with a Y, to send the contract."))
-        // An initial word is not a name by capitalization alone. An uncertain
-        // respelling of a non-initial name goes through the tidy route.
-        XCTAssertFalse(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
+        // The spelling hint alone cannot establish that Horhay means Jorge.
+        XCTAssertTrue(ValidationGate.writesAgainWithoutField("Jorge.", before: "Horhay sent it.", transcript: "Horhay, with a J."))
         XCTAssertEqual(ValidationGate.writerDecision("Ask Jorge to review.", before: "Horhay sent it.",
                                                      transcript: "Ask Horhay, with a J, to review."), .tidy)
         XCTAssertFalse(ValidationGate.writesAgainWithoutField("to review.", before: "Ask Brooks",

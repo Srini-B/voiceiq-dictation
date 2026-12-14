@@ -365,10 +365,12 @@ enum TakebackResolver {
             let end = tokens[range.upperBound - 1].original.endIndex
             let tail = text[end...]
             if tail.first.map("'’‐‑-_.".contains) == true, tail.dropFirst().first?.isLetter == true { return false }
-            if terms.contains(String(text[start..<end])) { return true }
+            let listed = terms.contains(String(text[start..<end]))
             for i in range.dropFirst() {
                 let gap = text[tokens[i - 1].original.endIndex..<tokens[i].original.startIndex]
-                if gap.contains(where: "'’‐‑-_/".contains) { return false }
+                if gap.last == "." {
+                    guard listed, tokens[i - 1].original.count == 1, tokens[i].original.count == 1 else { return false }
+                } else if !listed && gap.contains(where: "'’‐‑-_/".contains) { return false }
             }
             return true
         }

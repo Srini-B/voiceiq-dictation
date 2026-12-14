@@ -320,7 +320,8 @@ public enum ValidationGate {
             position += tokens(note.word ?? note.spelled ?? "").count
             cursor = note.span.upperBound
         }
-        let transcript = PromptV1.withSpellingNotesApplied(corrected)
+        // The comma after a spelling note can open a correction clause.
+        let transcript = PromptV1.withSpellingNotesApplied(corrected) { _ in true }
         let answer = tokens(written)
         let output = answer.map(\.word)
         let spoken = tokens(transcript)
@@ -341,7 +342,8 @@ public enum ValidationGate {
                 matchesByRange[range] = (expected, indices)
             }
         }
-        var retained = DictionaryTermGuard.alignedWords(said.indices.map { spellings[$0]?.lowercased() ?? said[$0] }, output)
+        let spelled = said.indices.map { spellings[$0]?.lowercased() ?? said[$0] }
+        var retained = DictionaryTermGuard.alignedWords(spelled, output)
         // The field supplies a prefix only if the reply starts at its continuation.
         // A verbatim echo is checked here and again after droppingRestart removes it.
         let restart = restartFragment(before: before, said: said)
@@ -357,7 +359,7 @@ public enum ValidationGate {
                   retained[continuation] == lead + restart.count else { return .tidy }
         }
         let restarted = omitted ? opening..<continuation : 0..<0
-        var expected: [String?] = said.indices.map { spellings[$0]?.lowercased() ?? said[$0] }
+        var expected: [String?] = spelled.map(Optional.some)
         // Number words are written as digits, so they don't count.
         let kept = said.indices.filter {
             !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
@@ -515,6 +517,14 @@ public enum ValidationGate {
                 expected[i] = output[left + 1]
             }
         }
+        var allowed = Set(said).union(expected.compactMap { $0 }).union(tokens(before).map(\.word))
+        for term in dictionary { allowed.formUnion(tokens(term).map(\.word)) }
+        for token in answer where token.original.contains(where: \.isUppercase) && !allowed.contains(token.word) {
+            if capitalExceptions.contains(token.word) { continue }
+            if token.startsSentence, token.capitalized, !token.original.dropFirst().contains(where: \.isUppercase),
+               sentenceOpeners.contains(token.word) { continue }
+            return .retry
+        }
         // A greeting like “Hi Priya,” can still be a removable field echo.
         // Check missing names above on both passes, but count copies after layout.
         if stage != .beforeLayout {
@@ -559,10 +569,10 @@ public enum ValidationGate {
                 guard lines(SpokenMarks.layout(in: source)) == lines(written) else { return .tidy }
             }
         }
-        guard hasField else { return .keep }
         // The writer sometimes removes just the cue, leaving both instructions.
         // Ask again without deleting anything from the transcript.
-        if keptBothInstructions(spoken, output: output) { return .retry }
+        if (hasField || !spellings.isEmpty), keptBothInstructions(spoken, words: spelled, output: output) { return .retry }
+        guard hasField else { return .keep }
         if said.contains("not"), said.contains(where: calendarWords.contains), !output.contains(where: calendarWords.contains) { return .retry }
         if !requireMatchingContent, distinct.count >= 6 {
             let missing = Set(kept.filter(missingWord).map { said[$0] })
@@ -609,10 +619,10 @@ public enum ValidationGate {
         }
         if actual == wanted { return true }
         var names = Set(terms.map { tokens($0).map(\.word) })
-        for token in inserted where token.isName && token.original.dropFirst().first?.isLowercase == true {
+        for token in fieldTokens where token.isName || (token.startsSentence && token.capitalized
+            && !sentenceOpeners.contains(token.word) && !calendarWords.contains(token.word) && !capitalExceptions.contains(token.word)) {
             names.insert([token.word])
         }
-        for token in fieldTokens where token.isName { names.insert([token.word]) }
         var run: [String] = []
         for i in spoken.indices {
             if spoken[i].startsClause || !spoken[i].isName {
@@ -733,6 +743,12 @@ public enum ValidationGate {
             if last.original.base[last.original.endIndex...].first == "%" { words.append("percent") }
         }
         var normalized = withDigits(words[...])
+        for i in normalized.indices.reversed() where normalized[i] == "oh" {
+            guard i > 0, i + 2 < normalized.count, let hour = Int(normalized[i - 1]), (1...12).contains(hour),
+                  normalized[i + 1].count == 1, normalized[i + 1].first?.isNumber == true,
+                  ["am", "pm"].contains(normalized[i + 2]) else { continue }
+            normalized.remove(at: i)
+        }
         for i in normalized.indices {
             switch normalized[i] {
             case "are": normalized[i] = "is"
@@ -768,8 +784,16 @@ public enum ValidationGate {
     static let months: Set<String> = [
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"
     ]
-    static let calendarWords = months.union([
-        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    private static let weekdays: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    private static let capitalExceptions = months.union(weekdays).union(["i", "ok", "am", "pm"])
+    private static let sentenceOpeners: Set<String> = [
+        "a", "an", "the", "you", "he", "she", "it", "we", "they", "my", "your", "his", "her", "its", "our", "their",
+        "this", "that", "these", "those", "there", "here", "who", "what", "when", "where", "why", "how", "which",
+        "is", "are", "was", "were", "be", "do", "does", "did", "have", "has", "had", "can", "could", "will", "would",
+        "should", "shall", "might", "must", "and", "but", "or", "if", "because", "while", "as", "so", "then", "also",
+        "please", "just", "for", "from", "in", "on", "at", "to", "by", "with", "of", "about", "after", "before", "without"
+    ]
+    static let calendarWords = months.union(weekdays).union([
         "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
     ])
     struct Token {
@@ -888,8 +912,7 @@ public enum ValidationGate {
         return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
     }
 
-    private static func keptBothInstructions(_ spoken: [Token], output: [String]) -> Bool {
-        let words = spoken.map(\.word)
+    private static func keptBothInstructions(_ spoken: [Token], words: [String], output: [String]) -> Bool {
         guard words.count >= output.count else { return false }
         let gap = words.count - output.count
         if gap == 0 {
@@ -925,7 +948,8 @@ public enum ValidationGate {
     /// A greeting the field ends with ("Hi Priya,") counts too: said again,
     /// it is a restart, and the written text rightly leaves it out.
     private static func restartFragment(before: String, said: [String]) -> [String] {
-        let field = before.trimmingCharacters(in: CharacterSet(charactersIn: " \t,"))
+        let boundary = FieldLayout.isGreeting(before) ? CharacterSet.whitespacesAndNewlines : .whitespaces
+        let field = before.trimmingCharacters(in: boundary.union(CharacterSet(charactersIn: ",")))
         guard let last = field.last, last.isLetter || last.isNumber else { return [] }
         let fragment = tokens(lastFragment(of: field)).map(\.word)
         return said.drop(while: fillers.contains).starts(with: fragment) ? fragment : []
@@ -940,6 +964,7 @@ public enum ValidationGate {
     static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
         let fragment = restartFragment(before: before, said: tokens(transcript).map(\.word))
         let greeting = FieldLayout.isGreeting(before)
+        let text = greeting ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text
         guard (1...12).contains(fragment.count), greeting || FieldLayout.expectedStart(before: before, text: text) != .newParagraph else { return nil }
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
@@ -952,7 +977,7 @@ public enum ValidationGate {
                 let index = parts[skip + count - 1].original.endIndex
                 // Never inside a word: "that" before "that's", "user" before "user-facing".
                 if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
-                let comma = before.trimmingCharacters(in: .whitespaces).last == ","
+                let comma = before.trimmingCharacters(in: .whitespacesAndNewlines).last == ","
                 let rest = text[index...].drop { $0.isWhitespace || comma && $0 == "," }
                 guard !rest.isEmpty else { return nil }
                 return greeting ? SurroundingText.capitalizingFirstWord(String(rest)) : String(rest)

@@ -275,3 +275,11 @@ CI and all 40 Mac currency checks passed on `eff9c61f`. Codex found that convert
 ### 2026-12-14: Keep measurement units after a correction
 
 CI and all 38 Mac layout checks passed on `38eb327b`. Codex found that “five milligrams” rejected “5mg” after a name correction. Twelve checks reproduced the problem across six metric formats and two fields. Comparing the exact unit and amount now accepts both attached and spaced abbreviations. All 20 negative controls rejected the incorrect replies. The 85 replay decisions stayed unchanged and all 52 offline doctests passed.
+
+### 2026-12-14: Check capitals on both writer attempts
+
+CI and Mac checks passed on `f820677f`. Neon scored 384l at 74/100. It closed or superseded 67 of 69 earlier findings. Finding 11 from 384h and finding 3 from 384k remained partly open. `voiceiq-c54f-384l.json` recorded 243,102 input and 81,296 output tokens (324,398 total). Weekly quota fell from 60% to 58% and five-hour quota from 100% to 93%.
+
+The writer could add a name at a sentence boundary or hide it in capitals or mixed case. Both attempts now check those words against the source and count names copied from the field. The generated cases include Morgan, Notify Morgan, OAuth, IBM and iCloud. Other checks cover padded greetings, cues after a spelling note, Writing Off with As spoken, and dotted identifiers. Codex's “two oh five p m” example now accepts “2:05 PM” after a correction and rejects a different hour, minute or meridiem.
+
+All 56 offline doctests passed. The Linux replay kept all 85 decisions unchanged (39 keep, 22 retry, 24 Tidy). Only the two known Spanish echo assertions failed with the English-only language stub. No writer calls ran.

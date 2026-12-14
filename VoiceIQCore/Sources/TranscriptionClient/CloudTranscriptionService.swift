@@ -315,7 +315,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             var result = transcript
             let insertion = ValidationGate.tidyInsertion(
                 before: before, resolved: asSpoken ? .init(text: original) : resolved, style: style, language: language,
-                terms: terms, protected: asSpoken ? [] : protected, rules: asSpoken ? rules : writerRules, asSpoken: asSpoken)
+                terms: terms, protected: asSpoken ? [] : protected, rules: writerRules, asSpoken: asSpoken)
             result.cleanedTranscript = insertion.text
             result.lineStart = insertion.start
             result.notice = notice
