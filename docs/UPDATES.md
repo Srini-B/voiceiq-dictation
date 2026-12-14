@@ -44,10 +44,15 @@ plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, What to Test, 
 A failed job can be re-run from the Actions page. The TestFlight upload and the
 GitHub release each refuse to repeat a build that already went out.
 
-Sometimes publish never gets an xcode-27 runner even though ios and macos passed. In that case, run Actions › Publish built release with that Release run's ID and its release commit. It runs the same script on the standard macos-15 image, using that run's artifacts and the Sparkle key secret:
-`gh workflow run publish-built-release.yml -f run_id=<run> -f ref=<sha>`.
+Sometimes publish never gets a macOS runner even though ios and macos passed. In that case, run Actions › Appcast for built release with that Release run's ID and its release commit: `gh workflow run appcast-built-release.yml -f run_id=<run> -f ref=<full sha>`. It runs on Linux and publishes nothing. It refuses to run unless all of these hold: the run is a push to `main` of release.yml that built that commit, the commit is on `main`, and both the ios and macos jobs succeeded. It also checks that the app's version, build and SUFeedURL match project.yml at that commit. Then scripts/linux-appcast.py signs the ZIP with the Sparkle key. It refuses a ZIP whose app differs from the built app, and a build that isn't newer than every build in the current appcast. It uploads the new appcast.xml as the artifact "appcast".
 
-If no macOS runner is free at all, run Actions › Appcast for built release with the same inputs. It signs the ZIP and writes appcast.xml on Linux, using scripts/linux-appcast.py, and publishes nothing. Then, on a Mac, download that artifact and the run's mac-release artifact, check them with `swift scripts/verify-appcast.swift`, and create the release with the same `gh release create` arguments that scripts/publish-github-release.sh uses.
+Then publish by hand:
+
+1. Download the run's mac-release artifact and the "appcast" artifact.
+2. On a Mac, run `xcrun stapler validate` on the app inside the ZIP, and `swift scripts/verify-appcast.swift appcast.xml <app> <zip> <download URL>`.
+3. Check that the tag `v<version>` doesn't exist yet.
+4. Run `gh release create v<version> <zip> <dmg> appcast.xml --target <the run's head SHA> --title "VoiceiQ <version>" --notes-file <release-notes/github.md> --latest`.
+5. Watch the feed until it lists the new build.
 
 To rehearse, run the workflow by hand (Actions › Release › Run workflow). It
 defaults to a dry run that builds, notarizes and checks everything and uploads

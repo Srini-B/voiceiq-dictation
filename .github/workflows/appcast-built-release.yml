@@ -1,10 +1,11 @@
 name: Appcast for built release
 
-# Fallback for when no macOS runner is available: on Linux, signs a built
-# Release run's ZIP with the Sparkle key and writes the new appcast.xml as an
-# artifact. Nothing is published. A Mac then checks the artifact with
-# scripts/verify-appcast.swift and creates the GitHub release with the ZIP,
-# DMG and appcast. docs/UPDATES.md.
+# Fallback for when the Release run's publish job gets no macOS runner: on
+# Linux, signs that run's ZIP with the Sparkle key and writes the new
+# appcast.xml as an artifact. Nothing is published. A Mac then checks the
+# artifact and creates the GitHub release (docs/UPDATES.md). Only a push-to-main
+# Release run whose ios and macos jobs succeeded is accepted, and its build must
+# match project.yml at that commit.
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +13,7 @@ on:
         description: Release run whose artifacts to use
         required: true
       ref:
-        description: Release commit that run built
+        description: Release commit that run built (full SHA)
         required: true
 
 permissions:
@@ -23,43 +24,68 @@ jobs:
   appcast:
     runs-on: ubuntu-24.04
     steps:
-      # main's scripts (including linux-appcast.py); the build is the run's.
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check the source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          test "$(jq -r .path <<<"$run")" = .github/workflows/release.yml || { echo "::error::run $RUN_ID is not a Release run"; exit 1; }
+          test "$(jq -r .event <<<"$run")" = push || { echo "::error::run $RUN_ID was not a push to main (manual runs may be dry runs)"; exit 1; }
+          test "$(jq -r .head_branch <<<"$run")" = main || { echo "::error::run $RUN_ID did not build main"; exit 1; }
+          test "$(jq -r .head_sha <<<"$run")" = "$REF" || { echo "::error::run $RUN_ID built $(jq -r .head_sha <<<"$run"), not $REF"; exit 1; }
+          git merge-base --is-ancestor "$REF" origin/main || { echo "::error::$REF is not on main"; exit 1; }
+          for job in ios macos; do
+            c=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --paginate -q ".jobs[] | select(.name == \"$job\") | .conclusion" | tail -1)
+            test "$c" = success || { echo "::error::job $job is '$c', not success"; exit 1; }
+          done
+          git show "$REF:project.yml" > "$RUNNER_TEMP/project.yml"
       - uses: actions/download-artifact@v8
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/artifacts
-      - name: Unpack
+      - name: Unpack and check the build
         run: |
+          set -euo pipefail
           tar -xzf "$RUNNER_TEMP/artifacts/mac-release/mac-release.tgz"
           mkdir -p build/release-notes
           cp "$RUNNER_TEMP"/artifacts/release-notes/* build/release-notes/
+          app=build/release/DerivedData/Build/Products/Release/VoiceiQ.app
+          plist() { python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))[sys.argv[2]])" "$app/Contents/Info.plist" "$1"; }
+          version=$(plist CFBundleShortVersionString); build=$(plist CFBundleVersion)
+          want_version=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$RUNNER_TEMP/project.yml" | head -1)
+          want_build=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$RUNNER_TEMP/project.yml" | head -1)
+          test "$version/$build" = "$want_version/$want_build" || { echo "::error::app is $version ($build), project.yml at the release commit says $want_version ($want_build)"; exit 1; }
+          feed="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
+          test "$(plist SUFeedURL)" = "$feed" || { echo "::error::SUFeedURL is $(plist SUFeedURL), expected $feed"; exit 1; }
+          { echo "APP=$app"; echo "VERSION=$version"; echo "BUILD=$build"; } >> "$GITHUB_ENV"
+      - name: Install cryptography
+        run: sudo apt-get install -y --no-install-recommends python3-cryptography
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          mkdir -p build/appcast-out
+          curl -fsSL -o build/appcast-out/current.xml "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
+          python3 scripts/sparkle-release-notes.py build/appcast-out/current.xml "$BUILD" "$VERSION" build/release-notes/mac.md \
+            "https://github.com/$GITHUB_REPOSITORY/releases" > build/appcast-out/notes.html
       - name: Sign and write appcast
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
-          set -x
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography
-          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
-          app=build/release/DerivedData/Build/Products/Release/VoiceiQ.app
-          version=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleShortVersionString'])" "$app/Contents/Info.plist")
-          build=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleVersion'])" "$app/Contents/Info.plist")
-          repo=${{ github.repository }}
-          out=build/appcast-out
-          mkdir -p "$out"
-          curl -fsSL -o "$out/current.xml" "https://github.com/$repo/releases/latest/download/appcast.xml"
-          python3 scripts/sparkle-release-notes.py "$out/current.xml" "$build" "$version" build/release-notes/mac.md \
-            "https://github.com/$repo/releases" > "$out/notes.html"
-          set +x
-          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
-          echo "key file bytes: $(wc -c < "$RUNNER_TEMP/sparkle.key")"
-          python3 scripts/linux-appcast.py "$out/current.xml" "$app" "build/release/VoiceiQ-$version.zip" "$out/notes.html" \
-            "https://github.com/$repo/releases/download/v$version/" "https://github.com/$repo/releases" \
-            "$RUNNER_TEMP/sparkle.key" > "$out/appcast.xml"
-          rm -f "$RUNNER_TEMP/sparkle.key"
-          grep -o '<sparkle:version>[0-9]*' "$out/appcast.xml" | head -3
+          set -euo pipefail
+          key="$RUNNER_TEMP/sparkle.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$key")
+          /usr/bin/python3 scripts/linux-appcast.py build/appcast-out/current.xml "$APP" "build/release/VoiceiQ-$VERSION.zip" \
+            build/appcast-out/notes.html "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
+            "https://github.com/$GITHUB_REPOSITORY/releases" "$key" > build/appcast-out/appcast.xml
       - uses: actions/upload-artifact@v7
         with:
           name: appcast
