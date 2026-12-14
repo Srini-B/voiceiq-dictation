@@ -333,7 +333,6 @@ enum TakebackResolver {
         guard !cues.isEmpty else { return false }
         let notes = PromptV1.spelledWords(text).map(\.span)
         let dictionary = ReplacementEngine.protectedRanges(terms.filter { !$0.isEmpty }, in: text)
-        let mixedCase = text.contains(where: \.isLowercase)
         func spellingUnit(_ i: Int) -> Bool {
             if notes.contains(where: { $0.contains(tokens[i].original.startIndex) }) { return true }
             // A detached “two Bs” has no preceding word for the spelling parser.
@@ -341,7 +340,8 @@ enum TakebackResolver {
                 && ["two", "three", "2", "3", "double", "triple"].contains(words[i - 1])
         }
         func inferred(_ i: Int) -> Bool {
-            guard mixedCase, tokens[i].capitalized, !excludedFromNames.contains(words[i]), !spellingUnit(i),
+            guard tokens[i].capitalized, tokens[i].original.dropFirst().first?.isLowercase == true,
+                  !excludedFromNames.contains(words[i]), !spellingUnit(i),
                   !dictionary.contains(where: { $0.contains(tokens[i].original.startIndex) }) else { return false }
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
             return !ValidationGate.calendarWords.contains(words[i])
@@ -351,7 +351,7 @@ enum TakebackResolver {
             let last = end - 1
             let matches = dictionary.filter { $0.contains(tokens[last].original.startIndex) }
             if let match = matches.min(by: { $0.lowerBound < $1.lowerBound }) {
-                guard matches.allSatisfy({ $0.upperBound == tokens[last].original.endIndex }),
+                guard terms.contains(String(text[match])), matches.allSatisfy({ $0.upperBound == tokens[last].original.endIndex }),
                       let start = tokens.firstIndex(where: { $0.original.startIndex == match.lowerBound }),
                       start < last || !excludedFromNames.contains(words[last]), !(start..<end).contains(where: spellingUnit) else { return nil }
                 return start..<end
@@ -381,14 +381,8 @@ enum TakebackResolver {
             if tokens[start].followsInitial { continue }
             if start > 0, !tokens[start].startsClause {
                 if surnameParticles.contains(words[start - 1]) { continue }
-                // A Dictionary boundary can split a person's name on either side.
-                // In “Send Priya VoiceiQ”, the listed identifier is a separate object.
-                if tokens[start - 1].capitalized, !excludedFromNames.contains(words[start - 1]) {
-                    let term = tokens[start].original
-                    guard start >= 2, words[start - 2] == "send", !tokens[start - 1].startsClause,
-                          name.count == 1, dictionary.contains(term.startIndex..<term.endIndex),
-                          term.contains(where: \.isLowercase), term.dropFirst().contains(where: \.isUppercase) else { continue }
-                }
+                if dictionary.contains(where: { $0.contains(tokens[start - 1].original.startIndex) }) { continue }
+                if tokens[start - 1].capitalized, !excludedFromNames.contains(words[start - 1]) { continue }
             }
             var next = cue + marker.count
             if words[cue] == "not" {
@@ -423,13 +417,24 @@ enum TakebackResolver {
             var quote = SpokenRepairs.Quote()
             quote.read(text[..<old.lowerBound])
             guard !quote.isOpen else { continue }
+            // Sentence capitalization alone cannot establish a name. Verify each
+            // edit against its input before allowing another cue to consume it.
+            let original = tokens.map(\.original)
+            let target = text[original[start].startIndex..<original[cue - 1].endIndex]
+            let protected = name.allSatisfy { tokens[$0].isName || ValidationGate.honorifics.contains(words[$0]) }
+            guard terms.contains(String(target)) || protected || (name.count == 1 && words[start] == "may" && inferred(start)) else {
+                result.retainedTerms.append(String(target))
+                continue
+            }
+            let candidate = text.replacingCharacters(in: old.lowerBound..<new.lowerBound, with: "")
+            guard ValidationGate.tokens(candidate).map(\.original) == Array(original[..<start]) + original[next...] else { continue }
             result.withdrawn.append(Array(words[start..<cue]))
             if tokens[start].startsSentence && !label {
                 result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
             let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count
             result.preserveContent = result.preserveContent || label || shortCommand
-            result.text.removeSubrange(old.lowerBound..<new.lowerBound)
+            result.text = candidate
             return true
         }
         return false

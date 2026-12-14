@@ -133,21 +133,17 @@ func process(_ output: String, start: LineStart) -> (decision: ValidationGate.Wr
     }
     return result
 }
-func tidied(_ raw: String, protecting phrases: [String]) -> String {
-    let spoken = Tidy.spoken(raw, style: .sentences, language: "en")
-    let replaced = ReplacementEngine.apply(rules, to: spoken, protected: phrases)
-    let ranges = ReplacementEngine.protectedRanges(phrases, in: replaced) + PromptV1.spelledWords(replaced).map(\.span)
-    let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: "en", protected: ranges)
-    let styled = Tidy.styled(corrected, style: .sentences, language: "en")
-    return ValidationGate.droppingRestart(styled, before: spec.before ?? "", transcript: raw) ?? styled
+func tidied() -> String {
+    ValidationGate.tidyInsertion(before: spec.before ?? "", resolved: resolved, style: .sentences,
+                                 language: "en", terms: terms, protected: protected, rules: rules)
 }
 if let output = spec.output {
     let result = process(LineStart.dropped(from: output), start: LineStart(of: output))
-    print(result.decision == .keep ? result.text : tidied(transcript, protecting: protected), terminator: "")
+    print(result.decision == .keep ? result.text : tidied(), terminator: "")
     exit(0)
 }
 if spec.tidy != nil {
-    print(tidied(transcript, protecting: protected), terminator: "")
+    print(tidied(), terminator: "")
     exit(0)
 }
 if let reply = spec.decision ?? spec.accepted ?? spec.reply {
@@ -167,7 +163,7 @@ if let reply = spec.decision ?? spec.accepted ?? spec.reply {
         exit(0)
     }
     let rejected = spec.asHeard != true && decision != .keep
-    let text = rejected ? tidied(transcript, protecting: protected) : result?.text ?? answer?.text ?? ""
+    let text = rejected ? tidied() : result?.text ?? answer?.text ?? ""
     let start = rejected ? .sameLine : result?.start ?? .sameLine
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))

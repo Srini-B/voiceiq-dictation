@@ -231,3 +231,11 @@ The Mac replay on `22d08654` confirmed the screen and label fixes. It also found
 Codex also found that the name check rejected ₹600 and ¥3,000 when the speaker said the currency's country. The gate now checks the whole amount, symbol and position. Seven assertions failed before these fixes. The cue test, 85 fixtures and 33 offline checks passed afterward.
 
 On `e61cd883`, Codex reproduced “Ask Devika Arun” when only Rao was listed. The resolver now checks the boundary for both listed and inferred names. It preserves the transcript when either part is listed separately. A listed mixed-case identifier after a recipient in “Send Priya VoiceiQ” remains a separate object. Eighteen assertions failed before this fix. The cue test, all five Dictionary configurations in the offline replay, the 85 fixtures and 33 doctests passed afterward.
+
+### 2026-12-14: Check each removal and count names after formatting
+
+Neon 384j scored `c7fca107` 74/100 with two High, three Medium and one Low. It closed 56 of 58 earlier findings. The review used 219,865 input and 76,797 output tokens (296,662 total). Weekly quota fell from 64% to 62% and five-hour quota from 92% to 85%.
+
+The resolver could remove a command with a name, and the gate could mistake a second mention for a stutter. The resolver now checks the token change before accepting each correction. It leaves adjacent names, mismatched Dictionary case and unlisted all-caps words intact. This retires the “Send Priya VoiceiQ” exception. Both writer attempts and the shared app and replay fallback count whole names across the join. A normalized field echo must continue where the speaker left off.
+
+The new examples failed 109 assertions on `c7fca107`. The expanded cue test, 2,400 generated insertions, 85 replay cases (40 keep, 21 retry, 24 Tidy) and 33 offline doctests passed in the orb. The English-only Linux stub still fails the two baseline Spanish echo assertions. No paid calls ran.

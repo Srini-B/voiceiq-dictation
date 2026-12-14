@@ -215,8 +215,86 @@ final class ValidationGateTests: XCTestCase {
         XCTAssertTrue(ValidationGate.writesAgainWithoutField("Send it to Arun.", before: "Priya has the file.", transcript: mind))
     }
 
+    func testProtectedNamesSurviveInsertion() {
+        func mentions(_ name: String, in text: String) -> Int {
+            let words = text.lowercased().split { !$0.isLetter }
+            let term = name.lowercased().split(separator: " ")
+            return words.indices.filter { words[$0...].starts(with: term) }.count
+        }
+        for name in ["Priya", "PRIYA", "priya", "Priya Shah", "PRIYA SHAH", "priya shah"] {
+            let prefix = "Ask \(name)"
+            for verb in ["call", "tell", "ignore", "notify"] {
+                for marker in ["I mean", "actually", "sorry", "no wait", "not \(name)"] {
+                    for pause in [", ", "- ", " — ", ": ", "\n"] {
+                        let raw = "\(prefix) to \(verb) \(name)\(pause)\(marker), Arun."
+                        let resolved = TakebackResolver.resolve(raw, terms: [name])
+                        let corrected = "\(prefix) to \(verb) Arun."
+                        XCTAssertTrue(resolved.text == raw || resolved.text == corrected, raw)
+                        for before in ["", "Owner: \(name).", prefix, prefix + ","] {
+                            let restart = before.hasPrefix(prefix)
+                            let expected = mentions(name, in: before) + mentions(name, in: resolved.text) - (restart ? 1 : 0)
+                            let reply = restart ? "to \(verb) Arun." : "Ask her to \(verb) Arun."
+                            let answer = ValidationGate.processedAnswer(reply, start: .sameLine, before: before,
+                                transcript: raw, terms: [name], vocabulary: [name])
+                            let inserted = answer.decision == .keep ? answer.text : ValidationGate.tidyInsertion(
+                                before: before, resolved: resolved, style: .sentences, language: "en", terms: [name], protected: [], rules: [])
+                            let result = before + " " + inserted
+                            XCTAssertEqual(mentions(name, in: result), expected, "\(raw) → \(result)")
+                            XCTAssertEqual(mentions("Arun", in: result), 1, result)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for raw in ["Ignore Priya, I mean Arun.", "Block Priya, I mean Arun.", "Unless Priya, I mean Arun, objects.",
+                    "Neither Priya, I mean Arun, nor Devika.", "Did Priya, I mean Arun, reply?", "Give Priya, I mean Arun, access.",
+                    "Forward Priya, I mean Arun.", "Stop, I mean, everyone.", "Hold, I mean, Arun.",
+                    "Ask PRIYA VIA DEVIKA, I mean ARUN.", "Ask PRIYA MINUS DEVIKA, I mean ARUN.",
+                    "Ask PRIYA, I mean, FIX LOGS.", "Tell DEVIKA, I mean, THAT WORKS.",
+                    "OPEN VoiceiQ. ASK PRIYA, I MEAN, SHIP NOW."] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+        }
+        for (raw, terms) in [("Ask devika Rao, I mean Arun.", ["Devika"]), ("Ask devika Rao, I mean Arun.", ["Devika", "Rao"]),
+                             ("Ask lee-ann Shah, I mean Patel.", ["Lee-Ann"]), ("Send Devika McDonald, I mean Arun.", ["McDonald"]),
+                             ("Send Devika McDonald, I mean Arun.", ["Devika", "McDonald"])] {
+            XCTAssertEqual(TakebackResolver.resolve(raw, terms: terms).text, raw)
+        }
+        for (raw, reply) in [("Ask Priya Shah Priya Shah has the key.", "Ask Priya Shah has the key."),
+                             ("Ask Priya Shah, Priya Shah has the key.", "Ask Priya Shah has the key."),
+                             ("Call Priya de Silva Priya de Silva can help.", "Call Priya de Silva can help."),
+                             ("Stop, I mean, everyone.", "Everyone."),
+                             ("Ignore Priya, I mean Arun.", "Priya, Arun."),
+                             ("Priya Shah, I mean Arun.", "Shah, Arun."),
+                             ("Ask Priya Shah to call.", "Ask Priya to tell Shah to call."),
+                             ("Tell Devika Rao Devika Rao will handle it.", "Tell Devika Rao will handle it.")] {
+            for before in ["", field] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .tidy)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw))
+            }
+        }
+        for (tail, rewrite) in [("Ask Priya", "ask her"), ("Tell Devika", "tell her")] {
+            let raw = tail + " to review it."
+            for before in [tail, tail + ","] {
+                for separator in [": ", "- ", " — ", "\n", " "] {
+                    let reply = tail + separator + rewrite + " to review it."
+                    XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .tidy)
+                    XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw))
+                    for line in [LineStart.sameLine, .newLine, .newParagraph] {
+                        XCTAssertEqual(ValidationGate.processedAnswer(reply, start: line, before: before,
+                            transcript: raw, vocabulary: []).decision, .tidy)
+                    }
+                }
+            }
+        }
+        let paymentTail = "Pay Priya 15,000"
+        let paymentRaw = paymentTail + " today."
+        XCTAssertEqual(ValidationGate.droppingRestart(paymentRaw, before: paymentTail, transcript: paymentRaw), "today.")
+        XCTAssertEqual(ValidationGate.processedAnswer(paymentRaw, start: .sameLine, before: paymentTail,
+            transcript: paymentRaw, vocabulary: []).text, "today.")
         let shouted = "SEND DEVIKA RAO, I MEAN ARUN."
         XCTAssertEqual(TakebackResolver.resolve(shouted, terms: ["RAO", "ARUN"]).text, shouted)
         for prefix in ["Ask", "Ask Priya Or", "Send"] {
@@ -251,16 +329,17 @@ final class ValidationGateTests: XCTestCase {
         for replacement in ["Arun", "Slack"] {
             let raw = "Send Priya VoiceiQ, I mean \(replacement)."
             let expected = "Send Priya \(replacement)."
-            XCTAssertEqual(TakebackResolver.resolve(raw, terms: ["VoiceiQ"]).text, expected)
+            XCTAssertEqual(TakebackResolver.resolve(raw, terms: ["VoiceiQ"]).text, raw)
+            XCTAssertEqual(TakebackResolver.resolve("Send VoiceiQ, I mean \(replacement).", terms: ["VoiceiQ"]).text, "Send \(replacement).")
             for before in ["", field] {
-                XCTAssertEqual(ValidationGate.writerDecision(expected, before: before, transcript: raw, terms: ["VoiceiQ"]), .keep)
+                XCTAssertEqual(ValidationGate.writerDecision(expected, before: before, transcript: raw, terms: ["VoiceiQ"]), .tidy)
                 XCTAssertEqual(ValidationGate.writerDecision("Send \(replacement).", before: before, transcript: raw, terms: ["VoiceiQ"]), .tidy)
             }
         }
         let aside = "Ask Priya, I mean, okay, let's ship it."
         let spelling = "With two Bs, I mean Kiran."
         XCTAssertEqual(TakebackResolver.resolve(spelling, terms: ["Bs"]).text, spelling)
-        XCTAssertEqual(TakebackResolver.resolve("Send Priya VoiceiQ, I mean Arun.", terms: ["Priya", "VoiceiQ"]).text, "Send Priya Arun.")
+        XCTAssertEqual(TakebackResolver.resolve("Send Priya VoiceiQ, I mean Arun.", terms: ["Priya", "VoiceiQ"]).text, "Send Priya VoiceiQ, I mean Arun.")
         XCTAssertEqual(TakebackResolver.resolve(aside, terms: ["OK", "okay"]).text, aside)
         XCTAssertEqual(ValidationGate.writerDecision("Ask OK, let's ship it.", before: "", transcript: aside,
             terms: ["OK"], rules: [.init(wrong: "okay", right: "OK")]), .tidy)
@@ -270,15 +349,9 @@ final class ValidationGateTests: XCTestCase {
             ("Without Priya, I mean Arun, we can't ship.", "Without Arun, we can't ship."),
             ("Only Priya, I mean Arun, can deploy.", "Only Arun, can deploy."),
             ("Review Priya, I mean Arun.", "Review Arun."),
-            ("Ask PRIYA NOT DEVIKA, I mean ARUN.", "Ask PRIYA NOT ARUN."),
-            ("Devika, I mean Arun.", "Arun."),
-            ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask PRIYA AND ARUN."),
             ("Ask Priya Or Devika Rao, I mean Arun.", "Ask Priya Or Arun."),
-            ("Send PRIYA TO DEVIKA, I mean ARUN.", "Send PRIYA TO ARUN."),
             ("Ask Priya Shah, I mean, Arun.", "Ask Arun."),
             ("Test on the Mac Mini, I mean, MacBook.", "Test on the MacBook."),
-            ("Priya Shah, I mean Arun, will attend.", "Arun, will attend."),
-            ("Priya Shah, I mean everyone, will attend.", "everyone, will attend."),
             ("Ask Priya Shah, not Priya Shah, Devika Rao.", "Ask Devika Rao."),
             ("Ask Priya, no wait, Devika.", "Ask Devika."),
             ("Ask Priya, actually, Devika.", "Ask Devika."),
@@ -297,6 +370,18 @@ final class ValidationGateTests: XCTestCase {
             ("Ask Priya, I mean Arun, I mean Devika.", "Ask Devika.")
         ] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
+        }
+        for (raw, expected) in [
+            ("Ask PRIYA NOT DEVIKA, I mean ARUN.", "Ask PRIYA NOT ARUN."),
+            ("Devika, I mean Arun.", "Arun."),
+            ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask PRIYA AND ARUN."),
+            ("Send PRIYA TO DEVIKA, I mean ARUN.", "Send PRIYA TO ARUN."),
+            ("Priya Shah, I mean Arun, will attend.", "Arun, will attend."),
+            ("Priya Shah, I mean everyone, will attend.", "everyone, will attend.")
+        ] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+            let terms = raw.contains("DEVIKA") ? ["DEVIKA", "ARUN"] : ["Devika", "Priya Shah"]
+            XCTAssertEqual(TakebackResolver.resolve(raw, terms: terms).text, expected)
         }
         for name in ["Juan de la Cruz", "María de los Santos", "Lotte van der Meer", "Ursula von der Leyen",
                      "J. Smith", "Jane A. Smith", "J.R. Smith", "A. J. Smith"] {
@@ -406,7 +491,7 @@ final class ValidationGateTests: XCTestCase {
                                                                 transcript: "Ask \(month) to review it."))
         }
         let ambiguous = "Priya Shah, I mean Devika Rao, will attend."
-        XCTAssertEqual(TakebackResolver.resolve(ambiguous).text, "Devika Rao, will attend.")
+        XCTAssertEqual(TakebackResolver.resolve(ambiguous).text, ambiguous)
         XCTAssertEqual(TakebackResolver.resolve(ambiguous, terms: ["Priya Shah"]).text, "Devika Rao, will attend.")
         let payment = "Ask Priya, I mean everyone, to pay five dollars."
         for amount in ["-$5", "$-5", "-5", "€-5", "$5"] {
@@ -506,9 +591,11 @@ final class ValidationGateTests: XCTestCase {
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]), .tidy)
             XCTAssertFalse(ValidationGate.acceptedWithoutField("Send Arun voiceiq.", before: before,
                 transcript: "Send Priya VoiceiQ, I mean Arun.", terms: ["VoiceiQ"]))
+            let loud = "Ask PRIYA AND DEVIKA, I mean ARUN."
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("Ask PRIYA AND ARUN.", before: before, transcript: loud))
+            XCTAssertTrue(ValidationGate.acceptedWithoutField("Ask PRIYA AND ARUN.", before: before, transcript: loud, terms: ["DEVIKA", "ARUN"]))
             for (raw, written) in [
                 ("Ask Priya, Priya to review it.", "Ask Priya to review it."),
-                ("Ask PRIYA AND DEVIKA, I mean ARUN.", "Ask PRIYA AND ARUN."),
                 ("Tell Devika - Devika to call back.", "Tell Devika to call back."),
                 ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),
@@ -540,7 +627,7 @@ final class ValidationGateTests: XCTestCase {
             outputScript: .roman, terms: ["москва"]), .tidy)
         for before in ["", "Draft."] {
             let answer = ValidationGate.processedAnswer("Open VoiceiQ.", start: .sameLine, before: before,
-                transcript: "Open Slack, I mean, VQ.", terms: ["VoiceiQ"], vocabulary: ["VoiceiQ"],
+                transcript: "Open Slack, I mean, VQ.", terms: ["VoiceiQ", "VQ"], vocabulary: ["VoiceiQ"],
                 rules: [.init(wrong: "VQ", right: "VoiceiQ")])
             XCTAssertEqual(answer.decision, .keep)
             XCTAssertEqual(answer.text, "Open VoiceiQ.")
@@ -645,12 +732,12 @@ final class ValidationGateTests: XCTestCase {
         for (term, raw, written) in [
             ("Dana Smith", "Ask dana Smith, with a Y.", "Ask Dana Smyth."),
             ("Priya Shah", "Ask Priya Shah, I mean Patel, to review it.", "Ask Patel to review it."),
-            ("Lee-Ann Shah", "Ask lee-ann Shah, I mean Patel, to review it.", "Ask Patel to review it.")
+            ("Lee-Ann Shah", "Ask Lee-Ann Shah, I mean Patel, to review it.", "Ask Patel to review it.")
         ] {
             XCTAssertEqual(ValidationGate.writerDecision(written, before: "", transcript: raw, terms: [term]), .keep)
             XCTAssertTrue(ValidationGate.acceptedWithoutField(written, before: field, transcript: raw, terms: [term]))
         }
-        for written in ["Ask Lee Ann Patel to review it.", "Ask lee-ann Patel to review it.", "Ask Lee-Ann to review it."] {
+        for written in ["Ask Patel to review it.", "Ask Lee Ann Patel to review it.", "Ask lee-ann Patel to review it.", "Ask Lee-Ann to review it."] {
             XCTAssertEqual(ValidationGate.writerDecision(written, before: field,
                 transcript: "Ask lee-ann Shah, I mean Patel, to review it.", terms: ["Lee-Ann Shah"]), .tidy, written)
         }
