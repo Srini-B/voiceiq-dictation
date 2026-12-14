@@ -297,6 +297,9 @@ enum TakebackResolver {
         "use", "open", "test", "check", "tag", "meet", "add", "book", "include", "cc", "copy", "hi", "hey", "hello",
         "the", "a", "an", "dear", "thanks", "thank"
     ]
+    private static let surnameParticles: Set<String> = [
+        "van", "von", "de", "del", "da", "di", "al", "la", "las", "los", "der", "den", "dem"
+    ]
     private static let pronouns: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "me", "us", "him", "her", "them"]
     private static let asides = SpokenMarks.exclamations.union([
         "honestly", "frankly", "literally", "obviously", "anyway", "basically", "actually", "please", "well", "lol", "sir", "maam"
@@ -375,7 +378,7 @@ enum TakebackResolver {
         for (cue, marker) in cues {
             guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
             let start = name.lowerBound
-            if start > 0, !tokens[start].startsClause, ["van", "von", "de", "del", "da", "di", "al"].contains(words[start - 1]) { continue }
+            if start > 0, !tokens[start].startsClause, surnameParticles.contains(words[start - 1]) { continue }
             var next = cue + marker.count
             if words[cue] == "not" {
                 guard let split = tokens[next...].firstIndex(where: \.startsClause),

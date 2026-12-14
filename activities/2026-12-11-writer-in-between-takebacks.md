@@ -207,3 +207,7 @@ Neon 384i scored `5512b6da` 68/100 with three High and three Medium findings. It
 The resolver now uses exact Dictionary spans, excludes spelling units, and infers names only in mixed-case text. Neither the app nor the replay treats a rule's input as a Dictionary name. The gate checks aligned occurrences even when recognition omitted punctuation. Only an omitted prefix counts as already inserted. Tidy and the writer strip the same repeated field fragment. May needs an adjacent day or year to count as a month.
 
 The first replay of the new assertions failed 72 times on `5512b6da`. The expanded cue test passed after the fix. The 85 fixtures still gave 40 keep, 21 retry and 24 Tidy. All 33 offline checks passed. Only the two baseline Spanish echo assertions failed with the English stub. No paid calls ran. The merge still needs a fresh Neon decision.
+
+### 2026-12-14: Leave uncertain surname boundaries intact
+
+CI and the Mac replay passed on `6087f92f`, but Codex found that the resolver produced “Ask Juan de la Arun.” Four cases with “de la”, “de los”, “van der” and “von der” reproduced the error. The resolver now leaves these corrections alone unless it recognizes the whole name. All four cases passed with and without a full Dictionary entry. The 85 fixtures and 33 offline checks passed again.
