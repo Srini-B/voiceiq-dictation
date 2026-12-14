@@ -30,6 +30,7 @@ struct PillView: View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
+            .animation(spatial, value: model.slow)
             .onReceive(Self.switchControlChanges) { switchControl = $0 }
             // A replaced pill never reports the pointer leaving, so a new kind
             // of pill starts collapsed; the pointer opens it again.
@@ -169,13 +170,14 @@ struct PillView: View {
                                        @ViewBuilder content: () -> Content) -> some View {
         let open = ring != nil && expanded
         let compact = ring != nil && !open && !warning
+        let showGrip = open || ring == nil
         return HStack(spacing: 5) {
-            if open || ring == nil { PillDragHandle() }
+            if showGrip { PillDragHandle() }
             content()
         }
         .allowsHitTesting(ring == nil || armed || assistive)
-        .padding(.leading, compact ? 0 : 8)
-        .padding(.trailing, compact ? 0 : (open ? 5 : 12))
+        .padding(.leading, compact ? 0 : (showGrip ? 8 : 12))
+        .padding(.trailing, compact ? 0 : (open && hasInteractiveControls ? 5 : 12))
         .frame(minWidth: 32)
         .frame(height: open ? 36 : 32)
         .fixedSize(horizontal: true, vertical: false)

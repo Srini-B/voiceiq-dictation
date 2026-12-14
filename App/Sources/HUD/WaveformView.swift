@@ -13,7 +13,7 @@ struct WaveformView: View {
 
     private static let barWidth: CGFloat = 2
     private static let gap: CGFloat = 1.5
-    private static let maxHeight: CGFloat = 18
+    private static let maxHeight: CGFloat = 15
     private static let weights: [CGFloat] = [0.6, 0.88, 1.0, 0.8, 0.55]
     private static let phases: [Double] = [0.0, 0.9, 1.7, 2.6, 3.4]
 
@@ -54,7 +54,7 @@ struct WaveformView: View {
             // rest before the next.
             let crest = (time / 0.9).truncatingRemainder(dividingBy: 1.0) * 7 - 1
             let distance = Double(index) - crest
-            return 4 + 14 * CGFloat(exp(-distance * distance / 0.9))
+            return 4 + 11 * CGFloat(exp(-distance * distance / 0.9))
         }
         // Gentle staggered chase between 5 and 11pt — "thinking".
         let phase = sin(time * 2 * .pi / 1.4 + Self.phases[index])
