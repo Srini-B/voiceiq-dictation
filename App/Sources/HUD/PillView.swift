@@ -141,10 +141,11 @@ struct PillView: View {
             }
 
         case let .meetingRecording(since, micMute, lowDiskSpace):
-            beacon(ring: VQ.Colors.record, warning: lowDiskSpace || micMute.isMuted) {
+            beacon(ring: VQ.Colors.record, warning: lowDiskSpace || micMute.needsWarning) {
                 MeetingRecordingContent(since: since, micMute: micMute, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
+            .animation(nil, value: micMute)
 
         case .meetingEnding(let until):
             pillSurface {

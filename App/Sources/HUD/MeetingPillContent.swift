@@ -117,6 +117,8 @@ struct PillChip: View {
 }
 
 extension MeetingMicMute {
+    var needsWarning: Bool { isMuted && self != .device }
+
     var statusText: String? {
         switch self {
         case .live: nil
@@ -169,13 +171,14 @@ struct MeetingRecordingContent: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if lowDiskSpace || micMute.isMuted {
+            let status = expanded || micMute.needsWarning ? micMute.statusText : nil
+            if lowDiskSpace || status != nil {
                 // Stack both messages so the controls still fit the 600 pt panel.
                 VStack(spacing: 0) {
                     if lowDiskSpace { Text("Low disk space · Recording may stop") }
-                    if let status = micMute.statusText { Text(status) }
+                    if let status { Text(status) }
                 }
-                .font(lowDiskSpace && micMute.isMuted ? VoiceIQUI.TypeScale.labelSmall() : VoiceIQUI.TypeScale.label())
+                .font(lowDiskSpace && status != nil ? VoiceIQUI.TypeScale.labelSmall() : VoiceIQUI.TypeScale.label())
                 .foregroundStyle(VoiceIQUI.Colors.error)
                 .fixedSize()
                 .accessibilityHidden(true) // Included in the pill's description.
