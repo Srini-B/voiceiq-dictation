@@ -47,6 +47,8 @@ GitHub release each refuse to repeat a build that already went out.
 Sometimes publish never gets an xcode-27 runner even though ios and macos passed. In that case, run Actions › Publish built release with that Release run's ID and its release commit. It runs the same script on the standard macos-15 image, using that run's artifacts and the Sparkle key secret:
 `gh workflow run publish-built-release.yml -f run_id=<run> -f ref=<sha>`.
 
+If no macOS runner is free at all, run Actions › Appcast for built release with the same inputs. It signs the ZIP and writes appcast.xml on Linux, using scripts/linux-appcast.py, and publishes nothing. Then, on a Mac, download that artifact and the run's mac-release artifact, check them with `swift scripts/verify-appcast.swift`, and create the release with the same `gh release create` arguments that scripts/publish-github-release.sh uses.
+
 To rehearse, run the workflow by hand (Actions › Release › Run workflow). It
 defaults to a dry run that builds, notarizes and checks everything and uploads
 nothing. A dry run also works on a branch and on a version that is already

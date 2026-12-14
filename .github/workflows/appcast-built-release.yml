@@ -1,0 +1,62 @@
+name: Appcast for built release
+
+# Fallback for when no macOS runner is available: on Linux, signs a built
+# Release run's ZIP with the Sparkle key and writes the new appcast.xml as an
+# artifact. Nothing is published. A Mac then checks the artifact with
+# scripts/verify-appcast.swift and creates the GitHub release with the ZIP,
+# DMG and appcast. docs/UPDATES.md.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Release run whose artifacts to use
+        required: true
+      ref:
+        description: Release commit that run built
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  appcast:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/artifacts
+      - name: Unpack
+        run: |
+          tar -xzf "$RUNNER_TEMP/artifacts/mac-release/mac-release.tgz"
+          mkdir -p build/release-notes
+          cp "$RUNNER_TEMP"/artifacts/release-notes/* build/release-notes/
+      - name: Sign and write appcast
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          pip install --quiet cryptography
+          app=build/release/DerivedData/Build/Products/Release/VoiceiQ.app
+          version=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleShortVersionString'])" "$app/Contents/Info.plist")
+          build=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleVersion'])" "$app/Contents/Info.plist")
+          repo=${{ github.repository }}
+          out=build/appcast-out
+          mkdir -p "$out"
+          curl -fsSL -o "$out/current.xml" "https://github.com/$repo/releases/latest/download/appcast.xml"
+          python3 scripts/sparkle-release-notes.py "$out/current.xml" "$build" "$version" build/release-notes/mac.md \
+            "https://github.com/$repo/releases" > "$out/notes.html"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          python3 scripts/linux-appcast.py "$out/current.xml" "$app" "build/release/VoiceiQ-$version.zip" "$out/notes.html" \
+            "https://github.com/$repo/releases/download/v$version/" "https://github.com/$repo/releases" \
+            "$RUNNER_TEMP/sparkle.key" > "$out/appcast.xml"
+          rm -f "$RUNNER_TEMP/sparkle.key"
+          grep -o '<sparkle:version>[0-9]*' "$out/appcast.xml" | head -3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appcast
+          path: build/appcast-out/appcast.xml
