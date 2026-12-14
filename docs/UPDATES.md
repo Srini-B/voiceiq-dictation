@@ -44,6 +44,9 @@ plan ─▶ notes ─┬▶ ios    archive, upload to TestFlight, What to Test, 
 A failed job can be re-run from the Actions page. The TestFlight upload and the
 GitHub release each refuse to repeat a build that already went out.
 
+Sometimes publish never gets an xcode-27 runner even though ios and macos passed. In that case, run Actions › Publish built release with that Release run's ID and its release commit. It runs the same script on the standard macos-15 image, using that run's artifacts and the Sparkle key secret:
+`gh workflow run publish-built-release.yml -f run_id=<run> -f ref=<sha>`.
+
 To rehearse, run the workflow by hand (Actions › Release › Run workflow). It
 defaults to a dry run that builds, notarizes and checks everything and uploads
 nothing. A dry run also works on a branch and on a version that is already
