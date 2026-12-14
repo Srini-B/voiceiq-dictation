@@ -423,12 +423,17 @@ after an AirPods switch. Before 2026-11-26, switching headphones mid-call could 
 rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
-**Mute my mic.** While a meeting records, the Meetings window shows **Mute
-my mic** under Stop recording, and the pill, when the pointer is on it, has a
-mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
-length, so the timeline stays aligned, and the far side keeps recording;
-the compact pill shows a red slashed mic. Hover to see the call waveform with dots on your side. **Unmute my mic** records your voice again.
-Every recording starts unmuted. Hex has the same switch (`6118eb82`).
+**Mute my mic (Mac).** Click the mic beside the trash can on the recording pill or choose **Mute my mic** in Meetings.
+VoiceiQ writes silence to `mic.caf` so the tracks stay aligned. The far side keeps recording.
+The pill shows a slashed mic and tells you who can still hear you:
+
+- **Mic muted across apps** means macOS confirmed the device mute. This affects every app using that mic. Zoom or Meet may still show its own mic button as on.
+- **Muted in VoiceiQ only** means other apps may still hear you. Mute in the call app too. VoiceiQ adds **Different mic** if the recorded input differs from the Mac default or the detected call input.
+- **Mic muted elsewhere** means VoiceiQ leaves the device alone. **Unmute in VoiceiQ** resumes local capture only.
+
+**Unmute my mic** clears a confirmed mute on the same device during this meeting. If the device refuses, the pill offers a retry.
+Switching mics doesn't transfer the mute. Stopping, discarding, quitting, or starting another meeting doesn't unmute the device.
+If you want the mic live after the meeting, unmute it before stopping or use the device's own controls.
 
 **Discard.** Hover over the pill and click the trash can beside Stop.
 Choose **Discard?** to delete the recording or **Keep** to continue.

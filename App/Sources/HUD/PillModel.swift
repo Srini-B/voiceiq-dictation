@@ -16,8 +16,8 @@ enum PillState: Equatable {
     case error(String)
     /// A call was noticed; the pill offers to record it. The string names the app or site.
     case meetingPrompt(String)
-    /// A meeting is recording: live waveform, and on hover timer, mute, Discard, Stop. `micMuted`: only the far side is recorded.
-    case meetingRecording(since: Date, micMuted: Bool, lowDiskSpace: Bool)
+    /// A meeting is recording: live waveform and mute scope, and on hover timer, mute, Discard, Stop.
+    case meetingRecording(since: Date, micMute: MeetingMicMute, lowDiskSpace: Bool)
     /// The recorded call ended; the meeting stops at `until` unless kept.
     case meetingEnding(until: Date)
     /// A stopped meeting's notes are being made; ends in the success check.
