@@ -371,11 +371,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
+            let replacements = Self.rules(rules, sparing: original)
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(replacements, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
-               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {
+               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw, rules: replacements) {
                 return try tidied(notice: Self.changedNotice)
             }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,

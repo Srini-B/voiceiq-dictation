@@ -41,3 +41,5 @@ As spoken used the original notes on rejection even when the writer had received
 Neon scored main `9c347c56` 82/100 before 0.16.0. A removed “uh” beside Hanna triggered the same warning as a changed name. The guard now checks the name’s position relative to the surrounding content and allows sentence capitalization of a lowercase screen spelling. With writing off, a comma-led spelling note can request the same screen evidence as a “with” note.
 
 The Linux Swift harness reproduced eleven failed assertions on main. All 28 DictionaryTermGuard tests passed after the change, including the existing corrupted-name and duplicate controls. The service tests use a stub writer and local screen text.
+
+Codex caught a regression on `774acf74`: the writer could replace “today” with “Patel” beside Hanna. Both surname cases failed on that head. A new capitalized neighbour now needs spelling evidence or an explicit replacement when no punctuation separates it from the name.

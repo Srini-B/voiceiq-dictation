@@ -23,6 +23,8 @@ final class DictionaryTermGuardTests: XCTestCase {
                               ("Ask Hanna and John.", "Ask John and Hanna."),
                               ("Ask Hanna and Hannah.", "Ask Hannah and Hanna."),
                               ("Ask Hanna comma today.", "Ask Hanna Patel today."),
+                              ("Ask Hanna today to join.", "Ask Hanna Patel to join."),
+                              ("Ask Hanna today to join.", "Ask Hanna Patel to join tomorrow."),
                               ("Ask Hanna today.", "Ask Hanna Patel tomorrow."),
                               ("Ask uh Hanna today.", "Ask Hanna Patel today.")] {
             XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: [], protected: ["Hanna"]), raw)

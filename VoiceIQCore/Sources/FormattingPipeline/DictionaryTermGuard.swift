@@ -112,7 +112,8 @@ public enum DictionaryTermGuard {
         return output == text || preservesSpellings(protected, in: output, transcript: transcript) ? output : nil
     }
 
-    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String) -> Bool {
+    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String,
+                                   rules: [ReplacementEngine.Rule] = []) -> Bool {
         guard !phrases.isEmpty else { return true }
         let heard = tokens(transcript), written = tokens(text)
         let edits = written.map(\.key).difference(from: heard.map(\.key))
@@ -139,7 +140,16 @@ public enum DictionaryTermGuard {
                 return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && ["is", "has"].contains(written[j].key)
             }
             let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
-            if word.first?.isUppercase == true && (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
+            if word.first?.isUppercase == true {
+                let gap = step > 0 ? written[j - 1].range.upperBound..<written[j].range.lowerBound
+                                   : written[j].range.upperBound..<written[j + 1].range.lowerBound
+                if text[gap].allSatisfy(\.isWhitespace) {
+                    let original = String(transcript[heard[neighbour].range.lowerBound..<heard[neighbour].stemEnd])
+                    let respelled = original.first?.isUppercase == true && soundsLike([heard[neighbour].key], word)
+                    guard respelled || ReplacementEngine.apply(rules, to: original) == word else { return false }
+                    if (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
+                }
+            }
             return !isDistinctName(neighbour, in: heard, transcript: transcript, term: word)
         }
         for phrase in Set(phrases) {
