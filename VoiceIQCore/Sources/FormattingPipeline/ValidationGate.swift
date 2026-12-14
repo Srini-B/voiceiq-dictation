@@ -1135,6 +1135,33 @@ public enum ValidationGate {
         "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
     ]
 
+    /// A free paraphrase can change a fact even if every number survives.
+    /// Compare in order after allowing only narrow changes in register.
+    static func preservesNeutralContent(_ text: String, transcript: String) -> Bool {
+        func content(_ input: String) -> [String] {
+            let normalized = input.lowercased().replacingOccurrences(of: "’", with: "'")
+            let tokens = normalized.split { !$0.isLetter && !$0.isNumber && $0 != "'" && !"+-/%".contains($0) }
+            return tokens.flatMap { token -> [String] in
+                switch token {
+                case "um", "uh", "hmm": return []
+                case "gonna": return ["going", "to"]
+                case "wanna": return ["want", "to"]
+                case "yeah", "yep": return ["yes"]
+                case "nope": return ["no"]
+                case "okay": return ["ok"]
+                case "i'm": return ["i", "am"]
+                case "i'll": return ["i", "will"]
+                case "we'll": return ["we", "will"]
+                case "don't": return ["do", "not"]
+                case "won't": return ["will", "not"]
+                case "can't": return ["cannot"]
+                default: return [String(token)]
+                }
+            }
+        }
+        return !text.isEmpty && content(text) == content(transcript)
+    }
+
     private static func words(_ text: String) -> [String] {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
