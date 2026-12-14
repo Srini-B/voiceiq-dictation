@@ -58,8 +58,15 @@ struct PillView: View {
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
     private func hover(_ inside: Bool) {
-        hoverDelay?.cancel()
-        guard inside else { hovering = false; armed = false; return }
+        guard inside else {
+            hoverDelay?.cancel()
+            hoverDelay = nil
+            hovering = false
+            armed = false
+            return
+        }
+        // Mouse moves and SwiftUI can report the same entry. Start the delay only once.
+        guard hoverDelay == nil else { return }
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -68,8 +75,7 @@ struct PillView: View {
             guard !Task.isCancelled else { return }
             // SwiftUI can miss an exit through the transparent margin while the pill grows.
             guard let point = pointerInPanel(), Capsule().path(in: beaconFrame).contains(point) else {
-                hovering = false
-                armed = false
+                hover(false)
                 return
             }
             armed = true
@@ -154,8 +160,10 @@ struct PillView: View {
                                         expanded: expanded, levels: model.meetingLevels)
             }
             .onReceive(model.meetingPointerMoved) { point in
-                guard armed, !beaconFrame.isEmpty else { return }
-                if !Capsule().path(in: beaconFrame).contains(point) { hover(false) }
+                guard !beaconFrame.isEmpty else { return }
+                let inside = Capsule().path(in: beaconFrame).contains(point)
+                if inside && !expanded { hover(true) }
+                if !inside && armed { hover(false) }
             }
 
         case .meetingEnding(let until):
