@@ -1036,9 +1036,9 @@ private struct HowToScreen: View {
                                detail: "Talk as long as you like. Press \(keyName) again and polished text lands at your cursor.")
                     gestureRow(keys: ["⌘esc"], title: "Changed your mind",
                                detail: "Cancels the dictation. Long recordings are kept in History.")
-                    gestureRow(keys: [shortcuts.shortcut(for: .meetingToggle).displayString], title: "Meeting notes",
+                    gestureRow(keys: [shortcuts.shortcut(for: .meetingToggle)?.displayString ?? "Not set"], title: "Meeting notes",
                                detail: "Records the call, then writes a transcript, summary, and action items.")
-                    gestureRow(keys: [shortcuts.shortcut(for: .pasteLastTranscript).displayString], title: "Paste last transcript",
+                    gestureRow(keys: [shortcuts.shortcut(for: .pasteLastTranscript)?.displayString ?? "Not set"], title: "Paste last transcript",
                                detail: "Types the most recent dictation again wherever the cursor is.")
                 }
                 .padding(VoiceIQUI.Spacing.m)

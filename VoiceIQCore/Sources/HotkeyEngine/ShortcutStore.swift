@@ -3,11 +3,13 @@ import Foundation
 public enum ShortcutAction: String, CaseIterable, Sendable {
     case pasteLastTranscript
     case meetingToggle
+    case fixTypedText
 
     public var displayName: String {
         switch self {
         case .pasteLastTranscript: return "Paste last transcript"
         case .meetingToggle: return "Meeting recording"
+        case .fixTypedText: return "Fix typed text"
         }
     }
 }
@@ -25,7 +27,7 @@ public final class ShortcutStore: @unchecked Sendable {
         self.defaults = defaults
     }
 
-    public func shortcut(for action: ShortcutAction) -> KeyShortcut {
+    public func shortcut(for action: ShortcutAction) -> KeyShortcut? {
         if let data = defaults.data(forKey: key(for: action)),
            let shortcut = try? decoder.decode(KeyShortcut.self, from: data) {
             return shortcut
@@ -36,7 +38,7 @@ public final class ShortcutStore: @unchecked Sendable {
     /// Sided shortcuts also collide with a binding that accepts either side.
     public func boundAction(for shortcut: KeyShortcut) -> ShortcutAction? {
         ShortcutAction.allCases.first {
-            let bound = self.shortcut(for: $0)
+            guard let bound = self.shortcut(for: $0) else { return false }
             return bound.keyCode == shortcut.keyCode && bound.modifiers == shortcut.modifiers
         }
     }
@@ -52,8 +54,9 @@ public final class ShortcutStore: @unchecked Sendable {
         NotificationCenter.default.post(name: .voiceIQShortcutDidChange, object: action)
     }
 
-    public static func defaultShortcut(for action: ShortcutAction) -> KeyShortcut {
+    public static func defaultShortcut(for action: ShortcutAction) -> KeyShortcut? {
         switch action {
+        case .fixTypedText: return nil
         case .pasteLastTranscript:
             return KeyShortcut(keyCode: 9, modifiers: [.command, .shift])
         case .meetingToggle:

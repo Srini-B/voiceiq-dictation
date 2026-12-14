@@ -730,11 +730,13 @@ final class DictationController {
         mediaPause.resumeForTermination()
     }
 
+    private var fixingTypedText = false
+
     private func registerGlobalShortcuts() {
         globalShortcutEngine.onKeyDown = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .pasteLastTranscript:
+            case .pasteLastTranscript, .fixTypedText:
                 break
             case .meetingToggle:
                 self.meetingHUD.toggle()
@@ -746,6 +748,19 @@ final class DictationController {
             case .pasteLastTranscript:
                 Log.hotkey.info("paste-last shortcut fired")
                 self.pasteLastTranscript()
+            case .fixTypedText:
+                guard !fixingTypedText else { return }
+                switch coordinator.state {
+                case .idle, .done, .cancelled, .failed: break
+                default: return
+                }
+                fixingTypedText = true
+                Task { @MainActor in
+                    defer { self.fixingTypedText = false }
+                    if !(await FieldDraft.fixTypedText(using: self.transcriptionService)) {
+                        self.showBackgroundNotice("Couldn’t fix this field. Check the text and try again.", for: 4, sound: nil)
+                    }
+                }
             case .meetingToggle:
                 break
             }

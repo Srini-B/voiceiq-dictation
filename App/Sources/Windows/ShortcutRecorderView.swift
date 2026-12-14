@@ -23,7 +23,8 @@ struct ShortcutRecorderRow: View {
     // @State, not let: the struct is rebuilt on every render and a fresh UUID
     // would no longer own the capture it started.
     @State private var captureID = UUID()
-    @State private var shortcut: KeyShortcut
+    @State private var shortcut: KeyShortcut?
+    @State private var conflict = false
     @State private var isRecording = false
     @State private var monitor: Any?
 
@@ -39,7 +40,9 @@ struct ShortcutRecorderRow: View {
                 Button {
                     isRecording ? stopRecording() : startRecording()
                 } label: {
-                    if isRecording { Text("Press keys…") } else { ShortcutLabel(shortcut: shortcut) }
+                    if isRecording { Text(conflict ? "In use. Try again…" : "Press keys…") }
+                    else if let shortcut { ShortcutLabel(shortcut: shortcut) }
+                    else { Text("Not set") }
                 }
                 .buttonStyle(.bordered)
                 .clipShape(Capsule())
@@ -55,13 +58,19 @@ struct ShortcutRecorderRow: View {
                     .help("Cancel")
                 }
 
-                Text("Side")
-                SearchablePicker("", selection: sideBinding,
-                                 options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
-                    // The capture monitor would swallow the list's search typing.
-                    .disabled(isRecording)
+                if let shortcut, !shortcut.modifiers.isEmpty {
+                    Text("Side")
+                    SearchablePicker("", selection: sideBinding(shortcut),
+                                     options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
+                        .disabled(isRecording)
+                }
 
                 Button {
+                    if let key = ShortcutStore.defaultShortcut(for: action), inUse(key) {
+                        startRecording()
+                        conflict = true
+                        return
+                    }
                     stopRecording()
                     store.reset(action)
                     shortcut = store.shortcut(for: action)
@@ -82,7 +91,7 @@ struct ShortcutRecorderRow: View {
         .onDisappear { stopRecording() }
     }
 
-    private var sideBinding: Binding<KeyShortcut.Side> {
+    private func sideBinding(_ shortcut: KeyShortcut) -> Binding<KeyShortcut.Side> {
         Binding(
             get: { shortcut.side },
             set: { side in
@@ -92,13 +101,20 @@ struct ShortcutRecorderRow: View {
                     side: side
                 )
                 store.set(updated, for: action)
-                shortcut = updated
+                self.shortcut = updated
             }
         )
     }
 
+    private func inUse(_ shortcut: KeyShortcut) -> Bool {
+        if let bound = store.boundAction(for: shortcut), bound != action { return true }
+        guard case .combo(let key) = SettingsStore().dictationTrigger else { return false }
+        return key.keyCode == shortcut.keyCode && key.modifiers == shortcut.modifiers
+    }
+
     private func startRecording() {
         stopRecording()
+        conflict = false
         isRecording = true
         ShortcutCapture.begin(owner: captureID)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
@@ -109,6 +125,10 @@ struct ShortcutRecorderRow: View {
             }
 
             guard let updated = KeyShortcut.recorded(from: event) else { return nil }
+            if inUse(updated) {
+                conflict = true
+                return nil
+            }
             store.set(updated, for: action)
             shortcut = updated
             stopRecording()

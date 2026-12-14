@@ -82,9 +82,8 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
     }
 
     private func reloadShortcuts() {
-        let loaded = Dictionary(uniqueKeysWithValues: ShortcutAction.allCases.map {
-            ($0, store.shortcut(for: $0))
-        })
+        var loaded: [ShortcutAction: KeyShortcut] = [:]
+        for action in ShortcutAction.allCases { loaded[action] = store.shortcut(for: action) }
         lock.lock()
         shortcuts = loaded
         lock.unlock()

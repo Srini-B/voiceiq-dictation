@@ -284,7 +284,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel].contains { transcript.modelID.hasPrefix($0) }
         let style = settings.tidyStyle
         let provider = settings.cloudProvider
-        let writer = heardInCloud || settings.cleanupSource != .none ? writerFor(provider) : nil
+        let usesWriter: Bool
+        if transcript.modelID == "typed" && !settings.localTranscriptionEnabled {
+            usesWriter = provider != .gemini || settings.geminiConfig.dictation != .smart
+        } else {
+            usesWriter = heardInCloud || settings.cleanupSource != .none
+        }
+        let writer = usesWriter ? writerFor(provider) : nil
         let writing = writer != nil
         if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil

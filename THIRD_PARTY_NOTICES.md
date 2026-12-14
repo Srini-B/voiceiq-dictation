@@ -433,6 +433,8 @@ SOFTWARE.
   gaps through 500 ms with silence.
 - `EventTapEngine` and `HotkeyKey` follow Hex `62a60e0c`,
   `src/suppression/dictation_key.rs`, for the Mac mic key and its release.
+- Hex's Typed Text shortcut (`src/rune_ui/output.rs`) inspired Fix typed text.
+  VoiceiQ uses `FieldDraft` and its own writer and paste logic.
 - License: MIT
 
 ```

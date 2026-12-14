@@ -115,7 +115,7 @@ public final class PasteInserter {
     ///
     /// Returns false without touching the clipboard when macOS 27.3+ would
     /// drop the ⌘V silently (`KeystrokeAccess`).
-    public func paste(_ text: String, waitsForRead: Bool) async -> Bool {
+    public func paste(_ text: String, waitsForRead: Bool, stillSelected: @escaping @MainActor () -> Bool = { true }) async -> Bool {
         // One paste at a time, in call order: a second paste taking its
         // clipboard snapshot during the first one's ⌘V would see only the
         // first one's text, which it leaves out, and restore an empty
@@ -124,7 +124,7 @@ public final class PasteInserter {
         let turn = Task { @MainActor [weak self] () -> Bool in
             _ = await previous?.value
             guard let self else { return false }
-            return await self.pasteNow(text, waitsForRead: waitsForRead)
+            return await self.pasteNow(text, waitsForRead: waitsForRead, stillSelected: stillSelected)
         }
         lastPaste = turn
         return await turn.value
@@ -132,7 +132,7 @@ public final class PasteInserter {
 
     private var lastPaste: Task<Bool, Never>?
 
-    private func pasteNow(_ text: String, waitsForRead: Bool) async -> Bool {
+    private func pasteNow(_ text: String, waitsForRead: Bool, stillSelected: @MainActor () -> Bool) async -> Bool {
         guard mayPost() else {
             Log.insertion.warning("no System & App Protection Override grant — ⌘V not posted")
             return false
@@ -159,7 +159,7 @@ public final class PasteInserter {
         // already advanced above) and ⌘V is posted only after, so no reader can
         // observe the old pasteboard. The 100ms here was pure latency between
         // the transcript existing and the user seeing it.
-        guard await sendCmdV() else {
+        guard stillSelected(), await sendCmdV() else {
             // A dictation's text stays on the clipboard — it's the fallback
             // content. A draft's never does.
             settle(waitsForRead ? .leaveText : .restore)
