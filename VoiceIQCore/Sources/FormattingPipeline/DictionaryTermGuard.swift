@@ -127,28 +127,32 @@ public enum DictionaryTermGuard {
         let source = heard.indices.filter { !removed.contains($0) }
         let target = written.indices.filter { !inserted.contains($0) }
         let aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
-        // A substitution beside the name stays on the same side. An added surname
-        // has no corresponding content word, even if the writer removed an “uh”.
+        // A capital touching the protected phrase can be part of the same name.
+        func adjacentCapital(_ words: [Token], in value: String, at index: Int, beside edge: Int) -> Bool {
+            guard value[words[index].range.lowerBound].isUppercase else { return false }
+            let gap = words[min(index, edge)].range.upperBound..<words[max(index, edge)].range.lowerBound
+            return !value[gap].contains { ",.;:!?\n\r".contains($0) }
+        }
         func keepsNeighbour(_ i: Int, _ j: Int, step: Int) -> Bool {
-            guard inserted.contains(j) else { return true }
+            guard removed.contains(i) || inserted.contains(j) else { return true }
             var limit = i
             while removed.contains(limit) { limit += step }
             let run = step > 0 ? heard[i..<limit] : heard[(limit + 1)..<(i + 1)]
             let content = withoutCommands(run).indices.filter { !hesitations.contains(heard[$0].key) && !fillers.contains(heard[$0].key) }
             guard let neighbour = step > 0 ? content.first : content.last else {
+                guard inserted.contains(j) else { return true }
                 // “That's Hanna” expanded to “That is Hanna”.
                 return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && ["is", "has"].contains(written[j].key)
             }
+            let hadName = adjacentCapital(heard, in: transcript, at: neighbour, beside: i - step)
+            guard inserted.contains(j) else { return !hadName }
             let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
-            if word.first?.isUppercase == true {
-                let gap = step > 0 ? written[j - 1].range.upperBound..<written[j].range.lowerBound
-                                   : written[j].range.upperBound..<written[j + 1].range.lowerBound
-                if text[gap].allSatisfy(\.isWhitespace) {
-                    let original = String(transcript[heard[neighbour].range.lowerBound..<heard[neighbour].stemEnd])
-                    let respelled = original.first?.isUppercase == true && soundsLike([heard[neighbour].key], word)
-                    guard respelled || ReplacementEngine.apply(rules, to: original) == word else { return false }
-                    if (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
-                }
+            let hasName = adjacentCapital(written, in: text, at: j, beside: j - step)
+            if hadName || hasName {
+                let original = String(transcript[heard[neighbour].range.lowerBound..<heard[neighbour].stemEnd])
+                let respelled = hadName && hasName && soundsLike([heard[neighbour].key], word)
+                guard respelled || ReplacementEngine.apply(rules, to: original) == word else { return false }
+                if (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
             }
             return !isDistinctName(neighbour, in: heard, transcript: transcript, term: word)
         }
