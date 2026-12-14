@@ -668,7 +668,17 @@ public enum ValidationGate {
         "indian": "₹", "japanese": "¥", "british": "£", "american": "$", "us": "$"
     ]
 
+    private static let measurementUnits = [
+        "mg": "milligram", "g": "gram", "kg": "kilogram", "mm": "millimeter", "cm": "centimeter",
+        "m": "meter", "km": "kilometer", "ml": "milliliter", "mL": "milliliter", "L": "liter", "l": "liter"
+    ]
+
     private static func content(_ tokens: ArraySlice<Token>, skipping verifiedCountries: Set<Int> = []) -> [String] {
+        func measurement(_ token: Token) -> (digits: String, unit: String)? {
+            let digits = token.original.prefix(while: \.isNumber)
+            guard !digits.isEmpty, let unit = measurementUnits[String(token.original[digits.endIndex...])] else { return nil }
+            return (String(digits), unit)
+        }
         var words: [String] = []
         var rest = tokens
         while let token = rest.popFirst() {
@@ -686,14 +696,26 @@ public enum ValidationGate {
                 words.append(".\(minor.value)")
                 rest = rest.dropFirst(minor.count)
             }
-            words.append(token.word)
+            var word = token.word
+            if let previous = words.last, numberLike(previous) || previous.hasPrefix(".") {
+                let singular = token.word.hasSuffix("s") ? String(token.word.dropLast()) : token.word
+                if let unit = measurementUnits[String(token.original)] {
+                    word = unit
+                } else if measurementUnits.values.contains(singular) {
+                    word = singular
+                }
+            }
+            var measure = measurement(token)
+            words.append(measure?.digits ?? word)
             // Keep the fraction out of integer normalization: 1.02 and 1.2 differ.
-            var percent = token.hasPercent
-            if let next = rest.first, token.word.allSatisfy(\.isNumber), next.original.allSatisfy(\.isNumber),
+            var last = token
+            if let next = rest.first, token.word.allSatisfy(\.isNumber), next.original.first?.isNumber == true,
                token.original.base[token.original.endIndex..<next.original.startIndex] == "." {
-                words.append("." + next.word)
-                percent = next.hasPercent
-                rest.removeFirst()
+                measure = measurement(next)
+                if measure != nil || next.original.allSatisfy(\.isNumber) {
+                    words.append("." + (measure?.digits ?? next.word))
+                    last = rest.removeFirst()
+                }
             } else if let next = rest.first, next.word == "point", !next.startsClause, numberLike(token.word) {
                 var fraction = ""
                 for digit in rest.dropFirst() {
@@ -706,8 +728,9 @@ public enum ValidationGate {
                     rest = rest.dropFirst(1 + fraction.count)
                 }
             }
+            if let measure { words.append(measure.unit) }
             if let symbol = token.currencySymbol, let currency = currencies[symbol] { words.append(currency) }
-            if percent { words.append("percent") }
+            if last.original.base[last.original.endIndex...].first == "%" { words.append("percent") }
         }
         var normalized = withDigits(words[...])
         for i in normalized.indices {

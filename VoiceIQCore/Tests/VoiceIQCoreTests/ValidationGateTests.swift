@@ -463,6 +463,16 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
         }
         for before in ["", "Draft."] {
+            for (quantity, formatted) in [("five milligrams", "5mg"), ("five milligrams", "5 mg"),
+                                          ("one gram", "1g"), ("twenty five kilograms", "25 kg"),
+                                          ("two point zero five milligrams", "2.05mg"), ("three centimeters", "3 cm")] {
+                let raw = "Ask Priya, I mean Arun to bring \(quantity)."
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(formatted).", before: before, transcript: raw), .keep, raw)
+            }
+            for wrong in ["5g", "50mg", "5Mg", "5 mg/kg", "5", "-5mg", "5% mg", "5mg%", "$5mg", "5mg extra"] {
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(wrong).", before: before,
+                    transcript: "Ask Priya, I mean Arun to bring five milligrams."), .tidy, wrong)
+            }
             for (command, gap) in [("New line", "\n"), ("Line break", "\n"), ("New paragraph", "\n\n")] {
                 let raw = "Ask Priya, I mean Arun to send nine files. \(command). Check them."
                 let reply = "Ask Arun to send 9 files.\(gap)Check them."

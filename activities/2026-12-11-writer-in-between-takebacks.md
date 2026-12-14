@@ -271,3 +271,7 @@ CI and Mac checks passed on `1befaaf4`. Codex found that the instruction check c
 ### 2026-12-14: Compare spoken breaks line by line
 
 CI and all 40 Mac currency checks passed on `eff9c61f`. Codex found that converting “New line” after a corrected instruction triggered Tidy. Six assertions reproduced the failure for three commands in empty and populated fields. The gate now compares each line after applying the existing layout rules. Missing or misplaced breaks, changed instructions and a literal “a new line” still fail the negative checks. All 49 offline doctests passed. The 85 replay decisions stayed unchanged.
+
+### 2026-12-14: Keep measurement units after a correction
+
+CI and all 38 Mac layout checks passed on `38eb327b`. Codex found that “five milligrams” rejected “5mg” after a name correction. Twelve checks reproduced the problem across six metric formats and two fields. Comparing the exact unit and amount now accepts both attached and spaced abbreviations. All 20 negative controls rejected the incorrect replies. The 85 replay decisions stayed unchanged and all 52 offline doctests passed.
