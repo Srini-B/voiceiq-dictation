@@ -463,6 +463,17 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
         }
         for before in ["", "Draft."] {
+            for (command, gap) in [("New line", "\n"), ("Line break", "\n"), ("New paragraph", "\n\n")] {
+                let raw = "Ask Priya, I mean Arun to send nine files. \(command). Check them."
+                let reply = "Ask Arun to send 9 files.\(gap)Check them."
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+                for wrong in ["Ask Arun to send 9 files. Check them.", "Ask Arun to send 9 files.\(gap)Delete them.",
+                              "Ask Arun to send 9\(gap)files. Check them."] {
+                    XCTAssertEqual(ValidationGate.writerDecision(wrong, before: before, transcript: raw), .tidy, wrong)
+                }
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to type a\ninto the field.", before: before,
+                transcript: "Ask Priya, I mean Arun to type a new line into the field."), .tidy)
             for name in ["Arun", "Arun Rao"] {
                 let raw = "Ask Priya, I mean \(name) to review it."
                 let reply = "Ask \(name) to review it."

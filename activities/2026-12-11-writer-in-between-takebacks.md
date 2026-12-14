@@ -267,3 +267,7 @@ CI and the Mac checks passed on `928abe86`. Codex found that the gate rejected �
 ### 2026-12-14: Carry verified money through the instruction check
 
 CI and Mac checks passed on `1befaaf4`. Codex found that the instruction check counted “Indian” again after the currency check verified “₹600”. It also read “nine pounds fifty” as two amounts. Ten assertions reproduced these failures across five amounts and two field states. The instruction check now uses the verified country positions and reads a final two-digit amount after the currency as minor units. Changed values, symbols, percentages and amounts split by a comma still fail. All 48 offline doctests passed. The 85 replay decisions stayed unchanged.
+
+### 2026-12-14: Compare spoken breaks line by line
+
+CI and all 40 Mac currency checks passed on `eff9c61f`. Codex found that converting “New line” after a corrected instruction triggered Tidy. Six assertions reproduced the failure for three commands in empty and populated fields. The gate now compares each line after applying the existing layout rules. Missing or misplaced breaks, changed instructions and a literal “a new line” still fail the negative checks. All 49 offline doctests passed. The 85 replay decisions stayed unchanged.

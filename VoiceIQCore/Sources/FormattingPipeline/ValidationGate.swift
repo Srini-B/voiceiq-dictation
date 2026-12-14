@@ -540,8 +540,24 @@ public enum ValidationGate {
         }
         if requireMatchingContent {
             let actual = content(answer[...])
-            guard content(spoken[...], skipping: verifiedCountries) == actual
-                || omitted && content(spoken.dropFirst(continuation), skipping: verifiedCountries) == actual else { return .tidy }
+            if content(spoken[...], skipping: verifiedCountries) != actual,
+               !omitted || content(spoken.dropFirst(continuation), skipping: verifiedCountries) != actual {
+                guard written.contains(where: \.isNewline) else { return .tidy }
+                // Compare each line so moving a break cannot hide a missing instruction.
+                func lines(_ text: String) -> [[String]] {
+                    text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { content(tokens(String($0))[...]) }
+                }
+                var source = ""
+                var cursor = omitted ? spoken[continuation].original.startIndex : transcript.startIndex
+                for i in verifiedCountries.sorted() {
+                    let word = spoken[i].original
+                    if word.startIndex < cursor { continue }
+                    source += transcript[cursor..<word.startIndex]
+                    cursor = word.endIndex
+                }
+                source += transcript[cursor...]
+                guard lines(SpokenMarks.layout(in: source)) == lines(written) else { return .tidy }
+            }
         }
         guard hasField else { return .keep }
         // The writer sometimes removes just the cue, leaving both instructions.

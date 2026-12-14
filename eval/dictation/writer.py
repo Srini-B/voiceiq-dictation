@@ -129,6 +129,8 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ('Ask Arun to bring ₹600.', 'same line', False)
     >>> replay(dict(transcript='Ask Priya, I mean Arun to bring nine pounds fifty.'), 'Ask Arun to bring £9.50.')
     ('Ask Arun to bring £9.50.', 'same line', False)
+    >>> replay(dict(transcript='Ask Priya, I mean Arun to send nine files. New line. Check them.'), 'Ask Arun to send 9 files.\nCheck them.')
+    ('Ask Arun to send 9 files.\nCheck them.', 'same line', False)
     >>> replay(dict(transcript='Priya Shah, I mean Arun.'), 'Priya Arun.')
     ('Priya Shah, I mean Arun.', 'same line', True)
     >>> replay(dict(transcript='Rahul Priya, I mean Arun.'), 'Rahul Arun.')
