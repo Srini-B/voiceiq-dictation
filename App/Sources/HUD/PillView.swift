@@ -13,6 +13,7 @@ struct PillView: View {
     @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
     @State private var collapsedFrame = CGRect.zero
+    @State private var capsule = CapsulePresentation()
     @State private var meetingFrame = CGRect.zero
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
@@ -69,11 +70,11 @@ struct PillView: View {
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
+            guard pointerOnCollapsedPill else { hover(false); return }
             hovering = true
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            // The expanding controls can grow over a pointer that already left the ring.
-            guard pointerOnCollapsedPill else { hover(false); return }
+            guard capsule.containsPointer else { hover(false); return }
             armed = true
         }
     }
@@ -205,6 +206,7 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
+        .background { CapsuleProbe(presentation: capsule).allowsHitTesting(false) }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if ring != nil && !open { collapsedFrame = frame }
         }
@@ -483,6 +485,34 @@ private struct CheckmarkShape: Shape {
         path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.maxY - rect.height * 0.12))
         path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.02, y: rect.minY + rect.height * 0.15))
         return path
+    }
+}
+
+/// Layout can already report the final width while the capsule is still growing.
+@MainActor
+private final class CapsulePresentation {
+    weak var view: NSView?
+
+    var containsPointer: Bool {
+        guard let view, let window = view.window, let root = window.contentView,
+              let rootLayer = root.layer?.presentation(),
+              let layer = view.layer?.presentation() else { return false }
+        let mouse = root.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return Capsule().path(in: layer.bounds).contains(layer.convert(mouse, from: rootLayer))
+    }
+}
+
+private struct CapsuleProbe: NSViewRepresentable {
+    let presentation: CapsulePresentation
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        presentation.view = view
     }
 }
 

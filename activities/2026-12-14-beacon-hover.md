@@ -8,7 +8,7 @@ SwiftUI can miss the exit when the pointer jumps into the transparent margin. Th
 
 Repeat the same moves and check for the 32 pt ring after each exit. Keep the pointer on the mic as a control: the buttons should stay available. Interrupt a grip drag with a ring change and compare the next hover with main.
 
-The 0.17.0 review found a gap before the controls accept clicks. At 420 ms, Beacon checks the current pointer against the pill's bounds before expansion. If the pointer left, the controls close. On collapse, one check restarts normal hover if the pointer is already over the compact pill. A later return still depends on SwiftUI reporting entry.
+The 0.17.0 review found a gap before the controls accept clicks. At 120 ms, Beacon checks that the pointer is still inside the compact pill before growing. At 420 ms it checks the displayed capsule through Core Animation's presentation layer, so moving onto a visible Stop button during expansion keeps the controls open. On collapse, one check restarts normal hover if the pointer is already over the compact pill. A later return still depends on SwiftUI reporting entry.
 
 On `717df783`, panel moves also opened the pill. Neon scored that version 78/100 because it could expand over a pointer that left during the first 120 ms or miss a later exit beyond the panel. We removed that entry path. Weekly quota stayed at 32%, five-hour quota went from 81% to 79%. Usage: 48,676 input tokens and 29,583 output, 78,259 total.
 
