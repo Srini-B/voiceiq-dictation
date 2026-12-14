@@ -313,7 +313,9 @@ enum TakebackResolver {
     struct ResolvedTranscript {
         var text: String
         var withdrawn: [[String]] = []
-        var retainedTerms: [String] = []
+        var retainedNames: [String] = []
+        var retainedCommands: [String] = []
+        var retainedTerms: [String] { retainedNames + retainedCommands }
         var preserveContent = false
     }
 
@@ -414,7 +416,7 @@ enum TakebackResolver {
                 if tokens[start - 1].capitalized {
                     guard opensClause(start - 1) else { continue }
                     guard clauseLeadIns.contains(words[start - 1]) else {
-                        result.retainedTerms.append(String(tokens[start - 1].original))
+                        result.retainedNames.append(String(tokens[start - 1].original))
                         continue
                     }
                 }
@@ -465,17 +467,22 @@ enum TakebackResolver {
             let original = tokens.map(\.original)
             let target = text[original[start].startIndex..<original[cue - 1].endIndex]
             guard terms.contains(String(target)) || !opensClause(start) && name.allSatisfy(inferred) else {
-                result.retainedTerms.append(String(target))
+                result.retainedNames.append(String(target))
                 continue
             }
             let candidate = text.replacingCharacters(in: old.lowerBound..<new.lowerBound, with: "")
             guard ValidationGate.tokens(candidate).map(\.original) == Array(original[..<start]) + original[next...] else { continue }
             result.withdrawn.append(Array(words[start..<cue]))
             if start > 0, opensClause(start - 1), tokens[start - 1].capitalized {
-                result.retainedTerms.append(String(original[start - 1]))
+                let opener = String(original[start - 1])
+                if !opensClause(start), !tokens[start].startsClause, clauseLeadIns.contains(words[start - 1]) {
+                    result.retainedCommands.append(opener)
+                } else {
+                    result.retainedNames.append(opener)
+                }
             }
             if opensClause(start) && !label {
-                result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
+                result.retainedNames.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
             let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count
             result.preserveContent = result.preserveContent || label || shortCommand || end < clauseEnd

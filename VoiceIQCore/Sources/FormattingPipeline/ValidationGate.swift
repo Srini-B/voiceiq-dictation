@@ -517,12 +517,17 @@ public enum ValidationGate {
                 expected[i] = output[left + 1]
             }
         }
+        var requireMatchingContent = resolved.preserveContent
         var allowed = Set(said).union(expected.compactMap { $0 }).union(tokens(before).map(\.word))
         for term in dictionary { allowed.formUnion(tokens(term).map(\.word)) }
         for token in answer where token.original.contains(where: \.isUppercase) && !allowed.contains(token.word) {
             if capitalExceptions.contains(token.word) { continue }
             if token.startsSentence, token.capitalized, !token.original.dropFirst().contains(where: \.isUppercase),
                sentenceOpeners.contains(token.word) { continue }
+            if measurementUnits[String(token.original.drop(while: \.isNumber))] != nil {
+                requireMatchingContent = true
+                continue
+            }
             return .retry
         }
         // A greeting like “Hi Priya,” can still be a removable field echo.
@@ -536,7 +541,6 @@ public enum ValidationGate {
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
-        var requireMatchingContent = resolved.preserveContent
         if !resolved.withdrawn.isEmpty {
             for i in said.indices where spoken[i].isName {
                 if let j = retained[i], j > 0, answer[j].startsSentence, !spoken[i].startsSentence { return .tidy }
@@ -668,7 +672,9 @@ public enum ValidationGate {
         let candidate = droppingRestart(styled, before: before, transcript: raw) ?? styled
         let safe = droppingRestart(raw, before: before, transcript: raw)
         let valid = preservesNames(spoken, expected: said, inserted: tokens(candidate), before: before,
-                                   terms: terms + protected, retained: resolved.retainedTerms, restart: safe == nil ? 0..<0 : start..<end)
+                                   terms: terms + protected + resolved.retainedCommands,
+                                   retained: style == .messages ? resolved.retainedNames : resolved.retainedTerms,
+                                   restart: safe == nil ? 0..<0 : start..<end)
         let paragraph = safe != nil && FieldLayout.isGreeting(before)
         return (valid ? candidate : safe ?? raw, paragraph ? .newParagraph : .sameLine)
     }

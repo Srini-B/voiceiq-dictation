@@ -283,3 +283,7 @@ CI and Mac checks passed on `f820677f`. Neon scored 384l at 74/100. It closed or
 The writer could add a name at a sentence boundary or hide it in capitals or mixed case. Both attempts now check those words against the source and count names copied from the field. The generated cases include Morgan, Notify Morgan, OAuth, IBM and iCloud. Other checks cover padded greetings, cues after a spelling note, Writing Off with As spoken, and dotted identifiers. Codex's “two oh five p m” example now accepts “2:05 PM” after a correction and rejects a different hour, minute or meridiem.
 
 All 56 offline doctests passed. The Linux replay kept all 85 decisions unchanged (39 keep, 22 retry, 24 Tidy). Only the two known Spanish echo assertions failed with the English-only language stub. No writer calls ran.
+
+### 2026-12-14: Keep unit capitals and Messages styling
+
+CI and the Mac checks passed on `92329513`. All 500 historical outputs matched `f820677f` (63 keep and 37 Tidy across 100 cases). Codex found that the capitals check rejected “5mL” and “5L”, and Messages inserted “Ask Arun.” instead of “ask Arun”. The new assertions reproduced both failures. The gate now compares the full instruction for uppercase units. Messages counts commands separately so it can lowercase them without relaxing the name check. All 58 offline doctests passed and the Linux replay matched all 85 prior decisions.

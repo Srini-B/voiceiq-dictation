@@ -505,7 +505,24 @@ final class ValidationGateTests: XCTestCase {
                     "Only Priya, I mean Arun, can deploy.", "Review Priya, I mean Arun."] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
         }
+        for (raw, expected) in [("Ask Priya, I mean Arun.", "ask Arun"), ("Ask Arun.", "ask Arun"),
+                                ("Priya, I mean Arun.", "Arun.")] {
+            let result = ValidationGate.tidyInsertion(before: "", resolved: TakebackResolver.resolve(raw, terms: ["Priya"]),
+                style: .messages, language: "en", terms: ["Priya"], protected: [], rules: [])
+            XCTAssertEqual(result.text, expected, raw)
+        }
         for before in ["", "Draft."] {
+            for (quantity, formatted) in [("five milliliters", "5mL"), ("five liters", "5L"),
+                                          ("five liters", "5 L"), ("five milliliters", "5 mL")] {
+                let raw = "Bring \(quantity)."
+                XCTAssertEqual(ValidationGate.writerDecision("Bring \(formatted).", before: before, transcript: raw), .keep, formatted)
+                XCTAssertTrue(ValidationGate.acceptedWithoutField("Bring \(formatted).", before: before, transcript: raw))
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(formatted).", before: before,
+                    transcript: "Ask Priya, I mean Arun to bring \(quantity)."), .keep, formatted)
+            }
+            for wrong in ["5L", "50mL", "5ML", "5mL%", "5mL and 5L"] {
+                XCTAssertFalse(ValidationGate.acceptedWithoutField("Bring \(wrong).", before: before, transcript: "Bring five milliliters."), wrong)
+            }
             for (quantity, formatted) in [("five milligrams", "5mg"), ("five milligrams", "5 mg"),
                                           ("one gram", "1g"), ("twenty five kilograms", "25 kg"),
                                           ("two point zero five milligrams", "2.05mg"), ("three centimeters", "3 cm")] {

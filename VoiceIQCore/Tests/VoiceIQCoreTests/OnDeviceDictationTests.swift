@@ -195,6 +195,11 @@ final class OnDeviceDictationTests: XCTestCase {
         let local = TranscriptionResult(rawTranscript: spelled, cleanedTranscript: spelled, modelID: "cohere-transcribe-2-local")
         let preserved = try await service.write(local, context: DictationContext())
         XCTAssertEqual(preserved.cleanedTranscript, spelled)
+        settings.setTidyStyle(.messages)
+        let swap = "Ask Priya, I mean Arun."
+        let message = TranscriptionResult(rawTranscript: swap, cleanedTranscript: swap, modelID: "cohere-transcribe-2-local")
+        let styled = try await service.write(message, context: DictationContext())
+        XCTAssertEqual(styled.cleanedTranscript, "ask Arun")
     }
 
     func testTidyAsSpokenProtectsResolvedNameAfterWriterRejection() async throws {
