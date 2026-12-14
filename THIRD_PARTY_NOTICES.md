@@ -30,7 +30,7 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
 |---|---|
 | [Sauce](https://github.com/Clipy/Sauce) (Clipy) | MIT |
 | [GRDB.swift](https://github.com/groue/GRDB.swift) (Gwendal Roué) | MIT |
-| [FluidAudio](https://github.com/FluidInference/FluidAudio) at `21da845be254c736aa7f02e68e0b5e129f8deb6f` (Fluid Inference), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
+| [FluidAudio v0.18.7](https://github.com/FluidInference/FluidAudio/releases/tag/v0.18.7) (Fluid Inference), with the `Diarizer` trait | Apache 2.0; bundled dependencies retain their upstream notices |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) (from M8) | Sparkle License (permissive, MIT-style) |
 
 ## Vendored libraries

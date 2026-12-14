@@ -5,7 +5,7 @@ let package = Package(
     name: "OnDeviceEval",
     platforms: [.macOS(.v14), .iOS(.v18)],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "21da845be254c736aa7f02e68e0b5e129f8deb6f"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
     ],
     targets: [
         // transcribe.cpp v0.6.0, the build VoiceIQCore links on the Mac.

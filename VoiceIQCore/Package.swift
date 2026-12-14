@@ -18,10 +18,8 @@ let package = Package(
         .package(url: "https://github.com/Clipy/Sauce.git", from: "2.5.1"),
         // Listing traits turns FluidAudio's defaults off: TTS and NeMo text
         // processing stay out (`SpokenNumbers` writes numbers), and Diarizer
-        // gates OfflineDiarizerManager (LocalMeetingJob). After 0.18.6 for
-        // Nano's v3 encoder and v4 decoder, which avoid fp16 pow on the
-        // Neural Engine (#1242), and the matching KV cache fixes.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "21da845be254c736aa7f02e68e0b5e129f8deb6f", traits: ["Diarizer"]),
+        // gates OfflineDiarizerManager (LocalMeetingJob).
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer"]),
     ],
     targets: [
         // WebRTC's AEC3 echo canceller and a small C bridge, built by
