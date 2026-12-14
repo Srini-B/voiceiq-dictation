@@ -161,6 +161,11 @@ public enum PromptV1 {
         resolvedSpellings(raw, shown: shown).text
     }
 
+    static func needsSpellingScreen(_ raw: String) -> Bool {
+        raw.range(of: "with", options: .caseInsensitive) != nil ||
+            (raw.contains(",") && spellingNote.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) != nil)
+    }
+
     static func resolvedSpellings(_ raw: String, shown: [String]) -> (text: String, protected: [String]) {
         guard !shown.isEmpty || raw.range(of: "with", options: .caseInsensitive) != nil else { return (raw, []) }
         var out = raw

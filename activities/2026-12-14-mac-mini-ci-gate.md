@@ -32,3 +32,7 @@ On #391, one of the skipped tests, testEveryCaseTidiesAsExpected, runs three hi-
 The unfiltered Mac mini Core run for #401 (8e55b93c) executed the existing offline cleanup fixtures, which include three hi-IN rows, plus the Tamil cases. AGENTS.md says never test Hindi. The run used stored fixture text and no live speech or provider calls, and it didn't affect the result. The #399 run excluded those tests, and hosted Core covered them.
 
 From now on, a Mac mini Core run always excludes the hi-IN fixture tests and the routine Tamil cases. Hosted Core is the gate for those tests. Issue #402 tracks the conflict between the CI suite and the language rule.
+
+## Stalled hosted Core
+
+Set by the Space on 2026-12-14, after #391 waited about three hours. When a PR's hosted VoiceIQCore has been stuck in the queue for more than an hour, run the full Core suite on the Mac mini on the exact head. The only change allowed is removing the three stored hi-IN rows from testEveryCaseTidiesAsExpected, locally and never committed. Run the same edited suite on main. If the results match, the gate holds: post both results and the local edit as a PR comment, then merge. This replaces the earlier rule that made hosted Core the only gate for the language tests. #402 still tracks the permanent fix.

@@ -1,3 +1,4 @@
+import Combine
 import VoiceIQCore
 import SwiftUI
 
@@ -34,8 +35,8 @@ final class LevelSource {
 
 @MainActor
 final class PillModel: ObservableObject {
+    let meetingPointerMoved = PassthroughSubject<CGPoint, Never>()
     @Published var state: PillState = .idleDot
-    @Published var pointerInside = false
     @Published var draftNotice: String?
     @Published var elapsed: TimeInterval = 0
     /// Still-working slow state (>3s in processing — TimeoutPolicy.slowStateUI).

@@ -11,6 +11,7 @@ struct PillView: View {
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
     @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
+    @State private var meetingFrame = CGRect.zero
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
     /// waveform was, so a click aimed at the waveform would stop.
@@ -26,29 +27,19 @@ struct PillView: View {
     @MainActor private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
         .receive(on: RunLoop.main)
 
-    private enum HoverTarget { case listening, processing, meeting }
-
-    private var hoverTarget: HoverTarget? {
-        guard model.pointerInside else { return nil }
-        switch model.state {
-        case .listening: return .listening
-        case .processing: return .processing
-        case .meetingRecording: return .meeting
-        default: return nil
-        }
-    }
-
     var body: some View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
             .animation(spatial, value: model.slow)
             .onReceive(Self.switchControlChanges) { switchControl = $0 }
-            .onChange(of: hoverTarget, initial: true) { _, target in
-                hoverDelay?.cancel()
-                hovering = false
-                armed = false
-                if target != nil { scheduleHover() }
+            // A replaced pill never reports the pointer leaving, so a new kind
+            // of pill starts collapsed; the pointer opens it again.
+            .onChange(of: model.state) { old, new in
+                switch (old, new) {
+                case (.listening, .listening), (.meetingRecording, .meetingRecording): break
+                default: hover(false)
+                }
             }
             // States with real controls (Dictate dot, Stop button) must expose
             // their children or VoiceOver users can't stop a locked recording.
@@ -65,7 +56,9 @@ struct PillView: View {
 
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
-    private func scheduleHover() {
+    private func hover(_ inside: Bool) {
+        hoverDelay?.cancel()
+        guard inside else { hovering = false; armed = false; return }
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -153,6 +146,11 @@ struct PillView: View {
                 MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { meetingFrame = $0 }
+            .onReceive(model.meetingPointerMoved) { point in
+                guard armed, !meetingFrame.isEmpty else { return }
+                if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
+            }
 
         case .meetingEnding(let until):
             pillSurface {
@@ -198,6 +196,7 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
+        .onHover { inside in if ring != nil { hover(inside) } }
     }
 
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly
