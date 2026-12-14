@@ -134,10 +134,10 @@ public enum DictionaryTermGuard {
             var limit = start
             while edits.contains(limit) { limit += step }
             let run = step > 0 ? words[start..<limit] : words[(limit + 1)..<(start + 1)]
-            return withoutCommands(run).filter { !hesitations.contains($0.key) && !fillers.contains($0.key) }
+            return run.filter { !hesitations.contains($0.key) && !fillers.contains($0.key) }
         }
         func containsName(_ run: [Token], in value: String, beside edge: Token) -> Bool {
-            run.contains { token in
+            withoutCommands(run[...]).contains { token in
                 guard value[token.range.lowerBound].isUppercase else { return false }
                 let gap = token.range.lowerBound < edge.range.lowerBound
                     ? token.range.upperBound..<edge.range.lowerBound : edge.range.upperBound..<token.range.lowerBound
@@ -158,7 +158,7 @@ public enum DictionaryTermGuard {
                 let original = old.map { transcript[$0.range] }.joined(separator: " ")
                 return ReplacementEngine.apply(rules, to: original) == new.map { text[$0.range] }.joined(separator: " ")
             }
-            // A deleted connector can join two names even when both still align.
+            // A connector or spoken comma can disappear only if the names stay separate.
             if new.isEmpty {
                 var next = j
                 while inserted.contains(next) { next += step }

@@ -126,6 +126,13 @@ final class DictionaryTermGuardTests: XCTestCase {
 
     func testConnectorChangesKeepTheRightHanna() {
         for (first, second) in [("Hanna", "Patel"), ("Patel", "Hanna")] {
+            for (command, mark) in [("comma", ", "), ("uh comma", ", "), ("new line", "\n"), ("full stop", ". ")] {
+                let raw = "Invite \(first) \(command) \(second) comma and John."
+                let joined = "Invite \(first) \(second), and John."
+                let separated = "Invite \(first)\(mark)\(second), and John."
+                XCTAssertNil(DictionaryTermGuard.apply(joined, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+                XCTAssertEqual(DictionaryTermGuard.apply(separated, transcript: raw, terms: [], protected: ["Hanna"]), separated, raw)
+            }
             for (spoken, written) in [("and", "&"), ("&", "and"), ("or", "/"), ("/", "or"), ("versus", "vs.")] {
                 let raw = "Ask \(first) \(spoken) \(second) to join."
                 let joined = "Ask \(first) \(second) to join."
