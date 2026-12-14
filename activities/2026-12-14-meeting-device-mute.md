@@ -4,4 +4,6 @@ The recording pill used to silence only the recording. A caller could still hear
 
 `MicTap` serializes the request with device moves. The recording stays locally muted even if the driver rejects the request. Core Audio reports property changes without a writer ID. VoiceiQ checks for an initially live mic, a successful write, a prompt notification and a positive readback. Later notifications or a route change revoke permission to clear the mute. Simultaneous identical writes that macOS reports as one change cannot be distinguished.
 
-`MeetingInputMuteTests` exercise the device writes with a simulated mic. The signed Mac check and PR gates are separate from the 0.16.1 release and #403. Reverting this feature restores recording-only mute and leaves any existing device mute untouched.
+At `8c198d9e`, all seven `MeetingInputMuteTests` passed with a simulated mic. On the Mac mini, the signed, notarized app showed **Muted in VoiceiQ only** on the pill and in Meetings. Unmuting in Meetings resumed local capture. Both virtual inputs lacked device mute, so this run did not verify silence in another app. DMG creation failed with `Resource busy` after notarization. The recording showed the warning crossing the clock during the resize, so mute changes now skip that animation. A confirmed device mute keeps the 32 pt beacon until hover.
+
+The PR gates are separate from the 0.16.1 release and #403. Reverting this feature restores recording-only mute and leaves any existing device mute untouched.
