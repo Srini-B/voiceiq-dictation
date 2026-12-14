@@ -211,3 +211,5 @@ The first replay of the new assertions failed 72 times on `5512b6da`. The expand
 ### 2026-12-14: Leave uncertain surname boundaries intact
 
 CI and the Mac replay passed on `6087f92f`, but Codex found that the resolver produced “Ask Juan de la Arun.” Four cases with “de la”, “de los”, “van der” and “von der” reproduced the error. The resolver now leaves these corrections alone unless it recognizes the whole name. All four cases passed with and without a full Dictionary entry. The 85 fixtures and 33 offline checks passed again.
+
+Codex found a second boundary on `b2194395`. The period in “Ask J. Smith, I mean Arun” started a new clause, so the resolver returned “Ask J. Arun.” It now leaves a surname after a dotted initial alone. Four cases failed before the change and passed afterward. Full Dictionary matches still yielded “Ask Arun.” The 85 fixtures and 33 offline checks passed.

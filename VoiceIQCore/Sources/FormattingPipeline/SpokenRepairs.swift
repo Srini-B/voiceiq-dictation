@@ -378,7 +378,11 @@ enum TakebackResolver {
         for (cue, marker) in cues {
             guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
             let start = name.lowerBound
-            if start > 0, !tokens[start].startsClause, surnameParticles.contains(words[start - 1]) { continue }
+            if start > 0 {
+                let previous = tokens[start - 1].original
+                if !tokens[start].startsClause, surnameParticles.contains(words[start - 1]) { continue }
+                if previous.count == 1, previous.first?.isLetter == true, text[previous.endIndex] == "." { continue }
+            }
             var next = cue + marker.count
             if words[cue] == "not" {
                 guard let split = tokens[next...].firstIndex(where: \.startsClause),

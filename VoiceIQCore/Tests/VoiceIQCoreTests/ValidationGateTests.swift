@@ -273,7 +273,8 @@ final class ValidationGateTests: XCTestCase {
         ] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, expected, raw)
         }
-        for name in ["Juan de la Cruz", "María de los Santos", "Lotte van der Meer", "Ursula von der Leyen"] {
+        for name in ["Juan de la Cruz", "María de los Santos", "Lotte van der Meer", "Ursula von der Leyen",
+                     "J. Smith", "Jane A. Smith", "J.R. Smith", "A. J. Smith"] {
             let raw = "Ask \(name), I mean Arun."
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
             XCTAssertEqual(TakebackResolver.resolve(raw, terms: [name]).text, "Ask Arun.")
