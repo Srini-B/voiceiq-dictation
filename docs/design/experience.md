@@ -38,10 +38,11 @@ Bezier/duration tokens for non-spring cases: `emphasizedDecelerate = timingCurve
 - The panel frame is fixed-size (max pill bounds ~360×64); the pill draws inside it and animates its own width/height — avoids NSWindow frame animation jank.
 
 ### 1.2 Geometry
-- **Pill height 48pt, corner radius 24 (full pill)** in all active states. Surface: light `#FFFFFF` / dark `#1E1F20`, behind it `NSVisualEffectView` (.hudWindow material) so it sits on macOS like Google's own Gemini Mac app does — Google brand on native materials. 1px inner border `outlineVariant` at 8% opacity. Shadow: elevation-3 (y=2, blur=12, black 20%).
-- Content padding 16pt horizontal; internal elements on a 4pt grid.
-- Widths per state (animated): idle-dot 40; listening and locked hug their 103×32 pt live waveform, centred in the capsule (135 wide), processing its 46 pt working bars (78), and a recording meeting its 102 pt waveform (134; muted about 163 with the slashed mic), until the pointer rests on the pill, then grow to fit the grip, time and buttons; inserting/success 48 (becomes circle); error/secure/offline: fit-to-text, max 320.
-- **Collapsed by default (2026-11-29).** The waveform states show only the waveform. Resting the pointer on the pill for 120 ms expands it (`.expressiveDefaultSpatial`) to show the drag handle, the elapsed time, and Cancel and Stop when hands-free (mute, Discard and Stop for a meeting); leaving collapses it. The revealed buttons take clicks only 300 ms after it opens: at the right anchor the pill grows leftwards and Stop lands where the waveform was. A new kind of pill (listening → processing, a notice, a meeting) starts collapsed. Collapsed, a meeting tells itself apart from a dictation by the call's bars under the line; a muted mic draws as dots on your side and adds a red slashed mic. With VoiceOver or Switch Control on, the pill stays expanded. No key hint is drawn on the pill; Cancel's tooltip names ⌘Esc (the panel shows tooltips while VoiceiQ is inactive).
+Beacon is a 32 pt dark circle. The inset ring is blue for dictation and red for a meeting recording. A muted meeting shows a slashed mic instead of the split waveform. Low disk space and slow processing messages stay visible without hovering.
+
+Rest the pointer on Beacon for 120 ms to open a 36 pt high capsule. It shows a drag handle and the controls for the current state. The buttons accept clicks 300 ms after expansion starts because Stop can move under the pointer at the right screen edge. Moving away collapses the pill. VoiceOver and Switch Control keep it open.
+
+During a meeting, hover to see the timer, split meter, mic, trash, and Stop. The **Making notes…** capsule keeps its label and handle visible without hovering. Offers, countdowns, notices, and errors still have room for their text.
 
 ### 1.3 States (state machine: `hidden → idleDot ↔ listening → processing → inserting → success → idleDot`, with `locked`, `error`, `secureField`, `offline` branches)
 
@@ -49,11 +50,11 @@ Bezier/duration tokens for non-spring cases: `emphasizedDecelerate = timingCurve
 
 **idleDot** — 40×8pt capsule, `onSurface` at 25% over blur material. Hover: grows to 48×20 (`.fastSpatial`), shows mic glyph, tooltip "Hold fn to dictate" (rotates tips). Click = start hands-free; right-click = mini menu (Hide for 1 hour / History / Settings — the Wispr pattern users love). Draggable to bottom-left/center/right snap zones.
 
-**listening** (key down) — dot inflates to the waveform's 135×48 with `.expressiveDefaultSpatial` (visible overshoot ~3%), content fades in with `.defaultEffects`. Content: the **live waveform** (§1.4). On hover the drag handle and a `Label M` timer show at left (tabular numerals, `onSurfaceVariant`). Esc cancels always. Appears **on key-down within one frame** — recording starts at t=0 regardless of animation.
+**Listening.** Hold the dictation key to see the live meter (§1.4). Hover to see the handle and elapsed time.
 
-**locked (hands-free)** — entered by double-tap of the PTT key (Wispr/Hex pattern) or clicking the idle dot. Collapsed it is the waveform alone; on hover (§1.2) the layout is: left = drag handle, lock glyph (12pt) + elapsed timer `Label M`; center = waveform; right = **cancel button** then **stop button**. Cancel: 32pt circle, `onSurfaceVariant` at 14% fill, ✕ glyph; tooltip "Cancel without inserting (⌘Esc)"; sends the same cancel as ⌘Esc. It sits beside stop, not at the left edge, because the left edge is the drag handle and a missed drag must not discard a recording. Stop: 32pt circle, `primary` fill, 10pt white rounded-square stop icon; tooltip "Stop and insert". Press feedback on stop = M3E shape morph circle→rounded-square (`.fastSpatial`). Center of pill is NOT click-to-stop (Wispr's deliberate misclick protection). Esc or hotkey also ends.
+**Hands-free.** Double-tap the dictation key or click the idle dot. Hover to see the lock, timer, meter, Cancel (⌘Esc), and Stop and insert. Clicking the meter never stops recording.
 
-**processing** (key released / stop pressed) — the waveform alone, with the drag handle on hover, waveform bars freeze then decouple from mic and run the **four-color treatment** (§1.5). If the API takes >4s: pill widens to fit "Still working…" `Label M` (Wispr's "taking longer than usual" pattern); audio is already safe on disk, so no anxiety copy.
+**Processing.** After you release the key or press Stop, five animated bars replace the live meter. Hover to see **Processing** or **Writing**. If the job takes longer, the pill widens to show **Still working…**.
 
 **inserting** — brief (target <150ms visible): bars collapse into a 24pt horizontal line that sweeps once (`.fastEffects` opacity + `.fastSpatial` scale). If insertion falls back to clipboard-only, jump to error-family state "Copied — press ⌘V to paste" (neutral styling, not error colors).
 
@@ -67,13 +68,9 @@ Bezier/duration tokens for non-spring cases: `emphasizedDecelerate = timingCurve
 
 ### 1.4 Waveform rendering
 - **Live (2026-11-29).** Listening and locked draw dictation's waveform (`LiveDictationWaveform`, shared with the iPhone keyboard): 3 pt accent bars on a 5 pt pitch growing both ways from the middle with no line, one per 100 ms of the mic's RMS (`LevelSource`, on `VQWave.height(rms:)`), silence a small faint 2 pt dot, the row fading out at the old end and to 35% at the newest, newest at the right, scrolling left. A recording meeting draws it double-sided (`LiveWaveBars`): you above the line in the accent, the call below in ink2, from `MeetingEngine.liveLevels`. Reduce Motion stops the scroll; every bar stands at the latest level, updated twice a second (§8). The 5-bar rendering below is now only processing's working state and "Making notes…".
-- **5 rounded bars** (Gemini Live "condensed into a tiny pill" aesthetic): bar width 6pt, gap 4pt, radius 3 (full), heights 8–32pt inside the 48pt pill, vertically centered, colored by the four-color traveling sweep in every state.
-- Driver: audio tap publishes 5 log-spaced band energies (Accelerate vDSP FFT, 512-sample windows) at 60Hz to an `@Observable` model; render with `TimelineView(.animation)` + `Canvas`. Per-band EMA smoothing: attack coefficient 0.35/frame, release 0.08/frame (fast rise, slow fall — the "alive" look). Idle undulation when silent: ±2pt sine at 0.8Hz with per-bar phase offset 0.5rad (Gemini Live's calm idle breathing).
-- Perf: shallow view hierarchy, one Canvas; if profiling shows drops on 120Hz/Intel, fall back to CALayer + CADisplayLink (per macos-architecture.md guidance). Budget ~5ms/frame.
 
-### 1.5 Four-color processing treatment
-- Bars keep their frozen silhouette and animate a **left-to-right traveling gradient** through the Google quad `#4285F4 → #EA4335 → #FBBC04 → #34A853`, gradient width 2× pill, `background-position` style sweep, loop 1.2s, linear. Simultaneously bar heights run a gentle 4-phase chase (each bar `.slowEffects`-eased between 10pt and 22pt, staggered 120ms) — reads as "thinking," echoes the Aug-2025 Gemini overlay's four-color glow **without** copying the Assistant four-dot mark (bars stay bars).
-- Plus a 1.5px **edge glow** around the pill using the classic AI-shimmer gradient (`#4285F4→#9B72CB→#D96570`), opacity 35%, same 1.2s sweep. This gradient family appears ONLY in processing — it is the "AI is working" signature, never decoration.
+### 1.5 Processing and writing
+`WaveformView` animates five blue bars independently of the mic. Processing and making notes use a gentle wave. Writing sweeps a crest from left to right. Reduce Motion shows static bars.
 
 ### 1.6 Full transition table
 
@@ -82,7 +79,7 @@ Bezier/duration tokens for non-spring cases: `emphasizedDecelerate = timingCurve
 | hidden → idleDot (launch) | `.slowSpatial` scale-up | `.slowEffects` fade; one "breath" pulse after settle |
 | idleDot → listening | `.expressiveDefaultSpatial` width+height | `.defaultEffects` content fade-in |
 | listening → locked | `.expressiveFastSpatial` width | lock glyph `.fastEffects` fade |
-| listening/locked → processing | `.defaultSpatial` width | color-to-gradient `.defaultEffects` |
+| listening/locked → processing | `.expressiveDefaultSpatial` | Live meter changes to five working bars |
 | processing → inserting | `.fastSpatial` bar collapse | `.fastEffects` |
 | inserting → success | `.expressiveFastSpatial` circle morph | check draw 250ms `emphasizedDecelerate` |
 | success → idleDot | `.defaultSpatial` collapse (after 350ms hold) | `.defaultEffects` fade |
