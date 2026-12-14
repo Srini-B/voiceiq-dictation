@@ -54,20 +54,24 @@ public enum Tidy {
         guard style != .asSpoken else { return text }
         let english = isEnglish(language)
         let addressed = english ? SpokenAddresses.joining(in: text) : text
-        // Symbols first: "open quote are you ready question mark close quote"
-        // converts the mark inside the quotation it opens.
-        // A spoken comma survives the line break after it ("Dear Sam comma new
-        // paragraph"); a comma the model wrote before "new line" does not.
-        let placeholder: Character = "\u{E000}"
-        let symbols = SpokenMarks.symbols(in: addressed.replacingOccurrences(of: String(placeholder), with: ""),
-                                          language: language, comma: placeholder)
-        let marked = SpokenMarks.layout(in: symbols, language: language)
-            .replacingOccurrences(of: String(placeholder), with: ",")
+        let marked = applyingMarks(addressed, language: language)
         guard english else { return marked }
         // Disfluencies after the self-corrections, which read the cues and commas as said;
         // questions last, so "did you, have you seen it" is asked by what is left.
         let fluent = SpokenDisfluencies.removing(from: SpokenRepairs.correcting(Hesitations.removing(from: marked)))
         return SpokenRepairs.askingQuestions(fluent)
+    }
+
+    static func applyingMarks(_ text: String, language: String?) -> String {
+        // Symbols first: "open quote are you ready question mark close quote"
+        // converts the mark inside the quotation it opens.
+        // A spoken comma survives the line break after it ("Dear Sam comma new
+        // paragraph"); a comma the model wrote before "new line" does not.
+        let placeholder: Character = "\u{E000}"
+        let symbols = SpokenMarks.symbols(in: text.replacingOccurrences(of: String(placeholder), with: ""),
+                                          language: language, comma: placeholder)
+        return SpokenMarks.layout(in: symbols, language: language)
+            .replacingOccurrences(of: String(placeholder), with: ",")
     }
 
     /// `text` in `style`. Trimmed first; an empty dictation stays empty.

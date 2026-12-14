@@ -303,7 +303,8 @@ public enum ValidationGate {
                                        stage: CheckStage = .standalone) -> WriterDecision {
         // Compare the spelling that will be inserted, whether the writer
         // applied the Dictionary rule itself or left it to ReplacementEngine.
-        let corrected = ruleCorrected(resolved.text, protected: protected, rules: rules)
+        let heard = ruleCorrected(resolved.text, protected: protected, rules: rules)
+        let corrected = Tidy.applyingMarks(heard, language: nil)
         let written = ReplacementEngine.apply(rules, to: answerText, protected: protected)
         let hasField = !words(before).isEmpty
         // A spelling instruction applies only to its own occurrence. Keep the
@@ -483,6 +484,10 @@ public enum ValidationGate {
         let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
         for i in said.indices where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
+            if token.afterLabel, token.capitalized, retained[i] == nil,
+               numberLike(token.word) || token.word == "a" && openingNumber(Array(said[i...])) != nil {
+                requireMatchingContent = true
+            }
             if let title = token.title, !noted.contains(i), i + 1 < said.count, spoken[i + 1].capitalized,
                let surname = retained[i + 1], surname > 0, answer[surname - 1].title == title,
                (i == 0 ? -1 : retained[i - 1]) == surname - 2 {
@@ -556,10 +561,7 @@ public enum ValidationGate {
             }
         }
         if requireMatchingContent {
-            let actual = content(answer[...])
-            if !matchesContent(content(spoken[...], skipping: verifiedCountries), actual),
-               !omitted || !matchesContent(content(spoken.dropFirst(continuation), skipping: verifiedCountries), actual) {
-                guard written.contains(where: \.isNewline) else { return .tidy }
+            if corrected != heard && corrected.contains(where: \.isNewline) {
                 // Compare each line so moving a break cannot hide a missing instruction.
                 func lines(_ text: String) -> [[String]] {
                     text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { content(tokens(String($0))[...]) }
@@ -573,7 +575,12 @@ public enum ValidationGate {
                     cursor = word.endIndex
                 }
                 source += transcript[cursor...]
-                guard lines(SpokenMarks.layout(in: source)).elementsEqual(lines(written), by: matchesContent) else { return .tidy }
+                guard lines(source).elementsEqual(lines(written), by: matchesContent) else { return .tidy }
+            } else {
+                let actual = content(answer[...])
+                guard matchesContent(content(spoken[...], skipping: verifiedCountries), actual) ||
+                    omitted && matchesContent(content(spoken.dropFirst(continuation), skipping: verifiedCountries), actual)
+                else { return .tidy }
             }
         }
         // The writer sometimes removes just the cue, leaving both instructions.
@@ -672,7 +679,7 @@ public enum ValidationGate {
         let correctedText = corrected(cleaned)
         let styled = Tidy.styled(correctedText, style: style, language: language)
         if asSpoken { return (styled, .sameLine) }
-        let baseline = style == .asSpoken ? resolved.text : SpokenMarks.layout(in: resolved.text, language: language)
+        let baseline = style == .asSpoken ? resolved.text : Tidy.applyingMarks(resolved.text, language: language)
         let raw = cleaned == baseline ? correctedText : corrected(baseline)
         let spoken = tokens(raw), said = spoken.map(\.word)
         let start = said.prefix(while: fillers.contains).count
@@ -726,7 +733,8 @@ public enum ValidationGate {
         var words: [String] = []
         var rest = tokens
         while let token = rest.popFirst() {
-            if verifiedCountries.contains(rest.startIndex - 1) { continue }
+            let index = rest.startIndex - 1
+            if verifiedCountries.contains(index) { continue }
             let prefix = token.numberPrefix
             if let sign = prefix.first(where: { "-−+".contains($0) }) {
                 words.append(sign == "+" ? "plus" : "minus")
@@ -741,10 +749,13 @@ public enum ValidationGate {
                 rest = rest.dropFirst(minor.count)
             }
             var word = token.title ?? token.word
+            if token.word == "s", words.last == "it", index > tokens.startIndex,
+               ["'", "’"].contains(token.original.base[tokens[index - 1].original.endIndex..<token.original.startIndex]) {
+                word = "is"
+            }
             if let previous = words.last, numberLike(previous) || previous.hasPrefix(".") {
                 var singular = token.word.hasSuffix("s") ? String(token.word.dropLast()) : token.word
                 if singular.hasSuffix("tre") { singular = String(singular.dropLast(2)) + "er" }
-                let index = rest.startIndex - 1
                 if let unit = measurementUnits[String(token.original)], index > tokens.startIndex,
                    token.original.base[tokens[index - 1].original.endIndex..<token.original.startIndex] == " " {
                     word = unit
@@ -847,6 +858,7 @@ public enum ValidationGate {
         let word: String
         let startsClause: Bool
         let startsSentence: Bool
+        let afterLabel: Bool
         let period: Period?
         let precedingPeriod: Period?
         var followsInitial: Bool { precedingPeriod == .initial }
@@ -855,7 +867,7 @@ public enum ValidationGate {
         var capitalized: Bool { original.first?.isUppercase == true }
         var isName: Bool {
             if original.count == 1 { return isInitial }
-            return capitalized && !startsSentence && precedingPeriod != .abbreviation && !calendarWords.contains(word)
+            return capitalized && !startsSentence && !afterLabel && precedingPeriod != .abbreviation && !calendarWords.contains(word)
         }
         var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
         var hasPercent: Bool { original.last?.isNumber == true && original.base[original.endIndex...].first == "%" }
@@ -881,7 +893,7 @@ public enum ValidationGate {
     /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
     /// in their clause.
     static func tokens(_ text: String) -> [Token] {
-        var out: [Token] = [], start = text.startIndex, clause = true, sentence = true
+        var out: [Token] = [], start = text.startIndex, clause = true, sentence = true, afterLabel = false
         var groupedEnd = text.startIndex
         func flush(_ end: String.Index) -> Period? {
             let original = text[start..<end]
@@ -889,9 +901,10 @@ public enum ValidationGate {
             guard !word.isEmpty, !hesitations.contains(word) else { return nil }
             let mark = period(after: original, previous: out.last)
             out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence,
-                             period: mark, precedingPeriod: clause ? nil : out.last?.period))
+                             afterLabel: afterLabel, period: mark, precedingPeriod: clause ? nil : out.last?.period))
             clause = false
             sentence = false
+            afterLabel = false
             return mark
         }
         for i in text.indices {
@@ -914,6 +927,7 @@ public enum ValidationGate {
             let dash = "–-".contains(c) && spaced && (i == text.startIndex || text[text.index(before: i)].isWhitespace || text[text.index(before: i)].isLetter)
                 || c == "-" && start < text.endIndex && text[start] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
+            if ":;".contains(c) { afterLabel = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
         _ = flush(text.endIndex)

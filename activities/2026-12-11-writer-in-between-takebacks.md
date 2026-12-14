@@ -313,3 +313,13 @@ Neon's slim review of `7d661d92` scored 82/100 with four Medium and three Low fi
 The new cases failed 85 assertions on `4787b3a4`. The gate now checks titles against the aligned surname and distinguishes dotted initials from labels, times, and units. It checks a replacement before locking an opener and allows commands to continue a sentence in lowercase. British and US metric spellings accept attached symbols or one space, never a comma or sentence break.
 
 All 64 offline doctests passed. The Linux replay matched all 85 decisions (39 keep, 22 retry, 24 Tidy). Only the two Spanish echo checks failed with the English-only stub, as on main. The short “Check the slides” reply still retries with either “Draft.” or “Option A. Draft.” because it drops most distinct words. Adding “before lunch” to both input and reply keeps the edit in either field.
+
+The Mac mini passed 86 tests, 331 filtered cleanup cases and 64 doctests on `345e0e5a`. No #350 decision or historical output changed. The 158 focused rows included 49 newly accepted edits and 22 newly rejected edits (20 malformed unit gaps and two lost initial periods).
+
+### 2026-12-14: Spoken commands and title retention
+
+Neon had already started reviewing `4787b3a4` before the seven fixes landed on the branch. `voiceiq-c54f-384r.json` scored 74/100, repeated those findings and added two Mediums. It used 196,833 input and 67,090 output tokens (263,923 total). Weekly quota went from 53% to 52% and five-hour quota from 72% to 66%.
+
+The first reproduction failed 57 assertions on `345e0e5a`. Tidy and the writer check now interpret spoken marks before counting names. The gate treats a capital after a colon or semicolon like a sentence opening and still checks converted amounts. “Ask Dr. Priya, I mean Patel” used to lose “Dr.” The resolver now removes only Priya and the cue. A replacement with its own title can still replace both words.
+
+All 69 offline doctests passed. The Linux replay matched all 85 #350 decisions. The only failures were the two known language-stub cases.

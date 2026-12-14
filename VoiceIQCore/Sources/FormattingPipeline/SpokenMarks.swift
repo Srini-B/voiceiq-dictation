@@ -196,8 +196,6 @@ enum SpokenMarks {
                 guard let end = phraseEnd(words, in: chars, at: index, foldsAccents: spanish),
                       // A mark follows a word: "Colon biopsy results…" opens with the organ.
                       let before = wordBefore(chars, at: index), !namesTheMark(before),
-                      // A transcriber capitalizes a name, not a spoken mark: "Hi Colon", "Hey Comma".
-                      chars[index].isLowercase,
                       // "Replace comma with period", "Please fix comma placement": a mark next to
                       // another mark's name, or before a place, is talked about.
                       !marksNearby(chars, around: index, end: end), !beforePlace(chars, after: end),
@@ -216,7 +214,7 @@ enum SpokenMarks {
                           : endsClause(wordsInSentence(chars, before: index), chars, after: end) && opensClause(chars, after: end),
                       words != ["comma"] || !beforeCompound(chars, after: end, ["separated", "separate", "delimited", "splice", "splices", "rules", "key"]),
                       // "That's my final answer, full stop.": emphasis, said after a comma.
-                      words != ["full", "stop"] || !afterComma(chars, at: index) else { return nil }
+                      words != ["full", "stop"] || !afterComma(chars, at: index) || wordFollows(chars, after: end) else { return nil }
                 return (symbol, join, end)
             }).first {
                 if join != .next {
@@ -303,6 +301,7 @@ enum SpokenMarks {
     private static func opensClause(_ chars: [Character], after end: Int) -> Bool {
         let start = skip(chars, from: end, also: ",.!?")
         guard start < chars.count, chars[start] != "\n" else { return true }
+        if chars[end..<start].contains("."), chars[start].isUppercase { return true }
         // Spoken layout comes next: "Are you ready question mark close quote".
         if [["close", "quote"], ["unquote"], ["new", "line"], ["new", "paragraph"]]
             .contains(where: { phraseEnd($0, in: chars, at: start) != nil }) { return true }
@@ -320,9 +319,9 @@ enum SpokenMarks {
         return before > 0 && chars[before - 1] == ","
     }
 
-    /// Whether a word follows on the same line, after spaces and commas.
+    /// Whether a word follows on the same line, after spaces, commas or periods.
     private static func wordFollows(_ chars: [Character], after end: Int) -> Bool {
-        let next = skip(chars, from: end, also: ",")
+        let next = skip(chars, from: end, also: ",.")
         return next < chars.count && (TidyText.isWordCharacter(chars[next]) || "\"“(".contains(chars[next]))
     }
 

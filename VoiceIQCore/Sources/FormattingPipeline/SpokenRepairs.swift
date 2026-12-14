@@ -388,7 +388,8 @@ enum TakebackResolver {
             }
             guard inferred(last) else { return nil }
             var start = last
-            while start > 0, !tokens[start].startsClause, !opensClause(start), !opensClause(start - 1), inferred(start - 1) { start -= 1 }
+            while start > 0, !tokens[start].startsClause, !opensClause(start),
+                  !opensClause(start - 1) || tokens[start - 1].title != nil, inferred(start - 1) { start -= 1 }
             if start < last, tokens[start..<end].contains(where: { $0.original.dropFirst().contains(where: \.isUppercase) }) { return nil }
             return start..<end
         }
@@ -445,7 +446,10 @@ enum TakebackResolver {
                     $0.isWhitespace && !$0.isNewline || ",.-–—()[]{}\"“”‘’«»'".contains($0)
                 }
             }) else { continue }
-            let old = wrapped(start..<cue), new = wrapped(next..<end)
+            let keepTitle = name.count > 1 && tokens[start].title != nil && tokens[next].title == nil
+            if keepTitle && (label || dictionary.contains(where: { $0.contains(tokens[start].original.startIndex) })) { continue }
+            let removed = (keepTitle ? start + 1 : start)..<cue
+            let old = wrapped(removed), new = wrapped(next..<end)
             // Paired wrappers belong to the names. A delimiter left in the cue
             // could expose quoted words to the next correction pass.
             guard !text[old.upperBound..<new.lowerBound].contains(where: {
@@ -465,13 +469,13 @@ enum TakebackResolver {
             // edit against its input before allowing another cue to consume it.
             let original = tokens.map(\.original)
             let target = text[original[start].startIndex..<original[cue - 1].endIndex]
-            guard terms.contains(String(target)) || !opensClause(start) && name.allSatisfy(inferred) else {
+            guard terms.contains(String(target)) || (keepTitle || !opensClause(start)) && name.allSatisfy(inferred) else {
                 result.retainedNames.append(String(target))
                 continue
             }
             let candidate = text.replacingCharacters(in: old.lowerBound..<new.lowerBound, with: "")
-            guard ValidationGate.tokens(candidate).map(\.original) == Array(original[..<start]) + original[next...] else { continue }
-            result.withdrawn.append(Array(words[start..<cue]))
+            guard ValidationGate.tokens(candidate).map(\.original) == Array(original[..<removed.lowerBound]) + original[next...] else { continue }
+            result.withdrawn.append(Array(words[removed]))
             if start > 0, opensClause(start - 1), tokens[start - 1].capitalized {
                 let opener = String(original[start - 1])
                 if !opensClause(start), !tokens[start].startsClause, clauseLeadIns.contains(words[start - 1]) {
@@ -484,7 +488,7 @@ enum TakebackResolver {
                 result.retainedNames.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
             let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count
-            result.preserveContent = result.preserveContent || label || shortCommand || end < clauseEnd
+            result.preserveContent = result.preserveContent || keepTitle || label || shortCommand || end < clauseEnd
             result.text = candidate
             return true
         }

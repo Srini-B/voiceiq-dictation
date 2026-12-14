@@ -550,7 +550,35 @@ final class ValidationGateTests: XCTestCase {
                 style: .messages, language: "en", terms: ["Priya"], protected: [], rules: [])
             XCTAssertEqual(result.text, expected, raw)
         }
+        for before in ["Subject: The deck", "Re: The Q4 plan", "Subject; The deck"] {
+            XCTAssertEqual(ValidationGate.writerDecision("The build is green.", before: before, transcript: "Build is green."), .keep)
+        }
         for before in ["", "Draft."] {
+            for (raw, reply, untitled) in [("Dr. Priya, I mean Arun.", "Dr. Arun.", "Arun."),
+                                           ("Ask Dr. Priya, I mean Patel.", "Ask Dr. Patel.", "Ask Patel."),
+                                           ("Ask Mr. Smith, I mean Jones.", "Ask Mr. Jones.", "Ask Jones."),
+                                           ("Ask Prof. Priya, I mean Arun.", "Ask Prof. Arun.", "Ask Arun.")] {
+                XCTAssertEqual(TakebackResolver.resolve(raw).text, reply)
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep)
+                XCTAssertEqual(ValidationGate.writerDecision(untitled, before: before, transcript: raw), .tidy)
+            }
+            for separator in [":", ";"] {
+                let prefix = "Budget\(separator) "
+                for (amount, edit) in [("A hundred dollars.", "$100."), ("Twelve dollars.", "twelve dollars."),
+                                       ("Twelve dollars, it is ready.", "$12, it's ready.")] {
+                    XCTAssertEqual(ValidationGate.writerDecision(prefix + edit, before: before, transcript: prefix + amount), .keep, edit)
+                }
+                XCTAssertEqual(ValidationGate.writerDecision(prefix + "$101.", before: before, transcript: prefix + "A hundred dollars."), .tidy)
+            }
+            for (command, mark) in [("Exclamation mark", "!"), ("Question mark", "?"), ("Full stop", "."), ("Comma", ",")] {
+                let reply = "Hi Priya\(mark) Send it."
+                for raw in ["Hi Priya, \(command). Send it.", "Hi Priya \(command.lowercased()). Send it."] {
+                    XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+                    let result = ValidationGate.tidyInsertion(before: before, resolved: TakebackResolver.resolve(raw),
+                        style: .sentences, language: "en", terms: [], protected: [], rules: [])
+                    XCTAssertEqual(result.text, reply, raw)
+                }
+            }
             let budget = "Budget: Twelve dollars."
             XCTAssertEqual(ValidationGate.writerDecision("Budget: $12.", before: before, transcript: budget), .keep)
             XCTAssertEqual(ValidationGate.writerDecision("People: 25.", before: before, transcript: "People: Twenty five."), .keep)
@@ -560,6 +588,7 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertEqual(ValidationGate.writerDecision("Budget: $12.", before: before, transcript: budget, terms: ["Twelve"]), .tidy)
             for (command, gap) in [("New paragraph", "\n\n"), ("New line", "\n")] {
                 let raw = "Hi Priya, \(command). Send it."
+                XCTAssertEqual(ValidationGate.writerDecision("Hi Priya." + gap + "Send it.", before: before, transcript: raw), .keep)
                 let result = ValidationGate.tidyInsertion(before: before, resolved: TakebackResolver.resolve(raw),
                     style: .sentences, language: "en", terms: [], protected: [], rules: [])
                 XCTAssertEqual(result.text, "Hi Priya." + gap + "Send it.")
@@ -886,7 +915,7 @@ final class ValidationGateTests: XCTestCase {
                 ("Tell Devika - Devika to call back.", "Tell Devika to call back."),
                 ("Ask Priya Shah Priya Shah to call.", "Ask Priya Shah to call."),
                 ("Ask Dr. Priya, I mean Ms. Devika.", "Ask Ms. Devika."),
-                ("Ask Prof. Priya, I mean Arun.", "Ask Arun."),
+                ("Ask Prof. Priya, I mean Arun.", "Ask Prof. Arun."),
                 ("Ask Priya about Morgan, I mean Arun.", "Ask Priya about Arun."),
                 ("Tell Priya we're running late, sorry, I hit traffic on the highway.", "Tell Priya we're running late, sorry, I hit traffic on the highway."),
                 ("We should ship it on Monday, I mean, Friday is too late.", "We should ship it on Monday, Friday is too late."),
