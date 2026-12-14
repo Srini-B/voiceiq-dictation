@@ -26,3 +26,9 @@ If a Mac mini run skips tests that fail only because of the machine, such as its
 This came up first on #391 (750f7871). Its run skipped 22 tests, and some of them cover writer and rule paths that the PR changes.
 
 On #391, one of the skipped tests, testEveryCaseTidiesAsExpected, runs three hi-IN dictations, and AGENTS.md says never test Hindi. So the main comparison was cancelled, and #391's gate stays hosted VoiceIQCore. A comparison run never includes a test that the language rule forbids. When that leaves a gap, hosted CI is the gate.
+
+## Hindi fixtures in a Mac mini run (incident)
+
+The unfiltered Mac mini Core run for #401 (8e55b93c) executed the existing offline cleanup fixtures, which include three hi-IN rows, plus the Tamil cases. AGENTS.md says never test Hindi. The run used stored fixture text and no live speech or provider calls, and it didn't affect the result. The #399 run excluded those tests, and hosted Core covered them.
+
+From now on, a Mac mini Core run always excludes the hi-IN fixture tests and the routine Tamil cases. Hosted Core is the gate for those tests. Issue #402 tracks the conflict between the CI suite and the language rule.
