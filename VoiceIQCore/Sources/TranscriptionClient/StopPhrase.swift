@@ -1,0 +1,21 @@
+import Foundation
+
+struct StopPhrase: Equatable, Sendable {
+    private let words: [String]
+
+    init?(_ phrase: String) {
+        words = Self.tokens(phrase).map { $0.lowercased() }
+        if words.isEmpty { return nil }
+    }
+
+    private static func tokens(_ text: String) -> [Substring] {
+        text.split { $0.isWhitespace || $0.isPunctuation }
+    }
+
+    /// Nil means no command. An empty string means the command was all we heard.
+    func removingSuffix(from text: String) -> String? {
+        let tail = Self.tokens(text).suffix(words.count)
+        guard let first = tail.first, tail.map({ $0.lowercased() }) == words else { return nil }
+        return text[..<first.startIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

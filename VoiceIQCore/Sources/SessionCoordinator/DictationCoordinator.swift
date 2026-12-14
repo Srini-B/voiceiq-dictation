@@ -409,6 +409,19 @@ public final class DictationCoordinator: ObservableObject {
                 transcription.listen(context: session.context)
             }
             live = stream
+            #if os(macOS)
+            if let realtime = stream?.stream, let phrase = StopPhrase(UserDefaults.standard.string(forKey: "stopPhrase") ?? "") {
+                self.session?.context.stopPhrase = phrase
+                realtime.observeFinalTurns { [weak self] text in
+                    guard let body = phrase.removingSuffix(from: text) else { return }
+                    Task { @MainActor in
+                        guard let self, self.session?.id == sessionID, self.state == .recording(locked: true) else { return }
+                        self.session?.context.stoppedTranscript = body
+                        self.finalizeSession()
+                    }
+                }
+            }
+            #endif
             if let stream { capture.onSamples = { samples in stream.append(samples) } }
         }
         // Off the main actor: a cold start (a Bluetooth input, or a graph
@@ -511,7 +524,9 @@ public final class DictationCoordinator: ObservableObject {
         // The machine decides first; side effects only on an ACCEPTED finalize
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
+        let handsFree = state == .recording(locked: true)
         guard apply(.finalize) else { return }
+        if !handsFree { session?.context.stopPhrase = nil }
         transcription.warmUpWriter()
         finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt

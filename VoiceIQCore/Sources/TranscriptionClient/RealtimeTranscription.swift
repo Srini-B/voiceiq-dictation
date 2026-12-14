@@ -24,6 +24,11 @@ public final class RealtimeTranscription: @unchecked Sendable {
     private let scope = UsageMeter.scope
     private var pending: [Int16] = []
     private var finals: [Int: String] = [:]
+    private var onFinal: (@Sendable (String) -> Void)?
+
+    func observeFinalTurns(_ body: @escaping @Sendable (String) -> Void) {
+        lock.withLock { onFinal = body }
+    }
     private var failure: TranscriptionError?
     private var terminated = false
     private var waiter: CheckedContinuation<Void, Never>?
@@ -208,7 +213,10 @@ public final class RealtimeTranscription: @unchecked Sendable {
             if json["end_of_turn"] as? Bool == true, let order = json["turn_order"] as? Int {
                 lock.lock()
                 finals[order] = json["transcript"] as? String ?? ""
+                let observer = onFinal
+                let text = observer == nil ? "" : finals.keys.sorted().compactMap { finals[$0] }.joined(separator: " ")
                 lock.unlock()
+                observer?(text)
             }
             return true
         case "Begin":
