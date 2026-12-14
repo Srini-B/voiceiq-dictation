@@ -297,6 +297,8 @@ SOFTWARE.
 
 - `StartToneGate` adapts the Bluetooth threshold and timeout from Hex
   `0d798b8a`, `src/dictation/audio/first_audio.rs`, in Swift.
+- `AudioOutputMute` adapts the transport, jack and headphone UID checks
+  from Hex `f8d09781`, `src/audio/output_route.rs`, in Swift.
 - Files: `VoiceIQCore/Sources/InsertionEngine/TypingInserter.swift` (typing
   instead of pasting for Windows App and Chromium 155–156),
   `VoiceIQCore/Sources/AudioEngine/MediaPause.swift` (pausing Music and
