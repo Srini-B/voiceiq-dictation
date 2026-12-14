@@ -12,7 +12,8 @@ struct PillView: View {
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
     @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
-    @State private var beaconFrame = CGRect.zero
+    @State private var collapsedFrame = CGRect.zero
+    @State private var meetingFrame = CGRect.zero
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
     /// waveform was, so a click aimed at the waveform would stop.
@@ -55,29 +56,24 @@ struct PillView: View {
         }
     }
 
+    private var pointerOnCollapsedPill: Bool {
+        guard let point = pointerInPanel(), !collapsedFrame.isEmpty else { return false }
+        return Capsule().path(in: collapsedFrame).contains(point)
+    }
+
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
     private func hover(_ inside: Bool) {
-        guard inside else {
-            hoverDelay?.cancel()
-            hoverDelay = nil
-            hovering = false
-            armed = false
-            return
-        }
-        // Mouse moves and SwiftUI can report the same entry. Start the delay only once.
-        guard hoverDelay == nil else { return }
+        hoverDelay?.cancel()
+        guard inside else { hovering = false; armed = false; return }
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             hovering = true
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            // SwiftUI can miss an exit through the transparent margin while the pill grows.
-            guard let point = pointerInPanel(), Capsule().path(in: beaconFrame).contains(point) else {
-                hover(false)
-                return
-            }
+            // The expanding controls can grow over a pointer that already left the ring.
+            guard pointerOnCollapsedPill else { hover(false); return }
             armed = true
         }
     }
@@ -159,11 +155,10 @@ struct PillView: View {
                 MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { meetingFrame = $0 }
             .onReceive(model.meetingPointerMoved) { point in
-                guard !beaconFrame.isEmpty else { return }
-                let inside = Capsule().path(in: beaconFrame).contains(point)
-                if inside && !expanded { hover(true) }
-                if !inside && armed { hover(false) }
+                guard armed, !meetingFrame.isEmpty else { return }
+                if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
             }
 
         case .meetingEnding(let until):
@@ -210,7 +205,12 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { beaconFrame = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if ring != nil && !open { collapsedFrame = frame }
+        }
+        .onChange(of: open) { _, isOpen in
+            if !isOpen && ring != nil && pointerOnCollapsedPill { hover(true) }
+        }
         .onHover { inside in if ring != nil { hover(inside) } }
     }
 
