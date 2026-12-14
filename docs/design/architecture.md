@@ -350,6 +350,8 @@ Tidy dictation uses the same spelling evidence when the writer fails or is off. 
 
 When VoiceiQ resolves a spelling before writing, it checks each occurrence after removing any copied field prefix and again after formatting or Dictionary edits. The writer may drop “uh” from “Ask uh Hanna”, contract “that is” to “that's”, or correct a neighbouring word. The spelling must stay in place, including accents and case, except that an initial lowercase letter can start a sentence in uppercase. “Hanna's team” and “Hanna’s team” can both keep a protected “Hanna”. If the writer changes the name, moves it past a content word or adds a duplicate, VoiceiQ uses the tidied transcript instead of repairing the reply.
 
+The guard checks the words on both sides of the spelling. A comma cannot hide a missing surname or change “and” to “vs.”. Only the transcript can lose fillers. The guard keeps capitalized words such as “Oh” and words in Dictionary terms or protected spellings. In “Patel and John, I mean, Hanna”, the writer may remove “John, I mean,” but must keep “and”.
+
 With writing off and screen context enabled, Tidy checks comma-separated notes such as “Ask web, double B, please” against the screen too. As spoken keeps the original notes.
 
 If the match fails, VoiceiQ discards the whole answer and inserts the locally tidied transcript. The pill says “Inserted as heard: the writer changed what you said”. This gives up the writer's other edits for that dictation rather than guessing which name to repair. The check runs even with an empty Dictionary and covers the final text after field formatting and replacements. Other Dictionary corrections still use sound and context. Stacked notes can precede time phrases such as “tonight” and “by Friday”.

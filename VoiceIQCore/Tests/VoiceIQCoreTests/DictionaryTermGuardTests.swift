@@ -124,6 +124,37 @@ final class DictionaryTermGuardTests: XCTestCase {
         }
     }
 
+    func testPunctuationCannotHideAChangedName() {
+        for (raw, answer) in [
+            ("Ask Hanna van der Meer.", "Ask Hanna, Meer."),
+            ("Ask Hanna and Patel.", "Ask Hanna vs. Patel."),
+            ("Ask Patel and Hanna.", "Ask Patel vs. Hanna."),
+            ("Ask Hanna, Patel to join.", "Ask Hanna to join."),
+            ("Ask Patel, Hanna to join.", "Ask Hanna to join."),
+            ("Ask Hanna today.", "Ask Hanna, Patel."),
+            ("Ask Patel and John, I mean, Hanna.", "Ask Patel Hanna.")
+        ] {
+            XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+        }
+        let corrected = "Ask Patel and Hanna."
+        XCTAssertEqual(DictionaryTermGuard.apply(corrected, transcript: "Ask Patel and John, I mean, Hanna.",
+                                                 terms: [], protected: ["Hanna"]), corrected)
+    }
+
+    func testFillerWordsCanBeSurnames() {
+        for name in ["Oh", "Well", "Right", "Just"] {
+            let raw = "Ask Hanna \(name) today."
+            XCTAssertNil(DictionaryTermGuard.apply(raw, transcript: "Ask Hanna today.", terms: [], protected: ["Hanna"]), name)
+            for reply in ["Ask Hanna today.", "Ask \(name) Hanna today."] {
+                XCTAssertNil(DictionaryTermGuard.apply(reply, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+            }
+            XCTAssertNil(DictionaryTermGuard.apply("Ask Hanna today.", transcript: "Ask Hanna \(name.lowercased()) today.",
+                                                   terms: [name], protected: ["Hanna"]), name)
+        }
+        let clean = "Ask Hanna today."
+        XCTAssertEqual(DictionaryTermGuard.apply(clean, transcript: "Ask Hanna, well, today.", terms: [], protected: ["Hanna"]), clean)
+    }
+
     func testConnectorChangesKeepTheRightHanna() {
         for (raw, reply) in [("Ask Hanna and van der Meer.", "Ask Hanna van der Meer."),
                              ("Ask Hanna and Meer.", "Ask Hanna van meer."),

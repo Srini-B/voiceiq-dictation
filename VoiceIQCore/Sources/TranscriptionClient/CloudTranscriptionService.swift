@@ -356,8 +356,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let answer = ValidationGate.stripArtifacts(written)
             let candidate = protected.isEmpty ? answer : ValidationGate.droppingEcho(answer, before: before, transcript: raw, start: start)
             let replacements = Self.rules(rules, sparing: original)
-            guard let guarded = DictionaryTermGuard.apply(candidate, transcript: raw,
-                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected,
+            let terms = DictionaryStore().sanitizedVocabulary()
+            guard let guarded = DictionaryTermGuard.apply(candidate, transcript: raw, terms: terms, protected: protected,
                                                           rules: replacements) else {
                 return try tidied(notice: Self.changedNotice)
             }
@@ -377,7 +377,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                              cleanedTranscript: ReplacementEngine.apply(replacements, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
-               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw, rules: replacements) {
+               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw,
+                                                       terms: terms, rules: replacements) {
                 return try tidied(notice: Self.changedNotice)
             }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,

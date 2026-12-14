@@ -108,17 +108,20 @@ let spec = try JSONDecoder().decode(Spec.self, from: FileHandle.standardInput.re
 // mid-phrase whose spelling the screen shows is applied (CloudTranscriptionService.write).
 var (transcript, protected) = PromptV1.resolvedSpellings(spec.transcript ?? "", shown: spec.screenText ?? [])
 func postProcessed(_ output: String, start: LineStart = .sameLine) -> String? {
-    guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(output), transcript: transcript,
+    let answer = ValidationGate.stripArtifacts(output)
+    let candidate = protected.isEmpty ? answer : ValidationGate.droppingEcho(answer, before: spec.before ?? "",
+                                                                             transcript: transcript, start: start)
+    guard let guarded = DictionaryTermGuard.apply(candidate, transcript: transcript,
                                                   terms: spec.vocabulary ?? [], protected: protected) else { return nil }
-    let unechoed = ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
-                                               transcript: transcript, start: start)
+    let unechoed = protected.isEmpty ? ValidationGate.droppingEcho(guarded, before: spec.before ?? "",
+                                                                  transcript: transcript, start: start) : guarded
     let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       before: spec.before ?? "")
     let numbered = ValidationGate.restoringListNumber(continued,
                                                       before: spec.before ?? "", transcript: transcript)
     let text = ValidationGate.keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: spec.customRules ?? ""),
                                                       transcript: transcript)
-    return DictionaryTermGuard.preservesSpellings(protected, in: text, transcript: transcript) ? text : nil
+    return DictionaryTermGuard.preservesSpellings(protected, in: text, transcript: transcript, terms: spec.vocabulary ?? []) ? text : nil
 }
 func tidied(_ raw: String, protecting phrases: [String]) -> String {
     let spoken = Tidy.spoken(raw, style: .sentences, language: "en")

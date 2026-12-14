@@ -74,6 +74,7 @@ final class OnDeviceDictationTests: XCTestCase {
             ("", "Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join."),
             ("", "Ask Hannah with two Ns without the H today.", "Ask Hanna today.", "Ask Hanna Monday."),
             ("", "Ask Hannah with two Ns without the H today.", "Ask Hanna Monday.", "Ask Hanna Monday."),
+            ("1) One\n2) Two", "Three, call Hannah with two Ns without the H today.", "Call Hanna today.", "3) Call Hanna Monday."),
             ("", "Web with two Bs is ready.", "Webb is ready.", "Webb is ready."),
             ("Please ask ", "Web with two Bs is ready.", "Please ask Webb is ready.", "Webb is ready.")
         ] {
@@ -85,6 +86,25 @@ final class OnDeviceDictationTests: XCTestCase {
                 { _, _, _ in (answer, .sameLine) }
             }
             XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testWriterCannotMergePeopleBesideAResolvedName() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        SettingsStore().setScreenContextEnabled(true)
+        for (raw, answer, expected) in [
+            ("Ask Patel and John, I mean, Hannah with two Ns without the H to join.",
+             "Ask Patel Hanna to join.", "Ask Patel and John, I mean, Hanna to join."),
+            ("Ask web with two Bs Oh to join.", "Ask Webb to join.", "Ask Webb Oh to join."),
+            ("Ask web with two Bs van der Meer to join.", "Ask Webb, Meer to join.", "Ask Webb van der Meer to join.")
+        ] {
+            let context = DictationContext(screen: ScreenTextCapture(["Webb"]))
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+            let result = try await service.write(input, context: context, onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, raw)
             XCTAssertEqual(result.cleanedTranscript, expected, raw)
         }
     }
