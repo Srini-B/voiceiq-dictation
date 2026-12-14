@@ -413,13 +413,7 @@ enum TakebackResolver {
             if start > 0, !tokens[start].startsClause, !opensClause(start) {
                 if surnameParticles.contains(words[start - 1]) || ValidationGate.honorifics.contains(words[start - 1]) { continue }
                 if dictionary.contains(where: { $0.contains(tokens[start - 1].original.startIndex) }) { continue }
-                if tokens[start - 1].capitalized {
-                    guard opensClause(start - 1) else { continue }
-                    guard clauseLeadIns.contains(words[start - 1]) else {
-                        result.retainedNames.append(String(tokens[start - 1].original))
-                        continue
-                    }
-                }
+                if tokens[start - 1].capitalized, !opensClause(start - 1) { continue }
             }
             var next = cue + marker.count
             if words[cue] == "not" {
@@ -462,6 +456,11 @@ enum TakebackResolver {
             var quote = SpokenRepairs.Quote()
             quote.read(text[..<old.lowerBound])
             guard !quote.isOpen else { continue }
+            if start > 0, !tokens[start].startsClause, !opensClause(start), tokens[start - 1].capitalized,
+               !clauseLeadIns.contains(words[start - 1]) {
+                result.retainedNames.append(String(tokens[start - 1].original))
+                continue
+            }
             // Sentence capitalization alone cannot establish a name. Verify each
             // edit against its input before allowing another cue to consume it.
             let original = tokens.map(\.original)

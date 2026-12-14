@@ -305,3 +305,11 @@ We restored `f820677f`'s checks instead of using capitalization to detect invent
 CI and Mac checks passed on `7d661d92`. Both Neon reviews returned HTTP 404 NOT_FOUND without a verdict. `voiceiq-c54f-384o.json` recorded 119,682 input and 1,144 output tokens (120,826 total), weekly 56% → 56%, five-hour 85% → 83%. A model selection probe succeeded but did not establish a cause. `voiceiq-c54f-384p.json` recorded 203,220 input and 18,159 output tokens (221,379 total), weekly 56% → 55%, five-hour 83% → 80%. Neon did not verify the local comparison with main.
 
 Codex found two valid edits that capitalization blocked. Eight assertions reproduced the failures with empty and populated fields. The local follow-up checks the value and currency of “Budget: Twelve dollars.” and recognizes “New paragraph” before counting names. All 59 offline doctests passed. The 85 correction decisions matched `7d661d92`.
+
+### 2026-12-14: Titles, initials and corrected measurements
+
+Neon's slim review of `7d661d92` scored 82/100 with four Medium and three Low findings. `voiceiq-c54f-384q.json` recorded 224,466 input and 76,926 output tokens (301,392 total). Weekly quota went from 55% to 53% and five-hour quota from 80% to 72%. Neon found no increase in accepted invented names compared with main.
+
+The new cases failed 85 assertions on `4787b3a4`. The gate now checks titles against the aligned surname and distinguishes dotted initials from labels, times, and units. It checks a replacement before locking an opener and allows commands to continue a sentence in lowercase. British and US metric spellings accept attached symbols or one space, never a comma or sentence break.
+
+All 64 offline doctests passed. The Linux replay matched all 85 decisions (39 keep, 22 retry, 24 Tidy). Only the two Spanish echo checks failed with the English-only stub, as on main. The short “Check the slides” reply still retries with either “Draft.” or “Option A. Draft.” because it drops most distinct words. Adding “before lunch” to both input and reply keeps the edit in either field.

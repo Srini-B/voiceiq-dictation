@@ -291,6 +291,62 @@ final class ValidationGateTests: XCTestCase {
 
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for (before, raw, reply) in [
+            ("We should", "Ask Priya, I mean Arun.", "ask Arun."),
+            ("", "Yeah. Ask Priya, I mean Arun.", "Yeah, ask Arun."),
+            ("We should", "Check Priya, I mean, we can ship it today.", "check Priya, we can ship it today."),
+            ("We should", "Check Priya, sorry, we can ship it today.", "check Priya, we can ship it today."),
+            ("Option A.", "Send a hundred files.", "Send 100 files."),
+            ("Use 2 L of water.", "Add five liters of milk.", "Add 5 L of milk.")
+        ] {
+            XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+            XCTAssertTrue(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw), raw)
+        }
+        for before in ["Meet at 5 p.m. Okay.", "Meet at 9 a.m. Okay.", "Option A. Okay.", "Plan A. Okay.",
+                       "See e.g. Okay.", "See i.e. Okay."] {
+            XCTAssertEqual(ValidationGate.writerDecision("Let's go.", before: before, transcript: "Okay, let's go."), .keep, before)
+        }
+        for before in ["Draft.", "Option A. Draft."] {
+            XCTAssertEqual(ValidationGate.writerDecision("Check the slides.", before: before,
+                transcript: "Check the draft, I mean the slides."), .retry)
+            XCTAssertEqual(ValidationGate.writerDecision("Check the slides before lunch.", before: before,
+                transcript: "Check the draft, I mean the slides before lunch."), .keep)
+        }
+        for before in ["", "Draft."] {
+            for (raw, reply) in [
+                ("Ask Dr. Patel to review it.", "Ask Dr. Patel to review it."),
+                ("Ask doctor Patel to review it.", "Ask Dr. Patel to review it."),
+                ("Ask Dr. Patel to review it.", "Ask Doctor Patel to review it."),
+                ("mister Smith", "Mr. Smith"), ("missus Rao", "Mrs. Rao"), ("professor Chen", "Prof. Chen"),
+                ("Plan A. Send a hundred files.", "Plan A. Send 100 files."),
+                ("Ask J. S. Smith if it's ready.", "Ask J. S. Smith if it is ready."),
+                ("Ask J. A. Smith to meet at 9 a.m.", "Ask J. A. Smith to meet at 9 AM.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+                XCTAssertTrue(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw), raw)
+            }
+            for reply in ["Ask Mr. Patel.", "Ask Dr. Jones.", "Ask Dr. her."] {
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: before, transcript: "Ask Doctor Patel."), reply)
+            }
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("Ask J. Smith if it is ready.", before: before,
+                transcript: "Ask J. S. Smith if it's ready."))
+            XCTAssertFalse(ValidationGate.acceptedWithoutField("A Smith will join.", before: before,
+                transcript: "A. Smith will join.", terms: ["Jones"]))
+            for (unit, symbol) in [("litres", "L"), ("millilitres", "mL"), ("metres", "m"), ("centimetres", "cm"),
+                                   ("millimetres", "mm"), ("kilometres", "km"), ("liters", "L"), ("milliliters", "mL")] {
+                let raw = "Ask Priya, I mean Arun to bring five \(unit)."
+                for gap in ["", " "] {
+                    XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring 5\(gap)\(symbol).", before: before,
+                        transcript: raw), .keep, unit)
+                }
+                for gap in [", ", ". ", "  ", "\t", "\n"] {
+                    XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to add 5\(gap)\(symbol) and stir.", before: before,
+                        transcript: "Ask Priya, I mean Arun to add five \(unit) and stir."), .tidy, unit + gap.debugDescription)
+                }
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring 3 m.", before: before,
+                transcript: "Ask Priya, I mean Arun to bring three metres."), .keep)
+        }
         for raw in ["Ask Api.Priya, I mean Arun.", "Ask Priya, I mean Api.Arun."] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
         }
