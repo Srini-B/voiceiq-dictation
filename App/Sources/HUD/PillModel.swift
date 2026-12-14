@@ -1,3 +1,4 @@
+import Combine
 import VoiceIQCore
 import SwiftUI
 
@@ -34,6 +35,7 @@ final class LevelSource {
 
 @MainActor
 final class PillModel: ObservableObject {
+    let meetingPointerMoved = PassthroughSubject<CGPoint, Never>()
     @Published var state: PillState = .idleDot
     @Published var draftNotice: String?
     @Published var elapsed: TimeInterval = 0

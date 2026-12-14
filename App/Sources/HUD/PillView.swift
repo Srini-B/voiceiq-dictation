@@ -11,6 +11,7 @@ struct PillView: View {
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
     @State private var switchControl = NSWorkspace.shared.isSwitchControlEnabled
     @State private var hovering = false
+    @State private var meetingFrame = CGRect.zero
     /// The revealed buttons take clicks only once the pill has settled open:
     /// at the right anchor the pill grows leftwards and puts Stop where the
     /// waveform was, so a click aimed at the waveform would stop.
@@ -144,6 +145,11 @@ struct PillView: View {
             beacon(ring: VQ.Colors.record, warning: lowDiskSpace) {
                 MeetingRecordingContent(since: since, micMuted: micMuted, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { meetingFrame = $0 }
+            .onReceive(model.meetingPointerMoved) { point in
+                guard armed, !meetingFrame.isEmpty else { return }
+                if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
             }
 
         case .meetingEnding(let until):

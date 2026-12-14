@@ -30,6 +30,7 @@ final class PillHUDController {
     private let panel: NSPanel
     private var stateObservation: AnyCancellable?
     private var mouseMonitor: Any?
+    private var localMouseMonitor: Any?
     private let settings = SettingsStore()
     private var dragObservers: [NSObjectProtocol] = []
     private var grabOffset: CGFloat?
@@ -166,16 +167,32 @@ final class PillHUDController {
     /// the pill goes with the glance so it is never behind them.
     private func followMouse() {
         guard mouseMonitor == nil else { return }
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            self?.checkMeetingMargin()
+            return event
+        }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+            if event.type == .mouseMoved { self?.checkMeetingMargin() }
             guard let self, let screen = Self.screenUnderMouse(),
                   screen.frame != self.panel.screen?.frame else { return }
             self.place(on: screen)
         }
     }
 
+    // The transparent margin can deliver the move to the app behind the panel.
+    private func checkMeetingMargin() {
+        guard case .meetingRecording = model.state else { return }
+        let mouse = NSEvent.mouseLocation
+        let frame = panel.frame
+        guard frame.contains(mouse) else { return }
+        model.meetingPointerMoved.send(CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y))
+    }
+
     private func stopFollowingMouse() {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         mouseMonitor = nil
+        localMouseMonitor = nil
     }
 
     private func reposition() {
