@@ -6,7 +6,6 @@ import VoiceIQCore
 /// See docs/design/experience.md §1 for the Beacon interaction rules.
 struct PillView: View {
     @ObservedObject var model: PillModel
-    let pointerInside: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// Observed, not read in `body`: a collapsed meeting pill may not redraw for a long time.
@@ -27,19 +26,29 @@ struct PillView: View {
     @MainActor private static let switchControlChanges = NSWorkspace.shared.publisher(for: \.isSwitchControlEnabled)
         .receive(on: RunLoop.main)
 
+    private enum HoverTarget { case listening, processing, meeting }
+
+    private var hoverTarget: HoverTarget? {
+        guard model.pointerInside else { return nil }
+        switch model.state {
+        case .listening: return .listening
+        case .processing: return .processing
+        case .meetingRecording: return .meeting
+        default: return nil
+        }
+    }
+
     var body: some View {
         content
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
             .animation(spatial, value: model.slow)
             .onReceive(Self.switchControlChanges) { switchControl = $0 }
-            // A replaced pill never reports the pointer leaving, so a new kind
-            // of pill starts collapsed; the pointer opens it again.
-            .onChange(of: model.state) { old, new in
-                switch (old, new) {
-                case (.listening, .listening), (.meetingRecording, .meetingRecording): break
-                default: hover(false)
-                }
+            .onChange(of: hoverTarget, initial: true) { _, target in
+                hoverDelay?.cancel()
+                hovering = false
+                armed = false
+                if target != nil { scheduleHover() }
             }
             // States with real controls (Dictate dot, Stop button) must expose
             // their children or VoiceOver users can't stop a locked recording.
@@ -56,9 +65,7 @@ struct PillView: View {
 
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
-    private func hover(_ inside: Bool) {
-        hoverDelay?.cancel()
-        guard inside else { hovering = false; armed = false; return }
+    private func scheduleHover() {
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -191,9 +198,6 @@ struct PillView: View {
             }
         }
         .contentShape(Capsule())
-        .onChange(of: pointerInside, initial: true) { _, inside in
-            if ring != nil { hover(inside) }
-        }
     }
 
     /// Liquid Glass on macOS 26+ (the pill is transient functional UI — exactly

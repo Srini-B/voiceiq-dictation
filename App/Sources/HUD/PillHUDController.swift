@@ -30,6 +30,8 @@ final class PillHUDController {
     private let panel: NSPanel
     private var stateObservation: AnyCancellable?
     private var mouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var pillFrame = CGRect.zero
     private let settings = SettingsStore()
     private var dragObservers: [NSObjectProtocol] = []
     private var grabOffset: CGFloat?
@@ -57,9 +59,10 @@ final class PillHUDController {
         // app (docs/design/redesign-2026-11.md); its colors resolve as dark.
         panel.appearance = NSAppearance(named: .darkAqua)
         applyScreenSharingPrivacy()
-        panel.contentView = NSHostingView(
-            rootView: PillRootView(model: model)
-        )
+        panel.contentView = NSHostingView(rootView: PillRootView(model: model) { [weak self] frame in
+            self?.pillFrame = frame
+            self?.syncHover()
+        })
         stateObservation = model.$state.sink { [weak self] state in
             self?.reposition()
             self?.announce(state)
@@ -136,11 +139,13 @@ final class PillHUDController {
         model.anchor = settings.pillAnchor
         let target = NSRect(origin: origin(on: screen), size: panel.frame.size)
         panel.setFrame(target, display: true, animate: true)
+        syncHover(at: target)
     }
 
     func show() {
         reposition()
         panel.orderFrontRegardless()
+        syncHover()
         followMouse()
     }
 
@@ -153,6 +158,8 @@ final class PillHUDController {
     func hide() {
         stopFollowingMouse()
         panel.orderOut(nil)
+        grabOffset = nil
+        syncHover()
     }
 
     /// `.none` leaves the panel out of other apps' screen captures (Zoom, Meet,
@@ -166,16 +173,37 @@ final class PillHUDController {
     /// the pill goes with the glance so it is never behind them.
     private func followMouse() {
         guard mouseMonitor == nil else { return }
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            guard let self, let screen = Self.screenUnderMouse(),
-                  screen.frame != self.panel.screen?.frame else { return }
-            self.place(on: screen)
+        // AppKit delivers movement over the controls locally and movement
+        // over the transparent margin to the app behind the panel.
+        let localEvents: NSEvent.EventTypeMask = [.mouseMoved, .mouseEntered, .mouseExited, .leftMouseUp]
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: localEvents) { [weak self] event in
+            self?.syncHover()
+            return event
         }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            guard let self else { return }
+            if let screen = Self.screenUnderMouse(), screen.frame != self.panel.screen?.frame {
+                self.place(on: screen)
+            } else {
+                self.syncHover()
+            }
+        }
+    }
+
+    private func syncHover(at target: NSRect? = nil) {
+        guard grabOffset == nil else { return }
+        let frame = target ?? panel.frame
+        let mouse = NSEvent.mouseLocation
+        let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+        let inside = panel.isVisible && pillFrame.contains(point) && Capsule().path(in: pillFrame).contains(point)
+        if model.pointerInside != inside { model.pointerInside = inside }
     }
 
     private func stopFollowingMouse() {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         mouseMonitor = nil
+        localMouseMonitor = nil
     }
 
     private func reposition() {
@@ -202,6 +230,7 @@ final class PillHUDController {
     /// The bottom of `screen`, at the anchor the user chose.
     private func place(on screen: NSScreen) {
         panel.setFrameOrigin(origin(on: screen))
+        syncHover()
     }
 
     /// The panel is wider than the pill, and the pill hugs the panel edge the
@@ -255,13 +284,7 @@ final class PillHUDController {
 
 private struct PillRootView: View {
     @ObservedObject var model: PillModel
-    @State private var pillFrame = CGRect.zero
-    @State private var pointer: CGPoint?
-
-    private var pointerInside: Bool {
-        guard let pointer else { return false }
-        return Capsule().path(in: pillFrame).contains(pointer)
-    }
+    let frameChanged: (CGRect) -> Void
 
     var body: some View {
         VStack(alignment: alignment.horizontal, spacing: 4) {
@@ -277,20 +300,12 @@ private struct PillRootView: View {
                     .background(.black.opacity(0.88), in: Capsule())
                     .allowsHitTesting(false)
             }
-            PillView(model: model, pointerInside: pointerInside)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pillFrame = $0 }
+            PillView(model: model)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged($0) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .padding(.bottom, 8)
         .padding(.horizontal, 8)
-        // A fast move after clicking Mute can miss the capsule's exit while
-        // still inside the transparent panel. Track the fixed panel instead.
-        .onContinuousHover(coordinateSpace: .global) { phase in
-            switch phase {
-            case .active(let point): pointer = point
-            case .ended: pointer = nil
-            }
-        }
     }
 
     private var alignment: Alignment {
