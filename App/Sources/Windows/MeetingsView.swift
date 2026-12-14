@@ -135,17 +135,26 @@ struct MeetingsPane: View {
             .padding(.top, nextMeeting.next == nil ? VoiceIQUI.Spacing.l : VoiceIQUI.Spacing.s)
             .padding(.bottom, VoiceIQUI.Spacing.xs)
             if recording {
-                HStack(spacing: VoiceIQUI.Spacing.xs) {
+                let micMute = engine.micMute
+                VStack(spacing: VoiceIQUI.Spacing.xs) {
                     Button {
-                        engine.setMicMuted(!engine.micMuted)
+                        engine.toggleMicMute(displayed: micMute)
                     } label: {
-                        Label(engine.micMuted ? "Unmute my mic" : "Mute my mic",
-                              systemImage: engine.micMuted ? "mic.slash.fill" : "mic.fill")
+                        Label(micMute.actionTitle, systemImage: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
                     }
                     // recordText: record red on its own wash read near 3:1 in light.
-                    .tint(engine.micMuted ? VQ.Colors.recordText : nil)
-                    .help(engine.micMuted ? "Record your voice again" : "Stop recording your voice; the other side keeps recording")
+                    .tint(micMute.isMuted ? VQ.Colors.recordText : nil)
+                    .help(micMute.actionHelp)
+                    .accessibilityValue(micMute.statusText ?? "")
+                    if let status = micMute.statusText {
+                        Text(status)
+                            .font(VoiceIQUI.TypeScale.label())
+                            .foregroundStyle(VQ.Colors.recordText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .controlSize(.large)
                 .buttonStyle(.bordered)
