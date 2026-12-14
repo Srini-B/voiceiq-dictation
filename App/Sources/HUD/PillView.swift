@@ -146,6 +146,7 @@ struct PillView: View {
                                         expanded: expanded, levels: model.meetingLevels)
             }
             .animation(nil, value: micMute)
+            .animation(nil, value: micMute.isMuted && expanded)
 
         case .meetingEnding(let until):
             pillSurface {
