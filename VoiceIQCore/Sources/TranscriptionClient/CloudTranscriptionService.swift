@@ -339,11 +339,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // The answer without the field keeps the first answer's line start:
             // only the field-aware prompt could judge it.
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
-                                                      transcript: raw, outputScript: context.outputScript) {
+                                                      transcript: raw, outputScript: context.outputScript, rules: rules) {
                 let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
-                                                                     outputScript: context.outputScript) else {
+                                                                     outputScript: context.outputScript, rules: rules) else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
                     return try tidied(notice: Self.changedNotice)
                 }

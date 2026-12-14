@@ -55,3 +55,11 @@ On c4e24b18, a rebuilt promptdump fed the gate the right answers: it asked again
 The signed app on the Mac mini was not run. In the app, the writer calls AssemblyAI's LLM Gateway with the stored key, and `ASSEMBLYAI_TEST_API_KEY` has no gateway access: gpt-6-luna and the other writing models returned 400. A test-mode run would have tidied every dictation and never reached the prompt or the gate. cyron's testing-key rule rules out his own key. So the in-app writer path (prompt, gate and insertion on Cohere and on AssemblyAI, with text in the field) goes to the release check on cyron's own setup.
 
 cyron's own 11 Dec dictations were not read. If his misses came from another path (Writing Off, a writer failure), this change does not cover them. History's model ID shows which path ran: "+gpt-6-luna/writing-rules" for the writer.
+
+## December 14: narrow #384 to one extra acceptance
+
+Neon 384z scored `dd8e71f4` 78/100 against `99fadce7` (69,277 input and 57,068 output tokens, weekly quota 36% to 35%, five-hour 96% to 93%). The four 384y cases passed, but the full version accepted Kiran for Karan and lost a repeated Stacy. It also rejected valid combinations of agreement and spelling changes, repeated lead words, a dropped “So” and O'Brien. The release owner ended that version after three Mediums and one Low.
+
+We restarted from `99fadce7`. Only the missing-name rejection can change. One “X, I mean Y” can become Y in place, with an exact single-name Dictionary rule as the only spelling alternative. No other edit earns an exception. This leaves main's accepted grammar and punctuation edits alone. The Linux cue test failed both checks on main for “Please ask Arun to review the file.” and passed with the exception. The English-only stub still fails the two known Spanish echo assertions. The cut-back needs its own Neon review before release.
+
+On the Mac mini, the tests alone failed 13 assertions on `99fadce7`. Both gate checks rejected the Arun reply. All five service cases restored “Priya, I mean Lakshmi” and showed a changed-content notice. Patch `33e7ffda` passed 102 tests, including both #391 service tests. The five replies kept “Lakshmi” in place without a notice. The runner removed the worktree and released the queue slot.

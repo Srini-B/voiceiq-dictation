@@ -22,6 +22,27 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
+        SettingsStore().setCleanupSource(.cloud)
+        _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Priya and Lakshmy.", after: ""))
+        let raw = "Please ask Priya, I mean Laxmi to call Maya today."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+        let correct = "Please ask Lakshmi to call Maya today."
+        for first in [correct, "Please ask Maya to call Lakshmi today.", "Please ask Lakshmi to call today.",
+                      "Please ask Lakshmy to call Maya today.", "Please ask her to call Maya today."] {
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, deadline in
+                    if deadline == 8 { XCTAssertNotEqual(first, correct) }
+                    return (deadline == 8 ? correct : first, .sameLine)
+                }
+            }
+            XCTAssertEqual(result.cleanedTranscript, correct, first)
+            XCTAssertNil(result.notice, first)
+        }
+    }
+
     func testTidyKeepsDistinctNames() async throws {
         SettingsStore().setCleanupSource(.none)
         SettingsStore().setLocalSpeechLanguage("en-US")
