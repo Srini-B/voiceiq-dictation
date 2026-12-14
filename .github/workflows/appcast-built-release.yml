@@ -40,7 +40,10 @@ jobs:
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
-          pip install --quiet cryptography
+          set -x
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
           app=build/release/DerivedData/Build/Products/Release/VoiceiQ.app
           version=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleShortVersionString'])" "$app/Contents/Info.plist")
           build=$(python3 -c "import plistlib,sys;print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleVersion'])" "$app/Contents/Info.plist")
@@ -50,7 +53,9 @@ jobs:
           curl -fsSL -o "$out/current.xml" "https://github.com/$repo/releases/latest/download/appcast.xml"
           python3 scripts/sparkle-release-notes.py "$out/current.xml" "$build" "$version" build/release-notes/mac.md \
             "https://github.com/$repo/releases" > "$out/notes.html"
+          set +x
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          echo "key file bytes: $(wc -c < "$RUNNER_TEMP/sparkle.key")"
           python3 scripts/linux-appcast.py "$out/current.xml" "$app" "build/release/VoiceiQ-$version.zip" "$out/notes.html" \
             "https://github.com/$repo/releases/download/v$version/" "https://github.com/$repo/releases" \
             "$RUNNER_TEMP/sparkle.key" > "$out/appcast.xml"
