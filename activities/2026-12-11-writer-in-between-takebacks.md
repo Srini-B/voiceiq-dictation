@@ -323,3 +323,13 @@ Neon had already started reviewing `4787b3a4` before the seven fixes landed on t
 The first reproduction failed 57 assertions on `345e0e5a`. Tidy and the writer check now interpret spoken marks before counting names. The gate treats a capital after a colon or semicolon like a sentence opening and still checks converted amounts. “Ask Dr. Priya, I mean Patel” used to lose “Dr.” The resolver now removes only Priya and the cue. A replacement with its own title can still replace both words.
 
 All 69 offline doctests passed. The Linux replay matched all 85 #350 decisions. The only failures were the two known language-stub cases.
+
+The Mac passed 86 tests, 331 filtered cleanup cases and 69 doctests on `4d714a92`. The only historical changes (15/500 outputs) restored “Prof.” in three fields. CI passed.
+
+### 2026-12-14: Compare 384s against main
+
+Neon scored `4d714a92` at 72/100 (one High, four Medium, one Low). `voiceiq-c54f-384s.json` used 248,479 input and 73,441 output tokens (321,920 total). Weekly quota fell from 52% to 50% and five-hour quota from 66% to 60%.
+
+The release owner limited the gate to regressions. I ran the same synthetic inputs against `9c347c56` and the branch in the Linux harness. Main rejected “Owner: Morgan” when the field contained Priya, but the branch accepted it. On main all 20 contradictory replies across ten markers failed both attempts. The branch accepted 17. Main accepted the valid time, label, mark, title and budget edits. It preserved emphatic “full stop” and did not preprocess St. Louis into St. Chicago.
+
+The gate now protects noninitial names independently of punctuation. It checks amounts separately, compares equivalent titles during alignment, and checks retractions before looking for missing names. Tidy still leaves some spoken commands literal, as on main. The PR records those examples for after 0.16.0. No issue was opened.

@@ -410,7 +410,8 @@ enum TakebackResolver {
         for (cue, marker) in cues {
             guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
             let start = name.lowerBound
-            guard !tokens[start].followsInitial, whole(name) else { continue }
+            guard !tokens[start].followsInitial, tokens[start].precedingPeriod != .abbreviation,
+                  !tokens[name].contains(where: { $0.period == .abbreviation }), whole(name) else { continue }
             if start > 0, !tokens[start].startsClause, !opensClause(start) {
                 if surnameParticles.contains(words[start - 1]) || ValidationGate.honorifics.contains(words[start - 1]) { continue }
                 if dictionary.contains(where: { $0.contains(tokens[start - 1].original.startIndex) }) { continue }
@@ -435,6 +436,7 @@ enum TakebackResolver {
                 end = to
             }
             guard label || nameEnding(at: end) == next..<end && whole(next..<end) else { continue }
+            guard !tokens[next..<end].contains(where: { $0.period == .abbreviation }) else { continue }
             // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
             guard (start..<(end - 1)).allSatisfy({ i in
                 let token = tokens[i + 1]

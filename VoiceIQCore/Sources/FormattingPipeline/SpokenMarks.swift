@@ -62,6 +62,15 @@ enum SpokenMarks {
     /// "Estuvo en coma"), "dos puntos" a score, "guion" a script.
     private static let spanishSymbols: [([String], Character, Join)] = []
 
+    static func renderedCommand(_ words: ArraySlice<String>, in gap: Substring, leading: Bool) -> Bool {
+        if let (_, symbol, _) = englishSymbols.first(where: { words.elementsEqual($0.0) }) {
+            return gap.contains(symbol)
+        }
+        guard let (_, layout) = englishLayouts.first(where: { words.elementsEqual($0.0) }),
+              case .lineBreak(let breaks) = layout else { return false }
+        return leading || gap.filter(\.isNewline) == breaks
+    }
+
     /// The words for `language`: Spanish for Spanish, otherwise English
     /// (also while the language is unknown), none for another language, so
     /// an English "coma" stays a word.
@@ -196,6 +205,7 @@ enum SpokenMarks {
                 guard let end = phraseEnd(words, in: chars, at: index, foldsAccents: spanish),
                       // A mark follows a word: "Colon biopsy results…" opens with the organ.
                       let before = wordBefore(chars, at: index), !namesTheMark(before),
+                      chars[index].isLowercase || inGreeting(chars, before: index) && !chars[(index + 1)..<end].contains(where: \.isUppercase),
                       // "Replace comma with period", "Please fix comma placement": a mark next to
                       // another mark's name, or before a place, is talked about.
                       !marksNearby(chars, around: index, end: end), !beforePlace(chars, after: end),
@@ -214,7 +224,7 @@ enum SpokenMarks {
                           : endsClause(wordsInSentence(chars, before: index), chars, after: end) && opensClause(chars, after: end),
                       words != ["comma"] || !beforeCompound(chars, after: end, ["separated", "separate", "delimited", "splice", "splices", "rules", "key"]),
                       // "That's my final answer, full stop.": emphasis, said after a comma.
-                      words != ["full", "stop"] || !afterComma(chars, at: index) || wordFollows(chars, after: end) else { return nil }
+                      words != ["full", "stop"] || !afterComma(chars, at: index) || inGreeting(chars, before: index) else { return nil }
                 return (symbol, join, end)
             }).first {
                 if join != .next {

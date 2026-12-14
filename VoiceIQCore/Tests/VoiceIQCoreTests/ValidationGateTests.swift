@@ -291,6 +291,66 @@ final class ValidationGateTests: XCTestCase {
 
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        for before in ["", "Draft.", "Priya is on call.", "Owner: Priya."] {
+            for (raw, bad) in [
+                ("Owner: Priya.", "Owner: Morgan."), ("Owner: Priya will review it.", "Owner: She will review it."),
+                ("Owner: Priya will review it.", "Owner: Arun will review it."),
+                ("Call Devika; Priya has the key.", "Call Devika; she has the key."),
+                ("Call Devika; Priya has the key.", "Call Devika; Arun has the key."),
+                ("Call Devika. Priya has the key.", "Call Devika. Arun has the key."),
+                ("Meet at 5 p.m. Priya will join.", "Meet at 5 PM. She will join."),
+                ("Meet at 5 p.m. Priya will join.", "Meet at 5 PM. Arun will join."),
+                ("See e.g. Priya.", "See e.g. her."), ("Visit New Line Cinema.", "Visit Cinema.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(bad, before: before, transcript: raw), .tidy, raw)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(bad, before: before, transcript: raw), raw)
+            }
+        }
+        XCTAssertEqual(ValidationGate.writerDecision("She sent the deck.", before: "Owner: Priya is away.",
+            transcript: "Priya sent the deck."), .tidy)
+        XCTAssertEqual(ValidationGate.writerDecision("Meet at 5 p.m. Meet at 6.", before: "Draft.",
+            transcript: "Meet at 5 p.m. Scratch that, meet at 6."), .retry)
+        for label in ["Part", "Section", "Appendix", "Grade", "Series"] {
+            XCTAssertEqual(ValidationGate.writerDecision("Let's go.", before: "\(label) A. Okay.", transcript: "Okay, let's go."), .keep)
+        }
+        for cue in ["strike that", "on second thought", "wait, no", "delete that", "forget that", "start over",
+                    "changed my mind", "never mind", "no wait", "I changed my mind"] {
+            let raw = "Send it to Priya, \(cue), send it to Arun."
+            for reply in [raw, "Send it to Priya, send it to Arun."] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: "Priya has the file.", transcript: raw), .retry, raw)
+                XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: "Priya has the file.", transcript: raw), raw)
+            }
+        }
+        for raw in ["Visit St. Louis, I mean Chicago.", "St. Louis, I mean Chicago."] {
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+        }
+        for literal in ["That's my final answer, full stop. I'm done.", "Visit New Line Cinema.", "Visit New Line Cinema, please."] {
+            XCTAssertEqual(Tidy.spoken(literal, style: .sentences, language: "en"), literal)
+        }
+        for before in ["", "Draft."] {
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Doctor Stacey.", before: before, transcript: "Ask Dr. Stacy.", terms: ["Stacey"]), .keep)
+            for (raw, reply) in [
+                ("Call me at two P.M.", "Call me at 2 PM."), ("Meet at 5 P.M.", "Meet at 5 PM."),
+                ("Meet at 5 P.M.", "Meet at 5 p.m."), ("Meet at 9 A.M.", "Meet at 9 AM."),
+                ("100 U.S. dollars", "100 US dollars"), ("Part A. Okay, send it.", "Part A. Send it."),
+                ("It's doctor Patel.", "It is Dr. Patel."), ("It is doctor Patel.", "It's Dr. Patel."),
+                ("That's Dr. Patel.", "That is Doctor Patel."), ("Ask doctor Patel to review it.", "Ask Dr Patel to review it."),
+                ("Budget: Twelve dollars. We are ready.", "Budget: $12. We're ready."),
+                ("Budget: Twelve dollars. So, send it.", "Budget: $12. Send it."),
+                ("Budget: Twelve dollars when we are ready.", "Budget: $12 when we're ready."),
+                ("Budget: Twelve dollars, okay?", "Budget: $12, OK?"),
+                ("Hi Priya, Exclamation mark, send it.", "Hi Priya! Send it."),
+                ("Hi Priya, Question mark, send it.", "Hi Priya? Send it."),
+                ("Hi Priya, Exclamation mark! Send it.", "Hi Priya! Send it."),
+                ("Hi Priya, Full stop.", "Hi Priya."), ("Send it, Comma, please.", "Send it, please."),
+                ("Hi Priya, New paragraph send it.", "Hi Priya.\n\nSend it."),
+                ("Hi Priya, New line, and send it.", "Hi Priya.\nAnd send it."),
+                ("Hi Priya New line. Send it.", "Hi Priya\nSend it."), ("New Paragraph, send it.", "Send it.")
+            ] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: raw), .keep, raw)
+                XCTAssertTrue(ValidationGate.acceptedWithoutField(reply, before: before, transcript: raw), raw)
+            }
+        }
         for (before, raw, reply) in [
             ("We should", "Ask Priya, I mean Arun.", "ask Arun."),
             ("", "Yeah. Ask Priya, I mean Arun.", "Yeah, ask Arun."),
@@ -555,6 +615,7 @@ final class ValidationGateTests: XCTestCase {
         }
         for before in ["", "Draft."] {
             for (raw, reply, untitled) in [("Dr. Priya, I mean Arun.", "Dr. Arun.", "Arun."),
+                                           ("Ask Mx Priya, I mean Patel.", "Ask Mx Patel.", "Ask Patel."),
                                            ("Ask Dr. Priya, I mean Patel.", "Ask Dr. Patel.", "Ask Patel."),
                                            ("Ask Mr. Smith, I mean Jones.", "Ask Mr. Jones.", "Ask Jones."),
                                            ("Ask Prof. Priya, I mean Arun.", "Ask Prof. Arun.", "Ask Arun.")] {

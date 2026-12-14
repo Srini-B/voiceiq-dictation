@@ -344,7 +344,15 @@ public enum ValidationGate {
             }
         }
         let spelled = said.indices.map { spellings[$0]?.lowercased() ?? said[$0] }
-        var retained = DictionaryTermGuard.alignedWords(spelled, output)
+        if (hasField || !spellings.isEmpty), keptBothInstructions(spoken, words: spelled, output: output) { return .retry }
+        func alignment(_ tokens: [Token], _ words: [String]) -> [String] {
+            words.indices.map { i in
+                if i + 1 < words.count, tokens[i + 1].capitalized, !tokens[i + 1].startsClause,
+                   let title = tokens[i].title { return title }
+                return words[i]
+            }
+        }
+        var retained = DictionaryTermGuard.alignedWords(alignment(spoken, spelled), alignment(answer, output))
         // The field supplies a prefix only if the reply starts at its continuation.
         // A verbatim echo is checked here and again after droppingRestart removes it.
         let restart = restartFragment(before: before, said: said)
@@ -484,15 +492,34 @@ public enum ValidationGate {
         let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
         for i in said.indices where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
-            if token.afterLabel, token.capitalized, retained[i] == nil,
-               numberLike(token.word) || token.word == "a" && openingNumber(Array(said[i...])) != nil {
-                requireMatchingContent = true
+            if retained[i] == nil, token.capitalized, let left = i == 0 ? -1 : retained[i - 1] {
+                let end = (i + 1..<spoken.count).first { retained[$0] != nil } ?? spoken.count
+                let right = retained[end] ?? answer.count
+                if right == left + 1, end - i <= 2, !noted.contains(i),
+                   end == spoken.count || !spoken[end].capitalized || spoken[end].startsClause {
+                    let lower = left < 0 ? written.startIndex : answer[left].original.endIndex
+                    let upper = right == answer.count ? written.endIndex : answer[right].original.startIndex
+                    let leading = i == 0 && end < spoken.count && spoken[end].startsClause
+                    if SpokenMarks.renderedCommand(said[i..<end], in: written[lower..<upper], leading: leading) {
+                        for index in i..<end { expected[index] = nil }
+                        checked.formUnion(i..<end)
+                        continue
+                    }
+                }
             }
-            if let title = token.title, !noted.contains(i), i + 1 < said.count, spoken[i + 1].capitalized,
-               let surname = retained[i + 1], surname > 0, answer[surname - 1].title == title,
-               (i == 0 ? -1 : retained[i - 1]) == surname - 2 {
-                expected[i] = output[surname - 1]
-                retained[i] = surname - 1
+            if token.capitalized, !token.firstWord, !noted.contains(i), retained[i] == nil,
+               numberLike(token.word) || token.word == "a", let amount = openingNumber(Array(said[i...])) {
+                guard let left = retained[i - 1], left + 1 < answer.count else { return .tidy }
+                var end = i + amount.count
+                if end < said.count, currencies.values.contains(said[end]), !spoken[end].startsClause { end += 1 }
+                let right = end < said.count && !spoken[end].startsClause ? retained[end] :
+                    answer[(left + 2)...].firstIndex(where: \.startsClause) ?? answer.count
+                guard let right, right > left + 1, content(spoken[i..<end]) == content(answer[(left + 1)..<right]) else { return .tidy }
+                expected[i] = nil
+                continue
+            }
+            if let title = token.title, !noted.contains(i), let j = retained[i], answer[j].title == title {
+                expected[i] = output[j]
                 continue
             }
             // A screen spelling can join two adjacent names only in the same
@@ -518,13 +545,9 @@ public enum ValidationGate {
                 guard let j = retained[i], answer[j].isInitial, token.original == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
                 if token.word == "may", retained[i] != nil, !isDate(at: i, in: spoken) { continue }
-                if numberLike(token.word), retained[i] == nil, !noted.contains(i) {
-                    requireMatchingContent = true
-                    expected[i] = nil
-                    continue
-                }
                 if let j = retained[i] {
-                    if token.original == answer[j].original { continue }
+                    if token.original == answer[j].original || numberLike(token.word) ||
+                        resolved.retainedCommands.contains(String(token.original)) { continue }
                     if !noted.contains(i), shown.contains(answer[j].original) { continue }
                 }
                 // Only a one-word gap between aligned neighbours can take a
@@ -583,9 +606,6 @@ public enum ValidationGate {
                 else { return .tidy }
             }
         }
-        // The writer sometimes removes just the cue, leaving both instructions.
-        // Ask again without deleting anything from the transcript.
-        if (hasField || !spellings.isEmpty), keptBothInstructions(spoken, words: spelled, output: output) { return .retry }
         guard hasField else { return .keep }
         if said.contains("not"), said.contains(where: calendarWords.contains), !output.contains(where: calendarWords.contains) { return .retry }
         if !requireMatchingContent, distinct.count >= 6 {
@@ -636,7 +656,9 @@ public enum ValidationGate {
         for token in inserted where token.isName && token.original.dropFirst().first?.isLowercase == true {
             names.insert([token.word])
         }
-        for token in fieldTokens where token.isName && !token.isInitial { names.insert([token.word]) }
+        if let first = spoken.first, first.capitalized, fieldTokens.contains(where: { $0.isName && $0.word == first.word }) {
+            names.insert([first.word])
+        }
         if fieldTokens.indices.contains(where: { fieldTokens[$0].original == "May" && !isDate(at: $0, in: fieldTokens) })
             || spoken.indices.contains(where: { spoken[$0].startsClause && spoken[$0].original == "May" && !isDate(at: $0, in: spoken) }) {
             names.insert(["may"])
@@ -749,10 +771,6 @@ public enum ValidationGate {
                 rest = rest.dropFirst(minor.count)
             }
             var word = token.title ?? token.word
-            if token.word == "s", words.last == "it", index > tokens.startIndex,
-               ["'", "’"].contains(token.original.base[tokens[index - 1].original.endIndex..<token.original.startIndex]) {
-                word = "is"
-            }
             if let previous = words.last, numberLike(previous) || previous.hasPrefix(".") {
                 var singular = token.word.hasSuffix("s") ? String(token.word.dropLast()) : token.word
                 if singular.hasSuffix("tre") { singular = String(singular.dropLast(2)) + "er" }
@@ -837,17 +855,24 @@ public enum ValidationGate {
         "today", "tomorrow", "yesterday", "tonight", "morning", "afternoon", "evening", "noon", "midnight", "am", "pm"
     ])
     enum Period { case initial, title, abbreviation }
+    private static let dottedPairs: Set<String> = ["am", "pm", "eg", "ie", "us", "uk"]
+    private static let labels: Set<String> = ["plan", "option", "part", "section", "appendix", "grade", "series"]
 
     private static func period(after original: Substring, previous: Token?) -> Period? {
         let tail = original.base[original.endIndex...]
         guard tail.first == "." else { return nil }
-        if titles.contains(original.lowercased()) { return .title }
+        let word = original.lowercased()
+        if honorifics.contains(word) { return .title }
+        if word == "st" || abbreviations.contains(word) { return .abbreviation }
         guard original.count == 1 else { return nil }
+        let following = tail.dropFirst()
+        if let letter = following.first, following.dropFirst().first == ".",
+           dottedPairs.contains(word + letter.lowercased()) { return .abbreviation }
         if let previous, previous.original.count == 1,
            original.base[previous.original.endIndex..<original.startIndex] == ".",
-           ["am", "pm", "eg", "ie"].contains(previous.word + original.lowercased()) { return .abbreviation }
-        guard original.first?.isUppercase == true, previous?.word != "plan", previous?.word != "option" else { return nil }
-        let next = tail.dropFirst().drop { $0.isWhitespace && !$0.isNewline }
+           dottedPairs.contains(previous.word + word) { return .abbreviation }
+        guard original.first?.isUppercase == true, !labels.contains(previous?.word ?? "") else { return nil }
+        let next = following.drop { $0.isWhitespace && !$0.isNewline }
         guard next.first?.isUppercase == true, let second = next.dropFirst().first,
               second == "." || second.isLowercase else { return nil }
         return .initial
@@ -858,16 +883,16 @@ public enum ValidationGate {
         let word: String
         let startsClause: Bool
         let startsSentence: Bool
-        let afterLabel: Bool
+        let firstWord: Bool
         let period: Period?
         let precedingPeriod: Period?
         var followsInitial: Bool { precedingPeriod == .initial }
         var isInitial: Bool { period == .initial }
-        var title: String? { period == .title ? word : spokenTitles[word] }
+        var title: String? { honorifics.contains(word) && (capitalized || period == .title) ? word : spokenTitles[word] }
         var capitalized: Bool { original.first?.isUppercase == true }
         var isName: Bool {
             if original.count == 1 { return isInitial }
-            return capitalized && !startsSentence && !afterLabel && precedingPeriod != .abbreviation && !calendarWords.contains(word)
+            return capitalized && !firstWord && word != "not" && !calendarWords.contains(word) && !fillers.contains(word)
         }
         var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
         var hasPercent: Bool { original.last?.isNumber == true && original.base[original.endIndex...].first == "%" }
@@ -893,7 +918,7 @@ public enum ValidationGate {
     /// and not after a title, so "1.2", "3:30", "Fly.io" and "Dr. Patel" stay
     /// in their clause.
     static func tokens(_ text: String) -> [Token] {
-        var out: [Token] = [], start = text.startIndex, clause = true, sentence = true, afterLabel = false
+        var out: [Token] = [], start = text.startIndex, clause = true, sentence = true
         var groupedEnd = text.startIndex
         func flush(_ end: String.Index) -> Period? {
             let original = text[start..<end]
@@ -901,10 +926,9 @@ public enum ValidationGate {
             guard !word.isEmpty, !hesitations.contains(word) else { return nil }
             let mark = period(after: original, previous: out.last)
             out.append(Token(original: original, word: word, startsClause: clause, startsSentence: sentence,
-                             afterLabel: afterLabel, period: mark, precedingPeriod: clause ? nil : out.last?.period))
+                             firstWord: out.isEmpty, period: mark, precedingPeriod: clause ? nil : out.last?.period))
             clause = false
             sentence = false
-            afterLabel = false
             return mark
         }
         for i in text.indices {
@@ -927,7 +951,6 @@ public enum ValidationGate {
             let dash = "–-".contains(c) && spaced && (i == text.startIndex || text[text.index(before: i)].isWhitespace || text[text.index(before: i)].isLetter)
                 || c == "-" && start < text.endIndex && text[start] == "-"
             if ",.;:!?—…".contains(c) || dash || c.isNewline { clause = true }
-            if ":;".contains(c) { afterLabel = true }
             if ".!?…".contains(c) || c.isNewline { sentence = true }
         }
         _ = flush(text.endIndex)
@@ -970,12 +993,27 @@ public enum ValidationGate {
         return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
     }
 
+    private static let retractions = [
+        ["strike", "that"], ["on", "second", "thought"], ["wait", "no"], ["no", "wait"], ["never", "mind"],
+        ["delete", "that"], ["forget", "that"], ["start", "over"], ["changed", "my", "mind"], ["i", "changed", "my", "mind"]
+    ]
+
     private static func keptBothInstructions(_ spoken: [Token], words: [String], output: [String]) -> Bool {
+        func opensCue(_ i: Int) -> Bool { spoken[i].startsClause || spoken[i].precedingPeriod == .abbreviation }
+        for i in spoken.indices.dropFirst() where opensCue(i) {
+            guard let cue = retractions.first(where: { words[i...].starts(with: $0) }) else { continue }
+            let next = i + cue.count
+            guard next < words.count, spoken[next].startsClause else { continue }
+            let start = spoken[..<i].lastIndex(where: \.startsClause) ?? 0
+            for word in words[start..<i] where !fillers.contains(word) && !TakebackResolver.excludedFromNames.contains(word) {
+                if output.contains(word), !words[next...].contains(word) { return true }
+            }
+        }
         guard words.count >= output.count else { return false }
         let gap = words.count - output.count
         if gap == 0 {
             return words == output && spoken.indices.dropFirst().contains { i in
-                spoken[i].startsClause && (words[i...].starts(with: ["scratch", "that"]) ||
+                opensCue(i) && (words[i...].starts(with: ["scratch", "that"]) ||
                     words[i] == "wait" && i + 1 < words.count && spoken[i + 1].startsClause &&
                     !spoken[i + 1].startsSentence && words[..<i].contains(words[i + 1]))
             }
@@ -983,7 +1021,7 @@ public enum ValidationGate {
         // Match the suffix first: in “I mean, I asked” the second I survives.
         let end = words.count - zip(words.reversed(), output.reversed()).prefix(while: ==).count
         let start = end - gap
-        guard start > 0, end < words.count, spoken[start].startsClause,
+        guard start > 0, end < words.count, opensCue(start),
               words[..<start].elementsEqual(output[..<start]) else { return false }
         let cue = words[start..<end].drop(while: { ["actually", "ok", "no"].contains($0) })
         switch Array(cue) {
@@ -1236,7 +1274,7 @@ public enum ValidationGate {
     }
 
     private static let spokenTitles = ["doctor": "dr", "mister": "mr", "missus": "mrs", "professor": "prof"]
-    static let honorifics = Set(spokenTitles.values).union(["ms"])
+    static let honorifics = Set(spokenTitles.values).union(["ms", "mx"])
     private static let titles = honorifics.union(["st"])
     /// Abbreviations whose period ends a sentence only before a capital.
     private static let abbreviations: Set<String> = ["jr", "sr", "inc", "ltd", "co", "corp", "etc", "vs"]
