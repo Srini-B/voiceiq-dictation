@@ -24,3 +24,5 @@ The order is #391, then #401, then #399. Each owner thread messages the next one
 If a Mac mini run skips tests that fail only because of the machine, such as its ABC-India keyboard layout, its hi/ta language settings, iCloud defaults or the real clipboard, it doesn't count as the gate yet. Also run the skipped tests on the PR head and on the PR's main base, and post both results. If every skipped test gives the same result on both, the gate holds. If one passes on main and fails on the head, it's a regression. A hosted VoiceIQCore pass is also enough.
 
 This came up first on #391 (750f7871). Its run skipped 22 tests, and some of them cover writer and rule paths that the PR changes.
+
+On #391, one of the skipped tests, testEveryCaseTidiesAsExpected, runs three hi-IN dictations, and AGENTS.md says never test Hindi. So the main comparison was cancelled, and #391's gate stays hosted VoiceIQCore. A comparison run never includes a test that the language rule forbids. When that leaves a gap, hosted CI is the gate.
