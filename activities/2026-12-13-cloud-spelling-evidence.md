@@ -51,3 +51,11 @@ Neon scored `9dac5912` 58/100 (137,539 input and 67,898 output tokens, weekly qu
 The Mac service fell back on “3) Webb” and accepted “Ask Hanna Anil’s team.” without warning on both `9c347c56` and `9dac5912`. The isolated guard rejected the curly apostrophe on both. [Issue #400](https://github.com/Srini-B/voiceiq-dictation/issues/400) tracks these results alongside the single-comma correction and “you know” cases. The release owner limited this pass to regressions.
 
 On the Mac mini the new tests failed 24 assertions on `9dac5912` (18 guard, six service). All 104 focused tests passed with patch `4272beca`. The service warned and restored the Patel correction, Webb Oh and Webb van der Meer. It restored “3) Call Hanna Monday.” without a warning. The offline promptdump replay stripped the copied field prefix and returned “Webb's ready.”
+
+## December 14: restrict the exception to one hesitation
+
+Neon scored `27284689` 58/100 (123,412 input and 71,899 output tokens, weekly quota 40% to 38%, five-hour quota 80% to 75%). The broader checks still let the writer merge names across a pause, a correction or an initial. A Dictionary rule could hide a missing comma. The release owner stopped the full version after the second 58.
+
+The cut-back version starts from `9c347c56`. It keeps the Writing Off screen fix and allows one bare hesitation to disappear only if the remaining text matches exactly. Both the service and promptdump use main’s guard again, with no special permission for Dictionary substitutions.
+
+The same three tests failed 13 assertions on main and 16 on `27284689` (14 unsafe replies and two service assertions). Patch `eb0e4b89` passed all 101 focused Mac tests. Like main, it warned and returned “Ask Webb, Anil.” instead of joining the names. The Linux harness passed all 28 guard tests. Offline promptdump rejected the joined names and accepted “Ask Hanna to join.” after “uh” disappeared.

@@ -352,16 +352,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if again.start != .sameLine { start = again.start }
             }
             try Task.checkCancellation()
-            // A copied field prefix isn't part of a resolved name at the start of the reply.
-            let answer = ValidationGate.stripArtifacts(written)
-            let candidate = protected.isEmpty ? answer : ValidationGate.droppingEcho(answer, before: before, transcript: raw, start: start)
-            let replacements = Self.rules(rules, sparing: original)
-            let terms = DictionaryStore().sanitizedVocabulary()
-            guard let guarded = DictionaryTermGuard.apply(candidate, transcript: raw, terms: terms, protected: protected,
-                                                          rules: replacements) else {
+            // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
+            guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
+                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
-            let unechoed = protected.isEmpty ? ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start) : guarded
+            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             // After the email layout: a spoken "new line" wins over it.
@@ -374,11 +370,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(replacements, to: text, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
-               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw,
-                                                       terms: terms, rules: replacements) {
+               !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {
                 return try tidied(notice: Self.changedNotice)
             }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,

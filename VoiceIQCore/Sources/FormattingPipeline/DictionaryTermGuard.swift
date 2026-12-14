@@ -18,9 +18,8 @@ public enum DictionaryTermGuard {
 
     /// A changed or unverified explicit spelling rejects the entire answer. The caller
     /// tidies the resolved transcript instead of mixing it with the writer's edits.
-    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = [],
-                             rules: [ReplacementEngine.Rule] = []) -> String? {
-        guard preservesSpellings(protected, in: text, transcript: transcript, terms: terms, rules: rules) else { return nil }
+    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String? {
+        guard preservesSpellings(protected, in: text, transcript: transcript) else { return nil }
         let resolved = ReplacementEngine.protectedRanges(protected, in: transcript)
         let heard = tokens(transcript)
         // Words the speaker spelled out: a run holding one keeps a term the note spells, or any
@@ -110,11 +109,10 @@ public enum DictionaryTermGuard {
            !notes.contains(where: { $0.span.overlaps(heard[1].range) }) {
             output = correctingGreeting(output, transcript: transcript, terms: terms)
         }
-        return output == text || preservesSpellings(protected, in: output, transcript: transcript, terms: terms, rules: rules) ? output : nil
+        return output == text || preservesSpellings(protected, in: output, transcript: transcript) ? output : nil
     }
 
-    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String,
-                                   terms: [String] = [], rules: [ReplacementEngine.Rule] = []) -> Bool {
+    static func preservesSpellings(_ phrases: [String], in text: String, transcript: String) -> Bool {
         guard !phrases.isEmpty else { return true }
         let heard = tokens(transcript), written = tokens(text)
         let edits = written.map(\.key).difference(from: heard.map(\.key))
@@ -127,94 +125,33 @@ public enum DictionaryTermGuard {
         }
         let source = heard.indices.filter { !removed.contains($0) }
         let target = written.indices.filter { !inserted.contains($0) }
-        let aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
-        let listedFillers = Set((phrases + terms).flatMap { tokens($0).map(\.key) }).intersection(fillers.union(hesitations))
-        func isFiller(_ token: Token) -> Bool {
-            (hesitations.contains(token.key) || fillers.contains(token.key))
-                && !listedFillers.contains(token.key) && !transcript[token.range.lowerBound].isUppercase
-        }
-        // Compare the whole changed span up to the next aligned word. A surname
-        // such as “van der Meer” can start with several lowercase words.
-        func changedWords(_ words: [Token], edits: Set<Int>, from start: Int, step: Int) -> ArraySlice<Token> {
-            var limit = start
-            while edits.contains(limit) { limit += step }
-            return step > 0 ? words[start..<limit] : words[(limit + 1)..<(start + 1)]
-        }
-        func gap(_ token: Token, _ edge: Token, in value: String) -> Substring {
-            let gap = token.range.lowerBound < edge.range.lowerBound
-                ? token.range.upperBound..<edge.range.lowerBound : edge.range.upperBound..<token.range.lowerBound
-            return value[gap]
-        }
-        func containsName(_ run: [Token], in value: String) -> Bool {
-            withoutCommands(run[...]).contains { value[$0.range.lowerBound].isUppercase || listedFillers.contains($0.key) }
-        }
-        func keepsNeighbour(_ i: Int, _ j: Int, step: Int) -> Bool {
-            guard removed.contains(i) || inserted.contains(j) else { return true }
-            let removedWords = changedWords(heard, edits: removed, from: i, step: step)
-            let old = removedWords.filter { !isFiller($0) }
-            let new = Array(changedWords(written, edits: inserted, from: j, step: step))
-            if old.isEmpty {
-                guard !new.isEmpty else { return true }
-                // “That's Hanna” expanded to “That is Hanna”.
-                return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && new.count == 1 && ["is", "has"].contains(new[0].key)
-            }
-            let next = j + step * new.count
-            // Only the corrected word and its cue can go. Keep the “and” in “Patel and John, I mean, Hanna”.
-            if step < 0, new.isEmpty, old.count == 3, old.suffix(2).map(\.key) == ["i", "mean"],
-               gap(old[0], old[1], in: transcript).contains(","), gap(old[2], heard[i + 1], in: transcript).contains(",") {
-                return true
-            }
-            if !new.isEmpty, gap(heard[i], heard[i - step], in: transcript).contains(where: { ".!?\n".contains($0) }),
-               gap(written[j], written[j - step], in: text).contains(where: { ".!?\n".contains($0) }) {
-                let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
-                return !isDistinctName(i, in: heard, transcript: transcript, term: word)
-            }
-            let connectors = ["&": "and", "/": "or", "vs": "versus"]
-            let separator = old.contains { connectors[$0.key] != nil || connectors.values.contains($0.key) }
-                || withoutCommands(old[...]).isEmpty
-            let previous = i + step * removedWords.count
-            let betweenNames = written.indices.contains(next)
-                && (separator || text[written[next].range.lowerBound].isUppercase || transcript[heard[previous].range.lowerBound].isUppercase)
-            if betweenNames, old.count == 1, new.count == 1 {
-                if connectors[old[0].key] == new[0].key || connectors[new[0].key] == old[0].key { return true }
-            }
-            if (betweenNames && !new.isEmpty) || containsName(old, in: transcript) || containsName(new, in: text) {
-                guard !new.isEmpty, !rules.isEmpty else { return false }
-                let original = old.map { transcript[$0.range] }.joined(separator: " ")
-                return ReplacementEngine.apply(rules, to: original) == new.map { text[$0.range] }.joined(separator: " ")
-            }
-            // A connector or spoken comma can disappear only if the names stay separate.
-            if new.isEmpty {
-                guard betweenNames else { return true }
-                let contracted = step < 0 && written[next].stemEnd != written[next].range.upperBound
-                    && old.count == 1 && ["is", "has"].contains(old[0].key)
-                let rendered = withoutCommands(old[...]).isEmpty || (old.count == 1 && old[0].key == "and")
-                return contracted || (rendered && gap(written[next], written[j - step], in: text).contains { ",.;:!?\n\r".contains($0) })
-            }
-            return true
+        var aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
+        aligned[-1] = -1
+        aligned[heard.count] = written.count
+        // A bare hesitation may disappear only if the rest of the reply, including punctuation, is unchanged.
+        func onlyDroppedHesitation() -> Bool {
+            guard inserted.isEmpty, removed.count == 1, let i = removed.first else { return false }
+            let range = heard[i].range
+            guard ["uh", "um", "er", "ah", "hmm"].contains(transcript[range]) else { return false }
+            let left = transcript[..<range.lowerBound], right = transcript[range.upperBound...]
+            guard left.isEmpty || left.last == " " else { return false }
+            if right.isEmpty { return left.dropLast() == text }
+            return right.first == " " && left + right.dropFirst() == text
         }
         for phrase in Set(phrases) {
             let before = ReplacementEngine.protectedRanges([phrase], in: transcript)
             let after = ReplacementEngine.protectedRanges([phrase], in: text)
             guard !before.isEmpty, before.count == after.count else { return false }
             for (a, b) in zip(before, after) {
-                let original = transcript[a]
-                let capitalized = original.first?.isLowercase == true && (text[b] == phrase ||
-                    (text[b] == original.prefix(1).uppercased() + original.dropFirst() &&
-                     TidyText.startsSentenceOrItem(after: String(text[..<b.lowerBound]))))
-                guard original == text[b] || capitalized,
+                guard transcript[a] == text[b] || (transcript[a].first?.isLowercase == true && text[b] == phrase),
                       let first = heard.firstIndex(where: { $0.range.overlaps(a) }),
                       let last = heard.lastIndex(where: { $0.range.overlaps(a) }),
                       let start = aligned[first], written[start].range.lowerBound == b.lowerBound,
                       let end = aligned[last], written[end].stemEnd == b.upperBound,
                       (first...last).allSatisfy({ aligned[$0] == start + ($0 - first) }) else { return false }
-                guard keepsNeighbour(first - 1, start - 1, step: -1),
-                      keepsNeighbour(last + 1, end + 1, step: 1) else { return false }
-                // The diff can align the name instead of the word that crossed it.
-                let left = Set(inserted.filter { $0 < start }.map { written[$0].key })
-                let right = Set(inserted.filter { $0 > end }.map { written[$0].key })
-                for i in removed where !isFiller(heard[i]) {
-                    if (i < first ? right : left).contains(heard[i].key) { return false }
+                // A dropped or inserted neighbour can shift a duplicate to a different person.
+                if aligned[first - 1] != start - 1 || aligned[last + 1] != end + 1 {
+                    guard onlyDroppedHesitation() else { return false }
                 }
                 if heard[last].stemEnd != heard[last].range.upperBound,
                    written[end].stemEnd == written[end].range.upperBound { return false }
