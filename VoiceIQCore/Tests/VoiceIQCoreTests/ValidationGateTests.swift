@@ -412,6 +412,17 @@ final class ValidationGateTests: XCTestCase {
         for before in ["", "Draft."] {
             let cost = "The cost is six hundred Indian rupees."
             XCTAssertEqual(ValidationGate.writerDecision("The cost is ₹600.", before: before, transcript: cost), .keep)
+            for (amount, formatted, changed) in [("six hundred Indian rupees", "₹600", "¥600"),
+                                                 ("three thousand Japanese yen", "¥3,000", "¥300"),
+                                                 ("one hundred and two British pounds", "£102", "£102%"),
+                                                 ("nine pounds fifty", "£9.50", "£9.05"),
+                                                 ("nine pounds fifty five", "£9.55", "$9.55")] {
+                let raw = "Ask Priya, I mean Arun to bring \(amount)."
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(formatted).", before: before, transcript: raw), .keep, raw)
+                XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring \(changed).", before: before, transcript: raw), .tidy, raw)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Ask Arun to bring £9.50.", before: before,
+                transcript: "Ask Priya, I mean Arun to bring nine pounds, fifty."), .tidy)
             XCTAssertEqual(ValidationGate.writerDecision("It costs ¥3,000.", before: before, transcript: "It costs three thousand Japanese yen."), .keep)
             XCTAssertEqual(ValidationGate.writerDecision("Pay Priya £102 today.", before: before,
                 transcript: "Pay Priya one hundred and two British pounds today."), .keep)

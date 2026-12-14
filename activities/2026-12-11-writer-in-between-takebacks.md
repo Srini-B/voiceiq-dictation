@@ -263,3 +263,7 @@ CI and the Mac checks passed on `9782c240`. Codex found that “Ask Priya, I mea
 ### 2026-12-14: Allow “and” inside a formatted amount
 
 CI and the Mac checks passed on `928abe86`. Codex found that the gate rejected “$305” because “three hundred and five dollars” lost “and”. Six checks reproduced the rejection with and without field text. The gate now compares the full instruction after number conversion instead of counting the converted words as missing. Changed amounts and dropped conjunctions between instructions still fail. All 46 offline doctests passed and the 85 replay decisions stayed unchanged.
+
+### 2026-12-14: Carry verified money through the instruction check
+
+CI and Mac checks passed on `1befaaf4`. Codex found that the instruction check counted “Indian” again after the currency check verified “₹600”. It also read “nine pounds fifty” as two amounts. Ten assertions reproduced these failures across five amounts and two field states. The instruction check now uses the verified country positions and reads a final two-digit amount after the currency as minor units. Changed values, symbols, percentages and amounts split by a comma still fail. All 48 offline doctests passed. The 85 replay decisions stayed unchanged.

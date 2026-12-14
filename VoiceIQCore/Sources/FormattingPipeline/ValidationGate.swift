@@ -454,6 +454,7 @@ public enum ValidationGate {
         }
         // Only the same amount and currency between the same neighbours can
         // account for a missing country name ("six hundred Indian rupees" → ₹600).
+        var verifiedCountries = Set<Int>()
         for i in said.indices where i > 0 && i + 1 < said.count {
             guard let symbol = currencyCountries[said[i]], currencies[symbol] == said[i + 1],
                   !spoken[i].startsClause, !spoken[i + 1].startsClause, retained[i] == nil,
@@ -473,6 +474,7 @@ public enum ValidationGate {
                   !phrase.contains(where: noted.contains), !phrase.contains(where: checked.contains) else { continue }
             for index in phrase { retained[index] = right - 1 }
             expected[i] = nil
+            verifiedCountries.insert(i)
             checked.formUnion(phrase)
         }
         let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
@@ -538,7 +540,8 @@ public enum ValidationGate {
         }
         if requireMatchingContent {
             let actual = content(answer[...])
-            guard content(spoken[...]) == actual || omitted && content(spoken.dropFirst(continuation)) == actual else { return .tidy }
+            guard content(spoken[...], skipping: verifiedCountries) == actual
+                || omitted && content(spoken.dropFirst(continuation), skipping: verifiedCountries) == actual else { return .tidy }
         }
         guard hasField else { return .keep }
         // The writer sometimes removes just the cue, leaving both instructions.
@@ -649,13 +652,23 @@ public enum ValidationGate {
         "indian": "₹", "japanese": "¥", "british": "£", "american": "$", "us": "$"
     ]
 
-    private static func content(_ tokens: ArraySlice<Token>) -> [String] {
+    private static func content(_ tokens: ArraySlice<Token>, skipping verifiedCountries: Set<Int> = []) -> [String] {
         var words: [String] = []
         var rest = tokens
         while let token = rest.popFirst() {
+            if verifiedCountries.contains(rest.startIndex - 1) { continue }
             let prefix = token.numberPrefix
             if let sign = prefix.first(where: { "-−+".contains($0) }) {
                 words.append(sign == "+" ? "plus" : "minus")
+            }
+            // “Nine pounds fifty” ends with a two-digit amount in minor units.
+            if ["pounds", "dollars", "euros", "rupees"].contains(token.word), !token.startsClause,
+               let previous = words.last, numberLike(previous),
+               let minor = openingNumber(rest.prefix(3).map(\.word)), (10...99).contains(minor.value),
+               rest.prefix(minor.count).allSatisfy({ !$0.startsClause && $0.numberPrefix.isEmpty && !$0.hasPercent }),
+               rest.dropFirst(minor.count).first?.startsClause != false {
+                words.append(".\(minor.value)")
+                rest = rest.dropFirst(minor.count)
             }
             words.append(token.word)
             // Keep the fraction out of integer normalization: 1.02 and 1.2 differ.
