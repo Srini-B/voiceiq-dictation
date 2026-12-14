@@ -304,6 +304,7 @@ enum TakebackResolver {
     private static let asides = SpokenMarks.exclamations.union([
         "honestly", "frankly", "literally", "obviously", "anyway", "basically", "actually", "please", "well", "lol", "sir", "maam"
     ])
+    static let excludedFromNames = leadWords.union(pronouns).union(asides)
 
     struct ResolvedTranscript {
         var text: String
@@ -333,7 +334,6 @@ enum TakebackResolver {
         let notes = PromptV1.spelledWords(text).map(\.span)
         let dictionary = ReplacementEngine.protectedRanges(terms.filter { !$0.isEmpty }, in: text)
         let mixedCase = text.contains(where: \.isLowercase)
-        let excluded = leadWords.union(pronouns).union(asides)
         func spellingUnit(_ i: Int) -> Bool {
             if notes.contains(where: { $0.contains(tokens[i].original.startIndex) }) { return true }
             // A detached “two Bs” has no preceding word for the spelling parser.
@@ -341,7 +341,7 @@ enum TakebackResolver {
                 && ["two", "three", "2", "3", "double", "triple"].contains(words[i - 1])
         }
         func inferred(_ i: Int) -> Bool {
-            guard mixedCase, tokens[i].capitalized, !excluded.contains(words[i]), !spellingUnit(i),
+            guard mixedCase, tokens[i].capitalized, !excludedFromNames.contains(words[i]), !spellingUnit(i),
                   !dictionary.contains(where: { $0.contains(tokens[i].original.startIndex) }) else { return false }
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
             return !ValidationGate.calendarWords.contains(words[i])
@@ -353,7 +353,7 @@ enum TakebackResolver {
             if let match = matches.min(by: { $0.lowerBound < $1.lowerBound }) {
                 guard matches.allSatisfy({ $0.upperBound == tokens[last].original.endIndex }),
                       let start = tokens.firstIndex(where: { $0.original.startIndex == match.lowerBound }),
-                      start < last || !excluded.contains(words[last]), !(start..<end).contains(where: spellingUnit) else { return nil }
+                      start < last || !excludedFromNames.contains(words[last]), !(start..<end).contains(where: spellingUnit) else { return nil }
                 return start..<end
             }
             guard inferred(last) else { return nil }

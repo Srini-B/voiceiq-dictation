@@ -547,6 +547,28 @@ final class ValidationGateTests: XCTestCase {
         let screen = PromptV1.resolvedSpellings("Open Web and ask web with two Bs for it.", shown: ["webb"])
         XCTAssertEqual(screen.text, "Open Web and ask webb for it.")
         XCTAssertEqual(screen.protected, ["webb"])
+        for before in ["", "Draft."] {
+            for (heard, written, shown, expected) in [
+                ("Rama Krishnan", "Ramakrishnan", "Owner: Ramakrishnan", ValidationGate.WriterDecision.keep),
+                ("Github", "GitHub", "GitHub", .keep),
+                ("Github", "GitHub", "GitHubEnterprise", .tidy),
+                ("Github", "GitHub", "GITHUB", .tidy),
+                ("Rama Krishnan", "Ramakrishnan", "", .tidy),
+                ("Rama, Krishnan", "Ramakrishnan", "Ramakrishnan", .tidy),
+                ("Rama Krishnan", "Ramakrishna", "Ramakrishna", .tidy),
+                ("Not Priya", "NotPriya", "NotPriya", .tidy),
+                ("Karan", "Kiran", "Kiran", .tidy)
+            ] {
+                let raw = "Please ask \(heard) to review it."
+                let reply = "Please ask \(written) to review it."
+                let result = ValidationGate.processedAnswer(reply, start: .sameLine, before: before,
+                    resolved: TakebackResolver.resolve(raw), outputScript: .native, terms: [], vocabulary: [],
+                    protected: [], rules: [], customRules: "", screenText: shown.isEmpty ? [] : [shown])
+                XCTAssertEqual(result.decision, expected, raw)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Plan A. $12.", before: before, transcript: "Plan A. Twelve dollars."), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("Plan B. 25 people.", before: before, transcript: "Plan B. Twenty five people."), .keep)
+        }
         for (raw, written) in [
             ("Tell Devika Priya has the key, I mean Arun has the key.", "Tell Arun has the key."),
             ("Call Priya: Priya has the key.", "Call Priya: she has the key."),

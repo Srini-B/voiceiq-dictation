@@ -127,7 +127,7 @@ func process(_ output: String, start: LineStart) -> (decision: ValidationGate.Wr
     let line = start == .sameLine ? first?.start ?? start : start
     let result = ValidationGate.processedAnswer(output, start: line, before: spec.before ?? "", resolved: resolved,
                                                outputScript: script, terms: terms, vocabulary: vocabulary, protected: protected,
-                                               rules: rules, customRules: spec.customRules ?? "")
+                                               rules: rules, customRules: spec.customRules ?? "", screenText: screen)
     if result.decision == .keep, result.text.isEmpty, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return (.tidy, "", .sameLine)
     }

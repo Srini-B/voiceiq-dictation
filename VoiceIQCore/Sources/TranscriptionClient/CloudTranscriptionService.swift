@@ -328,7 +328,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
-        let prompt = dictationPrompt(context: context, transcript: raw, field: field)
+        let screenText = screen?.texts ?? []
+        let prompt = dictationPrompt(context: context, transcript: raw, field: field, screenText: screenText)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
@@ -341,7 +342,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             func process(_ text: String, _ line: LineStart) -> (decision: ValidationGate.WriterDecision, text: String, start: LineStart) {
                 ValidationGate.processedAnswer(text, start: line, before: before, resolved: resolved, outputScript: context.outputScript,
                                                terms: terms, vocabulary: vocabulary, protected: protected, rules: writerRules,
-                                               customRules: settings.customWritingRules)
+                                               customRules: settings.customWritingRules, screenText: screenText)
             }
             try Task.checkCancellation()
             var answer = process(written, start)
@@ -349,7 +350,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             case .keep: break
             case .tidy: return try tidied(notice: Self.changedNotice)
             case .retry:
-                let again = try? await writer(dictationPrompt(context: context, transcript: raw), model, 8)
+                let again = try? await writer(dictationPrompt(context: context, transcript: raw, screenText: screenText), model, 8)
                 try Task.checkCancellation()
                 guard let again else { return try tidied(notice: Self.changedNotice) }
                 answer = process(again.text, again.start == .sameLine ? start : again.start)
@@ -399,7 +400,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
     }
 
-    func dictationPrompt(context: DictationContext, transcript: String, field: SurroundingText? = nil) -> String {
+    func dictationPrompt(context: DictationContext, transcript: String, field: SurroundingText? = nil,
+                         screenText: [String]? = nil) -> String {
         let dictionary = DictionaryStore()
         let place = DictationPlace(appName: context.targetAppName,
                                    windowTitle: context.focusedField?.windowTitle,
@@ -407,7 +409,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         return PromptV1.dictationPrompt(
             vocabulary: dictionary.sanitizedVocabulary(), spellings: dictionary.spellings(),
             customRules: settings.customWritingRules, spelling: SpellingVariant.system.promptLine,
-            screenText: settings.screenContextEnabled ? context.screen?.texts ?? [] : [],
+            screenText: settings.screenContextEnabled ? screenText ?? context.screen?.texts ?? [] : [],
             surroundingText: field,
             place: place,
             outputScript: context.outputScript,

@@ -219,3 +219,7 @@ The Mac replay on `d88c0ee9` showed that the writer could still return “Ask J.
 ### 2026-12-14: Keep quoted corrections inside the quotation
 
 The Mac passed all 96 surname checks on `29484973`. Codex then found that removing an opening quote exposed a second “I mean” to the resolver. Seven delimiter cases failed before the fix. The resolver now skips edits that would consume a delimiter between names. Tidy also stops adding a second period after `.»`. Five quote styles preserved the transcript in both Tidy and the rejected-reply fallback. The 85 fixtures and 33 offline checks passed.
+
+### 2026-12-14: Allow verified spellings and numbers after labels
+
+Codex found two false rejections on `20839035`. The gate lacked screen evidence for “GitHub” and “Ramakrishnan”, and it treated “Twelve” after “Plan A.” as a surname. The gate now checks the exact screen spelling at the aligned position and excludes numbers from the dotted-initial inference. Eight assertions failed before the fix and passed afterward. A different name, a partial screen match and a join across a comma still fail. The 85 fixtures and 33 doctests passed.

@@ -249,7 +249,7 @@ public enum ValidationGate {
 
     static func processedAnswer(_ answer: String, start: LineStart, before: String, resolved: TakebackResolver.ResolvedTranscript,
                                 outputScript: OutputScript, terms: [String], vocabulary: [String],
-                                protected: [String], rules: [ReplacementEngine.Rule], customRules: String)
+                                protected: [String], rules: [ReplacementEngine.Rule], customRules: String, screenText: [String] = [])
         -> (decision: WriterDecision, text: String, start: LineStart) {
         let transcript = resolved.text
         let protected = resolved.withdrawn.isEmpty ? protected : protected.filter {
@@ -257,7 +257,7 @@ public enum ValidationGate {
         }
         func check(_ text: String, line: LineStart) -> WriterDecision {
             writerDecision(text, before: before, resolved: resolved, outputScript: outputScript,
-                           terms: terms, protected: protected, rules: rules, line: line)
+                           terms: terms, protected: protected, rules: rules, line: line, screenText: screenText)
         }
         let stripped = stripArtifacts(answer)
         // The caller distinguishes no speech from an artifact-only failure.
@@ -300,7 +300,7 @@ public enum ValidationGate {
 
     private static func writerDecision(_ answerText: String, before: String, resolved: TakebackResolver.ResolvedTranscript,
                                        outputScript: OutputScript, terms: [String], protected: [String],
-                                       rules: [ReplacementEngine.Rule], line: LineStart = .sameLine) -> WriterDecision {
+                                       rules: [ReplacementEngine.Rule], line: LineStart = .sameLine, screenText: [String] = []) -> WriterDecision {
         // Compare the spelling that will be inserted, whether the writer
         // applied the Dictionary rule itself or left it to ReplacementEngine.
         let corrected = ruleCorrected(resolved.text, protected: protected, rules: rules)
@@ -432,14 +432,32 @@ public enum ValidationGate {
                 checked.formUnion(piece)
             }
         }
+        let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
         for i in said.indices where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
+            // A screen spelling can join two adjacent names only in the same
+            // aligned gap. It cannot supply a missing word or change a letter.
+            if !shown.isEmpty, token.capitalized, i + 1 < said.count, spoken[i + 1].isName,
+               !TakebackResolver.excludedFromNames.contains(said[i]), !TakebackResolver.excludedFromNames.contains(said[i + 1]),
+               retained[i] == nil, retained[i + 1] == nil, !noted.contains(i), !noted.contains(i + 1),
+               transcript[token.original.endIndex..<spoken[i + 1].original.startIndex].allSatisfy({ $0 == " " }),
+               let left = i == 0 ? -1 : retained[i - 1], left + 1 < answer.count,
+               (i + 2 == said.count ? answer.count : retained[i + 2]) == left + 2,
+               output[left + 1] == said[i] + said[i + 1], shown.contains(answer[left + 1].original) {
+                retained[i] = left + 1
+                retained[i + 1] = left + 1
+                checked.insert(i + 1)
+                continue
+            }
             if let spelling = spellings[i] {
                 guard let j = retained[i], spelling.lowercased() == output[j],
                       spelling.first?.isUppercase != true || spelling == answer[j].original else { return .tidy }
             } else if token.isName || (token.capitalized && months.contains(token.word)) {
                 if token.word == "may", !isDate(at: i, in: spoken), token.startsSentence || retained[i] != nil { continue }
-                if let j = retained[i], token.original == answer[j].original { continue }
+                if let j = retained[i] {
+                    if token.original == answer[j].original { continue }
+                    if !noted.contains(i), shown.contains(answer[j].original) { continue }
+                }
                 // Only a one-word gap between aligned neighbours can take a
                 // Dictionary spelling. A name elsewhere cannot fill the gap.
                 guard token.isName, !terms.isEmpty, !noted.contains(i), retained[i] == nil, let left = retained[i - 1],
@@ -564,7 +582,10 @@ public enum ValidationGate {
         let startsSentence: Bool
         let followsInitial: Bool
         var capitalized: Bool { original.first?.isUppercase == true }
-        var isName: Bool { capitalized && (!startsSentence || followsInitial) && word != "i" && !calendarWords.contains(word) }
+        var isName: Bool {
+            capitalized && (!startsSentence || (followsInitial && !numberLike(word)))
+                && word != "i" && !calendarWords.contains(word)
+        }
         var currencySymbol: Character? { numberPrefix.first { currencies[$0] != nil } }
         var hasPercent: Bool { original.last?.isNumber == true && original.base[original.endIndex...].first == "%" }
 
