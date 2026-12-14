@@ -290,6 +290,16 @@ final class ValidationGateTests: XCTestCase {
                 }
             }
         }
+        let greeting = "Hi Priya, "
+        let meeting = "The meeting is at three thirty p m."
+        let formatted = "the meeting is at 3:30 PM."
+        let echoed = ValidationGate.processedAnswer(greeting + formatted, start: .sameLine, before: greeting,
+                                                     transcript: meeting, vocabulary: [])
+        XCTAssertEqual(echoed.decision, .keep)
+        XCTAssertEqual(echoed.text, formatted)
+        XCTAssertTrue(ValidationGate.acceptedWithoutField(greeting + formatted, before: greeting, transcript: meeting))
+        XCTAssertFalse(ValidationGate.acceptedWithoutField(greeting + "the meeting with Priya is at 3:30 PM.",
+                                                          before: greeting, transcript: meeting))
         let paymentTail = "Pay Priya 15,000"
         let paymentRaw = paymentTail + " today."
         XCTAssertEqual(ValidationGate.droppingRestart(paymentRaw, before: paymentTail, transcript: paymentRaw), "today.")

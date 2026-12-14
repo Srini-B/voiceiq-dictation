@@ -235,6 +235,7 @@ public enum ValidationGate {
     }
 
     enum WriterDecision { case keep, retry, tidy }
+    private enum CheckStage { case standalone, beforeLayout, insertion }
 
     /// Both writer attempts pass through the same checks, including edits
     /// made after the answer came back. Only the first attempt can retry.
@@ -255,15 +256,15 @@ public enum ValidationGate {
         let protected = resolved.withdrawn.isEmpty ? protected : protected.filter {
             !ReplacementEngine.protectedRanges([$0], in: transcript).isEmpty
         }
-        func check(_ text: String, line: LineStart, final: Bool = false) -> WriterDecision {
+        func check(_ text: String, line: LineStart, stage: CheckStage) -> WriterDecision {
             writerDecision(text, before: before, resolved: resolved, outputScript: outputScript,
-                           terms: terms, protected: protected, rules: rules, line: line, screenText: screenText, final: final)
+                           terms: terms, protected: protected, rules: rules, line: line, screenText: screenText, stage: stage)
         }
         let stripped = stripArtifacts(answer)
         // The caller distinguishes no speech from an artifact-only failure.
         guard !stripped.isEmpty else { return (.keep, "", .sameLine) }
         let line = checkedStart(start, text: stripped, before: before, transcript: transcript, customRules: customRules)
-        let initial = check(stripped, line: line)
+        let initial = check(stripped, line: line, stage: .beforeLayout)
         guard initial == .keep else { return (initial, "", start) }
         let heard = ruleCorrected(transcript, protected: protected, rules: rules)
         let comparison = ReplacementEngine.apply(rules, to: stripped, protected: protected) == stripped ? heard : transcript
@@ -274,7 +275,7 @@ public enum ValidationGate {
         let numbered = restoringListNumber(continued, before: before, transcript: transcript)
         let text = keepingSpokenLineBreaks(EmailLayout.apply(numbered, customRules: customRules), transcript: transcript)
         let finalLine = checkedStart(start, text: text, before: before, transcript: transcript, customRules: customRules)
-        let final = check(text, line: finalLine, final: true)
+        let final = check(text, line: finalLine, stage: .insertion)
         guard final == .keep else { return (final, "", start) }
         let result = ReplacementEngine.apply(rules, to: text, protected: protected)
         guard result == guarded || DictionaryTermGuard.preservesSpellings(protected, in: result, transcript: heard)
@@ -299,7 +300,7 @@ public enum ValidationGate {
     private static func writerDecision(_ answerText: String, before: String, resolved: TakebackResolver.ResolvedTranscript,
                                        outputScript: OutputScript, terms: [String], protected: [String],
                                        rules: [ReplacementEngine.Rule], line: LineStart = .sameLine, screenText: [String] = [],
-                                       final: Bool = false) -> WriterDecision {
+                                       stage: CheckStage = .standalone) -> WriterDecision {
         // Compare the spelling that will be inserted, whether the writer
         // applied the Dictionary rule itself or left it to ReplacementEngine.
         let corrected = ruleCorrected(resolved.text, protected: protected, rules: rules)
@@ -507,10 +508,14 @@ public enum ValidationGate {
                 expected[i] = output[left + 1]
             }
         }
-        let supplied = line == .sameLine && hasContinuation && (omitted || final)
-        guard preservesNames(spoken, expected: expected, inserted: output, before: before,
-                             terms: terms + ordered.map(\.term) + Array(spellings.values),
-                             restart: supplied ? opening..<continuation : 0..<0) else { return .tidy }
+        // A greeting like “Hi Priya,” can still be a removable field echo.
+        // Check missing names above on both passes, but count copies after layout.
+        if stage != .beforeLayout {
+            let supplied = line == .sameLine && hasContinuation && (omitted || stage == .insertion)
+            guard preservesNames(spoken, expected: expected, inserted: output, before: before,
+                                 terms: terms + ordered.map(\.term) + Array(spellings.values),
+                                 restart: supplied ? opening..<continuation : 0..<0) else { return .tidy }
+        }
         for name in resolved.withdrawn {
             if name.contains(where: { output.contains($0) && !said.contains($0) }) { return .tidy }
         }
