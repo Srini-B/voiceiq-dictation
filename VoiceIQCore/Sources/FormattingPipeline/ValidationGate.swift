@@ -637,7 +637,7 @@ public enum ValidationGate {
     // Count whole names independently of the alignment. A name may straddle
     // the join, so include the same field on both sides of the comparison.
     private static func preservesNames(_ spoken: [Token], expected: [String?], inserted: [Token], before: String,
-                                       terms: [String], retained: [String], restart: Range<Int>) -> Bool {
+                                       terms: [String], retained: [String], restart: Range<Int>, englishList: Bool = false) -> Bool {
         let fieldTokens = tokens(before)
         let field = fieldTokens.map(\.word)
         let wanted = field + expected.indices.compactMap { restart.contains($0) ? nil : expected[$0] }
@@ -665,11 +665,14 @@ public enum ValidationGate {
         }
         var run: [String] = []
         for i in spoken.indices {
-            if spoken[i].startsClause || !spoken[i].isName {
+            // Lists drop “And then” and “Finally,”. Explicit Dictionary terms still count above.
+            let listLead = englishList && spoken[i].startsSentence && Tidy.connectives.contains(spoken[i].word)
+            let name = spoken[i].isName && !listLead
+            if spoken[i].startsClause || !name {
                 if run.count > 1 { names.insert(run) }
                 run.removeAll()
             }
-            if spoken[i].isName, let word = expected[i] {
+            if name, let word = expected[i] {
                 if !spoken[i].isInitial { names.insert([word]) }
                 run.append(word)
             }
@@ -711,7 +714,8 @@ public enum ValidationGate {
         let valid = preservesNames(spoken, expected: said, inserted: tokens(candidate), before: before,
                                    terms: terms + protected + resolved.retainedCommands,
                                    retained: style == .messages ? resolved.retainedNames : resolved.retainedTerms,
-                                   restart: safe == nil ? 0..<0 : start..<end)
+                                   restart: safe == nil ? 0..<0 : start..<end,
+                                   englishList: style == .lists && Tidy.isEnglish(language))
         let paragraph = safe != nil && FieldLayout.isGreeting(before)
         return (valid ? candidate : safe ?? raw, paragraph ? .newParagraph : .sameLine)
     }

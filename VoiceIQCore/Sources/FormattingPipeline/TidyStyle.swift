@@ -239,7 +239,7 @@ public enum Tidy {
     ]
 
     /// Words that open a spoken note but add nothing to a written one, longest first.
-    private static let connectives = [
+    static let connectives = [
         "and then", "and also", "and", "also", "so", "okay", "ok", "yeah", "oh", "well", "anyway",
         "alright", "basically", "first", "firstly", "second", "secondly", "third", "thirdly", "finally", "lastly",
     ]
