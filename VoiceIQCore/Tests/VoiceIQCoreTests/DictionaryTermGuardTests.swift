@@ -125,6 +125,19 @@ final class DictionaryTermGuardTests: XCTestCase {
     }
 
     func testConnectorChangesKeepTheRightHanna() {
+        for (first, second) in [("Hanna", "Patel"), ("Patel", "Hanna")] {
+            for (spoken, written) in [("and", "&"), ("&", "and"), ("or", "/"), ("/", "or"), ("versus", "vs.")] {
+                let raw = "Ask \(first) \(spoken) \(second) to join."
+                let joined = "Ask \(first) \(second) to join."
+                let separated = "Ask \(first) \(written) \(second) to join."
+                XCTAssertNil(DictionaryTermGuard.apply(joined, transcript: raw, terms: [], protected: ["Hanna"]), raw)
+                XCTAssertEqual(DictionaryTermGuard.apply(separated, transcript: raw, terms: [], protected: ["Hanna"]), separated)
+            }
+        }
+        XCTAssertTrue(DictionaryTermGuard.preservesSpellings(["Hanna"], in: "Ask Hanna Patel.", transcript: "Ask Hanna uh Patel."))
+        XCTAssertTrue(DictionaryTermGuard.preservesSpellings(["Hanna"], in: "Ask Hanna, Patel.", transcript: "Ask Hanna and Patel."))
+        XCTAssertFalse(DictionaryTermGuard.preservesSpellings(["Hanna"], in: "Ask Hanna Patel.", transcript: "Ask Hanna about Patel."))
+        XCTAssertFalse(DictionaryTermGuard.preservesSpellings(["Hanna"], in: "Ask Hanna Meer.", transcript: "Ask Hanna van der Meer."))
         for (said, written) in [("vs.", "versus"), ("/", "or"), ("&", "and")] {
             let answer = "Ask Hannah \(written) Hannah tomorrow."
             for (left, right) in [("Hanna", "Hannah"), ("Hannah", "Hanna")] {

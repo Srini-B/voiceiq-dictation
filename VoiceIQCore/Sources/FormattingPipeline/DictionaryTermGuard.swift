@@ -158,6 +158,15 @@ public enum DictionaryTermGuard {
                 let original = old.map { transcript[$0.range] }.joined(separator: " ")
                 return ReplacementEngine.apply(rules, to: original) == new.map { text[$0.range] }.joined(separator: " ")
             }
+            // A deleted connector can join two names even when both still align.
+            if new.isEmpty {
+                var next = j
+                while inserted.contains(next) { next += step }
+                guard written.indices.contains(next), containsName([written[next]], in: text, beside: written[j - step]) else { return true }
+                let contracted = step < 0 && written[next].stemEnd != written[next].range.upperBound
+                    && old.count == 1 && ["is", "has"].contains(old[0].key)
+                return contracted || (step < 0 && old.suffix(2).map(\.key) == ["i", "mean"])
+            }
             guard removed.contains(i), inserted.contains(j) else { return true }
             let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
             return !isDistinctName(i, in: heard, transcript: transcript, term: word)
