@@ -162,6 +162,7 @@ struct PillView: View {
                 if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
             }
             .animation(nil, value: micMute)
+            .animation(nil, value: micMute.isMuted && expanded)
 
         case .meetingEnding(let until):
             pillSurface {
