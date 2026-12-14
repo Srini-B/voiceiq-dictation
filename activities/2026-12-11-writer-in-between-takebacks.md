@@ -215,3 +215,7 @@ CI and the Mac replay passed on `6087f92f`, but Codex found that the resolver pr
 Codex found a second boundary on `b2194395`. The period in “Ask J. Smith, I mean Arun” started a new clause, so the resolver returned “Ask J. Arun.” It now leaves a surname after a dotted initial alone. Four cases failed before the change and passed afterward. Full Dictionary matches still yielded “Ask Arun.” The 85 fixtures and 33 offline checks passed.
 
 The Mac replay on `d88c0ee9` showed that the writer could still return “Ask J. Arun.” The gate treated Smith as the start of a sentence and skipped its name check. The resolver and gate now share the same initial check. All four hybrids failed in three field contexts before the fix. All 12 now fall back to Tidy, and the unchanged transcripts pass. The offline replay and 33 doctests passed.
+
+### 2026-12-14: Keep quoted corrections inside the quotation
+
+The Mac passed all 96 surname checks on `29484973`. Codex then found that removing an opening quote exposed a second “I mean” to the resolver. Seven delimiter cases failed before the fix. The resolver now skips edits that would consume a delimiter between names. Tidy also stops adding a second period after `.»`. Five quote styles preserved the transcript in both Tidy and the rejected-reply fallback. The 85 fixtures and 33 offline checks passed.

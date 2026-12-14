@@ -403,6 +403,11 @@ enum TakebackResolver {
                 }
             }) else { continue }
             let old = wrapped(start..<cue), new = wrapped(next..<end)
+            // Paired wrappers belong to the names. A delimiter left in the cue
+            // could expose quoted words to the next correction pass.
+            guard !text[old.upperBound..<new.lowerBound].contains(where: {
+                closingDelimiter[$0] != nil || closingDelimiter.values.contains($0)
+            }) else { continue }
             if let previous = text[..<old.lowerBound].last, TidyText.isWordCharacter(previous),
                TidyText.isWordCharacter(text[new.lowerBound]) { continue }
             var quote = SpokenRepairs.Quote()

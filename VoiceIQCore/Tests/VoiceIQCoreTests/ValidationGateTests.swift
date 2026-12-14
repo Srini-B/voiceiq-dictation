@@ -284,8 +284,17 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertEqual(ValidationGate.writerDecision(raw, before: before, transcript: raw), .keep, raw)
             }
         }
+        for (open, close) in [("\"", "\""), ("‘", "’"), ("'", "'"), ("«", "»"), ("“", "”")] {
+            let raw = "Use label Alpha, I mean \(open)Beta, I mean Gamma.\(close)"
+            let resolved = TakebackResolver.resolve(raw).text
+            XCTAssertEqual(resolved, raw)
+            XCTAssertEqual(Tidy.styled(resolved, style: .sentences, language: "en"), raw)
+            XCTAssertEqual(ValidationGate.writerDecision("Use label Gamma.\(close)", before: "", transcript: raw), .tidy)
+        }
         for unchanged in [
             "Ask(Priya), I mean Arun.",
+            "Use label Alpha, I mean (Beta, see details).",
+            #"Use label Alpha, "I mean" Beta."#,
             "Wait, I mean, Arun.", "Maybe, I mean, everyone.",
             "ASK PRIYA, I MEAN, CHECK THE LOGS.", "TELL DEVIKA, I MEAN, NEVER MIND.",
             "Ask Web, with two Bs, I mean, Kiran.", "Ask Hannah, with two Ns, I mean, Kiran.",
