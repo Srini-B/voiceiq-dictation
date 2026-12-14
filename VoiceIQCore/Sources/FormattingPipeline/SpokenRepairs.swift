@@ -359,6 +359,9 @@ enum TakebackResolver {
             guard inferred(last) else { return nil }
             var start = last
             while start > 0, !tokens[start].startsClause, inferred(start - 1) { start -= 1 }
+            // A listed first name may belong to this unlisted surname.
+            if start > 0, !tokens[start].startsClause, tokens[start - 1].capitalized,
+               dictionary.contains(where: { $0.upperBound == tokens[start - 1].original.endIndex }) { return nil }
             return start..<end
         }
         func wrapped(_ range: Range<Int>) -> Range<String.Index> {

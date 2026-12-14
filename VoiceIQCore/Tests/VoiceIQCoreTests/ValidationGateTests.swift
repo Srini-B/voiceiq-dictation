@@ -217,6 +217,23 @@ final class ValidationGateTests: XCTestCase {
 
     func testCuesStayInsideTheirSentence() {
         let field = "Raghav and Priya are on call."
+        let partial = "Ask Priya Or Devika Rao, I mean Arun."
+        XCTAssertEqual(TakebackResolver.resolve(partial, terms: ["Devika"]).text, partial)
+        XCTAssertEqual(TakebackResolver.resolve(partial, terms: ["Devika Rao"]).text, "Ask Priya Or Arun.")
+        for before in ["", "Draft."] {
+            for reply in ["Ask Priya Or Devika Arun.", "Ask Priya Or Arun."] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: partial, terms: ["Devika"]), .tidy)
+            }
+            let cost = "The cost is six hundred Indian rupees."
+            XCTAssertEqual(ValidationGate.writerDecision("The cost is ₹600.", before: before, transcript: cost), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("It costs ¥3,000.", before: before, transcript: "It costs three thousand Japanese yen."), .keep)
+            XCTAssertEqual(ValidationGate.writerDecision("Pay Priya £102 today.", before: before,
+                transcript: "Pay Priya one hundred and two British pounds today."), .keep)
+            for reply in ["The cost is ¥600.", "The cost is ₹60.", "The cost is 600.", "The cost is ₹600%.", "The cost is ₹600, actually ₹60."] {
+                XCTAssertEqual(ValidationGate.writerDecision(reply, before: before, transcript: cost), .tidy, reply)
+            }
+            XCTAssertEqual(ValidationGate.writerDecision("Tell ₹600.", before: before, transcript: "Tell Priya six hundred Indian rupees."), .tidy)
+        }
         for raw in ["ASK PRIYA BEFORE DEVIKA, I MEAN ARUN.", "ASK PRIYA WITHOUT DEVIKA, I MEAN ARUN.",
                     "TELL PRIYA CALL DEVIKA, I MEAN ARUN."] {
             XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)

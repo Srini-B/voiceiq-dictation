@@ -223,3 +223,9 @@ The Mac passed all 96 surname checks on `29484973`. Codex then found that removi
 ### 2026-12-14: Allow verified spellings and numbers after labels
 
 Codex found two false rejections on `20839035`. The gate lacked screen evidence for “GitHub” and “Ramakrishnan”, and it treated “Twelve” after “Plan A.” as a surname. The gate now checks the exact screen spelling at the aligned position and excludes numbers from the dotted-initial inference. Eight assertions failed before the fix and passed afterward. A different name, a partial screen match and a join across a comma still fail. The 85 fixtures and 33 doctests passed.
+
+### 2026-12-14: Keep ambiguous Dictionary names and verify currency qualifiers
+
+The Mac replay on `22d08654` confirmed the screen and label fixes. It also found that listing only “Devika” produced “Devika Arun” after a correction to “Devika Rao”. The resolver now preserves the transcript in that ambiguous case. It cannot extend the listed term to cover Rao or replace Rao alone.
+
+Codex also found that the name check rejected ₹600 and ¥3,000 when the speaker said the currency's country. The gate now checks the whole amount, symbol and position. Seven assertions failed before these fixes. The cue test, 85 fixtures and 33 offline checks passed afterward.

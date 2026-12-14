@@ -432,6 +432,28 @@ public enum ValidationGate {
                 checked.formUnion(piece)
             }
         }
+        // Only the same amount and currency between the same neighbours can
+        // account for a missing country name ("six hundred Indian rupees" → ₹600).
+        for i in said.indices where i > 0 && i + 1 < said.count {
+            guard let symbol = currencyCountries[said[i]], currencies[symbol] == said[i + 1],
+                  !spoken[i].startsClause, !spoken[i + 1].startsClause, retained[i] == nil,
+                  let right = i + 2 == said.count ? answer.count : retained[i + 2], right > 0,
+                  answer[right - 1].numberPrefix == String(symbol), !answer[right - 1].hasPercent else { continue }
+            var start = i - 1
+            while start > 0, !spoken[start].startsClause {
+                let prior = said[start - 1]
+                if numberLike(prior) { start -= 1 }
+                else if prior == "and", start > 1, numberLike(said[start - 2]) { start -= 2 }
+                else { break }
+            }
+            let phrase = start..<(i + 2)
+            guard (start == 0 ? -1 : retained[start - 1]) == right - 2,
+                  let amount = openingNumber(Array(said[start..<i])), amount.count == i - start,
+                  String(amount.value) == output[right - 1], spoken[start].numberPrefix.isEmpty,
+                  !phrase.contains(where: noted.contains), !phrase.contains(where: checked.contains) else { continue }
+            for index in phrase { retained[index] = right - 1 }
+            checked.formUnion(phrase)
+        }
         let shown = Set(screenText.flatMap { $0.split { !$0.isLetter && !$0.isNumber && $0 != "_" } })
         for i in said.indices where !restarted.contains(i) && !checked.contains(i) {
             let token = spoken[i]
@@ -523,6 +545,9 @@ public enum ValidationGate {
     }
 
     private static let currencies: [Character: String] = ["$": "dollars", "£": "pounds", "€": "euros", "₹": "rupees", "¥": "yen"]
+    private static let currencyCountries: [String: Character] = [
+        "indian": "₹", "japanese": "¥", "british": "£", "american": "$", "us": "$"
+    ]
 
     private static func content(_ tokens: ArraySlice<Token>) -> [String] {
         var words: [String] = []
