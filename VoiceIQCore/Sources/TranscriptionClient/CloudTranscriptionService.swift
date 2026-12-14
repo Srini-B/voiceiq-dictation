@@ -313,9 +313,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
             let asSpoken = !writing && style == .asSpoken
             var result = transcript
-            result.cleanedTranscript = ValidationGate.tidyInsertion(
+            let insertion = ValidationGate.tidyInsertion(
                 before: before, resolved: asSpoken ? .init(text: original) : resolved, style: style, language: language,
                 terms: terms, protected: asSpoken ? [] : protected, rules: asSpoken ? rules : writerRules, asSpoken: asSpoken)
+            result.cleanedTranscript = insertion.text
+            result.lineStart = insertion.start
             result.notice = notice
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result

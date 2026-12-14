@@ -241,3 +241,11 @@ The resolver could remove a command with a name, and the gate could mistake a se
 The new examples failed 109 assertions on `c7fca107`. The expanded cue test, 2,400 generated insertions, 85 replay cases (40 keep, 21 retry, 24 Tidy) and 33 offline doctests passed in the orb. The English-only Linux stub still fails the two baseline Spanish echo assertions. No paid calls ran.
 
 On `ad188df4`, both Mac builds, 85 tests and 331 cleanup cases passed. Codex found that counting a removable “Hi Priya,” twice discarded the writer's “3:30 PM.” Three assertions failed before the fix. Both attempts now count copies after echo removal. Offline replay kept the formatted time and rejected a second Priya inside the message. The generated cases, 85 replay decisions and 33 doctests still passed.
+
+### 2026-12-14: Keep clause openers and remove greeting restarts
+
+Neon 384k scored `da250e6c` 76/100. It closed or superseded 62 of 64 earlier findings and reported one High, two Medium and two Low. The review used 272,211 input and 88,186 output tokens (360,397 total). Weekly quota fell from 62% to 60% and five-hour quota from 85% to 77%.
+
+The resolver now keeps the opening command in “Note: Ignore Priya, I mean Arun” and refuses to replace parts of compounds. The release owner chose to treat an unlisted clause opener as an ordinary word. That keeps “Ask Arun” possible but leaves an ambiguity: “Priya Shah, I mean Arun” can become “Priya Arun” when the full name is unlisted. A listed full name resolves as a unit.
+
+The gate checks new names, counts phrase restarts separately and distinguishes “Hope” from “hope”. The writer and Tidy now start the body after an existing mail greeting without repeating it. The new examples failed 54 assertions on `da250e6c`. The expanded checks passed in the orb, including 2,976 generated insertions, 80 compound boundaries, 36 doctests and 85 fixtures (40 keep, 21 retry, 24 Tidy). Only the two baseline Spanish checks failed with the English stub. CI job 151374866849 confirmed that the package suite already runs `testProtectedNamesSurviveInsertion`.

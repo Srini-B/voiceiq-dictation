@@ -118,7 +118,7 @@ public struct SurroundingText: Codable, Equatable, Sendable {
 
     /// "hello there" → "Hello there". A word with a capital inside ("iPhone",
     /// "eBay") is a spelling, not a sentence start, and is left alone.
-    static func capitalizingFirstWord(_ text: String) -> String {
+    public static func capitalizingFirstWord(_ text: String) -> String {
         guard let first = text.first, first.isLowercase else { return text }
         let word = text.prefix { $0.isLetter }
         guard !word.dropFirst().contains(where: \.isUppercase) else { return text }

@@ -211,6 +211,10 @@ public enum FieldLayout {
         lines(field).map { $0.drop { $0 == " " || $0 == "\t" } }
     }
 
+    public static func isGreeting(_ field: String) -> Bool {
+        greets(trimmedLines(field.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     /// The field's only line is a greeting: "Hi Priya,", "Dear team,",
     /// "Good morning,", "Good day,". "Good news," is not one.
     private static func greets(_ fieldLines: [Substring]) -> Bool {

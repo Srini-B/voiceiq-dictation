@@ -133,17 +133,17 @@ func process(_ output: String, start: LineStart) -> (decision: ValidationGate.Wr
     }
     return result
 }
-func tidied() -> String {
+func tidied() -> (text: String, start: LineStart) {
     ValidationGate.tidyInsertion(before: spec.before ?? "", resolved: resolved, style: .sentences,
                                  language: "en", terms: terms, protected: protected, rules: rules)
 }
 if let output = spec.output {
     let result = process(LineStart.dropped(from: output), start: LineStart(of: output))
-    print(result.decision == .keep ? result.text : tidied(), terminator: "")
+    print(result.decision == .keep ? result.text : tidied().text, terminator: "")
     exit(0)
 }
 if spec.tidy != nil {
-    print(tidied(), terminator: "")
+    print(tidied().text, terminator: "")
     exit(0)
 }
 if let reply = spec.decision ?? spec.accepted ?? spec.reply {
@@ -163,8 +163,9 @@ if let reply = spec.decision ?? spec.accepted ?? spec.reply {
         exit(0)
     }
     let rejected = spec.asHeard != true && decision != .keep
-    let text = rejected ? tidied() : result?.text ?? answer?.text ?? ""
-    let start = rejected ? .sameLine : result?.start ?? .sameLine
+    let fallback = decision == .keep ? nil : tidied()
+    let text = spec.asHeard == true ? answer?.text ?? "" : fallback?.text ?? result?.text ?? ""
+    let start = fallback?.start ?? result?.start ?? .sameLine
     let around = SurroundingText(before: spec.before ?? "", after: spec.after ?? "",
                                  kind: spec.kind.flatMap(FieldKind.init(rawValue:)))
     let inserted = text.isEmpty ? "" : around.fitted(start.prefix + text)

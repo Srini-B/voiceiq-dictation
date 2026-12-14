@@ -45,7 +45,7 @@ public enum ValidationGate {
     /// line does; and the first number of a list the text goes on with.
     public static func droppingEcho(_ text: String, before: String, transcript: String,
                                     start: LineStart = .sameLine) -> String {
-        if start == .sameLine, let restarted = droppingRestart(text, before: before, transcript: transcript) {
+        if start == .sameLine || FieldLayout.isGreeting(before), let restarted = droppingRestart(text, before: before, transcript: transcript) {
             return restarted
         }
         if let unechoed = droppingFieldText(text, before: before, transcript: transcript, start: start) { return unechoed }
@@ -326,12 +326,14 @@ public enum ValidationGate {
         let spoken = tokens(transcript)
         let said = spoken.map(\.word)
         var matchesByRange: [Range<String.Index>: (term: String, indices: [Int])] = [:]
-        for term in protected + rules.map(\.right) + terms + resolved.retainedTerms where !term.isEmpty {
+        let dictionary = protected + rules.map(\.right) + terms
+        for term in dictionary + resolved.retainedTerms where !term.isEmpty {
             guard transcript.range(of: term, options: .caseInsensitive) != nil else { continue }
             for range in ReplacementEngine.protectedRanges([term], in: transcript) where matchesByRange[range] == nil {
                 let indices = spoken.indices.filter { range.contains(spoken[$0].original.startIndex) }
                 guard let first = indices.first else { continue }
                 let heard = String(transcript[range])
+                if heard != term, !dictionary.contains(term) { continue }
                 let propagated = !protected.contains(term) && term == term.lowercased() && rules.contains {
                     $0.right == term && ReplacementEngine.propagateCase(from: heard, to: term, wrong: $0.wrong) == heard
                 }
@@ -347,7 +349,8 @@ public enum ValidationGate {
         let continuation = opening + restart.count
         let lead = output.prefix(while: fillers.contains).count
         let hasContinuation = !restart.isEmpty && continuation < said.count
-        let omitted = line == .sameLine && hasContinuation && retained[continuation] == lead
+        let continuesField = hasContinuation && (line == .sameLine || FieldLayout.isGreeting(before))
+        let omitted = continuesField && retained[continuation] == lead
         let listed = Set(matchesByRange.values.flatMap(\.indices))
         if !omitted, hasContinuation, (opening..<continuation).contains(where: { spoken[$0].isName || listed.contains($0) }) {
             guard output.dropFirst(lead).starts(with: restart),
@@ -360,15 +363,19 @@ public enum ValidationGate {
             !fillers.contains(said[$0]) && numberWords[said[$0]] == nil
                 && Int(said[$0]) == nil && !restarted.contains($0)
         }
-        // One written copy covers a stutter or immediate restart, but
-        // never a separate mention later in the sentence.
+        // Only an adjacent repetition of one name can share a written copy.
+        func pause(at i: Int) -> Bool {
+            transcript[spoken[i - 1].original.endIndex..<spoken[i].original.startIndex].allSatisfy {
+                $0.isWhitespace && !$0.isNewline || ",-–—".contains($0)
+            }
+        }
         var previous: [String: Int] = [:]
         for i in said.indices {
             if spoken[i].startsSentence { previous.removeAll() }
             guard let start = previous.updateValue(i, forKey: said[i]) else { continue }
             let first = start..<i, second = i..<(i + first.count)
             guard second.upperBound <= said.count, !spoken[second].contains(where: \.startsSentence),
-                  said[first].elementsEqual(said[second]),
+                  pause(at: i), spoken[first].elementsEqual(spoken[second], by: { $0.original == $1.original }),
                   !transcript[spoken[start].original.startIndex..<spoken[second.upperBound - 1].original.endIndex].contains(where: ";:".contains) else { continue }
             // A single retained occurrence can cover a run only if the instruction
             // continues immediately after it, even when recognition omitted the pause.
@@ -376,7 +383,7 @@ public enum ValidationGate {
                 guard spoken[start].isName, !spoken[start].startsClause, let name = retained[start],
                       retained[start - 1] == name - 1, !answer[name].startsClause else { continue }
                 var end = i + 1
-                while end < said.count, said[end] == said[start], !spoken[end].startsClause { end += 1 }
+                while end < said.count, spoken[end].original == spoken[start].original, pause(at: end) { end += 1 }
                 guard end + 1 < said.count, ["to", "for"].contains(said[end]),
                       !spoken[end].startsClause, !spoken[end + 1].startsClause,
                       retained[end] == name + 1, retained[end + 1] == name + 2,
@@ -387,20 +394,18 @@ public enum ValidationGate {
                 }
                 continue
             }
-            guard let last = retained[i - 1] ?? retained[second.upperBound - 1],
-                  retained[second.upperBound] == last + 1, !answer[last + 1].startsClause else { continue }
-            let repeatedInstruction = spoken[start].startsClause && spoken[i].startsClause && ["to", "for"].contains(said[i - 1])
-            if !repeatedInstruction, first.contains(where: { spoken[$0].isName || listed.contains($0) }) {
-                let end = second.upperBound
-                guard start > 0, !spoken[start].startsClause, retained[start - 1] == last - first.count,
-                      end + 1 < said.count, ["to", "for"].contains(said[end]),
-                      !spoken[end].startsClause, !spoken[end + 1].startsClause,
-                      retained[end + 1] == last + 2, !answer[last + 2].startsClause else { continue }
-            }
+            let end = second.upperBound
+            guard first.allSatisfy({ spoken[$0].isName && !TakebackResolver.excludedFromNames.contains(said[$0]) })
+                    || matchesByRange.values.contains(where: { $0.indices.elementsEqual(first) }),
+                  start > 0, !spoken[start].startsClause, let left = retained[start - 1],
+                  first.allSatisfy({ retained[$0] == left + 1 + $0 - start }), second.allSatisfy({ retained[$0] == nil }),
+                  end + 1 < said.count, ["to", "for"].contains(said[end]),
+                  !spoken[end].startsClause, !spoken[end + 1].startsClause,
+                  let right = retained[end], right == left + 1 + first.count, !answer[right].startsClause,
+                  retained[end + 1] == right + 1, !answer[right + 1].startsClause else { continue }
             for (a, b) in zip(first, second) {
-                if retained[b] == nil || retained[a] == nil { expected[b] = nil }
-                if retained[b] == nil { retained[b] = retained[a] }
-                if retained[a] == nil { retained[a] = retained[b] }
+                expected[b] = nil
+                retained[b] = retained[a]
             }
         }
         func missingWord(_ i: Int) -> Bool { retained[i] == nil }
@@ -511,9 +516,9 @@ public enum ValidationGate {
         // A greeting like “Hi Priya,” can still be a removable field echo.
         // Check missing names above on both passes, but count copies after layout.
         if stage != .beforeLayout {
-            let supplied = line == .sameLine && hasContinuation && (omitted || stage == .insertion)
-            guard preservesNames(spoken, expected: expected, inserted: output, before: before,
-                                 terms: terms + ordered.map(\.term) + Array(spellings.values),
+            let supplied = continuesField && (omitted || stage == .insertion)
+            guard preservesNames(spoken, expected: expected, inserted: answer, before: before,
+                                 terms: terms + protected + Array(spellings.values), retained: resolved.retainedTerms,
                                  restart: supplied ? opening..<continuation : 0..<0) else { return .tidy }
         }
         for name in resolved.withdrawn {
@@ -564,14 +569,26 @@ public enum ValidationGate {
 
     // Count whole names independently of the alignment. A name may straddle
     // the join, so include the same field on both sides of the comparison.
-    private static func preservesNames(_ spoken: [Token], expected: [String?], inserted: [String], before: String,
-                                       terms: [String], restart: Range<Int>) -> Bool {
+    private static func preservesNames(_ spoken: [Token], expected: [String?], inserted: [Token], before: String,
+                                       terms: [String], retained: [String], restart: Range<Int>) -> Bool {
         let fieldTokens = tokens(before)
         let field = fieldTokens.map(\.word)
         let wanted = field + expected.indices.compactMap { restart.contains($0) ? nil : expected[$0] }
-        let actual = field + inserted
+        let actual = field + inserted.map(\.word)
+        // A retained opener is case-sensitive. “Hope” does not protect “hope”.
+        for term in Set(retained) {
+            let phrase = tokens(term).map(\.original)
+            guard !phrase.isEmpty else { continue }
+            let source = spoken.indices.filter { !restart.contains($0) }.map { spoken[$0].original }
+            let result = inserted.map(\.original)
+            let count = source.indices.filter { source[$0...].starts(with: phrase) }.count
+            if result.indices.filter({ result[$0...].starts(with: phrase) }).count != count { return false }
+        }
         if actual == wanted { return true }
         var names = Set(terms.map { tokens($0).map(\.word) })
+        for token in inserted where token.isName && token.original.dropFirst().first?.isLowercase == true {
+            names.insert([token.word])
+        }
         for token in fieldTokens where token.isName { names.insert([token.word]) }
         var run: [String] = []
         for i in spoken.indices {
@@ -601,7 +618,7 @@ public enum ValidationGate {
 
     static func tidyInsertion(before: String, resolved: TakebackResolver.ResolvedTranscript, style: TidyStyle,
                               language: String?, terms: [String], protected: [String], rules: [ReplacementEngine.Rule],
-                              asSpoken: Bool = false) -> String {
+                              asSpoken: Bool = false) -> (text: String, start: LineStart) {
         func corrected(_ text: String) -> String {
             let replaced = ReplacementEngine.apply(rules, to: text, protected: protected)
             let ranges = ReplacementEngine.protectedRanges(protected, in: replaced) + PromptV1.spelledWords(replaced).map(\.span)
@@ -610,17 +627,17 @@ public enum ValidationGate {
         let cleaned = Tidy.spoken(resolved.text, style: style, language: language)
         let correctedText = corrected(cleaned)
         let styled = Tidy.styled(correctedText, style: style, language: language)
-        if asSpoken { return styled }
+        if asSpoken { return (styled, .sameLine) }
         let raw = cleaned == resolved.text ? correctedText : corrected(resolved.text)
         let spoken = tokens(raw), said = spoken.map(\.word)
         let start = said.prefix(while: fillers.contains).count
         let end = start + restartFragment(before: before, said: said).count
         let candidate = droppingRestart(styled, before: before, transcript: raw) ?? styled
         let safe = droppingRestart(raw, before: before, transcript: raw)
-        guard preservesNames(spoken, expected: said, inserted: tokens(candidate).map(\.word), before: before,
-                             terms: terms + protected + resolved.retainedTerms, restart: safe == nil ? 0..<0 : start..<end)
-        else { return safe ?? raw }
-        return candidate
+        let valid = preservesNames(spoken, expected: said, inserted: tokens(candidate), before: before,
+                                   terms: terms + protected, retained: resolved.retainedTerms, restart: safe == nil ? 0..<0 : start..<end)
+        let paragraph = safe != nil && FieldLayout.isGreeting(before)
+        return (valid ? candidate : safe ?? raw, paragraph ? .newParagraph : .sameLine)
     }
 
     private static let currencies: [Character: String] = ["$": "dollars", "£": "pounds", "€": "euros", "₹": "rupees", "¥": "yen"]
@@ -846,7 +863,8 @@ public enum ValidationGate {
     /// the writer doubled such a restart in 7 to 11 of 14 to 16 calls.
     static func droppingRestart(_ text: String, before: String, transcript: String) -> String? {
         let fragment = restartFragment(before: before, said: tokens(transcript).map(\.word))
-        guard (1...12).contains(fragment.count), FieldLayout.expectedStart(before: before, text: text) != .newParagraph else { return nil }
+        let greeting = FieldLayout.isGreeting(before)
+        guard (1...12).contains(fragment.count), greeting || FieldLayout.expectedStart(before: before, text: text) != .newParagraph else { return nil }
         // A written text that opens with a sentence end (". No problem.") joins a finished thought.
         guard let first = text.first(where: { !$0.isWhitespace }), first.isLetter || first.isNumber else { return nil }
         // An opening "So" or "Okay" the writer kept goes too: the text goes on mid-sentence.
@@ -860,7 +878,8 @@ public enum ValidationGate {
                 if index < text.endIndex, "'’-:".contains(text[index]) { return nil }
                 let comma = before.trimmingCharacters(in: .whitespaces).last == ","
                 let rest = text[index...].drop { $0.isWhitespace || comma && $0 == "," }
-                return rest.isEmpty ? nil : String(rest)
+                guard !rest.isEmpty else { return nil }
+                return greeting ? SurroundingText.capitalizingFirstWord(String(rest)) : String(rest)
             }
         }
         return nil

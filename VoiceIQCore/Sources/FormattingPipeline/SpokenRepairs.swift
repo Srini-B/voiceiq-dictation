@@ -201,7 +201,7 @@ enum SpokenRepairs {
 
     // MARK: Questions
 
-    private static let auxiliaries: Set<String> = [
+    fileprivate static let auxiliaries: Set<String> = [
         "can", "could", "would", "will", "should", "shall", "do", "does", "did", "is", "are", "was", "were", "have",
         "has", "had", "may", "might", "must", "isn't", "aren't", "don't", "doesn't", "didn't", "can't", "won't",
         "wouldn't", "couldn't", "shouldn't",
@@ -346,6 +346,28 @@ enum TakebackResolver {
             if words[i] == "may" { return i > 0 && ["ask", "call", "tell", "email", "invite"].contains(words[i - 1]) }
             return !ValidationGate.calendarWords.contains(words[i])
         }
+        func opensClause(_ i: Int) -> Bool {
+            guard i > 0 else { return true }
+            let gap = text[tokens[i - 1].original.endIndex..<tokens[i].original.startIndex]
+            return tokens[i].startsSentence || gap.contains { $0.isNewline || ":;—–([{\"“‘«".contains($0) }
+                || gap.count > 1 && gap.last == "'"
+        }
+        // A pause after a cutoff is allowed, a connector inside a word isn't.
+        func whole(_ range: Range<Int>) -> Bool {
+            let start = tokens[range.lowerBound].original.startIndex
+            if let left = text[..<start].last, !left.isWhitespace {
+                guard closingDelimiter[left] != nil, text[..<start].dropLast().last?.isLetter != true else { return false }
+            }
+            let end = tokens[range.upperBound - 1].original.endIndex
+            let tail = text[end...]
+            if tail.first.map("'’‐‑-_.".contains) == true, tail.dropFirst().first?.isLetter == true { return false }
+            if terms.contains(String(text[start..<end])) { return true }
+            for i in range.dropFirst() {
+                let gap = text[tokens[i - 1].original.endIndex..<tokens[i].original.startIndex]
+                if gap.contains(where: "'’‐‑-_/".contains) { return false }
+            }
+            return true
+        }
         // A Dictionary entry is indivisible. Never extend it with adjacent capitals.
         func nameEnding(at end: Int) -> Range<Int>? {
             let last = end - 1
@@ -358,7 +380,8 @@ enum TakebackResolver {
             }
             guard inferred(last) else { return nil }
             var start = last
-            while start > 0, !tokens[start].startsClause, inferred(start - 1) { start -= 1 }
+            while start > 0, !tokens[start].startsClause, !opensClause(start), !opensClause(start - 1), inferred(start - 1) { start -= 1 }
+            if start < last, tokens[start..<end].contains(where: { $0.original.dropFirst().contains(where: \.isUppercase) }) { return nil }
             return start..<end
         }
         func wrapped(_ range: Range<Int>) -> Range<String.Index> {
@@ -378,11 +401,11 @@ enum TakebackResolver {
         for (cue, marker) in cues {
             guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
             let start = name.lowerBound
-            if tokens[start].followsInitial { continue }
-            if start > 0, !tokens[start].startsClause {
-                if surnameParticles.contains(words[start - 1]) { continue }
+            guard !tokens[start].followsInitial, whole(name) else { continue }
+            if start > 0, !tokens[start].startsClause, !opensClause(start) {
+                if surnameParticles.contains(words[start - 1]) || ValidationGate.honorifics.contains(words[start - 1]) { continue }
                 if dictionary.contains(where: { $0.contains(tokens[start - 1].original.startIndex) }) { continue }
-                if tokens[start - 1].capitalized, !excludedFromNames.contains(words[start - 1]) { continue }
+                if tokens[start - 1].capitalized, !opensClause(start - 1) { continue }
             }
             var next = cue + marker.count
             if words[cue] == "not" {
@@ -392,9 +415,13 @@ enum TakebackResolver {
             }
             guard next < tokens.count, !tokens[cue...next].contains(where: \.startsSentence) else { continue }
             let end = tokens[(next + 1)...].firstIndex(where: \.startsClause) ?? tokens.count
+            // In “Priya Shah, I mean Arun, will attend” the opener can be
+            // part of the subject. Never swap just its apparent surname.
+            if start > 0, opensClause(start - 1), inferred(start - 1),
+               end < words.count, !tokens[end].startsSentence, SpokenRepairs.auxiliaries.contains(words[end]) { continue }
             let replacement = Array(words[next..<end])
             let label = groups.contains(replacement) || ValidationGate.openingNumber(replacement)?.count == replacement.count
-            guard label || nameEnding(at: end) == next..<end else { continue }
+            guard label || nameEnding(at: end) == next..<end && whole(next..<end) else { continue }
             // Tokenization skips hesitations. Don't cross one, a quotation or a line break.
             guard (start..<(end - 1)).allSatisfy({ i in
                 let token = tokens[i + 1]
@@ -421,15 +448,17 @@ enum TakebackResolver {
             // edit against its input before allowing another cue to consume it.
             let original = tokens.map(\.original)
             let target = text[original[start].startIndex..<original[cue - 1].endIndex]
-            let protected = name.allSatisfy { tokens[$0].isName || ValidationGate.honorifics.contains(words[$0]) }
-            guard terms.contains(String(target)) || protected || (name.count == 1 && words[start] == "may" && inferred(start)) else {
+            guard terms.contains(String(target)) || !opensClause(start) && name.allSatisfy(inferred) else {
                 result.retainedTerms.append(String(target))
                 continue
             }
             let candidate = text.replacingCharacters(in: old.lowerBound..<new.lowerBound, with: "")
             guard ValidationGate.tokens(candidate).map(\.original) == Array(original[..<start]) + original[next...] else { continue }
             result.withdrawn.append(Array(words[start..<cue]))
-            if tokens[start].startsSentence && !label {
+            if start > 0, opensClause(start - 1), tokens[start - 1].capitalized {
+                result.retainedTerms.append(String(original[start - 1]))
+            }
+            if opensClause(start) && !label {
                 result.retainedTerms.append(String(text[tokens[next].original.startIndex..<tokens[end - 1].original.endIndex]))
             }
             let shortCommand = start == 1 && leadWords.contains(words[0]) && end == tokens.count

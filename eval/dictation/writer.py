@@ -113,6 +113,11 @@ def gated(promptdump: str, request: dict, first: tuple[str, float, dict], ask) -
     ('Choose Arun.', 'same line', False)
     >>> replay(dict(transcript='Choose Priya, I mean Arun.'), 'Arun.')
     ('Choose Arun.', 'same line', True)
+    >>> mail = dict(transcript='Hi Priya, the deck looks good.', before='Hi Priya,', kind='document')
+    >>> replay(mail, 'The deck looks good.')
+    ('The deck looks good.', 'new paragraph', False)
+    >>> replay(mail, 'The deck looks good to Morgan.')
+    ('The deck looks good.', 'new paragraph', True)
     >>> dump(binary, dict(tidy='Select Priya Shah, I mean Arun.'))
     'Select Arun.'
     >>> replay(dict(transcript='Set the value to NaN, I mean -5.'), 'Set the value to 5.')
