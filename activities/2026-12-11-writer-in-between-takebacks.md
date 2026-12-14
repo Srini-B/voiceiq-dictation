@@ -229,3 +229,5 @@ Codex found two false rejections on `20839035`. The gate lacked screen evidence 
 The Mac replay on `22d08654` confirmed the screen and label fixes. It also found that listing only “Devika” produced “Devika Arun” after a correction to “Devika Rao”. The resolver now preserves the transcript in that ambiguous case. It cannot extend the listed term to cover Rao or replace Rao alone.
 
 Codex also found that the name check rejected ₹600 and ¥3,000 when the speaker said the currency's country. The gate now checks the whole amount, symbol and position. Seven assertions failed before these fixes. The cue test, 85 fixtures and 33 offline checks passed afterward.
+
+On `e61cd883`, Codex reproduced “Ask Devika Arun” when only Rao was listed. The resolver now checks the boundary for both listed and inferred names. It preserves the transcript when either part is listed separately. A listed mixed-case identifier after a recipient in “Send Priya VoiceiQ” remains a separate object. Eighteen assertions failed before this fix. The cue test, all five Dictionary configurations in the offline replay, the 85 fixtures and 33 doctests passed afterward.

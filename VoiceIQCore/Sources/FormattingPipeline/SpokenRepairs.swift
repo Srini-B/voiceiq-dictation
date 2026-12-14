@@ -359,9 +359,6 @@ enum TakebackResolver {
             guard inferred(last) else { return nil }
             var start = last
             while start > 0, !tokens[start].startsClause, inferred(start - 1) { start -= 1 }
-            // A listed first name may belong to this unlisted surname.
-            if start > 0, !tokens[start].startsClause, tokens[start - 1].capitalized,
-               dictionary.contains(where: { $0.upperBound == tokens[start - 1].original.endIndex }) { return nil }
             return start..<end
         }
         func wrapped(_ range: Range<Int>) -> Range<String.Index> {
@@ -382,7 +379,17 @@ enum TakebackResolver {
             guard let name = nameEnding(at: cue), words[cue - 1].count > 1 else { continue }
             let start = name.lowerBound
             if tokens[start].followsInitial { continue }
-            if start > 0, !tokens[start].startsClause, surnameParticles.contains(words[start - 1]) { continue }
+            if start > 0, !tokens[start].startsClause {
+                if surnameParticles.contains(words[start - 1]) { continue }
+                // A Dictionary boundary can split a person's name on either side.
+                // In “Send Priya VoiceiQ”, the listed identifier is a separate object.
+                if tokens[start - 1].capitalized, !excludedFromNames.contains(words[start - 1]) {
+                    let term = tokens[start].original
+                    guard start >= 2, words[start - 2] == "send", !tokens[start - 1].startsClause,
+                          name.count == 1, dictionary.contains(term.startIndex..<term.endIndex),
+                          term.contains(where: \.isLowercase), term.dropFirst().contains(where: \.isUppercase) else { continue }
+                }
+            }
             var next = cue + marker.count
             if words[cue] == "not" {
                 guard let split = tokens[next...].firstIndex(where: \.startsClause),
