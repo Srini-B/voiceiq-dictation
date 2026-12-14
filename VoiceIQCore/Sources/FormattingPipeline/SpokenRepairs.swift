@@ -337,6 +337,10 @@ enum TakebackResolver {
             return (i, marker)
         }
         guard !cues.isEmpty else { return false }
+        var spokenQuotes: [Range<Int>] = []
+        if words.contains("quote") {
+            _ = SpokenMarks.layout(in: text, language: "en") { spokenQuotes.append($0) }
+        }
         let notes = PromptV1.spelledWords(text).map(\.span)
         let dictionary = ReplacementEngine.protectedRanges(terms.filter { !$0.isEmpty }, in: text)
         func spellingUnit(_ i: Int) -> Bool {
@@ -462,6 +466,10 @@ enum TakebackResolver {
             var quote = SpokenRepairs.Quote()
             quote.read(text[..<old.lowerBound])
             guard !quote.isOpen else { continue }
+            if !spokenQuotes.isEmpty {
+                let edit = text.distance(from: text.startIndex, to: old.lowerBound)..<text.distance(from: text.startIndex, to: new.upperBound)
+                if spokenQuotes.contains(where: { $0.overlaps(edit) }) { continue }
+            }
             if start > 0, !tokens[start].startsClause, !opensClause(start), tokens[start - 1].capitalized,
                !clauseLeadIns.contains(words[start - 1]) {
                 result.retainedNames.append(String(tokens[start - 1].original))

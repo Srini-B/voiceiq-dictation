@@ -763,6 +763,16 @@ final class ValidationGateTests: XCTestCase {
                 XCTAssertEqual(ValidationGate.writerDecision(raw, before: before, transcript: raw), .keep, raw)
             }
         }
+        for (open, close) in [("open quote", "close quote"), ("quote", "unquote")] {
+            let raw = "The exact wording was \(open) ask Priya, I mean Arun. \(close)"
+            let written = #"The exact wording was "ask Priya, I mean Arun.""#
+            XCTAssertEqual(TakebackResolver.resolve(raw).text, raw)
+            XCTAssertEqual(Tidy.spoken(raw, style: .sentences, language: "en"), written)
+            XCTAssertEqual(TakebackResolver.resolve(raw + ". Ask Maya, I mean Tara.").text, raw + ". Ask Tara.")
+            for field in ["", "Priya"] {
+                XCTAssertEqual(ValidationGate.writerDecision(written, before: field, transcript: raw), .keep)
+            }
+        }
         for (open, close) in [("\"", "\""), ("‘", "’"), ("'", "'"), ("«", "»"), ("“", "”")] {
             let raw = "Use label Alpha, I mean \(open)Beta, I mean Gamma.\(close)"
             let resolved = TakebackResolver.resolve(raw).text

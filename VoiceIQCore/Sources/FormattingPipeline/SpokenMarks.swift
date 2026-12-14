@@ -85,7 +85,7 @@ enum SpokenMarks {
 
     // MARK: Layout
 
-    static func layout(in text: String, language: String? = nil) -> String {
+    static func layout(in text: String, language: String? = nil, onQuote: (Range<Int>) -> Void = { _ in }) -> String {
         let layouts = forLanguage(englishLayouts, spanishLayouts, language)
         guard !layouts.isEmpty else { return text }
         let spanish = Tidy.primaryLanguage(language) == "es"
@@ -98,7 +98,7 @@ enum SpokenMarks {
         // Where the "unquote" closing an open "quote" starts.
         var pendingUnquote: Int?
         // Whether a spoken "open quote" is waiting for its "close quote".
-        var openQuote = false
+        var openQuote: Int?
         while index < chars.count {
             let wordStart = !address[index] && !quoted[index] && (index == 0 || !joinsIdentifier(chars[index - 1]))
             if pendingUnquote == index {
@@ -114,9 +114,12 @@ enum SpokenMarks {
                let (layout, end) = layouts.lazy.compactMap({ words, layout in
                 phraseEnd(words, in: chars, at: index, foldsAccents: spanish).map { (layout, $0) }
             }).first, !nounAfterLayout(chars, after: end), saysLayout(layout, chars, at: index, end: end),
-               pairs(layout, chars, after: end, open: openQuote, spanish: spanish) {
-                if case .openQuote = layout { openQuote = true }
-                if case .closeQuote = layout { openQuote = false }
+               pairs(layout, chars, after: end, open: openQuote != nil, spanish: spanish) {
+                if case .openQuote = layout { openQuote = index }
+                if case .closeQuote = layout, let start = openQuote {
+                    onQuote(start..<end)
+                    openQuote = nil
+                }
                 index = write(layout, into: &out, chars, after: end)
                 continue
             }
@@ -125,6 +128,7 @@ enum SpokenMarks {
                !(wordBefore(chars, at: index).map { ["a", "an", "the", "my", "your", "our", "their", "this", "that", "one", "no"].contains($0) } ?? false),
                let end = phraseEnd(["quote"], in: chars, at: index),
                let close = unquote(in: chars, after: end, outside: quoted) {
+                onQuote(index..<(close + "unquote".count))
                 pendingUnquote = close
                 index = write(.openQuote, into: &out, chars, after: end)
                 continue
