@@ -288,7 +288,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let writing = writer != nil
         if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
-        let needsScreen = writing || (style != .asSpoken && original.range(of: "with", options: .caseInsensitive) != nil)
+        let needsScreen = writing || (style != .asSpoken && PromptV1.needsSpellingScreen(original))
         if needsScreen, let screen {
             let asked = ContinuousClock.now
             await screen.settle()
@@ -352,12 +352,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if again.start != .sameLine { start = again.start }
             }
             try Task.checkCancellation()
-            // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
-            guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
+            // A copied field prefix isn't part of a resolved name at the start of the reply.
+            let answer = ValidationGate.stripArtifacts(written)
+            let candidate = protected.isEmpty ? answer : ValidationGate.droppingEcho(answer, before: before, transcript: raw, start: start)
+            guard let guarded = DictionaryTermGuard.apply(candidate, transcript: raw,
                                                           terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
-            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
+            let unechoed = protected.isEmpty ? ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start) : guarded
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             // After the email layout: a spoken "new line" wins over it.

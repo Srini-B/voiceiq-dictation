@@ -125,22 +125,46 @@ public enum DictionaryTermGuard {
         }
         let source = heard.indices.filter { !removed.contains($0) }
         let target = written.indices.filter { !inserted.contains($0) }
-        var aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
-        aligned[-1] = -1
-        aligned[heard.count] = written.count
+        let aligned = Dictionary(uniqueKeysWithValues: zip(source, target))
+        // A substitution beside the name stays on the same side. An added surname
+        // has no corresponding content word, even if the writer removed an “uh”.
+        func keepsNeighbour(_ i: Int, _ j: Int, step: Int) -> Bool {
+            guard inserted.contains(j) else { return true }
+            var limit = i
+            while removed.contains(limit) { limit += step }
+            let run = step > 0 ? heard[i..<limit] : heard[(limit + 1)..<(i + 1)]
+            let content = withoutCommands(run).indices.filter { !hesitations.contains(heard[$0].key) && !fillers.contains(heard[$0].key) }
+            guard let neighbour = step > 0 ? content.first : content.last else {
+                // “That's Hanna” expanded to “That is Hanna”.
+                return step < 0 && i >= 0 && heard[i].stemEnd != heard[i].range.upperBound && ["is", "has"].contains(written[j].key)
+            }
+            let word = String(text[written[j].range.lowerBound..<written[j].stemEnd])
+            if word.first?.isUppercase == true && (1...content.count).allSatisfy({ inserted.contains(j + step * $0) }) { return false }
+            return !isDistinctName(neighbour, in: heard, transcript: transcript, term: word)
+        }
         for phrase in Set(phrases) {
             let before = ReplacementEngine.protectedRanges([phrase], in: transcript)
             let after = ReplacementEngine.protectedRanges([phrase], in: text)
             guard !before.isEmpty, before.count == after.count else { return false }
             for (a, b) in zip(before, after) {
-                guard transcript[a] == text[b] || (transcript[a].first?.isLowercase == true && text[b] == phrase),
+                let original = transcript[a]
+                let capitalized = original.first?.isLowercase == true && (text[b] == phrase ||
+                    (text[b] == original.prefix(1).uppercased() + original.dropFirst() &&
+                     TidyText.startsSentenceOrItem(after: String(text[..<b.lowerBound]))))
+                guard original == text[b] || capitalized,
                       let first = heard.firstIndex(where: { $0.range.overlaps(a) }),
                       let last = heard.lastIndex(where: { $0.range.overlaps(a) }),
                       let start = aligned[first], written[start].range.lowerBound == b.lowerBound,
                       let end = aligned[last], written[end].stemEnd == b.upperBound,
                       (first...last).allSatisfy({ aligned[$0] == start + ($0 - first) }) else { return false }
-                // A dropped or inserted neighbour can shift a duplicate to a different person.
-                if aligned[first - 1] != start - 1 || aligned[last + 1] != end + 1 { return false }
+                guard keepsNeighbour(first - 1, start - 1, step: -1),
+                      keepsNeighbour(last + 1, end + 1, step: 1) else { return false }
+                // The diff can align the name instead of the word that crossed it.
+                let left = Set(inserted.filter { $0 < start }.map { written[$0].key })
+                let right = Set(inserted.filter { $0 > end }.map { written[$0].key })
+                for i in removed where !hesitations.contains(heard[i].key) && !fillers.contains(heard[i].key) {
+                    if (i < first ? right : left).contains(heard[i].key) { return false }
+                }
                 if heard[last].stemEnd != heard[last].range.upperBound,
                    written[end].stemEnd == written[end].range.upperBound { return false }
             }

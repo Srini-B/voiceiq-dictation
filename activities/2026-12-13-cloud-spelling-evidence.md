@@ -35,3 +35,9 @@ Cyron chose the tidied transcript over a polished answer with an uncertain name.
 edeaef08 passed 76 Mac checks and CI. Both 01405611 and edeaef08 kept all seven recorded replies from four synthetic prompts. Neon scored edeaef08 84/100 and closed 17 of 18 earlier findings. `voiceiq-c54f-388e.json` recorded 240,046 tokens (173,609 input and 66,437 output), weekly quota 76% to 75% and five-hour quota 100% to 94%.
 
 As spoken used the original notes on rejection even when the writer had received the resolved name. Only writing off should do that. The regression supplies a writer answer without a key or network call and checks both engine paths with a conflicting Hanna → Hannah replacement. The guard also used to strip uppercase and repeated possessive endings. It now strips at most one lowercase possessive.
+
+## December 14: keep clean edits beside a resolved name
+
+Neon scored main `9c347c56` 82/100 before 0.16.0. A removed “uh” beside Hanna triggered the same warning as a changed name. The guard now checks the name’s position relative to the surrounding content and allows sentence capitalization of a lowercase screen spelling. With writing off, a comma-led spelling note can request the same screen evidence as a “with” note.
+
+The Linux Swift harness reproduced eleven failed assertions on main. All 28 DictionaryTermGuard tests passed after the change, including the existing corrupted-name and duplicate controls. The service tests use a stub writer and local screen text.

@@ -70,12 +70,15 @@ final class OnDeviceDictationTests: XCTestCase {
         SettingsStore().setCleanupSource(.cloud)
         SettingsStore().setScreenContextEnabled(true)
         _ = DictionaryStore().add(term: "Monday", misspelling: "today")
-        let context = DictationContext(screen: ScreenTextCapture(["webb@example.com"]))
-        for (raw, answer, expected) in [
-            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join."),
-            ("Ask Hannah with two Ns without the H today.", "Ask Hanna today.", "Ask Hanna Monday."),
-            ("Web with two Bs is ready.", "Webb is ready.", "Webb is ready.")
+        for (before, raw, answer, expected) in [
+            ("", "Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join."),
+            ("", "Ask Hannah with two Ns without the H today.", "Ask Hanna today.", "Ask Hanna Monday."),
+            ("", "Web with two Bs is ready.", "Webb is ready.", "Webb is ready."),
+            ("Please ask ", "Web with two Bs is ready.", "Please ask Webb is ready.", "Webb is ready.")
         ] {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            let context = DictationContext(focusedField: field, screen: ScreenTextCapture(["webb@example.com"]))
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
             let result = try await service.write(input, context: context, onHeard: nil) { _ in
                 { _, _, _ in (answer, .sameLine) }

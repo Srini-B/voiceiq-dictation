@@ -9,6 +9,7 @@ final class DictionaryTermGuardTests: XCTestCase {
             ("Hi Hanna comma please send it.", "Hi Hanna, please send it."),
             ("Ask John, I mean, Hanna to review.", "Ask Hanna to review."),
             ("That is Hanna tomorrow.", "That's Hanna tomorrow."),
+            ("That’s Hanna tomorrow.", "That is Hanna tomorrow."),
             ("Hanna is ready.", "Hanna’s ready."),
             ("Ask Hanna. Neil will join.", "Ask Hanna. Anil will join."),
             ("Ask Hanna pls.", "Ask Hanna please."),
@@ -21,6 +22,8 @@ final class DictionaryTermGuardTests: XCTestCase {
         for (raw, answer) in [("Ask Hanna tomorrow.", "Ask tomorrow Hanna."),
                               ("Ask Hanna and John.", "Ask John and Hanna."),
                               ("Ask Hanna and Hannah.", "Ask Hannah and Hanna."),
+                              ("Ask Hanna comma today.", "Ask Hanna Patel today."),
+                              ("Ask Hanna today.", "Ask Hanna Patel tomorrow."),
                               ("Ask uh Hanna today.", "Ask Hanna Patel today.")] {
             XCTAssertNil(DictionaryTermGuard.apply(answer, transcript: raw, terms: [], protected: ["Hanna"]), raw)
         }
