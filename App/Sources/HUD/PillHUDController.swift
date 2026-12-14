@@ -59,7 +59,7 @@ final class PillHUDController {
         panel.appearance = NSAppearance(named: .darkAqua)
         applyScreenSharingPrivacy()
         panel.contentView = NSHostingView(
-            rootView: PillRootView(model: model)
+            rootView: PillRootView(model: model, pointerInPanel: { [weak self] in self?.pointerInPanel })
         )
         stateObservation = model.$state.sink { [weak self] state in
             self?.reposition()
@@ -179,13 +179,17 @@ final class PillHUDController {
         }
     }
 
-    // The transparent margin can deliver the move to the app behind the panel.
-    private func checkMeetingMargin() {
-        guard case .meetingRecording = model.state else { return }
+    private var pointerInPanel: CGPoint? {
         let mouse = NSEvent.mouseLocation
         let frame = panel.frame
-        guard frame.contains(mouse) else { return }
-        model.meetingPointerMoved.send(CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y))
+        guard frame.contains(mouse) else { return nil }
+        return CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+    }
+
+    // The transparent margin can deliver the move to the app behind the panel.
+    private func checkMeetingMargin() {
+        guard case .meetingRecording = model.state, let pointerInPanel else { return }
+        model.meetingPointerMoved.send(pointerInPanel)
     }
 
     private func stopFollowingMouse() {
@@ -272,6 +276,7 @@ final class PillHUDController {
 
 private struct PillRootView: View {
     @ObservedObject var model: PillModel
+    let pointerInPanel: () -> CGPoint?
 
     var body: some View {
         VStack(alignment: alignment.horizontal, spacing: 4) {
@@ -287,7 +292,7 @@ private struct PillRootView: View {
                     .background(.black.opacity(0.88), in: Capsule())
                     .allowsHitTesting(false)
             }
-            PillView(model: model)
+            PillView(model: model, pointerInPanel: pointerInPanel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .padding(.bottom, 8)
