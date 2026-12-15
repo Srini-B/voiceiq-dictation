@@ -280,13 +280,12 @@ private struct PillRootView: View {
     @State private var warning: (source: Source, text: String)?
 
     private enum Source: Equatable {
-        case dictation, meeting(Date), ending(Date)
+        case dictation, ending(Date)
     }
 
     private var source: Source? {
         switch model.state {
         case .listening: .dictation
-        case .meetingRecording(let since, _, _): .meeting(since)
         case .meetingEnding(let until): .ending(until)
         default: nil
         }
@@ -332,7 +331,7 @@ private struct PillRootView: View {
             }
             switch source {
             case .dictation: await InputMuteWarning.monitor(show: show)
-            case .meeting, .ending: await model.meetings?.monitorInputMute(show)
+            case .ending: await model.meetings?.monitorInputMute(show)
             }
         }
     }

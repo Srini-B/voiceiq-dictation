@@ -215,7 +215,7 @@ public struct LiveMeetingWaveform: View {
     /// Only the Mac can mute the mic mid-meeting.
     private var muted: Bool {
         #if os(macOS)
-        engine.micMuted
+        engine.micMute.isMuted
         #else
         false
         #endif
