@@ -38,10 +38,13 @@ struct StopPhrase: Codable, Equatable, Sendable {
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
         let separators = ",;:-–—(“‘[{«，、；：「『（"
-        while let last = prefix.last {
-            if last == "\"" || last == "'" {
-                if let before = prefix.dropLast().last, !before.isWhitespace, !separators.contains(before) { break }
-            } else if !last.isWhitespace && !separators.contains(last) { break }
+        // A straight quote exposed by trimming may close the preceding sentence.
+        if let quote = prefix.last, quote == "\"" || quote == "'",
+           let before = prefix.dropLast().last,
+           before.isWhitespace || separators.contains(before) || "。！？".contains(before) {
+            prefix.removeLast()
+        }
+        while let last = prefix.last, last.isWhitespace || separators.contains(last) {
             prefix.removeLast()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)

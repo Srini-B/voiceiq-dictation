@@ -50,6 +50,19 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(StopPhrase("止")).removingSuffix(from: "停止。"))
     }
 
+    func testClosingQuoteStaysWithDictationAndOpeningQuoteLeavesWithCommand() throws {
+        let finish = try XCTUnwrap(StopPhrase("finish now"))
+        let stop = try XCTUnwrap(StopPhrase("停止"))
+        for quote in ["\"", "'"] {
+            let body = "She said \(quote)yes,\(quote)"
+            XCTAssertEqual(finish.removingSuffix(from: "\(body) finish now."), body)
+            XCTAssertEqual(finish.removingSuffix(from: "\(body) \(quote)finish now.\(quote)"), body)
+            for end in ["。", "！", "？"] {
+                XCTAssertEqual(stop.removingSuffix(from: "发送报告\(end)\(quote)停止\(quote)"), "发送报告\(end)")
+            }
+        }
+    }
+
     func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
         let command = try XCTUnwrap(StopPhrase("finish now"))
         for separator in [", ", "; ", ": ", " — ", "–", " \"", " (", " '"] {
