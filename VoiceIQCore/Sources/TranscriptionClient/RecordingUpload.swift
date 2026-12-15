@@ -239,10 +239,19 @@ public final class LiveDictation: Sendable {
     let provider: CloudProvider
     let stream: (any DictationStream)?
     public let upload: RecordingUpload?
+    let smart: Bool
 
-    init(provider: CloudProvider, stream: (any DictationStream)?, upload: RecordingUpload? = nil) {
+    init(provider: CloudProvider, stream: any DictationStream, smart: Bool = false) {
         self.provider = provider
         self.stream = stream
+        self.smart = smart
+        upload = nil
+    }
+
+    init(upload: RecordingUpload) {
+        provider = .assemblyAI
+        stream = nil
+        smart = false
         self.upload = upload
     }
 

@@ -120,9 +120,10 @@ you through it:
    and pick Gemini under Settings → Dictation → Cloud. Gemini Transcribe 1
    hears the recording after you stop, and Gemini 3.8 Flash writes it.
    On Mac and iPhone, choose **Transcription** separately for each provider.
-   Standard (Gemini's default) sends audio only after you stop. Live
-   (AssemblyAI's default) also streams audio for a draft and the
-   [Mac stop phrase](docs/STOP_PHRASE.md). Both passes can incur charges.
+   Standard, the default for both providers, sends audio only after you stop.
+   Live uses the streaming transcript and supports the [Mac stop phrase](docs/STOP_PHRASE.md).
+   If the stream fails or is incomplete, VoiceiQ sends the recording for
+   transcription too. Your provider may then charge for both.
 2. **Allow the microphone** — say hello and it advances by itself.
 3. **Allow Accessibility** — macOS requires this for any app that types into
    another app.
@@ -131,7 +132,8 @@ you through it:
 5. **Press the dictation key and talk.**
 
 **Cost:** you pay AssemblyAI, at [AssemblyAI pricing](https://www.assemblyai.com/pricing).
-A 20-second dictation costs about ₹0.24 with GPT-6 Luna writing it; a meeting
+Standard costs $0.21 per hour of STT-3.7 audio and Live costs $0.30 per hour
+of streaming. GPT-6 Luna writing costs extra. A meeting costs
 about ₹28 per hour of speech. The free credit covers speech-to-text but not
 the LLM Gateway, so the writing step, meeting notes and meeting chat need a
 small balance on the account; without it dictations go in as heard, tidied.
@@ -141,7 +143,7 @@ VoiceiQ itself is free and has no account.
 
 | | Model |
 | --- | --- |
-| Dictation transcript | STT-3.7 or Universal-2 on the recording, with optional STT-3.7 Realtime for specific supported languages. Gemini uses Transcribe 1 with optional Transcribe Live 1. |
+| Dictation transcript | Standard: STT-3.7, Universal-2 or Gemini Transcribe 1. Live: STT-3.7 Realtime for supported languages or Gemini Transcribe Live 1. |
 | Dictation writing | `gpt-6-luna` on the LLM Gateway |
 | Meeting transcript and speakers | STT-3.7 per track, with speaker labels |
 | Meeting notes and meeting chat | `gpt-6-luna` on the LLM Gateway |

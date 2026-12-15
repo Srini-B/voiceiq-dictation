@@ -24,15 +24,16 @@ With no usable key, nothing is sent and the recording stays on your Mac.
 ## What leaves your machine (the complete list)
 
 1. **Cloud dictation**. On Mac and iPhone, choose **Settings → Dictation → Cloud → Transcription**
-   separately for each provider. This choice syncs through iCloud. Standard sends audio only
-   after you stop. Live also sends audio as you speak. Cancelling closes
-   the connection but can't recall audio already sent. Both transcription
-   requests can incur charges. Neither choice changes meetings or Cohere.
+   separately for each provider. This choice syncs through iCloud. Standard is the default
+   for both providers and sends audio only after you stop. Live sends audio as you speak
+   and uses the stream's final text. Only if the stream fails or is incomplete does
+   VoiceiQ send the recording for a second transcription. Both can then incur charges.
+   Cancelling closes the connection but can't recall audio already sent.
+   Neither choice changes meetings or Cohere.
 
-   With AssemblyAI, Live (the default) streams to STT-3.7 Realtime and
-   uploads a WAV in parallel for transcription after you stop. In Live,
+   With AssemblyAI, Live streams to STT-3.7 Realtime. In Live,
    Detect and Universal-2 only upload the WAV as you speak. They don't open
-   a realtime stream. Standard and failed uploads send
+   a realtime stream. Standard, failed streams and failed uploads send
    the FLAC recording after you stop. AssemblyAI transcribes the recording
    with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,
@@ -53,14 +54,14 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    spelled.
    **With Gemini**, Standard is the default. Live sends microphone audio,
    the language hint and Dictionary vocabulary to Gemini Transcribe Live 1.
-   In both modes, after you stop, the FLAC recording goes to
+   In Standard or on fallback, after you stop, the FLAC recording goes to
    Google's Gemini API: inline in the request when it is under 14 MB, or
    else uploaded through the Files API and deleted once it is heard. Gemini
    Transcribe 1 transcribes it. Requests under 10 minutes ask Google not to
    store them (`store: false`). Longer ones run in the background, which
    needs them stored, and VoiceiQ deletes them when it has read the result.
    Then Gemini 3.8 Flash gets the same writing prompt as above. With
-   "Gemini dictation: Transcription alone", Gemini Transcribe 1 returns
+   "Gemini dictation: Transcription alone", Gemini uses Smart transcription to return
    the finished text and no writing request is made: no screen, field or
    window context leaves the Mac. Free-tier Gemini keys let Google use what
    you send to improve its products. A key on a project with billing does

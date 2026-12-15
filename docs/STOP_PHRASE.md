@@ -12,6 +12,6 @@ On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. 
 
 Use the dictation key in Standard, on device, or if the stream disconnects or expires. Recording continues even when the live connection ends. The phrase never starts another stream. On iPhone, stop manually in both modes.
 
-Gemini Live shows a draft only when Google has confirmed the end of the last audible speech. VoiceiQ checks the average power of each 10 ms of audio so a brief, quiet key click need not hide the draft. If speech continues past the confirmed point, VoiceiQ waits for the recording instead.
+Gemini Live uses the stream's text only when Google confirms the final words and the end of the last audible speech. VoiceiQ checks the average power of each 10 ms of audio so a brief, quiet key click need not trigger a second transcription. If speech continues past the confirmed point, VoiceiQ transcribes the recording instead.
 
 If you say only the stop phrase, VoiceiQ stops without inserting text or creating a History entry. When the phrase ends a longer dictation, VoiceiQ saves the phrase and the preceding live text with that recording. Retry and crash recovery use the saved phrase even if you later change or clear the setting.

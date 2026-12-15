@@ -1,25 +1,15 @@
 import XCTest
 @testable import VoiceIQCore
 
-/// Which transcript a dictation's writer gets since the move to non-live
-/// STT-3.7 (2026-12-07): the recording's, with the stream only as the draft
-/// and the stand-in when the recording can't be had.
 final class DictationTranscriptTests: XCTestCase {
-    private final class Drafts: @unchecked Sendable {
-        private let lock = NSLock()
-        private var shown: [String] = []
-        func add(_ text: String) { lock.withLock { shown.append(text) } }
-        var all: [String] { lock.withLock { shown } }
-    }
-
-    private static let recorded = AssemblyAIConfig.transcribeModel
-
     func testEachProviderKeepsItsOwnMode() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .live)
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .standard)
         XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .standard)
+        defaults.set("live", forKey: "assemblyaiDictationTiming")
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .live)
         let changed = expectation(forNotification: .gtSettingDidChange, object: nil) {
             $0.object as? String == CloudDictationMode.key(for: .gemini)
         }
@@ -38,26 +28,71 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: try XCTUnwrap(DictationLanguage.all.first { !$0.streams })))
     }
 
-    private static func waitForDraft(_ signal: AsyncStream<Void>) async throws {
-        try await AssemblyAIClient.withDeadline(seconds: 3) {
-            for await _ in signal { break }
+    func testCompleteLiveStreamNeverStartsARecordingJob() async throws {
+        for provider in CloudProvider.allCases {
+            let heard = try await CloudTranscriptionService.heard(recording: {
+                XCTFail("A second transcription can be billed")
+                throw TranscriptionError.timeout
+            }, stream: { "Send it today." }, provider: provider)
+            XCTAssertEqual(heard.text, "Send it today.")
+            XCTAssertEqual(heard.model, provider == .assemblyAI ? "assemblyai-stt-3-7-realtime" : "gemini-transcribe-live-1")
         }
     }
 
-    func testGeminiLiveDraftNeverReplacesTheRecording() async throws {
-        let drafts = Drafts()
-        let shown = AsyncStream.makeStream(of: Void.self)
-        let heard = try await CloudTranscriptionService.heard(recording: {
-            try await Self.waitForDraft(shown.stream)
-            return ("Send it tomorrow.", "gemini-transcribe-1", "en")
-        }, stream: { "Send it" }, provider: .gemini, overStream: 0, onStream: {
-            drafts.add($0)
-            shown.continuation.finish()
-        })
-        XCTAssertEqual(drafts.all, ["Send it"])
-        XCTAssertTrue(heard.streamed)
-        XCTAssertEqual(heard.text, "Send it tomorrow.")
-        XCTAssertEqual(heard.model, "gemini-transcribe-1")
+    func testStandardAndUnusableStreamsTranscribeTheRecordingOnce() async throws {
+        let streams: [(@Sendable () async throws -> String)?] = [
+            nil, { " \n" }, { throw TranscriptionError.timeout }, { throw TranscriptionError.network("live_incomplete") }
+        ]
+        for provider in CloudProvider.allCases {
+            for stream in streams {
+                var calls = 0
+                let heard = try await CloudTranscriptionService.heard(recording: {
+                    calls += 1
+                    return ("Send it tomorrow.", "recording", "en")
+                }, stream: stream, provider: provider)
+                XCTAssertEqual(calls, 1)
+                XCTAssertEqual(heard.text, "Send it tomorrow.")
+                XCTAssertEqual(heard.language, "en")
+            }
+        }
+    }
+
+    func testEscNeverStartsFallback() async {
+        let task = Task {
+            try await CloudTranscriptionService.heard(recording: {
+                XCTFail("Cancelled dictation uploaded")
+                throw TranscriptionError.timeout
+            }, stream: {
+                withUnsafeCurrentTask { $0?.cancel() }
+                throw CancellationError()
+            }, provider: .assemblyAI)
+        }
+        do { _ = try await task.value; XCTFail("Expected cancellation") }
+        catch { XCTAssertTrue(error is CancellationError) }
+    }
+
+    func testAssemblyAIRejectsUnfinishedSpeech() throws {
+        var turns = FinalTurns()
+        _ = turns.record(order: 0, text: "Send it.", phrase: nil)
+        turns.partial(order: 1)
+        XCTAssertThrowsError(try turns.completedTranscript())
+        _ = turns.record(order: 1, text: "Tomorrow.", phrase: nil)
+        XCTAssertEqual(try turns.completedTranscript(), "Send it. Tomorrow.")
+    }
+
+    func testGeminiSmartReplacesEarlierTextAndStopsOnFinalCommand() throws {
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        var turns = GeminiLiveTurns(smart: true)
+        _ = turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: phrase)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: phrase)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: phrase)
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+        let stop = turns.receive(["inputTranscription": ["text": "Send it tomorrow. Finish now!"]], phrase: phrase)
+        XCTAssertEqual(stop?.body, "Send it tomorrow.")
+        XCTAssertEqual(try turns.draft(), "Send it tomorrow. Finish now!")
+        _ = turns.receive(["inputTranscription": [:]], phrase: phrase)
+        XCTAssertEqual(turns.transcript, "")
     }
 
     func testGeminiLiveStopsOnlyOnFinalSpeech() throws {
@@ -91,6 +126,8 @@ final class DictationTranscriptTests: XCTestCase {
         _ = turns.receive(["interimInputTranscription": ["text": "Tomorrow"]], phrase: nil)
         XCTAssertThrowsError(try turns.draft())
         _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.300s", phrase: nil)
         XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
     }
 
@@ -143,119 +180,6 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertThrowsError(try turns.draft())
     }
 
-    func testGeminiRecordingFailureBeforeAndAfterDraft() async throws {
-        for draftFirst in [false, true] {
-            let drafts = Drafts()
-            let shown = AsyncStream.makeStream(of: Void.self)
-            do {
-                _ = try await CloudTranscriptionService.heard(recording: {
-                    if draftFirst { try await Self.waitForDraft(shown.stream) }
-                    throw TranscriptionError.network("recording_failed")
-                }, stream: {
-                    if !draftFirst { try await Self.waitForDraft(shown.stream) }
-                    return "Incomplete"
-                }, provider: .gemini, overStream: 1, onStream: {
-                    drafts.add($0)
-                    shown.continuation.finish()
-                })
-                XCTFail("A draft must never rescue a failed Gemini recording")
-            } catch {
-                XCTAssertEqual(error as? TranscriptionError, .network("recording_failed"))
-            }
-            XCTAssertEqual(drafts.all, draftFirst ? ["Incomplete"] : [])
-        }
-    }
-
-    func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {
-        let drafts = Drafts()
-        let heard = try await CloudTranscriptionService.heard(
-            recording: { try await Task.sleep(nanoseconds: 50_000_000); return ("Ask Smyth to review.", Self.recorded, nil) },
-            stream: { "Ask Smith to review." }, overStream: 5, onStream: drafts.add)
-        XCTAssertEqual(heard.text, "Ask Smyth to review.")
-        XCTAssertEqual(heard.model, Self.recorded)
-        XCTAssertTrue(heard.streamed)
-        XCTAssertEqual(drafts.all, ["Ask Smith to review."])
-    }
-
-    func testTheStreamStandsInForARecordingThatFailsOrIsSlow() async throws {
-        let failed = try await CloudTranscriptionService.heard(
-            recording: { throw TranscriptionError.network("http_503") },
-            stream: { "Ask Smith to review." }, overStream: 5, onStream: { _ in })
-        XCTAssertEqual(failed.text, "Ask Smith to review.")
-        XCTAssertEqual(failed.model, AssemblyAIConfig.realtimeModel)
-
-        let started = Date()
-        let slow = try await CloudTranscriptionService.heard(
-            recording: { try await Task.sleep(nanoseconds: 5_000_000_000); return ("late", Self.recorded, nil) },
-            stream: { "Ask Smith to review." }, overStream: 0.2, onStream: { _ in })
-        XCTAssertEqual(slow.text, "Ask Smith to review.")
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
-    }
-
-    /// A recording in before the stream goes to the writer at once, with no
-    /// draft that would be swapped out straight away (Neon on #303).
-    func testARecordingInFirstNeedsNoDraft() async throws {
-        let drafts = Drafts()
-        let started = Date()
-        let heard = try await CloudTranscriptionService.heard(
-            recording: { ("Ask Smyth to review.", Self.recorded, nil) },
-            stream: { try await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
-            overStream: 5, onStream: drafts.add)
-        XCTAssertEqual(heard.text, "Ask Smyth to review.")
-        XCTAssertFalse(heard.streamed)
-        XCTAssertEqual(drafts.all, [])
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
-    }
-
-    /// Esc while the stream stands in for a failed recording ends the wait at
-    /// once and shows no draft (Neon on 0.12.0).
-    func testEscWhileWaitingForTheStreamEndsAtOnce() async {
-        let drafts = Drafts()
-        let started = Date()
-        let task = Task {
-            try await CloudTranscriptionService.heard(
-                recording: { throw TranscriptionError.offline },
-                stream: { try? await Task.sleep(nanoseconds: 3_000_000_000); return "Ask Smith to review." },
-                overStream: 5, onStream: drafts.add)
-        }
-        try? await Task.sleep(nanoseconds: 200_000_000)
-        task.cancel()
-        let result = await task.result
-        XCTAssertThrowsError(try result.get())
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
-        XCTAssertEqual(drafts.all, [])
-    }
-
-    /// The stream writes noise as words; the recording says there was no speech.
-    func testARecordingWithNoSpeechIsNoSpeechWhateverTheStreamHeard() async {
-        do {
-            _ = try await CloudTranscriptionService.heard(
-                recording: { throw TranscriptionError.emptyTranscript },
-                stream: { "Auto." }, overStream: 5, onStream: { _ in })
-            XCTFail("expected no speech")
-        } catch {
-            XCTAssertEqual(error as? TranscriptionError, .emptyTranscript)
-        }
-    }
-
-    /// Detect, Universal-2's languages and a failed stream wait for the
-    /// recording however long it takes, and show no draft of their own.
-    func testWithoutAStreamOnlyTheRecordingCounts() async throws {
-        let drafts = Drafts()
-        let failed: @Sendable () async throws -> String = { throw TranscriptionError.network("realtime_closed") }
-        let blank: @Sendable () async throws -> String = { " " }
-        let streams: [(@Sendable () async throws -> String)?] = [nil, failed, blank]
-        for stream in streams {
-            let heard = try await CloudTranscriptionService.heard(
-                recording: { try await Task.sleep(nanoseconds: 300_000_000); return ("நாளைக்கு client call இருக்கு.", "universal-2", nil) },
-                stream: stream, overStream: 0.05, onStream: drafts.add)
-            XCTAssertEqual(heard.text, "நாளைக்கு client call இருக்கு.")
-            XCTAssertFalse(heard.streamed)
-        }
-        XCTAssertEqual(drafts.all, [])
-    }
-
-    /// A Dictionary rule never undoes a word spelled out in the dictation.
     func testDictionaryRulesSpareSpelledWords() {
         func kept(_ rules: [(String, String)], _ transcript: String) -> [String] {
             CloudTranscriptionService.rules(rules.map { ReplacementEngine.Rule(wrong: $0.0, right: $0.1) }, sparing: transcript)

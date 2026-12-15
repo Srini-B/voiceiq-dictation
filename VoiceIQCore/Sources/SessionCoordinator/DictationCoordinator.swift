@@ -137,7 +137,7 @@ public final class DictationCoordinator: ObservableObject {
             live = nil
         }
     }
-    /// The dictation streaming to the realtime transcriber and uploading
+    /// The dictation streaming to the realtime transcriber or uploading
     /// while it is recorded, until key-up hands it to the job or the session ends.
     private var live: LiveDictation?
     private var capture: AudioCapturing?

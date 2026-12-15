@@ -4,7 +4,7 @@ import Foundation
 /// The cloud account that transcribes and writes dictations and meetings with
 /// the user's own key. The choice syncs, but consent stays on each device.
 public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
-    /// STT-3.7 (streaming while the user speaks, then pre-recorded), and the
+    /// STT-3.7 (live or recorded), and the
     /// writing model on the LLM Gateway.
     case assemblyAI = "assemblyai"
     /// Gemini Transcribe 1 and optional Transcribe Live 1, with Gemini 3.8 Flash.
@@ -66,10 +66,7 @@ enum CloudDictationMode: String {
     static func key(for provider: CloudProvider) -> String { provider.rawValue + "DictationTiming" }
 
     static func selected(for provider: CloudProvider, defaults: UserDefaults = .standard) -> Self {
-        guard let stored = defaults.string(forKey: key(for: provider)) else {
-            return provider == .assemblyAI ? .live : .standard
-        }
-        return Self(rawValue: stored) ?? .standard
+        defaults.string(forKey: key(for: provider)).flatMap(Self.init(rawValue:)) ?? .standard
     }
 
     func save(for provider: CloudProvider, defaults: UserDefaults = .standard) {
