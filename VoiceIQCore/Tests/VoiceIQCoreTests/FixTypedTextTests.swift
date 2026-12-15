@@ -39,16 +39,14 @@ final class FixTypedTextTests: XCTestCase {
             XCTAssertFalse(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: nil))
             XCTAssertTrue(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: false))
         }
-        let field = PasteCheck.Reading(value: "A\n\nB", caret: 4, selectionLength: 0)
-        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, "A\n\nB")
+        let copied = "a\n\n📝b"
+        XCTAssertEqual(FieldDraft.typedInput(copied)?.cleanedTranscript, copied)
     }
 
-    @MainActor func testWholeFieldLimitCountsUTF16EvenWithPartialSelection() {
+    @MainActor func testWholeFieldLimitCountsUTF16() {
         let text = String(repeating: "📝", count: 10_000)
-        var field = PasteCheck.Reading(value: text, caret: 0, selectionLength: 2)
-        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, text)
-        field.value += "a"
-        XCTAssertNil(FieldDraft.typedInput(field))
+        XCTAssertEqual(FieldDraft.typedInput(text)?.cleanedTranscript, text)
+        XCTAssertNil(FieldDraft.typedInput(text + "a"))
     }
 
     @MainActor func testOverlayOrMissingSystemFocusBlocksReplacement() {

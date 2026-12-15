@@ -142,10 +142,9 @@ public final class FieldDraft: TextDraft {
             && !PasswordField.matches(role: role, subrole: subrole)
     }
 
-    static func typedInput(_ field: PasteCheck.Reading) -> TranscriptionResult? {
-        guard field.value.utf16.count <= maxFieldLength, field.value.contains(where: { !$0.isWhitespace }),
-              SurroundingText(value: field.value, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
-        return TranscriptionResult(rawTranscript: field.value, cleanedTranscript: field.value, modelID: "typed")
+    static func typedInput(_ text: String) -> TranscriptionResult? {
+        guard text.utf16.count <= maxFieldLength, text.contains(where: { !$0.isWhitespace }) else { return nil }
+        return TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "typed")
     }
 
     static func keepingTypedLines(_ original: String, written: String) -> String? {
@@ -224,6 +223,8 @@ public final class FieldDraft: TextDraft {
         } else {
             selection = original.value
         }
+        guard SurroundingText(value: selection, selectionLocation: original.caret,
+                              selectionLength: original.selectionLength) != nil else { return false }
         let paster = PasteInserter.shared
         func selectRange(_ start: Int, _ length: Int) -> Bool {
             var range = CFRange(location: start, length: length)
@@ -259,7 +260,7 @@ public final class FieldDraft: TextDraft {
             if changedSelection, let now = reading(), wholeField(now) { _ = selectRange(original.caret, original.selectionLength) }
             changedSelection = false
         }
-        var draft = original
+        let draft: String
         if needsCopy {
             guard await selectAll(), let plain = await paster.copyParagraphs(matching: original.value, stillSelected: selected) else {
                 restoreSelection()
@@ -267,14 +268,16 @@ public final class FieldDraft: TextDraft {
             }
             restoreSelection()
             guard await waitForSelection(original.caret, original.selectionLength, holding: original.value, read: reading) else { return false }
-            draft.value = plain
+            draft = plain
+        } else {
+            draft = original.value
         }
         guard active(), reading() == original, let input = typedInput(draft),
               let result = try? await service.write(input, context: context), active(),
-              let replacement = keepingTypedLines(draft.value, written: result.cleanedTranscript) else { return false }
-        if replacement == draft.value { return true }
+              let replacement = keepingTypedLines(draft, written: result.cleanedTranscript) else { return false }
+        if replacement == draft { return true }
         guard await selectAll() else { restoreSelection(); return false }
-        if needsCopy, await paster.copyParagraphs(matching: original.value, stillSelected: selected) != draft.value {
+        if needsCopy, await paster.copyParagraphs(matching: original.value, stillSelected: selected) != draft {
             restoreSelection()
             return false
         }
