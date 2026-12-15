@@ -2,21 +2,16 @@
 
 ## The promise
 
-Your voice goes from your Mac directly to AssemblyAI
-(`streaming.assemblyai.com`, `api.assemblyai.com` and its LLM Gateway,
-`llm-gateway.assemblyai.com`), using your own API key, when you add one. With
-a key, dictation, meetings and screen context all use it by default; without
-one, dictation runs on the device and nothing goes to AssemblyAI. On the
-iPhone and iPad, VoiceiQ lists what AssemblyAI will receive and asks before
-it saves a key. VoiceiQ sends nothing
-to any other model service. You can instead transcribe dictations on your
-Mac, iPhone or iPad (Settings → Dictation → Speech, see
-[ON_DEVICE.md](ON_DEVICE.md)); meetings always go to AssemblyAI. For a dictation
-transcribed on device, "Writing rules" decides what AssemblyAI gets. Set to AssemblyAI, it gets the
-transcript text (with the screen's text, if screen context is on),
-and the audio only if the on-device model is missing, busy or fails. Set
-to Off, nothing transcribed on device goes to AssemblyAI for writing, but a recording the on-device models could not transcribe still goes
-to AssemblyAI as audio when a key is stored. Finished text still syncs to your own iCloud like any dictation
+VoiceiQ sends cloud dictations and meetings directly to the provider you
+choose on each device, AssemblyAI or Google (Gemini), with your own API key.
+On iPhone and iPad, VoiceiQ lists what the provider receives and asks before
+it saves a key. Without a key, dictation runs on the device.
+
+For [on-device dictation](ON_DEVICE.md), **Writing rules** decides whether
+your provider receives the transcript and any enabled screen context. Choose
+**Off** to keep the writing step on the device. Even with writing off, if the
+local model is missing, busy or fails, VoiceiQ sends the recording to your
+provider when it has a usable key. Finished text still syncs to your own iCloud like any dictation
 (see iCloud below). Models download from Hugging Face only when you ask for
 them, except the 21.6 MB meeting speaker model, which downloads for the first
 meeting; it runs on the device and sends nothing. On the iPhone, the keyboard's
@@ -341,9 +336,10 @@ or screen text is read.
 ## Verify it
 
 - Build from source (`./scripts/build.sh`).
-- Watch traffic with Little Snitch or `nettop` — a dictation reaches
-  `streaming.assemblyai.com` and `llm-gateway.assemblyai.com` (and
-  `api.assemblyai.com` when the stream fails) and no other model host.
+- Watch traffic with Little Snitch or `nettop`. AssemblyAI uses
+  `api.assemblyai.com`, `streaming.assemblyai.com` (Live only) and
+  `llm-gateway.assemblyai.com`. Gemini uses `generativelanguage.googleapis.com`
+  for both the Live socket and the recording.
 - Read the prompts: they are source files. The dictation prompt is
   [PromptV1.swift](../VoiceIQCore/Sources/FormattingPipeline/PromptV1.swift), which holds
   the built-in writing rules;

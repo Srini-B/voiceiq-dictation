@@ -119,6 +119,10 @@ you through it:
    [Gemini API key](https://aistudio.google.com/apikey) in Settings → Advanced
    and pick Gemini under Settings → Dictation → Cloud. Gemini Transcribe 1
    hears the recording after you stop, and Gemini 3.8 Flash writes it.
+   On Mac and iPhone, choose **Transcription** separately for each provider.
+   Standard (Gemini's default) sends audio only after you stop. Live
+   (AssemblyAI's default) also streams audio for a draft and the
+   [Mac stop phrase](docs/STOP_PHRASE.md). Both passes can incur charges.
 2. **Allow the microphone** — say hello and it advances by itself.
 3. **Allow Accessibility** — macOS requires this for any app that types into
    another app.
@@ -137,7 +141,7 @@ VoiceiQ itself is free and has no account.
 
 | | Model |
 | --- | --- |
-| Dictation transcript | STT-3.7 Realtime, streamed while you speak (pre-recorded STT-3.7, or Universal-2, when the stream fails or for languages STT-3.7 lacks) |
+| Dictation transcript | STT-3.7 or Universal-2 on the recording, with optional STT-3.7 Realtime for specific supported languages. Gemini uses Transcribe 1 with optional Transcribe Live 1. |
 | Dictation writing | `gpt-6-luna` on the LLM Gateway |
 | Meeting transcript and speakers | STT-3.7 per track, with speaker labels |
 | Meeting notes and meeting chat | `gpt-6-luna` on the LLM Gateway |
@@ -155,8 +159,8 @@ Settings → Advanced can pin another writing model ("Writing model").
 ```
 key ─▶ capture (CAF on disk from t=0) ─▶ key ─▶ transcript ─▶ gpt-6-luna
           │                                        ▲      (LLM Gateway: writes;
-          └─▶ STT-3.7 Realtime, while you speak ───┘       screen text)
-              (stream failed: FLAC ─▶ pre-recorded STT-3.7)     │
+          └─▶ optional Realtime draft and fallback ┘       screen text)
+                  (recording preferred for writing)             │
    cursor ◀─ insert (AX → paste → clipboard) ◀─ dictionary replacements
       │                                                         │
       ▼                                                         ▼
