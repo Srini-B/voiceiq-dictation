@@ -94,6 +94,29 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
     }
 
+    func testGeminiDraftIgnoresBriefClickButWaitsForAudibleTail() throws {
+        var turns = GeminiLiveTurns()
+        turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
+        _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.100s", phrase: nil)
+
+        var click = turns
+        click.sentAudio([-1000])
+        click.sentAudio(ArraySlice(repeating: 0, count: 159))
+        click.flushed()
+        XCTAssertEqual(try click.draft(), "Send it.")
+
+        var speech = turns
+        speech.sentAudio(ArraySlice(repeating: 110, count: 80))
+        speech.sentAudio(ArraySlice(repeating: -110, count: 80))
+        speech.flushed()
+        XCTAssertThrowsError(try speech.draft())
+
+        turns.sentAudio(ArraySlice(repeating: 500, count: 40))
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+    }
+
     func testGeminiDraftRejectsTailBeforeAnyEventForThatSpeechArrives() throws {
         var turns = GeminiLiveTurns()
         turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
