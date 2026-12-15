@@ -3,6 +3,14 @@ import Foundation
 struct FinalTurns {
     private var texts: [Int: String] = [:]
     private var latest = Int.min
+    private var unfinished = Set<Int>()
+
+    mutating func partial(order: Int) { unfinished.insert(order) }
+
+    func completedTranscript() throws -> String {
+        guard unfinished.isEmpty else { throw TranscriptionError.network("live_incomplete") }
+        return transcript
+    }
 
     var transcript: String {
         texts.keys.sorted().compactMap { texts[$0] }
@@ -11,6 +19,7 @@ struct FinalTurns {
     }
 
     mutating func record(order: Int, text: String, phrase: StopPhrase?) -> VoiceStop? {
+        unfinished.remove(order)
         guard let phrase else {
             texts[order] = text
             return nil
@@ -59,6 +68,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
         }
     }
     private var failure: TranscriptionError?
+    private var finishing = false
     private var terminated = false
     private var waiter: CheckedContinuation<Void, Never>?
     /// Set once `finish` stops waiting, so a waiter that registers late resumes at once.
@@ -149,6 +159,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// in order. Throws when the stream failed or did not end in `timeout`.
     public func finish(timeout: TimeInterval = 4) async throws -> String {
         let (tail, failed, dropped) = lock.withLock {
+            finishing = true
             var tail = pending
             pending = []
             // Padded to a full chunk: the service refuses chunks under 20 ms
@@ -191,13 +202,11 @@ public final class RealtimeTranscription: @unchecked Sendable {
         let (failure, terminated, finals, cancelled) = lock.withLock { (self.failure, self.terminated, self.finals, self.cancelled) }
         if let failure { throw failure }
         guard ended, terminated else {
-            // A dropped stream (Esc, or the recording's transcript came
-            // first) didn't time out: it was stopped waiting.
             if cancelled || Task.isCancelled { throw CancellationError() }
             Log.transcription.error("realtime: no Termination within \(timeout)s")
             throw TranscriptionError.timeout
         }
-        return finals.transcript
+        return try finals.completedTranscript()
     }
 
     /// Drops the stream: a cancelled dictation, or one that went another way.
@@ -234,15 +243,24 @@ public final class RealtimeTranscription: @unchecked Sendable {
 
     /// Applies one server message; false once the stream is over.
     private func handle(_ data: Data) -> Bool {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return true }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            fail(.network("realtime_message"))
+            return false
+        }
         switch json["type"] as? String {
         case "Turn":
-            if json["end_of_turn"] as? Bool == true, let order = json["turn_order"] as? Int {
+            guard let order = json["turn_order"] as? Int, let text = json["transcript"] as? String else {
+                fail(.network("realtime_turn"))
+                return false
+            }
+            if json["end_of_turn"] as? Bool == true {
                 lock.lock()
-                let stop = finals.record(order: order, text: json["transcript"] as? String ?? "", phrase: stopPhrase)
+                let stop = finals.record(order: order, text: text, phrase: stopPhrase)
                 let observer = onStop
                 lock.unlock()
                 if let stop { observer?(stop) }
+            } else if !text.isEmpty {
+                lock.withLock { finals.partial(order: order) }
             }
             return true
         case "Begin":
@@ -252,6 +270,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
             return true
         case "Termination":
             lock.lock()
+            if !finishing { failure = .network("live_incomplete") }
             terminated = true
             sessionSeconds = json["session_duration_seconds"] as? Double
             lock.unlock()

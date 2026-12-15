@@ -137,7 +137,7 @@ public final class DictationCoordinator: ObservableObject {
             live = nil
         }
     }
-    /// The dictation streaming to the realtime transcriber and uploading
+    /// The dictation streaming to the realtime transcriber or uploading
     /// while it is recorded, until key-up hands it to the job or the session ends.
     private var live: LiveDictation?
     private var capture: AudioCapturing?
@@ -752,6 +752,17 @@ public final class DictationCoordinator: ObservableObject {
         draft: DraftStage? = nil
     ) async {
         guard let waiting = job(sessionID) else { return } // stale completion
+        if outcome.clearedByVoice {
+            if session?.id == sessionID {
+                apply(.cancel)
+                session = nil
+            } else {
+                endDetached(sessionID)
+            }
+            try? FileManager.default.removeItem(at: waiting.folder)
+            onSessionDiscard?(sessionID)
+            return
+        }
         var stages = stages
         updateMeta(sessionID) {
             $0.rawTranscript = outcome.rawTranscript

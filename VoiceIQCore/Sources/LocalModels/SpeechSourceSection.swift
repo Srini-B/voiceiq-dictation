@@ -54,8 +54,8 @@ public struct SpeechSourceSection<Header: View>: View {
                     timing = $0
                     timing.save(for: provider)
                 })) {
-                    Text("Live").tag(CloudDictationMode.live)
                     Text("Standard").tag(CloudDictationMode.standard)
+                    Text("Live").tag(CloudDictationMode.live)
                 }
                 .sourcePickerStyle()
             }
@@ -77,14 +77,14 @@ public struct SpeechSourceSection<Header: View>: View {
                 ForEach(fallbackNotes, id: \.self) { Text($0) }
                 if dictationSource == .cloud && hasKey {
                     if timing == .live && !timing.streams(provider, language: language) {
-                        Text("AssemblyAI uploads as you speak but transcribes only after you stop. For a live draft, choose a specific STT-3.7 language, such as English.")
+                        Text("AssemblyAI uploads as you speak but transcribes only after you stop. For live transcription, choose an STT-3.7 language such as English.")
                     } else if timing == .live {
-                        Text("Live sends audio as you speak for an early draft. \(provider.displayName) also transcribes the recording when you stop and may charge for both.")
+                        Text("Live transcribes as you speak. It can be faster but may miss words. If the stream fails or is incomplete, VoiceiQ sends the recording and \(provider.displayName) may charge for both transcriptions.")
                         if provider == .gemini {
                             Text("Gemini Transcribe Live 1 listens for up to 10 minutes. The recording continues after that.")
                         }
                     } else {
-                        Text("Standard sends the recording to \(provider.displayName) only after you stop.")
+                        Text("Standard sends the full recording to \(provider.displayName) only after you stop. Choose it for better accuracy.")
                     }
                 }
                 ForEach(providerNote, id: \.self) { Text($0) }
@@ -260,8 +260,8 @@ public struct SpeechSourceSection<Header: View>: View {
             return ["Cloud dictation, meetings and notes use your AssemblyAI account."]
         case .gemini:
             let mode = geminiMode == .writer
-                ? "With writing rules: Gemini Transcribe 1 transcribes, then Gemini 3.8 Flash writes it by your writing rules."
-                : "Transcription alone: Gemini Transcribe 1 drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
+                ? "With writing rules: Gemini 3.8 Flash applies your writing rules to the transcript in a separate request."
+                : "Transcription alone: Gemini drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
             // On device, the Speech section's Writing rules row decides instead.
             let scope = dictationLocal ? " This applies when Gemini transcribes; on-device dictations follow Writing rules below." : ""
             return ["Cloud dictation, meetings and notes use your Gemini account.",

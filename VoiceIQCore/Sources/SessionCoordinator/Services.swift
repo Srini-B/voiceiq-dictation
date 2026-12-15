@@ -61,6 +61,8 @@ public struct TranscriptionResult: Equatable, Sendable {
     public var rawTranscript: String
     /// The text that is inserted.
     public var cleanedTranscript: String
+    /// A finalized Smart edit cleared prior text. Silence and dropped speech throw instead.
+    var clearedByVoice = false
     /// Where the writing model starts the text relative to the text before
     /// the cursor. Only the insert carries it (`inserted`); History and
     /// Paste last keep the text alone.

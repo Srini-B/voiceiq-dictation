@@ -22,6 +22,22 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testOnDeviceWritingOffDoesNotSkipTheLiveWriter() async throws {
+        let settings = SettingsStore()
+        settings.setCleanupSource(.none)
+        for provider in CloudProvider.allCases {
+            settings.setCloudProvider(provider)
+            let model = provider == .assemblyAI ? AssemblyAIConfig.realtimeModel : GeminiLiveTranscription.model
+            let raw = "Send it today."
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: model)
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { selected in
+                XCTAssertEqual(selected, provider)
+                return { _, _, _ in (raw, .sameLine) }
+            }
+            XCTAssertEqual(result.modelID, "\(model)+\(settings.writingModel(for: provider))/writing-rules")
+        }
+    }
+
     func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
         SettingsStore().setCleanupSource(.cloud)
         _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
