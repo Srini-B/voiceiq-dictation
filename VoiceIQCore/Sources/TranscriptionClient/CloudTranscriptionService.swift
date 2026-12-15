@@ -203,7 +203,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let style = settings.tidyStyle
         let provider = settings.cloudProvider
         let typed = transcript.modelID == "typed"
-        let cloudText = typed && !settings.localTranscriptionEnabled
+        // Typed text has no audio to transcribe. A missing key must not turn
+        // the selected cloud writer into a local edit of the user's draft.
+        let cloudText = typed && settings.dictationSource == .cloud
         let usesWriter: Bool
         if cloudText {
             usesWriter = provider != .gemini || settings.geminiConfig.dictation != .smart
