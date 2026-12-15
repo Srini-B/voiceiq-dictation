@@ -16,4 +16,6 @@ On December 15, work resumed on #416 after #424 added multiple dictation shortcu
 
 In Chrome, two adjacent paragraphs read as one newline in `AXValue` and none in the selected text, even with text markers. Copy returned two. A blank paragraph with a break returned four on copy but only one in the selected text. The branch uses Accessibility offsets to select and browser copy to recover the breaks. It checks the text again before one undoable paste. WKWebView exposed the breaks directly. Both probes used synthetic pages. No Safari check ran.
 
+On `a3499947`, the signed app left the copied field on the clipboard once in three Chrome textarea trials. A pasteboard clear can change the count before text arrives. The copy now waits for text and leaves unrelated copies alone. Chrome and WKWebView also inserted an extra empty paragraph between adjacent paragraphs. In the orb, Chromium kept the two original breaks and undid the paste when offered explicit HTML breaks alongside plain text. The web correction now escapes the text before adding breaks.
+
 Proposed release note: Assign **Fix typed text** in Settings › Dictation › Shortcuts to clean up a whole text field, including supported web editors. Press ⌘Z to undo in apps that support it.

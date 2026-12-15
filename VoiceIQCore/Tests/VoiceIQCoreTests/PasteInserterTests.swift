@@ -5,6 +5,36 @@ import XCTest
 
 @MainActor
 final class PasteInserterTests: XCTestCase {
+    func testWebCorrectionOffersLiteralLinesAndPlainText() async {
+        let (inserter, board) = makeInserter(clipboard: "saved")
+        defer { board.releaseGlobally() }
+        let text = "<b> & 📝\n\nBeta"
+        let posted = await inserter.paste(text, waitsForRead: false, webCorrection: true)
+        XCTAssertTrue(posted)
+        XCTAssertEqual(board.string(forType: .string), text)
+        XCTAssertEqual(board.string(forType: .html), "<span style=\"white-space: pre-wrap\">&lt;b&gt; &amp; 📝<br><br>Beta</span>")
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(board.string(forType: .string), "saved")
+        XCTAssertNil(board.string(forType: .html))
+    }
+
+    func testBrowserClearsBeforePublishingText() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("saved", forType: .string)
+        let paster = PasteInserter(pasteboard: board, mayPost: { true }, canServeReads: { true }, sendCmdV: { false })
+        let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+            board.clearContents()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(40))
+                board.setString("Alpha\n\nBeta", forType: .string)
+            }
+            return true
+        }
+        XCTAssertEqual(result, "Alpha\n\nBeta")
+        XCTAssertEqual(board.string(forType: .string), "saved")
+    }
+
     func testBrowserCopyRestoresClipboardAndRejectsUnrelatedText() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

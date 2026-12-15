@@ -10,6 +10,6 @@ VoiceiQ processes the entire field, even if you selected part of it. When writin
 
 With writing off, VoiceiQ tidies the text locally. With writing on, a failed, truncated or rejected answer leaves your text alone. Press **⌘Esc** to cancel before the paste. Starting a dictation, a meeting or Paste last also cancels a pending correction.
 
-Press **⌘Z** in the app to undo the paste. The app must support undo. A plain-text paste can remove formatting.
+Press **⌘Z** in the app to undo the paste. The app must support undo. VoiceiQ preserves text, not rich formatting. For multiline web fields it offers both plain text and HTML with explicit line breaks so editors don’t turn each line break into a new paragraph.
 
 If the field still shows the original text after two seconds, VoiceiQ shows **Waiting for the paste…**. It waits up to two more seconds. After sending the paste, VoiceiQ reports failure only if it can still see the unchanged text. If you switch fields, check the original before trying again. VoiceiQ restores your clipboard unless you copied something else.

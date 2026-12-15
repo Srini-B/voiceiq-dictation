@@ -284,8 +284,8 @@ public final class FieldDraft: TextDraft {
         func landed() -> Bool? {
             correctionChanged(original: original.value, focused: safeFocus(), read: { AXInserter.fieldText(of: element) })
         }
-        guard active(), await paster.paste(replacement, waitsForRead: false,
-                                                  stillSelected: selected, landed: landed, onDelay: onDelay) else {
+        guard active(), await paster.paste(replacement, waitsForRead: false, webCorrection: web,
+                                           stillSelected: selected, landed: landed, onDelay: onDelay) else {
             restoreSelection()
             return false
         }

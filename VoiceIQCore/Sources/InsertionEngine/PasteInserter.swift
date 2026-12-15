@@ -120,7 +120,8 @@ public final class PasteInserter {
     /// drop the ⌘V silently (`KeystrokeAccess`).
     /// Whole-field corrections wait for field confirmation. A slow target
     /// gets two more seconds after the waiting notice, even if it never reads.
-    public func paste(_ text: String, waitsForRead: Bool, stillSelected: @escaping @MainActor () -> Bool = { true },
+    public func paste(_ text: String, waitsForRead: Bool, webCorrection: Bool = false,
+                      stillSelected: @escaping @MainActor () -> Bool = { true },
                       landed: (@MainActor () -> Bool?)? = nil, onDelay: @escaping @MainActor () -> Void = {}) async -> Bool {
         // One paste at a time, in call order: a second paste taking its
         // clipboard snapshot during the first one's ⌘V would see only the
@@ -130,7 +131,8 @@ public final class PasteInserter {
         let turn = Task { @MainActor [weak self] () -> Bool in
             _ = await previous?.value
             guard let self else { return false }
-            return await self.pasteNow(text, waitsForRead: waitsForRead, stillSelected: stillSelected, landed: landed, onDelay: onDelay)
+            return await self.pasteNow(text, waitsForRead: waitsForRead, webCorrection: webCorrection,
+                                       stillSelected: stillSelected, landed: landed, onDelay: onDelay)
         }
         lastPaste = turn
         return await turn.value
@@ -153,21 +155,24 @@ public final class PasteInserter {
             let snapshot = Self.snapshot(pasteboard)
             guard before == pasteboard.changeCount, stillSelected(), await sendCopy() else { return nil }
             let deadline = ContinuousClock.now + .seconds(1)
-            while pasteboard.changeCount == before && ContinuousClock.now < deadline {
+            repeat {
+                // Clearing the board advances changeCount before Chrome supplies its text.
+                let copied = pasteboard.changeCount
+                if copied != before, let text = pasteboard.string(forType: .string) {
+                    guard text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
+                          copied == pasteboard.changeCount else { return nil }
+                    Self.restore(snapshot, to: pasteboard)
+                    return stillSelected() ? text : nil
+                }
                 try? await Task.sleep(for: .milliseconds(20))
-            }
-            let copied = pasteboard.changeCount
-            guard copied != before, let text = pasteboard.string(forType: .string),
-                  text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
-                  copied == pasteboard.changeCount else { return nil }
-            Self.restore(snapshot, to: pasteboard)
-            return stillSelected() ? text : nil
+            } while ContinuousClock.now < deadline
+            return nil
         }
         lastPaste = Task { await copy.value != nil }
         return await copy.value
     }
 
-    private func pasteNow(_ text: String, waitsForRead: Bool, stillSelected: @MainActor () -> Bool,
+    private func pasteNow(_ text: String, waitsForRead: Bool, webCorrection: Bool, stillSelected: @MainActor () -> Bool,
                           landed: (@MainActor () -> Bool?)?, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard mayPost() else {
             Log.insertion.warning("no System & App Protection Override grant — ⌘V not posted")
@@ -186,6 +191,14 @@ public final class PasteInserter {
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
         if provider == nil {
             item.setString(text, forType: .string)
+            if webCorrection && text.contains("\n") {
+                // Inside a <p>, each plain newline starts another paragraph with its own margins.
+                let lines = text.replacingOccurrences(of: "&", with: "&amp;")
+                    .replacingOccurrences(of: "<", with: "&lt;")
+                    .replacingOccurrences(of: ">", with: "&gt;")
+                    .replacingOccurrences(of: "\n", with: "<br>")
+                item.setString("<span style=\"white-space: pre-wrap\">\(lines)</span>", forType: .html)
+            }
         }
         pasteboard.clearContents()
         guard pasteboard.writeObjects([item]) else {
