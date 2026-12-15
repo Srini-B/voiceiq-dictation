@@ -1,4 +1,5 @@
 import Foundation
+import VoiceIQBridge
 
 struct StopPhrase: Codable, Equatable, Sendable {
     private let words: [String]

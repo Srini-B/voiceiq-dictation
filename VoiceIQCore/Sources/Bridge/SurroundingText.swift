@@ -162,7 +162,7 @@ public struct SurroundingText: Codable, Equatable, Sendable {
     /// Thai, and the Chinese and Japanese scripts and their punctuation, which
     /// put no spaces between words. Character sets follow Parrot's `Spacing`
     /// (humanitas-labs/parrot, MIT).
-    static func isSpaceless(_ character: Character) -> Bool {
+    package static func isSpaceless(_ character: Character) -> Bool {
         guard let scalar = character.unicodeScalars.first else { return false }
         switch scalar.value {
         case 0x0E00...0x0E7F, 0x3000...0x303F, 0x3040...0x30FF, 0x3400...0x4DBF,
