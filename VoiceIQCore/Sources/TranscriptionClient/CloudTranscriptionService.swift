@@ -63,17 +63,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                            live: LiveDictation?,
                            onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let provider = settings.cloudProvider
-        // A second recognizer may spell the command differently. In that case
-        // keep the live words that actually triggered the stop.
-        func withoutCommand(_ text: String) -> String {
-            context.stopPhrase?.removingSuffix(from: text) ?? context.stoppedTranscript ?? text
-        }
         // A stream opened for AssemblyAI before the provider changed is dropped.
         let dictation = provider == .assemblyAI ? live : nil
         if provider != .assemblyAI { live?.cancel() }
         if provider == .gemini, settings.geminiConfig.dictation == .smart {
             var result = try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
-            result.cleanedTranscript = withoutCommand(result.cleanedTranscript)
+            guard context.stopPhrase != nil else { return result }
+            result.rawTranscript = context.withoutStopPhrase(result.rawTranscript)
+            result.cleanedTranscript = context.withoutStopPhrase(result.cleanedTranscript)
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
         }
@@ -97,10 +94,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
             onStream: { text in
                 Log.transcription.notice("timing: streamed draft \(ms(clock.now - started))ms")
-                let draft = withoutCommand(text)
+                let draft = context.withoutStopPhrase(text)
                 if !draft.isEmpty { show(draft) }
             })
-        let body = withoutCommand(heard.text)
+        let body = context.withoutStopPhrase(heard.text)
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             // The coordinator classifies silence vs dropped-transcript by energy.
             throw TranscriptionError.emptyTranscript
