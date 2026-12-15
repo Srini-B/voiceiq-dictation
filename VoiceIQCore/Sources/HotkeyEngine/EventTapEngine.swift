@@ -41,9 +41,8 @@ public final class EventTapEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var processor = HotkeyProcessor()
     private var keyIsDown = false
-    /// Key code of a combo whose keyDown we consumed, so its keyUp is
-    /// swallowed too instead of reaching the frontmost app as a stray release.
-    private var comboKeyHeld: UInt16?
+    // Rebinding can leave two consumed presses awaiting different releases.
+    private var consumedKeys: Set<CGKeyCode> = []
     private var middleMouse = MiddleMouseHold()
     /// Set by the app while a session is in flight beyond the grammar's view
     /// (transcribing/inserting, or UI-started hands-free) so ⌘Esc still cancels
@@ -142,6 +141,7 @@ public final class EventTapEngine: @unchecked Sendable {
         life.healthTimer?.cancel()
         if let runLoop = life.runLoop { CFRunLoopStop(runLoop) }
         if let port = life.port { CGEvent.tapEnable(tap: port, enable: false) }
+        lock.withLock { consumedKeys.removeAll() }
     }
 
     // MARK: - Tap thread
@@ -213,7 +213,6 @@ public final class EventTapEngine: @unchecked Sendable {
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // Tap health: the OS silently disables taps that are slow or during login events.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            lock.withLock { comboKeyHeld = nil }
             if reviveTap(onlyIfDisabled: false) {
                 Log.hotkey.warning("EventTapEngine: tap disabled by \(type == .tapDisabledByTimeout ? "timeout" : "user input", privacy: .public) — re-enabled")
                 onTapRevived?()
@@ -222,6 +221,7 @@ public final class EventTapEngine: @unchecked Sendable {
         }
 
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        guard let code = CGKeyCode(exactly: keyCode) else { return Unmanaged.passUnretained(event) }
         let now = ProcessInfo.processInfo.systemUptime
 
         switch type {
@@ -256,22 +256,31 @@ public final class EventTapEngine: @unchecked Sendable {
             // session started must not abort it, and repeated Space/Esc must not
             // re-fire gestures (audit #14).
             guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else {
-                if lock.withLock({ comboKeyHeld == UInt16(keyCode) }) { return nil }
+                if lock.withLock({ consumedKeys.contains(code) }) { return nil }
                 return Unmanaged.passUnretained(event)
             }
             if keyCode == 36 || keyCode == 76 { // Return, keypad Enter
                 onReturnKeyDown?()
             }
-            #if os(macOS)
             if keyCode == 53 { ReturnAfterPaste.noteEscape() }
-            #endif
-            // A shortcut being recorded is the row's to consume, Esc included.
-            guard !ShortcutCapture.isActive else { return Unmanaged.passUnretained(event) }
+            // A fresh down supersedes a release missed while the tap was away.
             lock.lock()
+            consumedKeys.remove(code)
+            if let owner = ShortcutCapture.current {
+                let mic = HotkeyKey.microphone.matches(eventFlags: event.flags, keyCode: code)
+                if mic { consumedKeys.insert(code) }
+                lock.unlock()
+                guard mic else { return Unmanaged.passUnretained(event) }
+                DispatchQueue.main.async {
+                    guard ShortcutCapture.current == owner else { return }
+                    NotificationCenter.default.post(name: .voiceIQMicrophoneKeyCaptured, object: owner)
+                }
+                return nil
+            }
             // A combo trigger is a tap: down and up reach the grammar together.
             if case .combo(let shortcut) = trigger,
-               shortcut.matches(eventFlags: event.flags, keyCode: UInt16(keyCode)) {
-                comboKeyHeld = UInt16(keyCode)
+               shortcut.matches(eventFlags: event.flags, keyCode: code) {
+                consumedKeys.insert(code)
                 var fx = processor.handle(.hotkeyDown, at: now)
                 fx.intents += processor.handle(.hotkeyUp, at: now).intents
                 lock.unlock()
@@ -312,14 +321,10 @@ public final class EventTapEngine: @unchecked Sendable {
             return Unmanaged.passUnretained(event) // typing passes through
 
         case .keyUp:
-            lock.lock()
-            guard let held = comboKeyHeld, held == UInt16(keyCode) else {
-                lock.unlock()
+            guard event.getIntegerValueField(.eventSourceUserData) != SyntheticEventTag.magic else {
                 return Unmanaged.passUnretained(event)
             }
-            comboKeyHeld = nil
-            lock.unlock()
-            return nil
+            return lock.withLock { consumedKeys.remove(code) != nil } ? nil : Unmanaged.passUnretained(event)
 
         case .otherMouseDown, .otherMouseDragged, .otherMouseUp:
             trackMiddleMouse(type: type, event: event)
@@ -395,12 +400,19 @@ public final class EventTapEngine: @unchecked Sendable {
         }
     }
 
+    /// A release may have happened during the gap. Only suppress the tail of
+    /// a press we took and the hardware still reports down. Never toggle here.
+    func resyncKeys(isDown: (CGKeyCode) -> Bool) {
+        lock.withLock { consumedKeys = consumedKeys.filter(isDown) }
+    }
+
     /// Re-enables the tap, under the lifecycle lock so a concurrent `stop()`
     /// never has its disabled tap turned back on. True when it re-enabled it.
     private func reviveTap(onlyIfDisabled: Bool) -> Bool {
         withLifecycle { life in
+            if onlyIfDisabled, let port = life.port, CGEvent.tapIsEnabled(tap: port) { return false }
+            resyncKeys { CGEventSource.keyState(.hidSystemState, key: $0) }
             guard let port = life.port else { return false }
-            if onlyIfDisabled, CGEvent.tapIsEnabled(tap: port) { return false }
             CGEvent.tapEnable(tap: port, enable: true)
             return true
         }

@@ -3,17 +3,15 @@ import os
 
 /// Process-wide "a Settings row is recording a shortcut" flag.
 ///
-/// Both event taps read it on every key event and pass the event through
-/// while it is set, so pressing the dictation key or Option-M to record it
-/// reaches the Settings window's local monitor instead of starting a session.
+/// Most presses reach the Settings window's local monitor. The session tap
+/// delivers the mic key directly because macOS can take it before the window.
 /// One owner at a time: beginning a capture posts
 /// `voiceIQShortcutCaptureDidBegin` so any other row still listening stops.
 public enum ShortcutCapture {
     private static let owner = OSAllocatedUnfairLock<UUID?>(initialState: nil)
 
-    public static var isActive: Bool {
-        owner.withLock { $0 != nil }
-    }
+    static var current: UUID? { owner.withLock { $0 } }
+    public static var isActive: Bool { current != nil }
 
     public static func begin(owner id: UUID) {
         owner.withLock { $0 = id }
@@ -28,5 +26,6 @@ public enum ShortcutCapture {
 }
 
 public extension Notification.Name {
+    static let voiceIQMicrophoneKeyCaptured = Notification.Name("io.blue.voiceiq.microphoneKeyCaptured")
     static let voiceIQShortcutCaptureDidBegin = Notification.Name("io.blue.voiceiq.shortcutCaptureDidBegin")
 }
