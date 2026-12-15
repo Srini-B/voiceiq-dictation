@@ -180,12 +180,25 @@ public final class FieldDraft: TextDraft {
             guard let value = AXValueCreate(.cfRange, &range) else { return false }
             return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
         }
-        guard selectRange(0, original.value.utf16.count) else { return false }
-        func selected() -> Bool {
-            safeFocus() && selectedText(of: element) == original.value && AXInserter.fieldText(of: element) == original.value
+        let length = original.value.utf16.count
+        guard selectRange(0, length) else { return false }
+        func reading() -> PasteCheck.Reading? {
+            guard safeFocus(), let now = PasteCheck.reading(of: element), now.value == original.value else { return nil }
+            return now
         }
-        guard selected(), await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
-            if selected() { _ = selectRange(original.caret, original.selectionLength) }
+        func wholeField(_ now: PasteCheck.Reading) -> Bool {
+            now.caret == 0 && now.selectionLength == length
+        }
+        func selected() -> Bool {
+            guard let now = reading() else { return false }
+            return wholeField(now) && selectedText(of: element) == original.value
+        }
+        let ready = await waitForSelection(0, length, holding: original.value, read: {
+            guard let now = reading(), now == original || wholeField(now) else { return nil }
+            return now
+        }, confirmed: { selectedText(of: element) == original.value })
+        guard ready, await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
+            if let now = reading(), wholeField(now) { _ = selectRange(original.caret, original.selectionLength) }
             return false
         }
         await paster.finishPendingRestore()
@@ -600,11 +613,16 @@ public final class FieldDraft: TextDraft {
         guard let rangeValue = AXValueCreate(.cfRange, &range),
               AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, rangeValue) == .success
         else { return false }
+        return await Self.waitForSelection(location, length, holding: value, read: { PasteCheck.reading(of: element) })
+    }
+
+    static func waitForSelection(_ location: Int, _ length: Int, holding value: String?,
+                                 read: () -> PasteCheck.Reading?, confirmed: () -> Bool = { true }) async -> Bool {
         for attempt in 0..<6 {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(40)) }
-            guard let now = PasteCheck.reading(of: element) else { return false }
+            guard let now = read() else { return false }
             if let value, now.value != value { return false }
-            if now.caret == location, now.selectionLength == length { return true }
+            if now.caret == location, now.selectionLength == length, confirmed() { return true }
         }
         return false
     }
