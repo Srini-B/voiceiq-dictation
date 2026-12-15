@@ -25,16 +25,24 @@ final class OnDeviceDictationTests: XCTestCase {
     func testWriterChecksMisheardPhrasesAndKeepsTheSpeakersCorrection() async throws {
         let settings = SettingsStore()
         settings.setCleanupSource(.cloud)
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "The meeting is tomorrow.", after: ""))
         for provider in CloudProvider.allCases {
             settings.setCloudProvider(provider)
-            for (raw, clean) in [("Send the calendar in white.", "Send the calendar invite."),
-                                 ("Send it to Devika, I mean Arun.", "Send it to Arun.")] {
+            for (raw, clean) in [("Please send the calendar in white to everyone before lunch.",
+                                  "Please send the calendar invite to everyone before lunch."),
+                                 ("Send the revised agenda to Devika, I mean Arun before lunch.",
+                                  "Send the revised agenda to Arun before lunch.")] {
                 let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
-                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { selected in
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { selected in
                     XCTAssertEqual(selected, provider)
                     return { prompt, _, _ in
+                        XCTAssertTrue(prompt.contains("The meeting is tomorrow."))
+                        XCTAssertTrue(prompt.contains("recognizer inserted an extra word"))
                         XCTAssertTrue(prompt.contains("how it sounds and the surrounding words in RAW"))
-                        XCTAssertTrue(prompt.contains("Keep wording that makes sense or is uncertain"))
+                        XCTAssertTrue(prompt.contains("every number and identifier"))
+                        XCTAssertTrue(prompt.contains("Never guess a name"))
+                        XCTAssertTrue(prompt.contains("honor spellings the speaker or DICTIONARY gives"))
                         return (clean, .sameLine)
                     }
                 }
