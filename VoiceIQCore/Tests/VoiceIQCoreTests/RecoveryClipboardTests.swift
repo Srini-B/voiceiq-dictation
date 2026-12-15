@@ -25,7 +25,8 @@ final class RecoveryClipboardTests: XCTestCase {
     private struct FolderTranscription: TranscriptionServicing {
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             let text = try String(contentsOf: audioURL.deletingLastPathComponent().appendingPathComponent("expected.txt"), encoding: .utf8)
-            return TranscriptionResult(rawTranscript: "um " + text, cleanedTranscript: text, modelID: "fake")
+            let body = context.withoutStopPhrase(text)
+            return TranscriptionResult(rawTranscript: "um " + body, cleanedTranscript: body, modelID: "fake")
         }
     }
 
@@ -94,6 +95,25 @@ final class RecoveryClipboardTests: XCTestCase {
 
         XCTAssertFalse(called)
         XCTAssertEqual(store.record(id: meta.id.uuidString)?.status, SessionMeta.Status.queuedForRetry.rawValue)
+    }
+
+    func testRetryAndRecoveryUseTheRecordedVoiceStop() async throws {
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        for interrupted in [false, true] {
+            var meta = try queuedSession(interrupted ? "Send it. Finnish now." : "Send it! Finish now.", secondsAgo: 5)
+            meta.voiceStop = VoiceStop(phrase: phrase, body: "Send it.")
+            if interrupted { meta.status = .transcribing }
+            let folder = root.appendingPathComponent(meta.id.uuidString, isDirectory: true)
+            meta.write(to: folder)
+            store.upsert(meta: meta, folder: folder)
+            if interrupted {
+                await RecoveryScanner(store: store, transcription: FolderTranscription(), recordingsRoot: root).scanAndRecover()
+            } else {
+                let record = try XCTUnwrap(store.record(id: meta.id.uuidString))
+                _ = await RetryQueue(store: store, transcription: FolderTranscription()).retrySingle(record)
+            }
+            XCTAssertEqual(SessionMeta.read(from: folder)?.cleanedTranscript, interrupted ? "Send it." : "Send it!")
+        }
     }
 
     func testManualRetryReturnsTheNewText() async throws {

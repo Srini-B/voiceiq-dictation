@@ -35,7 +35,9 @@ public struct OnDeviceFirstTranscription: TranscriptionServicing {
     /// transcript at all sends the audio to AssemblyAI.
     func transcribe(audioURL: URL, durationSeconds: Double, frames: Int64, context: DictationContext,
                     start: LocalTranscriber.Start) async throws -> TranscriptionResult {
-        if let local = start.transcriber, let decoded = try await local.finish(framesWritten: frames) {
+        if let local = start.transcriber, var decoded = try await local.finish(framesWritten: frames) {
+            decoded.rawTranscript = context.withoutStopPhrase(decoded.rawTranscript)
+            decoded.cleanedTranscript = context.withoutStopPhrase(decoded.cleanedTranscript)
             return try await cloud.write(decoded, context: context)
         }
         try Task.checkCancellation()

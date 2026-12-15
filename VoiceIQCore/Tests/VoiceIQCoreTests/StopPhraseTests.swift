@@ -6,13 +6,12 @@ final class StopPhraseTests: XCTestCase {
         var context = DictationContext()
         let recording = "Send it to Marc. Finish now!"
         XCTAssertEqual(context.withoutStopPhrase(recording), recording)
-        context.stopPhrase = try XCTUnwrap(StopPhrase("finish now"))
         XCTAssertEqual(context.withoutStopPhrase("Finish now or wait?"), "Finish now or wait?")
-        context.stoppedTranscript = "Send it to Mark."
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        context.voiceStop = VoiceStop(phrase: phrase, body: "Send it to Mark.")
         XCTAssertEqual(context.withoutStopPhrase(recording), "Send it to Marc.")
         XCTAssertEqual(context.withoutStopPhrase("Send it to Marc. Finnish now!"), "Send it to Mark.")
-        context.stoppedTranscript = ""
-        XCTAssertEqual(context.withoutStopPhrase("Finnish now!"), "")
+        XCTAssertEqual(context.withoutStopPhrase("Finish now!"), "Send it to Mark.")
     }
 
     func testOnlyTheLastWholePhraseIsRemoved() throws {

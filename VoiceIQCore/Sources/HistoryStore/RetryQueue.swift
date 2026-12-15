@@ -191,10 +191,7 @@ public final class RetryQueue {
             return .failed
         }
         do {
-            let context = DictationContext(
-                targetAppBundleID: meta.targetAppBundleID,
-                targetAppName: meta.targetAppName
-            )
+            let context = meta.retryContext
             let scope = UsageScope(activity: .dictation, sessionID: meta.id.uuidString)
             let result = try await UsageMeter.$scope.withValue(scope) {
                 try await transcription.transcribe(

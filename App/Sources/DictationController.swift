@@ -1076,6 +1076,11 @@ final class DictationController {
         case .queuedForRetry:
             showNotice("You're offline — saved to History", for: 4.0, sound: nil)
         case .silent:
+            if coordinator.lastSilenceReason == .stopPhraseOnly {
+                consecutiveSilentSessions = 0
+                showNotice("Dictation stopped", for: 2, sound: nil)
+                return
+            }
             consecutiveSilentSessions += 1
             if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
                 showNotice(MicrophoneAccess.offNotice, for: 5.0, sound: nil)

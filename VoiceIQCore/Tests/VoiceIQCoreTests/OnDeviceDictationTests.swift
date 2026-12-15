@@ -304,6 +304,19 @@ final class OnDeviceDictationTests: XCTestCase {
         XCTAssertEqual(EnglishText.output(" nine to five ", options: LocalSpeechOptions(language: "en-US")).original, "nine to five")
     }
 
+    @MainActor func testLocalRetryStripsVoiceStopBeforeWriting() async throws {
+        let cloud = DictationCoordinatorTests.FakeTranscription()
+        let retry = OnDeviceFirstTranscription(cloud: cloud, makeSession: { _, _, _ in NoSession() })
+        var context = DictationContext()
+        context.voiceStop = VoiceStop(phrase: try XCTUnwrap(StopPhrase("finish now")), body: "live words")
+        let local = DictationCoordinatorTests.decoding(LocalSpeechOutput(original: "send it finish now", normalized: "Send it. Finish now!"))
+        let result = try await retry.transcribe(audioURL: FileManager.default.temporaryDirectory, durationSeconds: 1,
+                                                 frames: 16_000, context: context, start: .started(local))
+        XCTAssertEqual(result.rawTranscript, "send it")
+        XCTAssertEqual(result.cleanedTranscript, "Send it.")
+        XCTAssertEqual(cloud.audioCalls.value, 0)
+    }
+
     /// History's Retry and launch recovery: an empty decode fails as an empty
     /// dictation and sends no audio; a failed decode still goes to AssemblyAI.
     @MainActor func testRetryOfAnEmptyDecodeSendsNoAudio() async throws {

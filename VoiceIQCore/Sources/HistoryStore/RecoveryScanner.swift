@@ -70,12 +70,8 @@ public final class RecoveryScanner {
                     let duration = meta.audioDurationSeconds
                         ?? FileLayout.estimatedDuration(ofCAF: cafURL)
                         ?? 60
-                    let context = DictationContext(
-                        targetAppBundleID: meta.targetAppBundleID,
-                        targetAppName: meta.targetAppName
-                    )
                     let result = try await transcription.transcribe(
-                        audioURL: cafURL, durationSeconds: duration, context: context
+                        audioURL: cafURL, durationSeconds: duration, context: meta.retryContext
                     )
                     meta.rawTranscript = result.rawTranscript
                     meta.cleanedTranscript = result.cleanedTranscript

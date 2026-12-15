@@ -411,11 +411,10 @@ public final class DictationCoordinator: ObservableObject {
             live = stream
             #if os(macOS)
             if let realtime = stream?.stream, let phrase = StopPhrase(UserDefaults.standard.string(forKey: "stopPhrase") ?? "") {
-                self.session?.context.stopPhrase = phrase
                 realtime.observeFinalTurns { [weak self] text in
                     guard let body = phrase.removingSuffix(from: text) else { return }
                     Task { @MainActor in
-                        self?.stopByVoice(transcript: body, sessionID: sessionID)
+                        self?.stopByVoice(VoiceStop(phrase: phrase, body: body), sessionID: sessionID)
                     }
                 }
             }
@@ -517,9 +516,9 @@ public final class DictationCoordinator: ObservableObject {
         noiseFloor.ingest(level: AudioLevelCurve.level(fromRMS: rms))
     }
 
-    func stopByVoice(transcript: String, sessionID: UUID) {
+    func stopByVoice(_ stop: VoiceStop, sessionID: UUID) {
         guard session?.id == sessionID, state == .recording(locked: true) else { return }
-        session?.context.stoppedTranscript = transcript
+        session?.context.voiceStop = stop
         finalizeSession()
     }
 
@@ -528,9 +527,13 @@ public final class DictationCoordinator: ObservableObject {
         // The machine decides first; side effects only on an ACCEPTED finalize
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
-        let handsFree = state == .recording(locked: true)
         guard apply(.finalize) else { return }
-        if !handsFree { session?.context.stopPhrase = nil }
+        if let stop = session?.context.voiceStop {
+            updateMeta { meta in
+                if stop.body.isEmpty { meta.status = .silent }
+                else { meta.voiceStop = stop }
+            }
+        }
         transcription.warmUpWriter()
         finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
@@ -573,6 +576,14 @@ public final class DictationCoordinator: ObservableObject {
 
     private func completeFinalize(result: AudioCaptureResult, heldFor: TimeInterval, startError: Error?) {
         guard var session else { return }
+
+        if session.context.voiceStop?.body.isEmpty == true {
+            lastSilenceReason = .stopPhraseOnly
+            apply(.silenceOnly)
+            discardSessionArtifacts()
+            self.session = nil
+            return
+        }
 
         guard result.framesWritten > 0 else {
             // The stop came during the start, and the start then failed: say

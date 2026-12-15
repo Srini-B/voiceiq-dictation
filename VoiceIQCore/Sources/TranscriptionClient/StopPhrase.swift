@@ -1,6 +1,6 @@
 import Foundation
 
-struct StopPhrase: Equatable, Sendable {
+struct StopPhrase: Codable, Equatable, Sendable {
     private let words: [String]
 
     init?(_ phrase: String) {
@@ -20,10 +20,17 @@ struct StopPhrase: Equatable, Sendable {
     }
 }
 
+struct VoiceStop: Codable, Equatable, Sendable {
+    let phrase: StopPhrase
+    let body: String
+}
+
 extension DictationContext {
     /// If the recording recognizer spells the command differently, use the
     /// live text that triggered the stop instead of inserting the command.
     func withoutStopPhrase(_ text: String) -> String {
-        stopPhrase?.removingSuffix(from: text) ?? stoppedTranscript ?? text
+        guard let voiceStop else { return text }
+        guard let body = voiceStop.phrase.removingSuffix(from: text), !body.isEmpty else { return voiceStop.body }
+        return body
     }
 }

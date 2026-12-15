@@ -495,17 +495,39 @@ final class DictationCoordinatorTests: XCTestCase {
         await recording(c)
         let folder = try XCTUnwrap(c.activeSessionFolders.first)
         let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
-        c.stopByVoice(transcript: "held", sessionID: id)
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        let stop = VoiceStop(phrase: phrase, body: "current")
+        c.stopByVoice(stop, sessionID: id)
         XCTAssertEqual(c.state, .recording(locked: false))
         c.handle(.lockIn)
-        c.stopByVoice(transcript: "stale", sessionID: UUID())
+        c.stopByVoice(stop, sessionID: UUID())
         XCTAssertEqual(c.state, .recording(locked: true))
-        c.stopByVoice(transcript: "current", sessionID: id)
-        c.stopByVoice(transcript: "duplicate", sessionID: id)
+        c.stopByVoice(stop, sessionID: id)
+        c.stopByVoice(VoiceStop(phrase: phrase, body: "duplicate"), sessionID: id)
+        XCTAssertEqual(SessionMeta.read(from: folder)?.voiceStop, stop)
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertEqual(inserter.insertedTexts.count, 1)
+        XCTAssertEqual(SessionMeta.read(from: folder)?.voiceStop, stop)
+    }
+
+    func testVoiceCommandAloneFinishesWithoutRetryOrInsertion() async throws {
+        let cloud = FakeTranscription()
+        let c = makeCoordinator(transcription: cloud)
+        c.handle(.begin)
+        c.handle(.lockIn)
+        await waitUntil { c.state == .recording(locked: true) }
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        c.stopByVoice(VoiceStop(phrase: phrase, body: ""), sessionID: id)
+        await settle()
+        XCTAssertEqual(c.state, .done(.silent))
+        XCTAssertEqual(c.lastSilenceReason, .stopPhraseOnly)
+        XCTAssertEqual(cloud.audioCalls.value, 0)
+        XCTAssertTrue(inserter.insertedTexts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
     func testLockInMarksHandsFree() async {
