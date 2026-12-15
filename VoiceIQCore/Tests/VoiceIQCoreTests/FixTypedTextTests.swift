@@ -22,6 +22,15 @@ final class FixTypedTextTests: XCTestCase {
         XCTAssertNil(FieldDraft.selectionText(for: "Alpha\nBeta") { String("AlphaZeta".prefix($0)) })
     }
 
+    @MainActor func testBrowserSelectionCanEndWithAnEmojiAfterBlankLines() {
+        let selected = "a\n\n\n📝"
+        let full = FieldDraft.selectionText(for: "a\n📝") { length in
+            guard length <= selected.utf16.count, length != 5 else { return nil }
+            return String(decoding: selected.utf16.prefix(length), as: UTF16.self)
+        }
+        XCTAssertEqual(full, selected)
+    }
+
     @MainActor func testAcceptsWebTextButRefusesSecureFieldsAndIncompleteAncestry() {
         for role in ["AXTextField", "AXTextArea"] {
             XCTAssertTrue(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: true))

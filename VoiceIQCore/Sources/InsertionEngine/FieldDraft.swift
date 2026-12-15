@@ -168,8 +168,14 @@ public final class FieldDraft: TextDraft {
         var upper = maxFieldLength + 1
         while lower < upper {
             let middle = (lower + upper + 1) / 2
-            if let text = prefix(middle), text.utf16.count == middle { lower = middle }
-            else { upper = middle - 1 }
+            if prefix(middle)?.utf16.count == middle {
+                lower = middle
+            } else if middle < upper, prefix(middle + 1)?.utf16.count == middle + 1 {
+                // AX can reject a range ending between the two halves of a surrogate pair.
+                lower = middle + 1
+            } else {
+                upper = middle - 1
+            }
         }
         guard lower <= maxFieldLength, let text = prefix(lower), text.utf16.count == lower,
               text.filter({ !$0.isNewline }).utf8.elementsEqual(characters.utf8) else { return nil }
