@@ -248,17 +248,21 @@ public struct SettingsStore: Sendable {
         Self.set(uid, forKey: "preferredInputDeviceUID")
     }
 
-    /// The dictation key. `dictationTrigger` (JSON) wins; installs from before
-    /// combos were allowed still carry the bare key under `hotkeyKey`.
-    public var dictationTrigger: DictationTrigger {
-        if let data = Self.defaults.data(forKey: "dictationTrigger"),
-           let trigger = try? JSONDecoder().decode(DictationTrigger.self, from: data) {
-            return trigger
+    /// Short hints show the first shortcut. Older installs saved one trigger or just a modifier.
+    public var dictationTrigger: DictationTrigger { dictationTriggers[0] }
+
+    public var dictationTriggers: [DictationTrigger] { Self.dictationTriggers(in: Self.defaults) }
+
+    static func dictationTriggers(in defaults: UserDefaults) -> [DictationTrigger] {
+        if let data = defaults.data(forKey: "dictationTrigger") {
+            let decoder = JSONDecoder()
+            if let list = try? decoder.decode([DictationTrigger].self, from: data), !list.isEmpty { return list }
+            if let single = try? decoder.decode(DictationTrigger.self, from: data) { return [single] }
         }
-        if let key = Self.defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
-            return .modifier(key)
+        if let key = defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
+            return [.modifier(key)]
         }
-        return .default
+        return [.default]
     }
 
     /// Rules the user adds on top of the built-in `PromptV1.rules`. Empty when there
@@ -329,8 +333,9 @@ public struct SettingsStore: Sendable {
         Self.set(name.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "meetingOwnerName")
     }
 
-    public func setDictationTrigger(_ trigger: DictationTrigger) {
-        Self.set(try? JSONEncoder().encode(trigger), forKey: "dictationTrigger")
+    public func setDictationTriggers(_ triggers: [DictationTrigger]) {
+        guard !triggers.isEmpty, let data = try? JSONEncoder().encode(triggers) else { return }
+        Self.set(data, forKey: "dictationTrigger")
     }
 
     // The raw override for the Settings UI — panes must not duplicate the

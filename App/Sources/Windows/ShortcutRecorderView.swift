@@ -26,6 +26,7 @@ struct ShortcutRecorderRow: View {
     @State private var shortcut: KeyShortcut
     @State private var isRecording = false
     @State private var monitor: Any?
+    @State private var conflict: String?
 
     init(action: ShortcutAction) {
         self.title = action.displayName
@@ -63,8 +64,7 @@ struct ShortcutRecorderRow: View {
 
                 Button {
                     stopRecording()
-                    store.reset(action)
-                    shortcut = store.shortcut(for: action)
+                    conflict = store.set(nil, for: action)
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
                 }
@@ -79,7 +79,21 @@ struct ShortcutRecorderRow: View {
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShortcutCaptureDidBegin)) { note in
             if note.object as? UUID != captureID { stopRecording() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .voiceIQMicrophoneKeyCaptured)) { note in
+            guard isRecording, note.object as? UUID == captureID else { return }
+            rejectMicKey()
+        }
         .onDisappear { stopRecording() }
+        if let conflict {
+            Text(conflict)
+                .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                .foregroundStyle(VoiceIQUI.Colors.error)
+        }
+    }
+
+    private func rejectMicKey() {
+        stopRecording()
+        conflict = "Use the mic key in Dictation key."
     }
 
     private var sideBinding: Binding<KeyShortcut.Side> {
@@ -91,14 +105,15 @@ struct ShortcutRecorderRow: View {
                     modifiers: shortcut.modifiers,
                     side: side
                 )
-                store.set(updated, for: action)
-                shortcut = updated
+                conflict = store.set(updated, for: action)
             }
         )
     }
 
     private func startRecording() {
         stopRecording()
+        captureID = UUID()
+        conflict = nil
         isRecording = true
         ShortcutCapture.begin(owner: captureID)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
@@ -108,10 +123,13 @@ struct ShortcutRecorderRow: View {
                 return nil
             }
 
+            if HotkeyKey.microphone.matches(rawFlags: UInt64(event.modifierFlags.rawValue), keyCode: event.keyCode) {
+                rejectMicKey()
+                return nil
+            }
             guard let updated = KeyShortcut.recorded(from: event) else { return nil }
-            store.set(updated, for: action)
-            shortcut = updated
             stopRecording()
+            conflict = store.set(updated, for: action)
             return nil
         }
     }
