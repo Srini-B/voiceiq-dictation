@@ -191,6 +191,13 @@ final class ValidationGateTests: XCTestCase {
             XCTAssertTrue(ValidationGate.acceptedWithoutField(reply, before: field, transcript: raw), raw)
         }
         let correction = "Please ask Priya, I mean Arun to call Maya today."
+        for (heard, written) in [("Smith with a Y", "Smith"), ("Laxmi, spelled L A X M I,", "Lakshmi"), ("Chai", "Chaitanya")] {
+            let raw = "Please ask Priya, I mean \(heard) to call Maya today."
+            let reply = "Please ask \(written) to call Maya today."
+            let rules = [ReplacementEngine.Rule(wrong: "Laxmi", right: "Lakshmi"), .init(wrong: "Chai", right: "Chaitanya")]
+            XCTAssertTrue(ValidationGate.writesAgainWithoutField(reply, before: field, transcript: raw, rules: rules), heard)
+            XCTAssertFalse(ValidationGate.acceptedWithoutField(reply, before: field, transcript: raw, rules: rules), heard)
+        }
         for reply in ["Please ask her to call Maya today.", "Please ask Maya to call Arun today.",
                       "Please ask Arun to call today.", "Please ask Arun to call Maya and Rita today.",
                       "Please ask Aruna to call Maya today."] {

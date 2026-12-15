@@ -63,3 +63,11 @@ Neon 384z scored `dd8e71f4` 78/100 against `99fadce7` (69,277 input and 57,068 o
 We restarted from `99fadce7`. Only the missing-name rejection can change. One “X, I mean Y” can become Y in place, with an exact single-name Dictionary rule as the only spelling alternative. No other edit earns an exception. This leaves main's accepted grammar and punctuation edits alone. The Linux cue test failed both checks on main for “Please ask Arun to review the file.” and passed with the exception. The English-only stub still fails the two known Spanish echo assertions. The cut-back needs its own Neon review before release.
 
 On the Mac mini, the tests alone failed 13 assertions on `99fadce7`. Both gate checks rejected the Arun reply. All five service cases restored “Priya, I mean Lakshmi” and showed a changed-content notice. Patch `33e7ffda` passed 102 tests, including both #391 service tests. The five replies kept “Lakshmi” in place without a notice. The runner removed the worktree and released the queue slot.
+
+## December 15: preserve spelling instructions and warnings
+
+Neon 384cut scored `f6b76cee` 82/100 against `99fadce7` (103,304 input and 41,528 output tokens, weekly quota 34% to 34%, five-hour 90% to 86%). It closed the 384z cases but found that the gate ignored spelling notes and lost the warning when the Dictionary guard put “Priya, I mean” back before Chaitanya. We closed #384 without merging for 0.17.0 (104) and reopened it after publication on `7855f3c0`.
+
+Both writer checks now skip the exception for spelling notes and share the final replacement step's active rules. The gate checks whether the Dictionary guard would keep the mapped name before allowing an exception. On Linux, both checks failed for “Smith with a Y”, “Laxmi, spelled L A X M I” and Chai → Chaitanya before the fix. All six assertions passed afterwards, and the ordinary Laxmi → Lakshmi correction still passed.
+
+On the Mac mini, the new tests failed nine assertions on the rebased cut-back: six gate decisions and three missing notices. Patch `cefb3cab` passed all 102 focused tests. The Chai fallback kept “Please ask Priya, I mean Chaitanya to call Maya today.” with the expected warning. The runner removed the worktree and build products and released the queue slot.

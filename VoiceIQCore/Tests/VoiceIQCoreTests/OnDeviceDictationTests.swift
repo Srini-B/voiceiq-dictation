@@ -41,6 +41,20 @@ final class OnDeviceDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, correct, first)
             XCTAssertNil(result.notice, first)
         }
+        SettingsStore().setTidyStyle(.asSpoken)
+        _ = DictionaryStore().add(term: "Chaitanya", misspelling: "Chai")
+        for (heard, written) in [("Smith with a Y", "Smith"), ("Laxmi, spelled L A X M I,", "Lakshmi"),
+                                 ("Hannah with two Ns without the H", "Hanna"), ("Chai", "Chaitanya")] {
+            let raw = "Please ask Priya, I mean \(heard) to call Maya today."
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in ("Please ask \(written) to call Maya today.", .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, heard)
+            if heard == "Chai" {
+                XCTAssertEqual(result.cleanedTranscript, "Please ask Priya, I mean Chaitanya to call Maya today.")
+            }
+        }
     }
 
     func testTidyKeepsDistinctNames() async throws {
