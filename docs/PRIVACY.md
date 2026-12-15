@@ -28,13 +28,17 @@ With no usable key, nothing is sent and the recording stays on your Mac.
 
 ## What leaves your machine (the complete list)
 
-1. **Each dictation**, in two steps. While you speak, the audio streams to
-   AssemblyAI's STT-3.7 Realtime as it is recorded, so the audio leaves
-   your Mac before you stop; if you cancel, the stream is closed and
-   nothing is inserted or kept. If the stream fails, or for a language
-   STT-3.7 lacks (Settings → Dictation → Language), the FLAC-compressed
-   recording is uploaded to AssemblyAI after you stop and transcribed
-   there (STT-3.7, or Universal-2). Then the transcript and the dictation
+1. **Cloud dictation**. On Mac and iPhone, choose **Settings → Dictation → Cloud → Transcription**
+   separately for each provider on each device. Standard sends audio only
+   after you stop. Live also sends audio as you speak. Cancelling closes
+   the connection but can't recall audio already sent. Both transcription
+   requests can incur charges. Neither choice changes meetings or Cohere.
+
+   With AssemblyAI, Live (the default) streams to STT-3.7 Realtime and
+   uploads a WAV in parallel for transcription after you stop. Detect and
+   Universal-2 languages use Standard. Standard and failed uploads send
+   the FLAC recording after you stop. AssemblyAI transcribes the recording
+   with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,
    which answers with the finished text; it never gets the audio.
    The prompt contains the built-in writing rules, your custom rules from
@@ -51,8 +55,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    model reads intent from your speech and uses the app and window names
    only to tell what kind of text this is and how names on screen are
    spelled.
-   **With Gemini as the provider** (Settings → Dictation → Cloud), nothing
-   streams while you speak. After you stop, the FLAC recording goes to
+   **With Gemini**, Standard is the default. Live sends microphone audio,
+   the language hint and Dictionary vocabulary to Gemini Transcribe Live 1.
+   In both modes, after you stop, the FLAC recording goes to
    Google's Gemini API: inline in the request when it is under 14 MB, or
    else uploaded through the Files API and deleted once it is heard. Gemini
    Transcribe 1 transcribes it. Requests under 10 minutes ask Google not to

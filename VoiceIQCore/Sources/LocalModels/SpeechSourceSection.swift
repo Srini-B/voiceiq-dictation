@@ -23,6 +23,8 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var localModel = SettingsStore().localSpeechModel
     @State private var hasKey = KeychainStore.hasModelKey
     @State private var provider = SettingsStore().cloudProvider
+    @State private var timing = CloudDictationMode.selected(for: SettingsStore().cloudProvider)
+    @State private var language = SettingsStore().dictationLanguage
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @ObservedObject private var nano = LocalModelStore.store(for: .cohereTranscribe2Nano)
     @ObservedObject private var full = LocalModelStore.store(for: .cohereTranscribe2)
@@ -39,12 +41,23 @@ public struct SpeechSourceSection<Header: View>: View {
         Section {
             Picker("Cloud provider", selection: Binding(get: { provider }, set: {
                 provider = $0
+                timing = .selected(for: $0)
                 settings.setCloudProvider($0)
                 outputScript = settings.availableOutputScript
             })) {
                 ForEach(CloudProvider.allCases) { Text($0.displayName).tag($0) }
             }
             .sourcePickerStyle()
+            if !dictationLocal {
+                Picker("Transcription", selection: Binding(get: { timing }, set: {
+                    timing = $0
+                    timing.save(for: provider)
+                })) {
+                    Text("Live").tag(CloudDictationMode.live)
+                    Text("Standard").tag(CloudDictationMode.standard)
+                }
+                .sourcePickerStyle()
+            }
             if provider == .gemini {
                 Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
                     geminiMode = $0
@@ -59,6 +72,18 @@ public struct SpeechSourceSection<Header: View>: View {
             header("Cloud")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
+                if !dictationLocal {
+                    if timing == .live && !timing.streams(provider, language: language) {
+                        Text("AssemblyAI uses Standard for this language. To use Live, choose a specific STT-3.7 language, such as English.")
+                    } else if timing == .live {
+                        Text("Live sends audio as you speak for an early draft. \(provider.displayName) also transcribes the recording when you stop and may charge for both.")
+                        if provider == .gemini {
+                            Text("Gemini Transcribe Live 1 listens for up to 10 minutes. The recording continues after that.")
+                        }
+                    } else {
+                        Text("Standard sends the recording to \(provider.displayName) only after you stop.")
+                    }
+                }
                 ForEach(providerNote, id: \.self) { Text($0) }
             }
             .foregroundStyle(VQ.Colors.muted)
@@ -131,9 +156,11 @@ public struct SpeechSourceSection<Header: View>: View {
                 cleanupSource = settings.cleanupSource
                 hasKey = KeychainStore.hasModelKey
                 provider = settings.cloudProvider
+                timing = .selected(for: provider)
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "cleanupSource": cleanupSource = settings.cleanupSource
-            case "outputScript", "dictationLanguage", "onDeviceSpeechLanguage": break
+            case "dictationLanguage": language = settings.dictationLanguage
+            case "outputScript", "onDeviceSpeechLanguage": break
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "onDeviceSpeechModel": localModel = settings.localSpeechModel
             default: return

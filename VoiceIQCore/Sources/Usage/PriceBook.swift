@@ -54,6 +54,7 @@ public enum PriceBook {
             // Gemini Transcribe 1, read 2026-12-11: 25 audio tokens a second.
             ("gemini-transcribe-1", ModelPrice(textIn: 1.25, audioIn: GeminiPrices.transcribeAudioIn,
                                                textOut: GeminiPrices.transcribeTextOut)),
+            (GeminiLiveTranscription.model, ModelPrice(textIn: 2.50, audioIn: 2.50, textOut: 15.00)),
             ("gemini-3.5-transcribe-live", ModelPrice(textIn: 3.50, audioIn: 3.50, textOut: 21.00)),
             ("gemini-3.5-transcribe", ModelPrice(textIn: 2.00, audioIn: 2.00, textOut: 12.00)),
             ("gemini-3.5-flash-lite", ModelPrice(textIn: 0.30, cachedIn: 0.03, textOut: 2.50)), // LLM Gateway, 2026-11-28
