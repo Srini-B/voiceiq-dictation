@@ -22,6 +22,48 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    #if os(macOS)
+    func testNeutralVoiceAllowsFormattedNumbersAndDefersToTransliteration() async throws {
+        let settings = SettingsStore()
+        let old = UserDefaults.standard.object(forKey: "neutralVoice")
+        defer { UserDefaults.standard.set(old, forKey: "neutralVoice") }
+        settings.setNeutralVoice(true)
+        settings.setDictationSource(.cloud)
+        settings.setCloudProvider(.assemblyAI)
+        settings.setDictationLanguage(.english)
+        let raw = "I'll send forty two crates."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "assemblyai")
+        for count in [42, 24] {
+            let answer = "I will send \(count) crates."
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            if count == 42 {
+                XCTAssertEqual(result.cleanedTranscript, answer)
+                XCTAssertNil(result.notice)
+            } else {
+                XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+                XCTAssertFalse(result.cleanedTranscript.contains("24"))
+            }
+        }
+
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
+        settings.setOutputScript(.roman)
+        let tamil = "நாளை meeting இருக்கு."
+        let roman = "Naalai meeting irukku."
+        let heard = TranscriptionResult(rawTranscript: tamil, cleanedTranscript: tamil, modelID: "assemblyai")
+        let result = try await service.write(heard, context: DictationContext(), onHeard: nil) { _ in
+            { prompt, _, _ in
+                XCTAssertTrue(prompt.contains("Transliterate CLEAN"))
+                XCTAssertFalse(prompt.contains("NEUTRAL VOICE"))
+                return (roman, .sameLine)
+            }
+        }
+        XCTAssertEqual(result.cleanedTranscript, roman)
+        XCTAssertNil(result.notice)
+    }
+    #endif
+
     func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
         SettingsStore().setCleanupSource(.cloud)
         _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
