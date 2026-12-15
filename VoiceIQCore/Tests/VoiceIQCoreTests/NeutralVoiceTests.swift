@@ -137,6 +137,10 @@ final class NeutralVoiceTests: XCTestCase {
 
     func testProseBoundariesAndCapitalization() {
         for (text, expected) in [
+            ("She said 'yes' 2026 times; we're ready. The parents' notes are here.",
+             "She said 'yes' 2026 times; we are ready. The parents' notes are here."),
+            ("She said ‘yes’ 2026 times; we’re ready. The parents’ notes are here.",
+             "She said ‘yes’ 2026 times; we are ready. The parents’ notes are here."),
             ("let them know we're ready; they'll come.", "let them know we are ready; they will come."),
             ("from here <west> you're close.", "from here <west> you are close."),
             ("In the '90s\nwe're here.", "In the '90s\nwe are here."),

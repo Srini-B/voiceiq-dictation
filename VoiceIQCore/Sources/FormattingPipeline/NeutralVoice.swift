@@ -19,8 +19,10 @@ enum NeutralVoice {
     private static let spans = try! NSRegularExpression(pattern: [
         #"(?s)(`++|~{3,}+).*?(?:\1|\z)"#,
         #""(?:\\.|[^"\\])*(?:"|\z)|“[^”]*(?:”|\z)|«[^»]*(?:»|\z)|「[^」]*(?:」|\z)"#,
-        // Try a possessive inside the quote before treating it as the closing mark.
-        #"(?<!\w)['‘](?:[^'‘]++|(?<=\w)'(?=\w)|(?<=[sS])'(?=\s))*'(?!\w)"#,
+        // Prefer a clear closing mark over a possible plural possessive. If all
+        // candidates look possessive, stop at the first instead of swallowing prose.
+        #"(?<!\w)['‘](?:[^'‘]++|(?<=\w)'(?=\w)|(?<=[sS])'(?=\s))*(?!(?<=[sS])'\s)'(?!\w)"#,
+        #"(?<!\w)['‘](?:[^'‘]++|(?<=\w)'(?=\w))*'(?!\w)"#,
         // Only treat a two-digit opener as a year when there is no closing quote.
         #"(?s)(?<!\w)['‘](?!\d\d[sS]?\b).*?\z"#,
         #"(?i:\b[a-z][a-z0-9+.-]*://|\bwww\.|\b[\w.'+-]++@|\b[\w-]+\.[\w-]+/)\S*"#,
