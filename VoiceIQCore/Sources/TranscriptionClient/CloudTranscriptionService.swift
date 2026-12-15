@@ -227,16 +227,19 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
-        func tidied(notice: String?) throws -> TranscriptionResult {
-            // A typed draft already exists in the app. Never overwrite it with a fallback.
-            if typed && usesWriter { throw TranscriptionError.safetyBlocked }
+        var heardLanguage: String? {
             // The language the transcript was heard in: as the provider
             // detected it, else its setting, or the on-device model's ("um" is
             // a word in Portuguese).
             let local = settings.localSpeechLanguage
-            let language = cloudText ? settings.dictationLanguage.code ?? LocalSpeechLanguage.detected(in: raw)
+            return cloudText ? settings.dictationLanguage.code ?? LocalSpeechLanguage.detected(in: raw)
                 : heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
+        }
+        func tidied(notice: String?) throws -> TranscriptionResult {
+            // A typed draft already exists in the app. Never overwrite it with a fallback.
+            if typed && usesWriter { throw TranscriptionError.safetyBlocked }
+            let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
             let text = keepNotes ? original : raw
             let spelled = keepNotes ? [] : protected
@@ -254,6 +257,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
+        let neutral = !typed && settings.neutralVoice && style != .asSpoken && context.outputScript != .roman
+            && Tidy.isEnglish(heardLanguage ?? LocalSpeechLanguage.detected(in: raw))
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -313,6 +318,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
+            // A wrapper removed by stripArtifacts may have been a quote or code fence.
+            if neutral, ValidationGate.stripArtifacts(written) == written.trimmingCharacters(in: .whitespacesAndNewlines) {
+                let names = PromptV1.spelledWords(original).flatMap { [$0.word, $0.spelled].compactMap { $0 } }
+                let terms = DictionaryStore().entries().map(\.term)
+                result.cleanedTranscript = NeutralVoice.apply(to: result.cleanedTranscript, protected: protected + names + terms)
+            }
             return result
         } catch TranscriptionError.emptyTranscript {
             throw TranscriptionError.emptyTranscript

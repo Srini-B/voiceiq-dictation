@@ -39,6 +39,7 @@ struct DictationPane: View {
     @State private var sounds = SettingsStore().soundsEnabled
     @State private var soundVolume = SettingsStore().soundVolume
     @State private var customRules = SettingsStore().customWritingRules
+    @State private var neutralVoice = SettingsStore().neutralVoice
     @State private var meetingDetection = SettingsStore().meetingDetectionEnabled
     @AppStorage(SettingsStore.excludeMeetingDictationKey) private var excludeMeetingDictation = false
     @State private var meetingOwnerName = SettingsStore().meetingOwnerName
@@ -174,6 +175,15 @@ struct DictationPane: View {
                 }
 
                 Section {
+                    Toggle("Neutral voice", isOn: $neutralVoice)
+                        .onChange(of: neutralVoice) { _, enabled in settings.setNeutralVoice(enabled) }
+                } footer: {
+                    Text("When writing is on, use plainer English in dictations. For example, “I’m gonna call” becomes “I am going to call”. Names and personal details stay in the text.")
+                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
+                }
+
+                Section {
                     TextEditor(text: $customRules)
                         .font(VoiceIQUI.TypeScale.body())
                         .frame(minHeight: 120, maxHeight: 320)
@@ -243,6 +253,7 @@ struct DictationPane: View {
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
+            case "neutralVoice": neutralVoice = settings.neutralVoice
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "meetingDetection": meetingDetection = settings.meetingDetectionEnabled
