@@ -22,4 +22,6 @@ After the one-second copy deadline, the correction fails. The clipboard queue al
 
 On `1b48ccdf`, all three clipboard controls failed without the fixes and passed with them. The signed app restored the clipboard on six Chrome textarea corrections and on an unchanged field that needed only one copy. Chrome and WKWebView preserved native copied line counts and exact undo. The follow-up accepts CRLF writer answers and refuses to restore over a second clipboard owner even if the text matches.
 
+On `9cdcebca`, Core and both builds passed. The signed app restored the clipboard after one unchanged Chrome copy and six textarea corrections. Three synthetic ⌘C probes also reset the HID timer, so it cannot identify physical input. The shortcut tap now counts untagged Command shortcuts and menu clicks. If the browser never writes, a matching first copy after that input wins. `NSPasteboard` cannot atomically compare and clear, so a change between the final check and clear remains possible.
+
 Proposed release note: Assign **Fix typed text** in Settings › Dictation › Shortcuts to clean up a whole text field, including supported web editors. Press ⌘Z to undo in apps that support it.

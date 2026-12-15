@@ -18,6 +18,23 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertNil(board.string(forType: .html))
     }
 
+    func testMatchingFirstCopyAfterUserInputIsNotRestoredOver() async throws {
+        let (paster, board) = makeInserter(clipboard: "saved")
+        defer { board.releaseGlobally() }
+        let command = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true))
+        command.flags = .maskCommand
+        for tagged in [true, false] {
+            command.setIntegerValueField(.eventSourceUserData, value: tagged ? SyntheticEventTag.magic : 0)
+            let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+                GlobalShortcutEngine.observeClipboardInput(command)
+                board.clearContents()
+                return board.setString("Alpha\nBeta", forType: .string)
+            }
+            XCTAssertEqual(result, tagged ? "Alpha\nBeta" : nil)
+            XCTAssertEqual(board.string(forType: .string), tagged ? "saved" : "Alpha\nBeta")
+        }
+    }
+
     func testNewerCopyWinsEvenWhenCharactersMatchTheField() async {
         let (paster, board) = makeInserter(clipboard: "saved")
         defer { board.releaseGlobally() }

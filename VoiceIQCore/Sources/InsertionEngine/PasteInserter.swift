@@ -151,9 +151,11 @@ public final class PasteInserter {
             _ = await previous?.value
             await finishPendingRestore()
             guard mayPost(), stillSelected() else { return nil }
+            let input = GlobalShortcutEngine.clipboardInput
             let before = pasteboard.changeCount
             let snapshot = Self.snapshot(pasteboard)
-            guard before == pasteboard.changeCount, stillSelected(), await sendCopy() else { return nil }
+            guard before == pasteboard.changeCount, stillSelected(), input == GlobalShortcutEngine.clipboardInput,
+                  await sendCopy() else { return nil }
             let deadline = ContinuousClock.now + .seconds(1)
             let restoreBy = deadline + .seconds(2)
             let expected = before &+ 1
@@ -165,6 +167,7 @@ public final class PasteInserter {
                     guard copied == expected else { return nil }
                     if let text = pasteboard.string(forType: .string) {
                         guard text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
+                              input == GlobalShortcutEngine.clipboardInput,
                               copied == pasteboard.changeCount else { return nil }
                         Self.restore(snapshot, to: pasteboard)
                         return ContinuousClock.now < deadline && stillSelected() ? text : nil
@@ -173,7 +176,8 @@ public final class PasteInserter {
                 try? await Task.sleep(for: .milliseconds(20))
             } while ContinuousClock.now < restoreBy
             // An empty board is ours to restore only if no subsequent clear or write took it.
-            if pasteboard.pasteboardItems?.isEmpty != false, pasteboard.changeCount == expected {
+            if pasteboard.pasteboardItems?.isEmpty != false, input == GlobalShortcutEngine.clipboardInput,
+               pasteboard.changeCount == expected {
                 Self.restore(snapshot, to: pasteboard)
             }
             return nil

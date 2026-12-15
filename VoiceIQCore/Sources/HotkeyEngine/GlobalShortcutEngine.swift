@@ -1,8 +1,21 @@
 #if os(macOS)
 import CoreGraphics
 import Foundation
+import os
 
 public final class GlobalShortcutEngine: @unchecked Sendable {
+    // A shortcut or menu click can copy before Chromium answers. The HID clock
+    // also counts our own tagged ⌘C, so record only other input at the tap.
+    private static let inputGeneration = OSAllocatedUnfairLock(initialState: 0)
+    static var clipboardInput: Int { inputGeneration.withLock { $0 } }
+
+    static func observeClipboardInput(_ event: CGEvent) {
+        guard event.getIntegerValueField(.eventSourceUserData) != SyntheticEventTag.magic,
+              event.type == .leftMouseUp || (event.type == .keyDown && event.flags.contains(.maskCommand)
+                  && event.getIntegerValueField(.keyboardEventKeycode) != 53) else { return }
+        inputGeneration.withLock { $0 &+= 1 }
+    }
+
     public var onKeyDown: (@MainActor (ShortcutAction) -> Void)?
     public var onKeyUp: (@MainActor (ShortcutAction) -> Void)?
 
@@ -95,6 +108,7 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
     private func threadMain() {
         let mask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.leftMouseUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
         let selfPointer = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -138,6 +152,7 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
             Log.hotkey.warning("GlobalShortcutEngine: disabled tap re-enabled")
             return Unmanaged.passUnretained(event)
         }
+        Self.observeClipboardInput(event)
         guard event.getIntegerValueField(.eventSourceUserData) != SyntheticEventTag.magic else {
             return Unmanaged.passUnretained(event)
         }
