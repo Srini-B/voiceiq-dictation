@@ -144,13 +144,46 @@ final class MicrophoneKeyTests: XCTestCase {
         XCTAssertFalse(try consumed(down: false))
     }
 
+    func testMeetingCannotTakePasteShortcut() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+        let paste = KeyShortcut(keyCode: 9, modifiers: [.command, .shift])
+        _ = store.set(paste, for: .meetingToggle)
+        XCTAssertEqual(store.shortcut(for: .meetingToggle), KeyShortcut(keyCode: 46, modifiers: [.option]))
+    }
+
+    func testRecordingAndResetRespectOtherActionsOnEitherSide() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+        let left = KeyShortcut(keyCode: 46, modifiers: [.option], side: .left)
+        let right = KeyShortcut(keyCode: 46, modifiers: [.option], side: .right)
+        let alternate = KeyShortcut(keyCode: 105, modifiers: [])
+        XCTAssertNil(store.set(alternate, for: .meetingToggle))
+        XCTAssertNil(store.set(left, for: .pasteLastTranscript))
+        XCTAssertNotNil(store.set(right, for: .meetingToggle))
+        XCTAssertNotNil(store.set(nil, for: .meetingToggle))
+        XCTAssertEqual(store.shortcut(for: .meetingToggle), alternate)
+        XCTAssertNil(store.set(nil, for: .pasteLastTranscript))
+        let triggers: [DictationTrigger] = [.default, .combo(right)]
+        defaults.set(try JSONEncoder().encode(triggers), forKey: "dictationTrigger")
+        XCTAssertNotNil(store.set(nil, for: .meetingToggle))
+        XCTAssertEqual(store.shortcut(for: .meetingToggle), alternate)
+        defaults.removeObject(forKey: "dictationTrigger")
+        XCTAssertNil(store.set(nil, for: .meetingToggle))
+        XCTAssertEqual(store.shortcut(for: .meetingToggle), ShortcutStore.defaultShortcut(for: .meetingToggle))
+    }
+
     func testMicShortcutConflict() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ShortcutStore(defaults: defaults)
         XCTAssertNil(store.boundAction(for: HotkeyKey.microphone))
-        store.set(HotkeyKey.microphone, for: .meetingToggle)
+        XCTAssertNil(store.set(HotkeyKey.microphone, for: .meetingToggle))
         XCTAssertEqual(store.boundAction(for: HotkeyKey.microphone), .meetingToggle)
     }
 

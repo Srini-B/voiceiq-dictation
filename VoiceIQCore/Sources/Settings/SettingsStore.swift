@@ -249,13 +249,15 @@ public struct SettingsStore: Sendable {
     /// Short hints show the first shortcut. Older installs saved one trigger or just a modifier.
     public var dictationTrigger: DictationTrigger { dictationTriggers[0] }
 
-    public var dictationTriggers: [DictationTrigger] {
-        if let data = Self.defaults.data(forKey: "dictationTrigger") {
+    public var dictationTriggers: [DictationTrigger] { Self.dictationTriggers(in: Self.defaults) }
+
+    static func dictationTriggers(in defaults: UserDefaults) -> [DictationTrigger] {
+        if let data = defaults.data(forKey: "dictationTrigger") {
             let decoder = JSONDecoder()
             if let list = try? decoder.decode([DictationTrigger].self, from: data), !list.isEmpty { return list }
             if let single = try? decoder.decode(DictationTrigger.self, from: data) { return [single] }
         }
-        if let key = Self.defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
+        if let key = defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
             return [.modifier(key)]
         }
         return [.default]

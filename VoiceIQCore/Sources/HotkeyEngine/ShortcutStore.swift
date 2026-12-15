@@ -33,23 +33,31 @@ public final class ShortcutStore: @unchecked Sendable {
         return Self.defaultShortcut(for: action)
     }
 
-    /// Sided shortcuts also collide with a binding that accepts either side.
-    public func boundAction(for shortcut: KeyShortcut) -> ShortcutAction? {
+    public func boundAction(for shortcut: KeyShortcut, excluding action: ShortcutAction? = nil) -> ShortcutAction? {
         ShortcutAction.allCases.first {
+            guard $0 != action else { return false }
             let bound = self.shortcut(for: $0)
-            return bound.keyCode == shortcut.keyCode && bound.modifiers == shortcut.modifiers
+            return bound.hasSameKeys(as: shortcut)
         }
     }
 
-    public func set(_ shortcut: KeyShortcut, for action: ShortcutAction) {
-        guard let data = try? encoder.encode(shortcut) else { return }
-        defaults.set(data, forKey: key(for: action))
+    /// A nil shortcut restores the default. A conflict leaves the current assignment intact.
+    public func set(_ shortcut: KeyShortcut?, for action: ShortcutAction) -> String? {
+        let candidate = shortcut ?? Self.defaultShortcut(for: action)
+        if let taken = boundAction(for: candidate, excluding: action) {
+            return "\(candidate.displayString) is already used by \(taken.displayName)."
+        }
+        for case .combo(let bound) in SettingsStore.dictationTriggers(in: defaults) where bound.hasSameKeys(as: candidate) {
+            return "\(candidate.displayString) is already used for dictation."
+        }
+        if let shortcut {
+            guard let data = try? encoder.encode(shortcut) else { return "Couldn’t save the shortcut." }
+            defaults.set(data, forKey: key(for: action))
+        } else {
+            defaults.removeObject(forKey: key(for: action))
+        }
         NotificationCenter.default.post(name: .voiceIQShortcutDidChange, object: action)
-    }
-
-    public func reset(_ action: ShortcutAction) {
-        defaults.removeObject(forKey: key(for: action))
-        NotificationCenter.default.post(name: .voiceIQShortcutDidChange, object: action)
+        return nil
     }
 
     public static func defaultShortcut(for action: ShortcutAction) -> KeyShortcut {

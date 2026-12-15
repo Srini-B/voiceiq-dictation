@@ -3,7 +3,7 @@ import Foundation
 /// What starts and stops a dictation: a bare modifier key (fn, a sided ⌘ ⌥ ⌃)
 /// or a modifier-plus-key combination like the other shortcuts, both a tap,
 /// never a hold; or the middle mouse button held still (`MiddleMouseHold`).
-public enum DictationTrigger: Codable, Equatable, Sendable {
+public enum DictationTrigger: Codable, Hashable, Sendable {
     case modifier(HotkeyKey)
     case combo(KeyShortcut)
     case middleMouse
@@ -21,8 +21,7 @@ public enum DictationTrigger: Codable, Equatable, Sendable {
     public func conflicts(with other: DictationTrigger) -> Bool {
         switch (self, other) {
         case let (.combo(a), .combo(b)):
-            return a.keyCode == b.keyCode && a.modifiers == b.modifiers
-                && (a.side == b.side || a.side == .either || b.side == .either || a.modifiers.isEmpty)
+            return a.hasSameKeys(as: b)
         case let (.modifier(key), .combo(combo)), let (.combo(combo), .modifier(key)):
             // A bare modifier fires before the chord's keyDown would toggle a second time.
             switch key {

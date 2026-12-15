@@ -4,7 +4,7 @@ import Foundation
 import Sauce
 #endif
 
-public struct KeyShortcut: Codable, Equatable, Sendable {
+public struct KeyShortcut: Codable, Hashable, Sendable {
     public enum Modifier: String, Codable, CaseIterable, Hashable, Sendable {
         case command
         case option
@@ -59,6 +59,10 @@ public struct KeyShortcut: Codable, Equatable, Sendable {
     public let keyCode: UInt16
     public let modifiers: Set<Modifier>
     public let side: Side
+
+    func hasSameKeys(as other: KeyShortcut) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
 
     public init(keyCode: UInt16, modifiers: Set<Modifier>, side: Side = .either) {
         self.keyCode = keyCode
