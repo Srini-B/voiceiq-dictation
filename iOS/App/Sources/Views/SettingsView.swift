@@ -134,6 +134,7 @@ struct DictationSettingsView: View {
     @EnvironmentObject private var session: VoiceSession
     private let settings = SettingsStore()
     @State private var customRules = SettingsStore().customWritingRules
+    @State private var neutralVoice = SettingsStore().neutralVoice
     @State private var calendar = SettingsStore().calendarForMeetings && CalendarMeetings.isAuthorized
     private var calendarDenied: Bool { !calendar && CalendarMeetings.isDenied }
     @State private var microphone = MobileSettings.microphoneChoice
@@ -192,6 +193,12 @@ struct DictationSettingsView: View {
                      : "Notes take the title of the calendar event you're in and the spelling of its invitees' names, and your next meeting shows at the top of Notes. Only events' titles, times, invitees and call links are used.")
             }
             Section {
+                Toggle("Neutral voice", isOn: $neutralVoice)
+                    .onChange(of: neutralVoice) { _, enabled in settings.setNeutralVoice(enabled) }
+            } footer: {
+                Text("When writing is on, use plainer English in dictations. For example, “I’m gonna call” becomes “I am going to call”. Names and personal details stay in the text.")
+            }
+            Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
                 Text("With your \(provider.displayName) key, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") writes your transcript by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
@@ -217,6 +224,7 @@ struct DictationSettingsView: View {
             switch note.object as? String {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             // Settings from another device (SettingsSync).
+            case "neutralVoice": neutralVoice = settings.neutralVoice
             case "dictationLanguage": language = settings.dictationLanguage
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation

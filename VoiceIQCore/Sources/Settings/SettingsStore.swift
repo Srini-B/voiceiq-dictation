@@ -265,6 +265,15 @@ public struct SettingsStore: Sendable {
         return [.default]
     }
 
+    public var neutralVoice: Bool {
+        Self.defaults.bool(forKey: "neutralVoice")
+    }
+
+    public func setNeutralVoice(_ enabled: Bool) {
+        guard enabled != neutralVoice else { return }
+        Self.set(enabled, forKey: "neutralVoice")
+    }
+
     /// Rules the user adds on top of the built-in `PromptV1.rules`. Empty when there
     /// are none.
     public var customWritingRules: String {

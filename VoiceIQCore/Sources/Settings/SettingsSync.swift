@@ -33,6 +33,7 @@ struct SharedSetting: Sendable {
     /// keys or downloads. Each provider's timing can change independently.
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
+        .init(key: "neutralVoice", kind: .bool),
         .init(key: "dictationLanguage", kind: .string),
         .init(key: SettingsStore.cloudProviderKey, kind: .string, previouslyLocal: true),
         .init(key: "transcriptionSource", kind: .string, previouslyLocal: true),

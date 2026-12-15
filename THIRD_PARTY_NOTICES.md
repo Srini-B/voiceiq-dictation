@@ -295,6 +295,8 @@ SOFTWARE.
 
 ### Hex (Mac dictation behaviour)
 
+- Hex’s Neutral voice lab (`3fc14b5e`, `src/rune_ui/modes/neutral_voice.rs`)
+  inspired the setting. VoiceiQ uses its own English editing rules after writing.
 - The hands-free stop phrase and session check follow Hex `32934ace`,
   `src/recognition/stop_phrase.rs`, rewritten in Swift.
 - `StartToneGate` adapts the Bluetooth threshold and timeout from Hex
