@@ -206,6 +206,8 @@ public struct SettingsStore: Sendable {
         Self.set(enabled, forKey: "muteOtherAudioWhileDictating")
     }
 
+    public static let muteOnlySpeakersKey = "muteOnlySpeakers"
+
     /// Pause Music and Spotify while dictating, and play them again after.
     /// Off by default: the first pause asks to control the player.
     public var pauseMediaWhileDictating: Bool {

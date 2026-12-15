@@ -45,7 +45,7 @@ struct DictationPane: View {
     @State private var showIdleDot = SettingsStore().showIdleIndicator
     @State private var hidePillFromScreenSharing = SettingsStore().hidePillFromScreenSharing
     @State private var muteOtherAudio = SettingsStore().muteOtherAudioWhileDictating
-    @AppStorage("muteOnlySpeakers") private var muteOnlySpeakers = false
+    @AppStorage(SettingsStore.muteOnlySpeakersKey) private var muteOnlySpeakers = false
     @State private var pauseMedia = SettingsStore().pauseMediaWhileDictating
     @State private var screenContext = SettingsStore().screenContextEnabled
     @State private var copyRecovered = SettingsStore().copyRecoveredToClipboard
