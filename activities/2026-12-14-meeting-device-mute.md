@@ -1,4 +1,4 @@
-# Mac meeting mic mute for 0.17.0
+# Mac meeting mic mute
 
 The recording pill used to silence only the recording. A caller could still hear the speaker. The pill and Meetings window now request the input device's main mute control when the recording and active inputs agree. They never change input gain or switch devices.
 
@@ -8,4 +8,4 @@ At `8c198d9e`, all seven `MeetingInputMuteTests` passed with a simulated mic. On
 
 At `af95e912`, both the app and DMG passed notarization. The mute click no longer crossed the clock, but moving the pointer away still slid the warning through the fading clock and briefly showed two mic icons. The muted pill now switches between compact and expanded layouts without sliding. The live pill keeps its animation.
 
-The PR gates are separate from the 0.16.1 release and #403. Reverting this feature restores recording-only mute and leaves any existing device mute untouched.
+At `3eb90e95`, the signed Mac run showed no overlap or duplicate mic on mute, pointer exit or reentry. Both the app and DMG passed notarization. The release planned as 0.16.1 shipped as 0.17.0 (104) without this feature. The rebase keeps the released Beacon pointer checks. Reverting the feature restores recording-only mute and leaves any existing device mute untouched.
