@@ -260,14 +260,11 @@ public struct SettingsStore: Sendable {
     }
 
     public var neutralVoice: Bool {
-        #if os(macOS)
         Self.defaults.bool(forKey: "neutralVoice")
-        #else
-        false
-        #endif
     }
 
     public func setNeutralVoice(_ enabled: Bool) {
+        guard enabled != neutralVoice else { return }
         Self.set(enabled, forKey: "neutralVoice")
     }
 

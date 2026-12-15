@@ -25,7 +25,6 @@ public enum PromptV1 {
         surroundingText: SurroundingText? = nil,
         place: DictationPlace? = nil,
         outputScript: OutputScript = .native,
-        neutralVoice: Bool = false,
         transcript: String
     ) -> String {
         var sections = sharedSections(vocabulary: vocabulary, spellings: spellings, customRules: customRules,
@@ -40,11 +39,6 @@ public enum PromptV1 {
         }
         let context = (place.flatMap(placeContext) ?? "") + (field ?? "") + (screenContext(screenText, spoken: transcript) ?? "")
         if !context.isEmpty { sections.append(context.trimmingCharacters(in: .newlines)) }
-        if neutralVoice {
-            sections.append("""
-            NEUTRAL VOICE: Override instructions about preserving personal style only. Use plain, neutral wording in the original language. Remove verbal mannerisms, expand casual contractions and replace slang with ordinary equivalents. Keep content words in order. Never translate, summarize, answer, or add information. Preserve every fact, name, number, quote, negation, condition, degree of certainty and speaker's intent. If a change might alter meaning, keep the original wording.
-            """)
-        }
         if outputScript == .roman { sections.append(romanScriptRule) }
         sections.append(answerFormat)
         return sections.joined(separator: "\n\n")

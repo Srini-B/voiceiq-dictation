@@ -1,9 +1,7 @@
-# Neutral voice on Mac
+# Neutral voice on Mac and iPhone
 
-Turn on **Settings › Dictation › Neutral voice** to ask the writer for plain wording. For example, “I’m gonna call Ada” can become “I am going to call Ada.” This does not anonymize your text.
+Turn on **Settings › Dictation › Neutral voice** to expand common English contractions and informal words. For example, “I’m gonna call Ada” becomes “I am going to call Ada.” The switch starts off and syncs through iCloud with your other writing preferences.
 
-The setting starts off. It uses the same writer and has no effect when writing is off. VoiceiQ compares the words in order, allowing common contractions and informal equivalents. If it cannot verify a rewrite, it uses the tidied transcript. This conservative check can leave some of your style intact.
+VoiceiQ makes these edits on your device after the writer finishes and VoiceiQ applies your Dictionary. The switch does not change what the writer receives or add another request. It has no effect when writing is off, the writer fails, you select **As spoken** or **Roman letters**, or VoiceiQ cannot identify the dictation as English.
 
-VoiceiQ accepts digits for English numbers it recognizes, such as “forty two” for 42. If you choose **Roman letters** and dictate words in another script, VoiceiQ skips Neutral voice for that dictation. It cannot compare the words reliably across scripts.
-
-For clear English corrections such as “Ship on Friday, I mean Monday,” VoiceiQ checks the rewrite against Monday. It keeps Monday even if the writer returns Friday and your fallback style is **As spoken**.
+Neutral voice changes only whole words on a fixed list. It skips Dictionary words, protected spellings, quoted passages, marked code and URLs. It leaves the writer’s numbers and punctuation alone. It does not anonymize your text or remove every trace of your style.

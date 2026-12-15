@@ -306,15 +306,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
         }
-        // Transliteration changes every non-Latin word, so the ordered comparison cannot verify it.
-        let transliterating = context.outputScript == .roman && raw.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
-        let neutral = writing && settings.neutralVoice && !transliterating
-        let intended = neutral && Tidy.isEnglish(heardLanguage)
-            ? SpokenRepairs.correcting(raw, allowUnpunctuatedMean: true) : raw
         func tidied(notice: String?) throws -> TranscriptionResult {
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : intended
+            let text = keepNotes ? original : raw
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -330,7 +325,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
-        let prompt = dictationPrompt(context: context, transcript: raw, neutralVoice: neutral)
+        let neutral = settings.neutralVoice && style != .asSpoken && context.outputScript != .roman
+            && Tidy.isEnglish(heardLanguage ?? LocalSpeechLanguage.detected(in: raw))
+        let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
@@ -350,7 +347,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
                                                       transcript: raw, outputScript: context.outputScript,
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
-                let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false, neutralVoice: neutral), model, 8)
+                let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript, rules: activeRules,
@@ -364,9 +361,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             try Task.checkCancellation()
             // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
-            let terms = DictionaryStore().sanitizedVocabulary()
             guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
-                                                          terms: terms, protected: protected) else {
+                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
             let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
@@ -381,12 +377,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            if neutral && !ValidationGate.preservesNeutralContent(text, transcript: intended) {
-                let digits = SpokenNumbers.digits(in: intended, language: heardLanguage, protectedTerms: terms + protected)
-                guard digits != intended, ValidationGate.preservesNeutralContent(text, transcript: digits) else {
-                    return try tidied(notice: Self.changedNotice)
-                }
-            }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
                                              cleanedTranscript: ReplacementEngine.apply(activeRules, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
@@ -396,6 +386,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             result.lineStart = ValidationGate.checkedStart(start, text: text, before: before,
                                                            transcript: raw, customRules: settings.customWritingRules)
+            // A wrapper removed by stripArtifacts may have been a quote or code fence.
+            if neutral, ValidationGate.stripArtifacts(written) == written.trimmingCharacters(in: .whitespacesAndNewlines) {
+                let names = PromptV1.spelledWords(original).flatMap { [$0.word, $0.spelled].compactMap { $0 } }
+                let terms = DictionaryStore().entries().map(\.term)
+                result.cleanedTranscript = NeutralVoice.apply(to: result.cleanedTranscript, protected: protected + names + terms)
+            }
             return result
         } catch TranscriptionError.emptyTranscript {
             throw TranscriptionError.emptyTranscript
@@ -447,8 +443,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
     }
 
-    func dictationPrompt(context: DictationContext, transcript: String, field: Bool = true,
-                         neutralVoice: Bool = false) -> String {
+    func dictationPrompt(context: DictationContext, transcript: String, field: Bool = true) -> String {
         let dictionary = DictionaryStore()
         let place = DictationPlace(appName: context.targetAppName,
                                    windowTitle: context.focusedField?.windowTitle,
@@ -460,7 +455,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             surroundingText: field ? context.focusedField?.surroundingText : nil,
             place: place,
             outputScript: context.outputScript,
-            neutralVoice: neutralVoice,
             transcript: transcript
         )
     }

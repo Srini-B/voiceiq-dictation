@@ -44,11 +44,11 @@ enum SpokenRepairs {
     /// stays as said, cue included: without a model, "We met on Friday, I
     /// mean, Monday works too" or "Scratch that, send it to Sarah" cannot be
     /// resolved without risking a word the speaker meant.
-    static func correcting(_ text: String, allowUnpunctuatedMean: Bool = false) -> String {
+    static func correcting(_ text: String) -> String {
         // A quotation may span lines: its state carries from one to the next.
         var quote = Quote()
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
-            let corrected = correctingLine(String(line), quote: quote, allowUnpunctuatedMean: allowUnpunctuatedMean)
+            let corrected = correctingLine(String(line), quote: quote)
             quote.read(String(line))
             return corrected
         }.joined(separator: "\n")
@@ -72,7 +72,7 @@ enum SpokenRepairs {
         }
     }
 
-    private static func correctingLine(_ line: String, quote: Quote, allowUnpunctuatedMean: Bool) -> String {
+    private static func correctingLine(_ line: String, quote: Quote) -> String {
         // Empty words keep runs of spaces: Type "a  b" into the field.
         var tokens = line.split(separator: " ", omittingEmptySubsequences: false).map { Token(word: String($0)) }
         var index = 0
@@ -93,8 +93,7 @@ enum SpokenRepairs {
                 index += 1
                 continue
             }
-            if let end = match(cues, in: tokens, at: index, allowUnpunctuatedMean: allowUnpunctuatedMean),
-               index > 0, tokens[index - 1].word.hasSuffix(","),
+            if let end = match(cues, in: tokens, at: index), index > 0, tokens[index - 1].word.hasSuffix(","),
                end + 1 < tokens.count, let start = swappedStart(tokens, cue: index, correction: end + 1) {
                 tokens.removeSubrange(start...end)
                 index = start
@@ -153,15 +152,14 @@ enum SpokenRepairs {
 
     /// The index of the last word of the cue phrase starting at `index`.
     /// Words inside a cue may carry a comma ("no, wait").
-    private static func match(_ cues: [[String]], in tokens: [Token], at index: Int, allowUnpunctuatedMean: Bool) -> Int? {
+    private static func match(_ cues: [[String]], in tokens: [Token], at index: Int) -> Int? {
         for cue in cues where index + cue.count <= tokens.count {
             let words = tokens[index..<index + cue.count]
             guard zip(words, cue).allSatisfy({ $0.bare == $1 }),
                   !words.contains(where: { $0.word.contains(where: { "\"“”«»".contains($0) }) }) else { continue }
             let inner = words.dropLast().allSatisfy { !$0.word.hasSuffix(".") && !$0.word.hasSuffix("?") }
             // The cue is set off: "Tuesday, no wait, Wednesday".
-            let bareMean = allowUnpunctuatedMean && cue == ["i", "mean"] && words.last?.word.lowercased() == "mean"
-            if inner, bareMean || words.last?.word.hasSuffix(",") == true { return index + cue.count - 1 }
+            if inner, words.last?.word.hasSuffix(",") == true { return index + cue.count - 1 }
         }
         return nil
     }

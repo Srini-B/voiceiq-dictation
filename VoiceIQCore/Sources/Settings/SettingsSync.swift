@@ -38,6 +38,7 @@ struct SharedSetting: Sendable {
     /// too: a change on one must never delete History or audio on another.
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
+        .init(key: "neutralVoice", kind: .bool),
         .init(key: "dictationLanguage", kind: .string),
     ]
 
