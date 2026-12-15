@@ -423,17 +423,18 @@ after an AirPods switch. Before 2026-11-26, switching headphones mid-call could 
 rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
-**Mute my mic (Mac).** Click the mic beside the trash can on the recording pill or choose **Mute my mic** in Meetings.
-VoiceiQ writes silence to `mic.caf` so the tracks stay aligned. The far side keeps recording.
-The pill shows a slashed mic and tells you who can still hear you:
+**Mute my mic.** While a meeting records, the Meetings window shows **Mute
+my mic** under Stop recording, and the pill, when the pointer is on it, has a
+mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
+length, so the timeline stays aligned, and the far side keeps recording;
+the compact pill shows a red slashed mic. Hover to see the call waveform with dots on your side. **Unmute my mic** records your voice again.
+Every meeting starts with VoiceiQ's local mute off. This switch affects only the recording. It does not mute you in the call.
 
-- **[Mic name] is muted** means macOS reports that input muted. This affects every app using that mic. Zoom or Meet may still show its own mic button as on.
-- **Muted in VoiceiQ only** means other apps may still hear you. Mute in the call app too. VoiceiQ adds **Different mic** if the recorded input differs from the Mac default or the detected call input.
-- **Muted outside VoiceiQ** means the mic was already muted when recording started or VoiceiQ saw a mute it didn't set during this recording. This warning also appears when you dictate.
-
-**Unmute** turns the named device back on for every app using it, even when it was muted before recording started. If the device refuses, choose **Sound settings**. **Unmute in VoiceiQ** only resumes local capture.
-Switching mics doesn't transfer the mute. Stopping, discarding, quitting, or starting another meeting doesn't unmute the device.
-If you want the mic live after the meeting, unmute it before stopping or use the device's own controls.
+**Device mute.** If macOS reports that the recording input is muted, the pill shows
+the microphone name and **Open Sound settings**. Dictation checks the default input.
+Meetings check the input `MicTap` actually records, which can differ from the default.
+VoiceiQ never changes the device mute. Some inputs do not report mute, so the absence
+of a warning does not guarantee that the microphone can hear you.
 
 **Discard.** Hover over the pill and click the trash can beside Stop.
 Choose **Discard?** to delete the recording or **Keep** to continue.

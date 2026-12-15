@@ -431,6 +431,8 @@ SOFTWARE.
   the iPhone Dictionary CSV import (`iOS/App/Sources/Views/DictionaryView.swift`)
 - `AudioCaptureEngine` follows Hex `1edde116` in padding Bluetooth input
   gaps through 500 ms with silence.
+- `EventTapEngine` and `HotkeyKey` follow Hex `62a60e0c`,
+  `src/suppression/dictation_key.rs`, for the Mac mic key and its release.
 - License: MIT
 
 ```

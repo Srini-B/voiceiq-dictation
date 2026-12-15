@@ -1,4 +1,12 @@
-# Mac meeting mic mute
+# Mac recording input warning
+
+## December 15: read-only scope for #409
+
+Neon scored `99001fbc` 82/100 (236,021 tokens). It found three Medium issues: an unreadable mute after a device rename, a call input that differed from the default, and a Beacon that stayed expanded. The release owner deferred device writes until a supported microphone is available for testing. Neither virtual input on the Mac mini exposes the main input mute control.
+
+The cut-back keeps main's local meeting mute and Beacon. A separate warning reads the recording input during dictation and meetings. Reverting it removes only the warning. The earlier checks below cover the discarded write design.
+
+## December 14: device writes (withdrawn)
 
 The recording pill used to silence only the recording. A caller could still hear the speaker. The pill and Meetings window now request the input device's main mute control when the recording and active inputs agree. They never change input gain or switch devices.
 

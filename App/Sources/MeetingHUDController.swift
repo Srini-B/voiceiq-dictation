@@ -30,9 +30,10 @@ final class MeetingHUDController {
     init(meetings: MeetingEngine, hud: PillHUDController) {
         self.meetings = meetings
         self.hud = hud
+        hud.model.meetings = meetings
         hud.model.meetingLevels = { [weak meetings] in
             guard let meetings, let levels = meetings.liveLevels else { return nil }
-            return (meetings.micMute.isMuted ? nil : levels.mic, levels.call)
+            return (meetings.micMuted ? nil : levels.mic, levels.call)
         }
     }
 
@@ -40,7 +41,7 @@ final class MeetingHUDController {
     var restingState: PillState? {
         if let until = meetings.endingAt { return .meetingEnding(until: until) }
         if case let .recording(_, since) = meetings.phase {
-            return .meetingRecording(since: since, micMute: meetings.micMute, lowDiskSpace: meetings.lowDiskSpace)
+            return .meetingRecording(since: since, micMuted: meetings.micMuted, lowDiskSpace: meetings.lowDiskSpace)
         }
         if !meetings.processing.isEmpty { return .meetingNotes }
         return nil
@@ -54,7 +55,7 @@ final class MeetingHUDController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] phase in self?.phaseChanged(phase) }
             .store(in: &cancellables)
-        meetings.$endingAt.combineLatest(meetings.$micMute, meetings.$lowDiskSpace)
+        meetings.$endingAt.combineLatest(meetings.$micMuted, meetings.$lowDiskSpace)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshRecording() }
             .store(in: &cancellables)
@@ -75,11 +76,8 @@ final class MeetingHUDController {
         center.addObserver(forName: .pillMeetingStopTapped, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.meetings.stopRecording() }
         }
-        center.addObserver(forName: .pillMeetingMuteTapped, object: nil, queue: .main) { [weak self] note in
-            guard let displayed = note.object as? RecordingMic else { return }
-            Task { @MainActor in
-                self?.meetings.toggleMicMute(displayed: displayed)
-            }
+        center.addObserver(forName: .pillMeetingMuteTapped, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self.map { $0.meetings.setMicMuted(!$0.meetings.micMuted) } }
         }
         center.addObserver(forName: .pillMeetingKeepTapped, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.meetings.keepRecordingAfterCallEnd() }
