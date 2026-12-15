@@ -153,6 +153,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     static func smartResult(_ transcript: AssemblyAIClient.Transcript, context: DictationContext,
                             replacements: [ReplacementEngine.Rule]) throws -> TranscriptionResult {
+        if transcript.model == GeminiLiveTranscription.model, transcript.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var result = TranscriptionResult(rawTranscript: "", cleanedTranscript: "", modelID: transcript.model)
+            result.clearedByVoice = true
+            return result
+        }
         let body = context.withoutStopPhrase(transcript.text, recordingProvider: .gemini)
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
                                            to: body.trimmingCharacters(in: .whitespacesAndNewlines))

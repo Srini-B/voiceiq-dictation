@@ -752,6 +752,17 @@ public final class DictationCoordinator: ObservableObject {
         draft: DraftStage? = nil
     ) async {
         guard let waiting = job(sessionID) else { return } // stale completion
+        if outcome.clearedByVoice {
+            if session?.id == sessionID {
+                apply(.cancel)
+                session = nil
+            } else {
+                endDetached(sessionID)
+            }
+            try? FileManager.default.removeItem(at: waiting.folder)
+            onSessionDiscard?(sessionID)
+            return
+        }
         var stages = stages
         updateMeta(sessionID) {
             $0.rawTranscript = outcome.rawTranscript

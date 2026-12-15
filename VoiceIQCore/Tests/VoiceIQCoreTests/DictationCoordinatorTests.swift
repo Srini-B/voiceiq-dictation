@@ -1039,6 +1039,34 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .done(.silent), "a quiet 3s hold is 'no speech', never Failed")
     }
 
+    func testSmartVoiceDeletionFinishesWithoutInsertingOrFailing() async throws {
+        var turns = GeminiLiveTurns(smart: true)
+        _ = turns.receive(["inputTranscription": [:]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+        var blank = turns
+        blank.flushed()
+        XCTAssertThrowsError(try blank.draft(), "A blank first turn is not a deletion")
+        _ = turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil)
+        _ = turns.receive(["inputTranscription": [:]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "3s", phrase: nil)
+        turns.flushed()
+        let transcript = AssemblyAIClient.Transcript(text: try turns.draft(), words: [],
+                                                     model: GeminiLiveTranscription.model, audioSeconds: 3)
+        var t = FakeTranscription()
+        t.result = .success(try CloudTranscriptionService.smartResult(transcript, context: DictationContext(), replacements: []))
+        let c = makeCoordinator(transcription: t)
+        c.handle(.begin)
+        await recording(c)
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        capture.result = AudioCaptureResult(framesWritten: 48_000, durationSeconds: 3, peakLevel: 0.6)
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(c.state, .cancelled)
+        XCTAssertTrue(inserter.insertedTexts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
     func testLoudShortUtteranceWithEmptyTranscriptIsAFailure() async {
         // Audit #13: a loud 1s "Hi!" that comes back empty is a dropped transcript.
         var t = FakeTranscription()

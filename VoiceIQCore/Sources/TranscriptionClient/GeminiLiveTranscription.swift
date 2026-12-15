@@ -5,6 +5,7 @@ import Foundation
 struct GeminiLiveTurns {
     let smart: Bool
     private var turns = FinalTurns()
+    private var hadText = false
     private var order = 0
     private enum Turn { case speaking, ended, finalized, settled }
     private var turn = Turn.settled
@@ -47,7 +48,7 @@ struct GeminiLiveTurns {
     func draft() throws -> String {
         // Even ACTIVITY_START can arrive late. A previous turn's end cannot
         // vouch for speech sent beyond its audio offset.
-        guard state == .flushed, turn == .settled, let settledThrough,
+        guard state == .flushed, turn == .settled, hadText, let settledThrough,
               settledThrough >= Double(lastSound) / 16_000 else { throw TranscriptionError.network("live_incomplete") }
         return transcript
     }
@@ -67,7 +68,9 @@ struct GeminiLiveTurns {
         }
         guard let final = content["inputTranscription"] as? [String: Any] else { return nil }
         let text = final["text"] as? String ?? ""
-        guard smart || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard smart || hasText else { return nil }
+        if hasText { hadText = true }
         turn = turn == .ended ? .settled : .finalized
         if smart {
             // Smart replaces the entire session, including edits such as "delete everything".
