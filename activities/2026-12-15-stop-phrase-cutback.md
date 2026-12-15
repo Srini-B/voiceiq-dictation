@@ -16,6 +16,12 @@ The older fallback, exact phrase as its own utterance only, was rejected. It wou
 
 ## Known limitation
 
-In Chinese and Japanese, the stop phrase matches only as its own token: spoken alone as a final turn (停止。), or after a space or punctuation (发送报告，停止。). 发送报告停止。 does not stop the recording. An issue tracks segmentation, with Neon's two cases as tests, and the release notes state the limitation.
+In Chinese and Japanese, the stop phrase matches only as its own token: spoken alone as a final turn (停止。), or after a space or punctuation (发送报告，停止。). 发送报告停止。 does not stop the recording. #419 tracks segmentation, with Neon's cases as tests. The release notes state the limitation when the stop phrase ships.
 
-The cut-back gets one Neon gate after the Mac checks on its frozen head.
+## Outcome
+
+The cut-back (4c15f324) passed the Mac checks: 13/13 focused tests, 763 Core tests with one layout skip, both unsigned builds, and hosted CI. Its single Neon gate scored 86. Neon confirmed the segmentation removal was clean and found no conflict with #418. Two findings predate the cut-back:
+- Medium: a curly apostrophe in the setting ("that’s all") doesn't match a straight one in the transcript ("that's all"), and the reverse.
+- Low: 发送报告，"停止" leaves the comma and the opening quote, because the stripping and matching code use different separator sets.
+
+0.19.0 ships without the stop phrase. #417 is closed with its branch kept at 4c15f324. #419, #416 and #413 are closed as deferred, so the release has no open items. After 0.19.0, the Hex Labs thread opens a new stop-phrase PR from 4c15f324 that normalizes apostrophes and quotes on both sides and shares one separator set. That PR gets a fresh review budget. The order after it is speakers-only mute, the fuller Neutral voice (#413), then Fix typed text with web fields (#416).
