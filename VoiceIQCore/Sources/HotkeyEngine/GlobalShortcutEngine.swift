@@ -143,7 +143,9 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        guard let keyCode = UInt16(exactly: event.getIntegerValueField(.keyboardEventKeycode)) else {
+            return Unmanaged.passUnretained(event)
+        }
         if ShortcutCapture.isActive {
             // The Settings window is recording a shortcut. Nothing matches and
             // a held action is released, so its key-up never fires an action.

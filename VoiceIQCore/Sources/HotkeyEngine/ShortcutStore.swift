@@ -33,6 +33,14 @@ public final class ShortcutStore: @unchecked Sendable {
         return Self.defaultShortcut(for: action)
     }
 
+    /// Sided shortcuts also collide with a binding that accepts either side.
+    public func boundAction(for shortcut: KeyShortcut) -> ShortcutAction? {
+        ShortcutAction.allCases.first {
+            let bound = self.shortcut(for: $0)
+            return bound.keyCode == shortcut.keyCode && bound.modifiers == shortcut.modifiers
+        }
+    }
+
     public func set(_ shortcut: KeyShortcut, for action: ShortcutAction) {
         guard let data = try? encoder.encode(shortcut) else { return }
         defaults.set(data, forKey: key(for: action))

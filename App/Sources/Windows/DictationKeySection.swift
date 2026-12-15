@@ -37,6 +37,10 @@ struct DictationKeySection: View {
                     .controlSize(.small)
 
                     if isRecording {
+                        Button("Use mic key") {
+                            record(HotkeyKey.microphone)
+                        }
+                        .controlSize(.small)
                         Button {
                             stopRecording()
                         } label: {
@@ -64,6 +68,11 @@ struct DictationKeySection: View {
                     .help("Reset to fn")
                 }
             }
+            if trigger == .combo(HotkeyKey.microphone) {
+                Text("If Apple Dictation also opens, change its shortcut in System Settings › Keyboard › Dictation.")
+                    .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                    .foregroundStyle(VQ.Colors.muted)
+            }
             if trigger == .middleMouse {
                 Text("Hold the middle button for half a second to start or stop. Clicks still reach the app.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
@@ -80,6 +89,10 @@ struct DictationKeySection: View {
         }
         .onAppear { trigger = settings.dictationTrigger }
         .onDisappear { stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: .voiceIQMicrophoneKeyCaptured)) { note in
+            guard isRecording, note.object as? UUID == captureID else { return }
+            record(HotkeyKey.microphone)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShortcutCaptureDidBegin)) { note in
             if note.object as? UUID != captureID { stopRecording() }
         }
@@ -106,18 +119,19 @@ struct DictationKeySection: View {
         conflict = nil
     }
 
-    /// The shortcut row already using this combination, if any. Sides are
-    /// ignored on purpose: two taps racing for the same key is the problem,
-    /// and a sided variant of a bound combo still collides on "either".
-    private func boundAction(for shortcut: KeyShortcut) -> ShortcutAction? {
-        ShortcutAction.allCases.first {
-            let bound = shortcuts.shortcut(for: $0)
-            return bound.keyCode == shortcut.keyCode && bound.modifiers == shortcut.modifiers
+    private func record(_ shortcut: KeyShortcut) {
+        pendingModifier = nil
+        if let taken = shortcuts.boundAction(for: shortcut) {
+            conflict = "\(shortcut.displayString) is already used by \(taken.displayName)."
+            return
         }
+        apply(.combo(shortcut))
+        stopRecording()
     }
 
     private func startRecording() {
         stopRecording()
+        captureID = UUID()
         isRecording = true
         conflict = nil
         ShortcutCapture.begin(owner: captureID)
@@ -135,13 +149,10 @@ struct DictationKeySection: View {
                     return nil
                 }
                 pendingModifier = nil
-                guard let shortcut = KeyShortcut.recorded(from: event) else { return nil }
-                if let taken = boundAction(for: shortcut) {
-                    conflict = "\(shortcut.displayString) is already used by \(taken.displayName)."
-                    return nil
-                }
-                apply(.combo(shortcut))
-                stopRecording()
+                let mic = HotkeyKey.microphone
+                let isMic = mic.matches(rawFlags: UInt64(event.modifierFlags.rawValue), keyCode: event.keyCode)
+                guard let shortcut = isMic ? mic : KeyShortcut.recorded(from: event) else { return nil }
+                record(shortcut)
                 return nil
             case .flagsChanged:
                 guard let key = HotkeyKey(keyCode: Int64(event.keyCode)) else { return event }

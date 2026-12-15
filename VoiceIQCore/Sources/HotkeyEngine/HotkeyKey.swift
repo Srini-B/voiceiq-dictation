@@ -12,6 +12,10 @@ public enum HotkeyKey: String, CaseIterable, Codable, Sendable {
     case leftOption
     case leftControl
 
+    /// The mic key sends keyDown and keyUp, not flagsChanged. macOS adds
+    /// SecondaryFn, which KeyShortcut ignores. Ordinary F5 is code 96.
+    public static let microphone = KeyShortcut(keyCode: 176, modifiers: [])
+
     /// Virtual keycode carried in the flagsChanged event.
     public var keyCode: Int64 {
         switch self {
