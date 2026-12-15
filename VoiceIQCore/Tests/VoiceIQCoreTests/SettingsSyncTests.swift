@@ -368,7 +368,16 @@ final class SettingsSyncTests: XCTestCase {
         provider.apply(.string("futureProvider"))
         XCTAssertTrue(settings.speechFallbackNotes.contains { $0.contains("saved provider") })
         XCTAssertEqual(provider.value, .string("futureProvider"))
-        XCTAssertEqual(shared.first { $0.key == "transcriptionSource" }?.value, .string("onDevice"))
+        let source = try XCTUnwrap(shared.first { $0.key == "transcriptionSource" })
+        XCTAssertEqual(source.value, .string("onDevice"))
+        source.apply(.string("futureSource"))
+        let notes = settings.speechFallbackNotes.joined(separator: " ")
+        XCTAssertTrue(notes.contains("saved dictation source"))
+        if LocalModelSupport.isAvailable && !KeychainStore.hasModelKey {
+            XCTAssertTrue(notes.contains("on-device model"))
+            XCTAssertFalse(notes.contains("needs a usable key"))
+        }
+        XCTAssertEqual(source.value, .string("futureSource"))
     }
 
     /// A setting this device does not share is never stored here from iCloud.

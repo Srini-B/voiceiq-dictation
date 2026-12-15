@@ -109,7 +109,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 }
                 .sourcePickerStyle()
             }
-            if let script = outputScript {
+            if hasKey, let script = outputScript {
                 Picker("Output script", selection: Binding(get: { outputScript ?? script }, set: {
                     outputScript = $0
                     settings.setOutputScript($0)
@@ -132,7 +132,7 @@ public struct SpeechSourceSection<Header: View>: View {
             header("Speech")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if outputScript == .roman {
+                if hasKey && outputScript == .roman {
                     Text("The writing model spells words in Roman letters the way people text them, without translating them.")
                 }
                 if !LocalModelSupport.isAvailable {
@@ -279,8 +279,12 @@ extension SettingsStore {
             notes.append("This version doesn't support your saved provider. The cloud provider here is \(provider.displayName).")
         }
         if let source = Self.defaults.string(forKey: "transcriptionSource"), source != dictationSource.rawValue {
-            notes.append(hasKey ? "Your saved dictation source isn't available here. \(provider.displayName) transcribes instead."
-                                : "Your saved dictation source isn't available here. Dictation needs a usable key.")
+            notes.append("Your saved dictation source isn't available here.")
+            if hasKey {
+                notes.append("\(provider.displayName) transcribes instead.")
+            } else if !LocalModelSupport.isAvailable {
+                notes.append("Dictation needs a usable key.")
+            }
         }
         if !hasKey && LocalModelSupport.isAvailable {
             notes.append("Without an approved \(provider.displayName) key, dictation uses the on-device model when downloaded.")
