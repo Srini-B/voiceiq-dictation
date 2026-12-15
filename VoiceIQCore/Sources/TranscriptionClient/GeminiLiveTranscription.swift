@@ -7,6 +7,8 @@ struct GeminiLiveTurns {
     private var order = 0
     private var awaitingFinal = false
     private var lastSound = 0
+    private static let frameSize = Int(16_000 * SpeechRange.trimFrameSeconds)
+    private var frameEnergy = 0.0
     private var settledThrough: TimeInterval?
     private(set) var sent = 0
     var transcript: String { turns.transcript }
@@ -15,16 +17,27 @@ struct GeminiLiveTurns {
     private(set) var state = StreamState.sending
 
     mutating func flushed() {
+        // Treat missing samples in the last 10 ms frame as silence.
+        if sent % Self.frameSize != 0 { finishFrame() }
         if state == .sending { state = .flushed }
     }
 
     mutating func fail() { state = .failed }
 
     mutating func sentAudio(_ samples: ArraySlice<Int16>) {
-        if let index = samples.lastIndex(where: { abs(Double($0)) >= SpeechRange.trimFloor }) {
-            lastSound = sent + (index - samples.startIndex) + 1
+        for sample in samples {
+            let value = Double(sample)
+            frameEnergy += value * value
+            sent += 1
+            if sent % Self.frameSize == 0 { finishFrame() }
         }
-        sent += samples.count
+    }
+
+    private mutating func finishFrame() {
+        if (frameEnergy / Double(Self.frameSize)).squareRoot() >= SpeechRange.trimFloor {
+            lastSound = sent
+        }
+        frameEnergy = 0
     }
 
     func draft() throws -> String {
