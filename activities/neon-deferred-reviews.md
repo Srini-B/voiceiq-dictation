@@ -6,6 +6,7 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
+| [#435 Fix typed text in web fields](https://github.com/Srini-B/voiceiq-dictation/pull/435) | Squash of #435 | 2026-12-15 | Weekly quota below the 3% floor. [Web field probes](2026-12-14-fix-typed-text.md). See the linked PR for red/green, Core, both builds, signed checks and bot review. | Pending | Review after 20 Dec 00:38 UTC. |
 | [#434 Single-pass Live dictation](https://github.com/Srini-B/voiceiq-dictation/pull/434) | Squash of #434 | 2026-12-15 | Weekly quota exhausted. On 74851ac4 both providers triggered the duplicate job assertion and AssemblyAI defaulted to Live. See PR for Mac, CI and bot checks. | Pending | Review after 20 Dec 00:38 UTC. |
 | [Leave dictation out of meeting recordings](https://github.com/Srini-B/voiceiq-dictation/pulls?q=is%3Apr+head%3Afeature%2Fmeeting-private-dictation) | fdf7659d (#432) | 2026-12-15 | Weekly quota at 2%, below the 3% floor. See PR for the mic buffer test, Core, builds and signed two-track check. | Pending | Review after 20 Dec 00:38 UTC. |
 | [#433 Speech settings sync](https://github.com/Srini-B/voiceiq-dictation/pull/433) | c6e9d27f | 2026-12-15 | Weekly quota exhausted. [Regression tests, builds and signed Mac check](https://github.com/Srini-B/voiceiq-dictation/pull/433#issuecomment-7735936773). | Pending | Review after the 20 December reset. |

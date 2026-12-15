@@ -78,6 +78,10 @@ struct DictationPane: View {
                 Section {
                     ShortcutRecorderRow(action: .pasteLastTranscript)
                     ShortcutRecorderRow(action: .meetingToggle)
+                    ShortcutRecorderRow(action: .fixTypedText)
+                    Text("Choose a letter with at least two of ⌃, ⌥ and ⇧. Fix typed text replaces the whole field. When writing is on, your writer receives the text. In Chrome, VoiceiQ briefly copies multiline text to keep paragraph breaks. Press ⌘Z to undo.")
+                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
                 } header: {
                     Text("Shortcuts")
                         .font(VoiceIQUI.TypeScale.labelSmall())

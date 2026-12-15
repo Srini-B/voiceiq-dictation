@@ -142,6 +142,10 @@ struct DictationKeySection: View {
                 : "\(candidate.displayName) overlaps with \(existing.displayName). Choose another shortcut."
             return
         }
+        if case .modifier = candidate, let fix = shortcuts.shortcut(for: .fixTypedText), candidate.conflicts(with: .combo(fix)) {
+            conflict = "\(candidate.displayName) is already used by Fix typed text."
+            return
+        }
         if case .combo(let shortcut) = candidate, let taken = shortcuts.boundAction(for: shortcut) {
             conflict = "\(shortcut.displayString) is already used by \(taken.displayName)."
             return

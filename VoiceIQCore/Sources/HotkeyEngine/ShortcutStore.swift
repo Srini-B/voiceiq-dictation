@@ -3,11 +3,13 @@ import Foundation
 public enum ShortcutAction: String, CaseIterable, Sendable {
     case pasteLastTranscript
     case meetingToggle
+    case fixTypedText
 
     public var displayName: String {
         switch self {
         case .pasteLastTranscript: return "Paste last transcript"
         case .meetingToggle: return "Meeting recording"
+        case .fixTypedText: return "Fix typed text"
         }
     }
 }
@@ -25,7 +27,7 @@ public final class ShortcutStore: @unchecked Sendable {
         self.defaults = defaults
     }
 
-    public func shortcut(for action: ShortcutAction) -> KeyShortcut {
+    public func shortcut(for action: ShortcutAction) -> KeyShortcut? {
         if let data = defaults.data(forKey: key(for: action)),
            let shortcut = try? decoder.decode(KeyShortcut.self, from: data) {
             return shortcut
@@ -36,20 +38,34 @@ public final class ShortcutStore: @unchecked Sendable {
     public func boundAction(for shortcut: KeyShortcut, excluding action: ShortcutAction? = nil) -> ShortcutAction? {
         ShortcutAction.allCases.first {
             guard $0 != action else { return false }
-            let bound = self.shortcut(for: $0)
-            return bound.hasSameKeys(as: shortcut)
+            return self.shortcut(for: $0)?.hasSameKeys(as: shortcut) == true
         }
     }
 
-    /// A nil shortcut restores the default. A conflict leaves the current assignment intact.
-    public func set(_ shortcut: KeyShortcut?, for action: ShortcutAction) -> String? {
-        let candidate = shortcut ?? Self.defaultShortcut(for: action)
+    func rejectionMessage(_ candidate: KeyShortcut, for action: ShortcutAction) -> String? {
+        if action == .fixTypedText {
+            switch candidate.keyCode {
+            case 0...9, 11...17, 31, 32, 34, 35, 37, 38, 40, 45, 46:
+                if candidate.modifiers.count >= 2 && !candidate.modifiers.contains(.command) { break }
+                fallthrough
+            default: return "Choose a letter with at least two of ⌃⌥⇧"
+            }
+        }
         if let taken = boundAction(for: candidate, excluding: action) {
             return "\(candidate.displayString) is already used by \(taken.displayName)."
         }
-        for case .combo(let bound) in SettingsStore.dictationTriggers(in: defaults) where bound.hasSameKeys(as: candidate) {
+        for trigger in SettingsStore.dictationTriggers(in: defaults) {
+            if case .modifier = trigger, action != .fixTypedText { continue }
+            guard trigger.conflicts(with: .combo(candidate)) else { continue }
             return "\(candidate.displayString) is already used for dictation."
         }
+        return nil
+    }
+
+    /// A nil shortcut restores the default. A conflict leaves the current assignment intact.
+    @discardableResult public func set(_ shortcut: KeyShortcut?, for action: ShortcutAction) -> String? {
+        if let candidate = shortcut ?? Self.defaultShortcut(for: action),
+           let reason = rejectionMessage(candidate, for: action) { return reason }
         if let shortcut {
             guard let data = try? encoder.encode(shortcut) else { return "Couldn’t save the shortcut." }
             defaults.set(data, forKey: key(for: action))
@@ -60,8 +76,9 @@ public final class ShortcutStore: @unchecked Sendable {
         return nil
     }
 
-    public static func defaultShortcut(for action: ShortcutAction) -> KeyShortcut {
+    public static func defaultShortcut(for action: ShortcutAction) -> KeyShortcut? {
         switch action {
+        case .fixTypedText: return nil
         case .pasteLastTranscript:
             return KeyShortcut(keyCode: 9, modifiers: [.command, .shift])
         case .meetingToggle:

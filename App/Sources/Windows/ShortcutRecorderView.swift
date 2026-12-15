@@ -23,7 +23,7 @@ struct ShortcutRecorderRow: View {
     // @State, not let: the struct is rebuilt on every render and a fresh UUID
     // would no longer own the capture it started.
     @State private var captureID = UUID()
-    @State private var shortcut: KeyShortcut
+    @State private var shortcut: KeyShortcut?
     @State private var isRecording = false
     @State private var monitor: Any?
     @State private var conflict: String?
@@ -40,7 +40,9 @@ struct ShortcutRecorderRow: View {
                 Button {
                     isRecording ? stopRecording() : startRecording()
                 } label: {
-                    if isRecording { Text("Press keys…") } else { ShortcutLabel(shortcut: shortcut) }
+                    if isRecording { Text("Press keys…") }
+                    else if let shortcut { ShortcutLabel(shortcut: shortcut) }
+                    else { Text("Not set") }
                 }
                 .buttonStyle(.bordered)
                 .clipShape(Capsule())
@@ -56,11 +58,12 @@ struct ShortcutRecorderRow: View {
                     .help("Cancel")
                 }
 
-                Text("Side")
-                SearchablePicker("", selection: sideBinding,
-                                 options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
-                    // The capture monitor would swallow the list's search typing.
-                    .disabled(isRecording)
+                if let shortcut {
+                    Text("Side")
+                    SearchablePicker("", selection: sideBinding(shortcut),
+                                     options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
+                        .disabled(isRecording)
+                }
 
                 Button {
                     stopRecording()
@@ -70,6 +73,7 @@ struct ShortcutRecorderRow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Reset shortcut")
+                .disabled(shortcut == nil)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShortcutDidChange)) { note in
@@ -96,7 +100,7 @@ struct ShortcutRecorderRow: View {
         conflict = "Use the mic key in Dictation key."
     }
 
-    private var sideBinding: Binding<KeyShortcut.Side> {
+    private func sideBinding(_ shortcut: KeyShortcut) -> Binding<KeyShortcut.Side> {
         Binding(
             get: { shortcut.side },
             set: { side in

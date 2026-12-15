@@ -18,7 +18,7 @@ public struct InsertionCoordinator: TextInserting {
 
     @MainActor
     public init() {
-        self.paster = PasteInserter()
+        self.paster = .shared
     }
 
     /// The result as it should land next to the text already in the target
@@ -39,8 +39,8 @@ public struct InsertionCoordinator: TextInserting {
     /// and checked (`FieldDraft`). A draft's text never stays on the
     /// clipboard: the user's clipboard comes back on the fixed timer.
     @MainActor
-    public func paste(_ text: String) async -> Bool {
-        await paster.paste(text, waitsForRead: false)
+    public func paste(_ text: String, stillSelected: @escaping @MainActor () -> Bool) async -> Bool {
+        await paster.paste(text, waitsForRead: false, stillSelected: stillSelected)
     }
 
     /// Waits out the last paste's read-back and clipboard restore (up to
@@ -66,7 +66,7 @@ public struct InsertionCoordinator: TextInserting {
     @MainActor
     public func insertReportingTier(_ text: String, context: DictationContext,
                                     isDraft: Bool = false,
-                                    stillWanted: @MainActor () -> Bool = { true }) async
+                                    stillWanted: @escaping @MainActor () -> Bool = { true }) async
         -> (outcome: InsertionOutcome, byAccessibility: Bool) {
         // Before the guards, so the frontmost app and the field they check
         // are still the target after waiting out an earlier paste.
@@ -173,7 +173,11 @@ public struct InsertionCoordinator: TextInserting {
         let before = drawsOwnText ? nil : PasteCheck.focusedReading()
         // A draft's paste never leaves its text on
         // the clipboard, so only a dictation's waits for the read.
-        if await paster.paste(text, waitsForRead: !isDraft) {
+        let expected = context.targetPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if await paster.paste(text, waitsForRead: !isDraft, stillSelected: {
+            stillWanted() && expected != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == expected
+                && !PasswordField.isFocused
+        }) {
             Log.insertion.info("⌘V posted")
             guard let before else {
                 // Where the field never shows the paste, nothing proves it
@@ -213,6 +217,11 @@ public struct InsertionCoordinator: TextInserting {
         }
 
         // Tier 3: clipboard floor.
+        if PasswordField.isFocused { return (.blockedSecureField, false) }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != expected {
+            copy(text)
+            return (.frontmostChanged, false)
+        }
         copy(text)
         return (.fellBackToClipboard, false)
     }
