@@ -74,7 +74,7 @@ public struct SpeechSourceSection<Header: View>: View {
             VStack(alignment: .leading, spacing: 6) {
                 if !dictationLocal {
                     if timing == .live && !timing.streams(provider, language: language) {
-                        Text("AssemblyAI uses Standard for this language. To use Live, choose a specific STT-3.7 language, such as English.")
+                        Text("AssemblyAI uploads as you speak but transcribes only after you stop. For a live draft, choose a specific STT-3.7 language, such as English.")
                     } else if timing == .live {
                         Text("Live sends audio as you speak for an early draft. \(provider.displayName) also transcribes the recording when you stop and may charge for both.")
                         if provider == .gemini {
@@ -150,6 +150,7 @@ public struct SpeechSourceSection<Header: View>: View {
             switch note.object as? String {
             // An unchosen source follows whether a key is stored.
             case "transcriptionSource": dictationSource = settings.dictationSource
+            case CloudDictationMode.key(for: provider): timing = .selected(for: provider)
             case let key where KeychainStore.affectsModelKey(key):
                 // Unchosen sources follow whether a key is in use.
                 dictationSource = settings.dictationSource

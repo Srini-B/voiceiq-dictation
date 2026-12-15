@@ -30,8 +30,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    requests can incur charges. Neither choice changes meetings or Cohere.
 
    With AssemblyAI, Live (the default) streams to STT-3.7 Realtime and
-   uploads a WAV in parallel for transcription after you stop. Detect and
-   Universal-2 languages use Standard. Standard and failed uploads send
+   uploads a WAV in parallel for transcription after you stop. In Live,
+   Detect and Universal-2 only upload the WAV as you speak. They don't open
+   a realtime stream. Standard and failed uploads send
    the FLAC recording after you stop. AssemblyAI transcribes the recording
    with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,

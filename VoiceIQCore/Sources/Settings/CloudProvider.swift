@@ -62,16 +62,18 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-enum CloudDictationMode: String, CaseIterable {
+enum CloudDictationMode: String {
     case live, standard
 
+    static func key(for provider: CloudProvider) -> String { provider.rawValue + "DictationTiming" }
+
     static func selected(for provider: CloudProvider, defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: provider.rawValue + "DictationTiming").flatMap(Self.init(rawValue:))
+        defaults.string(forKey: key(for: provider)).flatMap(Self.init(rawValue:))
             ?? (provider == .assemblyAI ? .live : .standard)
     }
 
     func save(for provider: CloudProvider, defaults: UserDefaults = .standard) {
-        defaults.set(rawValue, forKey: provider.rawValue + "DictationTiming")
+        SettingsStore.set(rawValue, forKey: Self.key(for: provider), defaults: defaults)
     }
 
     func streams(_ provider: CloudProvider, language: DictationLanguage) -> Bool {

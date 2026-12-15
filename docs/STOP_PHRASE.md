@@ -8,7 +8,7 @@ Straight and curly quotes and apostrophes match the same command. For example, `
 
 In Chinese and Japanese, pause before the phrase so it starts a new utterance, or separate it with a space or punctuation. With “停止” set, “停止。” stops recording and “发送报告，停止。” leaves “发送报告”. Without a separator, “发送报告停止。” keeps recording.
 
-On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. With AssemblyAI, select an STT-3.7 language such as English. Detect and Universal-2 use Standard. With Gemini, both writing options support the phrase, including with Detect. Google limits live sessions to 10 minutes.
+On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. With AssemblyAI, select an STT-3.7 language such as English. Detect and Universal-2 upload audio as you speak in Live but can't detect a stop phrase. With Gemini, both writing options support the phrase, including with Detect. Google limits live sessions to 10 minutes.
 
 Use the dictation key in Standard, on device, or if the stream disconnects or expires. Recording continues even when the live connection ends. The phrase never starts another stream. On iPhone, stop manually in both modes.
 

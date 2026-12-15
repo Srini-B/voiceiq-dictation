@@ -32,12 +32,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     public func listen(context: DictationContext) -> LiveDictation? {
         let provider = settings.cloudProvider
         let language = settings.dictationLanguage
-        guard CloudDictationMode.selected(for: provider).streams(provider, language: language),
-              let key = KeychainStore.loadAPIKey(for: provider) else { return nil }
+        let mode = CloudDictationMode.selected(for: provider)
+        guard mode == .live, let key = KeychainStore.loadAPIKey(for: provider) else { return nil }
         switch provider {
         case .assemblyAI:
-            return LiveDictation(provider: provider, stream: RealtimeTranscription(apiKey: key, languageCode: language.code),
-                                 upload: RecordingUpload(apiKey: key))
+            let stream = mode.streams(provider, language: language)
+                ? RealtimeTranscription(apiKey: key, languageCode: language.code) : nil
+            return LiveDictation(provider: provider, stream: stream, upload: RecordingUpload(apiKey: key))
         case .gemini:
             let stream = GeminiLiveTranscription(apiKey: key, languages: GeminiLanguage.codes(for: language),
                                                  vocabulary: DictionaryStore().sanitizedVocabulary())
@@ -75,7 +76,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         // The field shows a transcript while the writing model rewrites it
         // (`write` below: with a key, a transcript heard in the cloud always
         // goes to the writer).
-        let showsDraft = onHeard != nil && KeychainStore.loadAPIKey() != nil
+        let showsDraft = onHeard != nil && KeychainStore.loadAPIKey(for: provider) != nil
         func show(_ text: String) {
             guard showsDraft else { return }
             onHeard?(ReplacementEngine.apply(DictionaryStore().replacementRules(), to: text))
@@ -85,7 +86,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: dictation?.upload,
                                               provider: provider, smart: smart)
             },
-            stream: dictation.map { live -> @Sendable () async throws -> String in { try await live.stream.finish(timeout: 4) } },
+            stream: dictation?.stream.map { live -> @Sendable () async throws -> String in { try await live.finish(timeout: 4) } },
             provider: provider,
             overStream: TimeoutPolicy.recordingOverStream(audioDuration: durationSeconds),
             onStream: { text in

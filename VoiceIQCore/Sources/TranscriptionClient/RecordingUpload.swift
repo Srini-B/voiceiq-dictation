@@ -237,10 +237,10 @@ extension RealtimeTranscription: DictationStream {}
 
 public final class LiveDictation: Sendable {
     let provider: CloudProvider
-    let stream: any DictationStream
+    let stream: (any DictationStream)?
     public let upload: RecordingUpload?
 
-    init(provider: CloudProvider, stream: any DictationStream, upload: RecordingUpload? = nil) {
+    init(provider: CloudProvider, stream: (any DictationStream)?, upload: RecordingUpload? = nil) {
         self.provider = provider
         self.stream = stream
         self.upload = upload
@@ -248,13 +248,13 @@ public final class LiveDictation: Sendable {
 
     /// Samples as they are recorded. Called from the audio write queue.
     public func append(_ samples: [Int16]) {
-        stream.append(samples)
+        stream?.append(samples)
         upload?.append(samples)
     }
 
     /// Closes the stream (it bills while open) and drops the upload.
     public func cancel() {
-        stream.cancel()
+        stream?.cancel()
         upload?.cancel()
     }
 }

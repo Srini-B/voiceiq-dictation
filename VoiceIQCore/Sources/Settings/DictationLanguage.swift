@@ -28,7 +28,7 @@ public struct DictationLanguage: Hashable, Sendable, Identifiable {
     public static func footer(for provider: CloudProvider) -> String {
         switch provider {
         case .assemblyAI:
-            return "English is the default. Detect and languages marked Universal-2 use Standard even when Live is selected."
+            return "English is the default. Detect and languages marked Universal-2 have no live draft. With Live selected, they upload as you speak to save time."
         case .gemini:
             return "English is the default. A language you pick is a hint for Gemini; Detect finds the language itself, including more than one in a sentence."
         }

@@ -7,8 +7,18 @@ struct GeminiLiveTurns {
     private var order = 0
     var transcript: String { turns.transcript }
 
-    static func endsDraft(_ content: [String: Any], ending: Bool) -> Bool {
-        ending && (content["generationComplete"] as? Bool == true || content["turnComplete"] as? Bool == true)
+    enum StreamState { case sending, flushed, failed }
+    private(set) var state = StreamState.sending
+
+    mutating func flushed() {
+        if state == .sending { state = .flushed }
+    }
+
+    mutating func fail() { state = .failed }
+
+    func draft() throws -> String {
+        guard state == .flushed else { throw TranscriptionError.network("live_incomplete") }
+        return transcript
     }
 
     mutating func receive(_ content: [String: Any], phrase: StopPhrase?) -> VoiceStop? {
@@ -23,13 +33,13 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
     static let model = "gemini-transcribe-live-1"
     private let socket: URLSessionWebSocketTask
     private let audio: AsyncStream<[Int16]>.Continuation
-    private let result: Task<String, Error>
+    private let receiver: Task<Void, Error>
     private let state = State()
 
     private final class State: @unchecked Sendable {
         let lock = NSLock()
         var observer: (StopPhrase, @Sendable (VoiceStop) -> Void)?
-        var ending = false
+        var turns = GeminiLiveTurns()
         var sent = 0
     }
 
@@ -49,15 +59,18 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
         self.socket = socket
         let (samples, audio) = AsyncStream.makeStream(of: [Int16].self, bufferingPolicy: .bufferingOldest(512))
         self.audio = audio
-        result = Task { [state] in
-            var turns = GeminiLiveTurns()
+        receiver = Task { [state] in
             defer {
+                let (sent, text) = state.lock.withLock {
+                    state.turns.fail()
+                    return (state.sent, state.turns.transcript)
+                }
                 audio.finish()
                 session.invalidateAndCancel()
-                let seconds = Double(state.lock.withLock { state.sent }) / 16_000
+                let seconds = Double(sent) / 16_000
                 if seconds > 0 {
                     UsageMeter.record(stage: .liveTranscribe, model: Self.model,
-                                      usage: GeminiClient.usage(fromInteraction: [:], seconds: seconds, text: turns.transcript))
+                                      usage: GeminiClient.usage(fromInteraction: [:], seconds: seconds, text: text))
                 }
             }
             socket.resume()
@@ -78,9 +91,10 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                     }
                     try Task.checkCancellation()
                     if !pending.isEmpty { try await Self.send(pending[...], socket: socket, state: state) }
-                    state.lock.withLock { state.ending = true }
                     try await socket.send(.string(#"{"realtimeInput":{"audioStreamEnd":true}}"#))
+                    state.lock.withLock { state.turns.flushed() }
                 } catch {
+                    state.lock.withLock { state.turns.fail() }
                     socket.cancel(with: .goingAway, reason: nil)
                 }
             }
@@ -89,9 +103,11 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                 let message = try await Self.receive(socket)
                 if message["error"] != nil { throw TranscriptionError.network("live_error") }
                 guard let content = message["serverContent"] as? [String: Any] else { continue }
-                let (observer, ending) = state.lock.withLock { (state.observer, state.ending) }
-                if let stop = turns.receive(content, phrase: observer?.0) { observer?.1(stop) }
-                if GeminiLiveTurns.endsDraft(content, ending: ending) { return turns.transcript }
+                let (stop, observer) = state.lock.withLock {
+                    let observer = state.observer
+                    return (state.turns.receive(content, phrase: observer?.0), observer)
+                }
+                if let stop { observer?.1(stop) }
             }
         }
     }
@@ -121,14 +137,17 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
     }
 
     func finish(timeout: TimeInterval) async throws -> String {
+        defer { cancel() }
         audio.finish()
-        return try await AssemblyAIClient.withDeadline(seconds: timeout) { [self] in
-            try await withTaskCancellationHandler { try await result.value } onCancel: { cancel() }
-        }
+        // A pause can finalize the last turn before stop. Google sends no
+        // further completion in that case. Drain in-flight finals instead.
+        try await Task.sleep(for: .seconds(min(timeout, 0.45)))
+        return try state.lock.withLock { try state.turns.draft() }
     }
 
     func cancel() {
-        result.cancel()
+        state.lock.withLock { state.turns.fail() }
+        receiver.cancel()
         socket.cancel(with: .goingAway, reason: nil)
         audio.finish()
     }

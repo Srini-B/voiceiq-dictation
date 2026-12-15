@@ -20,8 +20,12 @@ final class DictationTranscriptTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .live)
         XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .standard)
+        let changed = expectation(forNotification: .gtSettingDidChange, object: nil) {
+            $0.object as? String == CloudDictationMode.key(for: .gemini)
+        }
         CloudDictationMode.standard.save(for: .assemblyAI, defaults: defaults)
         CloudDictationMode.live.save(for: .gemini, defaults: defaults)
+        wait(for: [changed], timeout: 1)
         XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .standard)
         XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .live)
         for provider in CloudProvider.allCases {
@@ -60,9 +64,48 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertNil(turns.receive(["inputTranscription": ["text": "Finish now or wait?"]], phrase: phrase))
         let stop = turns.receive(["inputTranscription": ["text": "Wait. Finish now!"]], phrase: phrase)
         XCTAssertEqual(stop?.body, "Finish now or wait? Wait.")
-        XCTAssertFalse(GeminiLiveTurns.endsDraft(["generationComplete": true], ending: false))
-        XCTAssertTrue(GeminiLiveTurns.endsDraft(["generationComplete": true], ending: true))
-        XCTAssertTrue(GeminiLiveTurns.endsDraft(["turnComplete": true], ending: true))
+    }
+
+    func testGeminiPauseBeforeStopNeedsNoSecondCompletion() throws {
+        var turns = GeminiLiveTurns()
+        _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = turns.receive(["generationComplete": true], phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
+        turns.flushed()
+        XCTAssertEqual(try turns.draft(), "Send it.")
+        _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
+        XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
+    }
+
+    func testGeminiStreamFailureDiscardsSettledTextEvenIfSendCompletesLater() {
+        var turns = GeminiLiveTurns()
+        _ = turns.receive(["inputTranscription": ["text": "Previous turn."]], phrase: nil)
+        var flushed = turns
+        flushed.flushed()
+        flushed.fail()
+        XCTAssertThrowsError(try flushed.draft())
+        turns.fail()
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+    }
+
+    func testGeminiRecordingFailureBeforeAndAfterDraft() async throws {
+        for draftFirst in [false, true] {
+            let drafts = Drafts()
+            do {
+                _ = try await CloudTranscriptionService.heard(recording: {
+                    if draftFirst { try await Task.sleep(for: .milliseconds(100)) }
+                    throw TranscriptionError.network("recording_failed")
+                }, stream: {
+                    if !draftFirst { try await Task.sleep(for: .milliseconds(100)) }
+                    return "Incomplete"
+                }, provider: .gemini, overStream: 1, onStream: drafts.add)
+                XCTFail("A draft must never rescue a failed Gemini recording")
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .network("recording_failed"))
+            }
+            XCTAssertEqual(drafts.all, draftFirst ? ["Incomplete"] : [])
+        }
     }
 
     func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {
