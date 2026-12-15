@@ -30,6 +30,7 @@ public final class ShortcutStore: @unchecked Sendable {
     public func shortcut(for action: ShortcutAction) -> KeyShortcut? {
         if let data = defaults.data(forKey: key(for: action)),
            let shortcut = try? decoder.decode(KeyShortcut.self, from: data) {
+            if action == .fixTypedText && !Self.allowedFixShortcut(shortcut) { return nil }
             return shortcut
         }
         return Self.defaultShortcut(for: action)
@@ -43,17 +44,25 @@ public final class ShortcutStore: @unchecked Sendable {
         }
     }
 
+    // Keep Command shortcuts, navigation, app switching and single-modifier
+    // editing commands available even when the focused app changes.
+    private static func allowedFixShortcut(_ shortcut: KeyShortcut) -> Bool {
+        guard shortcut.modifiers.count >= 2, !shortcut.modifiers.contains(.command) else { return false }
+        switch shortcut.keyCode {
+        case 0...9, 11...17, 31, 32, 34, 35, 37, 38, 40, 45, 46: return true
+        default: return false
+        }
+    }
+
     public func conflicts(_ shortcut: KeyShortcut, for action: ShortcutAction, dictation: DictationTrigger) -> Bool {
         if boundAction(for: shortcut, excluding: action) != nil { return true }
         if action == .fixTypedText {
-            guard !shortcut.modifiers.isEmpty, shortcut.keyCode != HotkeyKey.microphone.keyCode,
-                  !(53...63).contains(shortcut.keyCode) else { return true }
+            guard Self.allowedFixShortcut(shortcut) else { return true }
             if case .modifier(let key) = dictation {
                 switch key {
-                case .leftCommand, .rightCommand: return shortcut.modifiers.contains(.command)
+                case .leftCommand, .rightCommand, .fn: return false
                 case .leftOption, .rightOption: return shortcut.modifiers.contains(.option)
                 case .leftControl, .rightControl: return shortcut.modifiers.contains(.control)
-                case .fn: return false
                 }
             }
         }
@@ -62,6 +71,7 @@ public final class ShortcutStore: @unchecked Sendable {
     }
 
     public func set(_ shortcut: KeyShortcut, for action: ShortcutAction) {
+        if action == .fixTypedText && conflicts(shortcut, for: action, dictation: SettingsStore().dictationTrigger) { return }
         guard let data = try? encoder.encode(shortcut) else { return }
         defaults.set(data, forKey: key(for: action))
         NotificationCenter.default.post(name: .voiceIQShortcutDidChange, object: action)

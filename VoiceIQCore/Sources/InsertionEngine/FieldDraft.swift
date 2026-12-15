@@ -241,7 +241,11 @@ public final class FieldDraft: TextDraft {
             guard let now = reading(), now == original || wholeField(now) else { return nil }
             return now
         }, confirmed: confirmed)
-        guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
+        func landed() -> Bool {
+            safeFocus() && AXInserter.fieldText(of: element) == result.cleanedTranscript
+        }
+        guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false,
+                                                  stillSelected: selected, landed: landed) else {
             if let now = reading(), wholeField(now) || now == original { _ = selectRange(original.caret, original.selectionLength) }
             return false
         }
@@ -548,17 +552,13 @@ public final class FieldDraft: TextDraft {
         await inserter.finishPendingPaste()
         // ⌘V goes to the focused field only, and only while the draft is
         // still exactly what is selected.
-        let passwordFocused = PasswordField.isFocused
-        guard !passwordFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
-              let selected = PasteCheck.reading(of: element), selected.value == reading.value,
-              selected.caret == span.location, selected.selectionLength == span.length,
-              Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
-            await restoreIfStillSelected()
-            Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
-            keptReason = passwordFocused ? "a password field was focused" : "the field lost focus or changed before the swap"
-            return false
+        func stillSelected() -> Bool {
+            guard !PasswordField.isFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
+                  let selected = PasteCheck.reading(of: element), selected.value == reading.value,
+                  selected.caret == span.location, selected.selectionLength == span.length else { return false }
+            return Self.selectedText(of: element).map { DraftSpan.matches($0.utf16, span.text.utf16) } ?? true
         }
-        guard await inserter.paste(written) else {
+        guard await inserter.paste(written, stillSelected: stillSelected) else {
             await restoreIfStillSelected()
             keptReason = "the paste failed"
             return false

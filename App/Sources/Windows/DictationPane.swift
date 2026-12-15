@@ -69,7 +69,7 @@ struct DictationPane: View {
                     ShortcutRecorderRow(action: .pasteLastTranscript)
                     ShortcutRecorderRow(action: .meetingToggle)
                     ShortcutRecorderRow(action: .fixTypedText)
-                    Text("Fix typed text replaces the whole field. When writing is on, your writer receives the text. Press ⌘Z to undo.")
+                    Text("For Fix typed text, press a letter with two of ⌃, ⌥ and ⇧. It replaces the whole field. When writing is on, your writer receives the text. Press ⌘Z to undo.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 } header: {

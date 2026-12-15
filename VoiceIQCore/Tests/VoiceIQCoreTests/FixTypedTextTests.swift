@@ -90,13 +90,22 @@ final class FixTypedTextTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ShortcutStore(defaults: defaults)
         XCTAssertNil(store.shortcut(for: .fixTypedText))
-        let key = KeyShortcut(keyCode: 3, modifiers: [.command, .option])
+        let key = KeyShortcut(keyCode: 3, modifiers: [.control, .option])
         store.set(key, for: .fixTypedText)
         XCTAssertEqual(store.shortcut(for: .fixTypedText), key)
         XCTAssertEqual(store.boundAction(for: key), .fixTypedText)
+        // Copy, paste, cut, undo, select all, quit, close, switch apps, Spotlight and Save.
+        for code: UInt16 in [8, 9, 7, 6, 0, 12, 13, 48, 49, 1] {
+            let reserved = KeyShortcut(keyCode: code, modifiers: [.command])
+            XCTAssertTrue(store.conflicts(reserved, for: .fixTypedText, dictation: .default))
+            store.set(reserved, for: .fixTypedText)
+            XCTAssertEqual(store.shortcut(for: .fixTypedText), key)
+        }
         store.reset(.fixTypedText)
         XCTAssertNil(store.shortcut(for: .fixTypedText))
         XCTAssertNil(store.boundAction(for: key))
+        store.set(KeyShortcut(keyCode: 6, modifiers: [.command, .shift]), for: .fixTypedText)
+        XCTAssertNil(store.shortcut(for: .fixTypedText))
     }
 }
 #endif

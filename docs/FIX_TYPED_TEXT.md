@@ -1,6 +1,6 @@
 # Fix typed text on Mac
 
-Set **Settings › Dictation › Shortcuts › Fix typed text**. The shortcut starts unset. Choose a key combination that avoids the mic key, your dictation key and other shortcuts. Reset it to turn it off.
+Set **Settings › Dictation › Shortcuts › Fix typed text**. The shortcut starts unset. Press a letter with at least two of Control, Option and Shift, such as ⌃⌥F. Avoid your dictation key and other shortcuts. VoiceiQ reserves Command combinations for the system and your apps. Reset removes the shortcut.
 
 Focus an editable text field and press the shortcut. VoiceiQ processes the entire field, even if you selected part of it. When writing is on, the configured writer receives the text. VoiceiQ skips secure fields and fields over 20,000 UTF-16 units. If you change the text or switch fields while the writer works, VoiceiQ skips the paste.
 

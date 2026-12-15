@@ -94,6 +94,22 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "original")
     }
 
+    func testCorrectionWaitsForLateReaderAndRejectsUnconfirmedPaste() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let readAt = ContinuousClock.now + .milliseconds(1300)
+        let delivered = await inserter.paste("correction", waitsForRead: false, landed: {
+            ContinuousClock.now >= readAt && board.string(forType: .string) == "correction"
+        })
+        XCTAssertTrue(delivered)
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(board.string(forType: .string), "original")
+        let missed = await inserter.paste("missed", waitsForRead: false, landed: { false })
+        XCTAssertFalse(missed)
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
     func testCancelledCorrectionCannotPasteWhileWaitingForClipboard() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }

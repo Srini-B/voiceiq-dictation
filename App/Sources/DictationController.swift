@@ -775,6 +775,7 @@ final class DictationController {
                         self.fixTypedTextTask?.isCancelled == false && !Self.screenIsLocked
                     }
                     if !fixed && !Task.isCancelled {
+                        self.hud.show()
                         self.showBackgroundNotice("Couldn’t fix this text", for: 4, sound: nil)
                     }
                 }
