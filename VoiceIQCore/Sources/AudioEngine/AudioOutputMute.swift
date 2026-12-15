@@ -35,6 +35,11 @@ public final class AudioOutputMute {
     /// True between `mute()` and `unmute()`. A device change in this window
     /// moves the mute to the new default output.
     private var active = false
+    private var speakersOnly = false
+    private var observedOutput: AudioDeviceID?
+    private lazy var sourceChanged: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+        Task { @MainActor in self?.handleDeviceChange() }
+    }
 
     public init() {
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
@@ -47,12 +52,14 @@ public final class AudioOutputMute {
 
     public func mute() {
         active = true
+        speakersOnly = UserDefaults.standard.bool(forKey: SettingsStore.muteOnlySpeakersKey)
         guard debt == nil, let device = defaultOutputDevice() else { return }
         applyMute(to: device)
     }
 
     public func unmute() {
         active = false
+        observeSource(nil)
         settle()
         if let debt {
             Log.audio.error("AudioOutputMute: could not restore \(debt.uid, privacy: .public) — device absent, will retry when it returns")
@@ -96,16 +103,34 @@ public final class AudioOutputMute {
 
     private func handleDeviceChange() {
         settle()
-        // Dictation still running and the output moved: mute the new route so
-        // music does not burst out of AirPods that just connected.
         guard active, debt == nil, let device = defaultOutputDevice() else { return }
         applyMute(to: device)
+    }
+
+    // Some Macs switch the built-in device's source when the jack changes
+    // without changing the default device itself.
+    private func observeSource(_ device: AudioDeviceID?) {
+        guard observedOutput != device else { return }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource,
+                                                mScope: kAudioObjectPropertyScopeOutput,
+                                                mElement: kAudioObjectPropertyElementMain)
+        if let old = observedOutput {
+            AudioObjectRemovePropertyListenerBlock(old, &address, .main, sourceChanged)
+        }
+        observedOutput = nil
+        if let device, AudioObjectAddPropertyListenerBlock(device, &address, .main, sourceChanged) == noErr {
+            observedOutput = device
+        }
     }
 
     // MARK: - Apply
 
     private func applyMute(to device: AudioDeviceID) {
         guard let uid = uid(of: device) else { return }
+        if speakersOnly {
+            observeSource(device)
+            guard isSpeaker(device, uid: uid) else { return }
+        }
         if isMuted(device) { return }
         if muteIsSettable(device), setMute(true, on: device) {
             debt = Debt(uid: uid, kind: .mute, volume: 0)
@@ -119,6 +144,46 @@ public final class AudioOutputMute {
     }
 
     // MARK: - CoreAudio
+
+    private func isSpeaker(_ device: AudioDeviceID, uid: String) -> Bool {
+        func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                  _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> UInt32? {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+            var value: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
+            return value
+        }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        let stride = MemoryLayout<AudioStreamID>.stride
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr,
+              size > 0, Int(size).isMultiple(of: stride) else { return false }
+        var streams = [AudioStreamID](repeating: 0, count: Int(size) / stride)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr,
+              size > 0 else { return false }
+        let terminals = streams.prefix(Int(size) / stride).map { read($0, kAudioStreamPropertyTerminalType) }
+        return Self.isSpeaker(transport: read(device, kAudioDevicePropertyTransportType),
+                              source: read(device, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput),
+                              terminals: terminals, uid: uid)
+    }
+
+    nonisolated static func isSpeaker(transport: UInt32?, source: UInt32?, terminals: [UInt32?], uid: String) -> Bool {
+        let headphoneJack: UInt32 = 0x6864_706E // 'hdpn'
+        guard let transport, source != headphoneJack, !uid.localizedCaseInsensitiveContains("headphone"),
+              !uid.localizedCaseInsensitiveContains("headset"), !terminals.isEmpty,
+              !terminals.contains(kAudioStreamTerminalTypeHeadphones) else { return false }
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeHDMI,
+             kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeAirPlay: return true
+        case kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeThunderbolt,
+             kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
+            return terminals.allSatisfy { $0 == kAudioStreamTerminalTypeSpeaker }
+        default: return false
+        }
+    }
 
     private func defaultOutputDevice() -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
