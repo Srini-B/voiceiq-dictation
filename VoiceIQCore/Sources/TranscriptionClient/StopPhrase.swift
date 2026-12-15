@@ -37,21 +37,23 @@ struct StopPhrase: Codable, Equatable, Sendable {
         guard let first = tail.first, let last = tail.last, tail.map(Self.matchKey) == words else { return nil }
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
-        let separators = ",;:-–—(“‘[{«，、；：「『（"
+        let openers = "(“‘[{«「『（"
+        let separators = ",;:-–—，、；：" + openers
         func trimSeparators() {
             while let end = prefix.last, end.isWhitespace || separators.contains(end) {
                 prefix.removeLast()
             }
         }
         trimSeparators()
-        // Across a gap the quote can close the preceding sentence. Only remove
-        // it when the command has a matching closing quote of its own.
+        // A quote after punctuation may close the body even without a gap.
         if let quote = prefix.last, quote == "\"" || quote == "'",
-           prefix.endIndex == first.startIndex || text[last.endIndex...].contains(quote),
-           let before = prefix.dropLast().last,
-           before.isWhitespace || separators.contains(before) || "。！？".contains(before) {
-            prefix.removeLast()
-            trimSeparators()
+           let before = prefix.dropLast().last {
+            let adjacentOpener = prefix.endIndex == first.startIndex && (before.isWhitespace || openers.contains(before))
+            let boundary = before.isWhitespace || separators.contains(before) || ".!?…。！？".contains(before)
+            if adjacentOpener || (boundary && text[last.endIndex...].contains(quote)) {
+                prefix.removeLast()
+                trimSeparators()
+            }
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
     }
