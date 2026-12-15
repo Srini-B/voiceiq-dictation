@@ -11,7 +11,7 @@ enum NeutralVoice {
         "isn't": "is not", "aren't": "are not", "don't": "do not", "doesn't": "does not",
         "didn't": "did not", "can't": "cannot", "won't": "will not", "haven't": "have not",
         "hasn't": "has not", "wouldn't": "would not", "couldn't": "could not", "shouldn't": "should not",
-        "gonna": "going to", "wanna": "want to", "gotta": "got to", "lemme": "let me",
+        "gonna": "going to", "lemme": "let me",
         "yeah": "yes", "yep": "yes", "nope": "no",
     ]
 

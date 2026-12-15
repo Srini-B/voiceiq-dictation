@@ -52,15 +52,19 @@ final class NeutralVoiceTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, enabled ? "I am going to ask Ada not to send 42 crates." : raw)
         }
         settings.setNeutralVoice(true)
-        let contractions = "We’re ready. I've checked, you're sure it isn't late. We didn't leave. We've gotta go."
+        let contractions = "We’re ready. I've checked, you're sure it isn't late. We didn't leave. We gotta cancel. I wanna coffee."
         let plain = try await write(contractions, answer: contractions)
-        XCTAssertEqual(plain, "We are ready. I have checked, you are sure it is not late. We did not leave. We have got to go.")
+        XCTAssertEqual(plain, "We are ready. I have checked, you are sure it is not late. We did not leave. We gotta cancel. I wanna coffee.")
         settings.setTidyStyle(.asSpoken)
         let unchanged = try await write(raw, answer: raw)
         XCTAssertEqual(unchanged, raw)
         settings.setTidyStyle(.sentences)
-        let noWriter = try await service.write(input, context: context, onHeard: nil) { _ in nil }
-        XCTAssertTrue(noWriter.cleanedTranscript.contains("gonna"))
+        settings.setNeutralVoice(false)
+        let off = try await service.write(input, context: context, onHeard: nil) { _ in nil }
+        XCTAssertEqual(off.cleanedTranscript, "I'm going to ask Ada not to send 42 crates.")
+        settings.setNeutralVoice(true)
+        let on = try await service.write(input, context: context, onHeard: nil) { _ in nil }
+        XCTAssertEqual(on.cleanedTranscript, off.cleanedTranscript)
     }
 
     func testFinalSpellingsCorrectionsAndLayout() async throws {
