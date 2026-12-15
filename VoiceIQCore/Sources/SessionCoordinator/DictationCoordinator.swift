@@ -169,6 +169,8 @@ public final class DictationCoordinator: ObservableObject {
     /// coming up — applied on engineStarted, cleared when the session ends.
     private var pendingLockIn = false
 
+    /// Release the Talk key's toggle before a second press can reach transcription.
+    public var onVoiceStop: (() -> Void)?
     /// Fired after every meta.json write — the app mirrors sessions into HistoryStore.
     public var onSessionUpdate: ((SessionMeta, URL) -> Void)?
     /// Fired when a session's artifacts were discarded entirely (blips, no-speech,
@@ -518,6 +520,7 @@ public final class DictationCoordinator: ObservableObject {
 
     func stopByVoice(_ stop: VoiceStop, sessionID: UUID) {
         guard session?.id == sessionID, state == .recording(locked: true) else { return }
+        onVoiceStop?()
         session?.context.voiceStop = stop
         finalizeSession()
     }
