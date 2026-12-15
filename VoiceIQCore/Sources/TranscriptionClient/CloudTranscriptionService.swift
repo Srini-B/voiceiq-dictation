@@ -306,10 +306,15 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
         }
+        // Transliteration changes every non-Latin word, so the ordered comparison cannot verify it.
+        let transliterating = context.outputScript == .roman && raw.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
+        let neutral = writing && settings.neutralVoice && !transliterating
+        let intended = neutral && Tidy.isEnglish(heardLanguage)
+            ? SpokenRepairs.correcting(raw, allowUnpunctuatedMean: true) : raw
         func tidied(notice: String?) throws -> TranscriptionResult {
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : raw
+            let text = keepNotes ? original : intended
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -325,9 +330,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
-        // Transliteration changes every non-Latin word, so the ordered comparison cannot verify it.
-        let transliterating = context.outputScript == .roman && raw.range(of: #"[\p{L}&&[^\p{Latin}]]"#, options: .regularExpression) != nil
-        let neutral = settings.neutralVoice && !transliterating
         let prompt = dictationPrompt(context: context, transcript: raw, neutralVoice: neutral)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -379,9 +381,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            if neutral && !ValidationGate.preservesNeutralContent(text, transcript: raw) {
-                let digits = SpokenNumbers.digits(in: raw, language: heardLanguage, protectedTerms: terms + protected)
-                guard digits != raw, ValidationGate.preservesNeutralContent(text, transcript: digits) else {
+            if neutral && !ValidationGate.preservesNeutralContent(text, transcript: intended) {
+                let digits = SpokenNumbers.digits(in: intended, language: heardLanguage, protectedTerms: terms + protected)
+                guard digits != intended, ValidationGate.preservesNeutralContent(text, transcript: digits) else {
                     return try tidied(notice: Self.changedNotice)
                 }
             }

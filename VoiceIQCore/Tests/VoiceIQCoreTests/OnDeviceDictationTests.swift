@@ -23,6 +23,30 @@ final class OnDeviceDictationTests: XCTestCase {
     override func tearDown() { setUp() }
 
     #if os(macOS)
+    func testNeutralVoiceKeepsTheCorrectedDayEvenWithAsSpokenFallback() async throws {
+        let settings = SettingsStore()
+        let old = UserDefaults.standard.object(forKey: "neutralVoice")
+        defer { UserDefaults.standard.set(old, forKey: "neutralVoice") }
+        settings.setNeutralVoice(true)
+        settings.setTidyStyle(.asSpoken)
+        let raw = "Ship on Friday, I mean Monday."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "assemblyai")
+        for answer in ["Ship on Monday.", "Ship on Friday.", "Ship on Tuesday."] {
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, "Ship on Monday.")
+            XCTAssertEqual(result.notice, answer == "Ship on Monday." ? nil : CloudTranscriptionService.changedNotice)
+        }
+        let extra = "We met on Friday, I mean Monday works too."
+        let both = TranscriptionResult(rawTranscript: extra, cleanedTranscript: extra, modelID: "assemblyai")
+        let result = try await service.write(both, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in ("We met on Monday.", .sameLine) }
+        }
+        XCTAssertEqual(result.cleanedTranscript, extra)
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+    }
+
     func testNeutralVoiceAllowsFormattedNumbersAndDefersToTransliteration() async throws {
         let settings = SettingsStore()
         let old = UserDefaults.standard.object(forKey: "neutralVoice")
