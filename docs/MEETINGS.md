@@ -428,7 +428,13 @@ my mic** under Stop recording, and the pill, when the pointer is on it, has a
 mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
 the compact pill shows a red slashed mic. Hover to see the call waveform with dots on your side. **Unmute my mic** records your voice again.
-Every recording starts unmuted. Hex has the same switch (`6118eb82`).
+Every meeting starts with VoiceiQ's local mute off. This switch affects only the recording. It does not mute you in the call.
+
+**Device mute.** If macOS reports that the recording input is muted, the pill shows
+the microphone name and **Open Sound settings**. Dictation checks the default input.
+Meetings check the input `MicTap` actually records, which can differ from the default.
+VoiceiQ never changes the device mute. Some inputs do not report mute, so the absence
+of a warning does not guarantee that the microphone can hear you.
 
 **Discard.** Hover over the pill and click the trash can beside Stop.
 Choose **Discard?** to delete the recording or **Keep** to continue.

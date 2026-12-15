@@ -71,6 +71,11 @@ import VoiceIQSpeech
     /// recording. Hex has the same switch (anomalyco/hex `6118eb82`).
     @Published public private(set) var micMuted = false
 
+    public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
+        guard let mic else { return }
+        await InputMuteWarning.monitor(device: { mic.recordingInput }, show: show)
+    }
+
     public func setMicMuted(_ muted: Bool) {
         guard isRecording, let mic else { return }
         mic.muted = muted; micMuted = muted

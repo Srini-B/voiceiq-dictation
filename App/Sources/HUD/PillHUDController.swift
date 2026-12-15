@@ -277,11 +277,37 @@ final class PillHUDController {
 private struct PillRootView: View {
     @ObservedObject var model: PillModel
     let pointerInPanel: () -> CGPoint?
+    @State private var warning: (source: Source, text: String)?
+
+    private enum Source: Equatable {
+        case dictation, meeting(Date), ending(Date)
+    }
+
+    private var source: Source? {
+        switch model.state {
+        case .listening: .dictation
+        case .meetingRecording(let since, _, _): .meeting(since)
+        case .meetingEnding(let until): .ending(until)
+        default: nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: alignment.horizontal, spacing: 4) {
             Spacer(minLength: 0)
-            if let notice = model.draftNotice {
+            if let warning, warning.source == source {
+                HStack(spacing: 8) {
+                    Text(verbatim: warning.text).truncationMode(.middle)
+                    Link("Open Sound settings", destination: URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!)
+                        .fixedSize()
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.black.opacity(0.88), in: Capsule())
+            } else if let notice = model.draftNotice {
                 Text(notice)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white)
@@ -297,6 +323,18 @@ private struct PillRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .padding(.bottom, 8)
         .padding(.horizontal, 8)
+        .task(id: source) { [source] in
+            warning = nil
+            guard let source else { return }
+            let show: @MainActor @Sendable (String?) -> Void = { text in
+                guard !Task.isCancelled, warning?.text != text else { return }
+                warning = text.map { (source, $0) }
+            }
+            switch source {
+            case .dictation: await InputMuteWarning.monitor(show: show)
+            case .meeting, .ending: await model.meetings?.monitorInputMute(show)
+            }
+        }
     }
 
     private var alignment: Alignment {

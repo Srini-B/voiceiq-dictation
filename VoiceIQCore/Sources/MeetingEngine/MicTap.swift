@@ -77,6 +77,10 @@ public final class MicTap: @unchecked Sendable {
     }
     private let mute = OSAllocatedUnfairLock(initialState: false)
 
+    var recordingInput: AudioDeviceID? {
+        control.sync { deviceID == kAudioObjectUnknown ? nil : deviceID }
+    }
+
     public func start() throws {
         writer = try CAFWriter(url: url, format: target); frames = 0
         lastBufferAt = ProcessInfo.processInfo.systemUptime; padFrom = nil
