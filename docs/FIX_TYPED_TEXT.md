@@ -8,4 +8,4 @@ With writing off, VoiceiQ tidies the text locally. With writing on, a failed, tr
 
 Press **⌘Z** in the app to undo the paste. The app must support undo. A plain-text paste can remove formatting.
 
-If VoiceiQ can't confirm the paste within two seconds, it shows **Couldn’t fix this text**. A slow app can still paste after that notice. VoiceiQ keeps the correction on the clipboard until a reader requests it, then restores the previous clipboard unless you copied something else.
+If VoiceiQ can't confirm the paste within two seconds, it shows **Waiting for the paste…**. It waits two more seconds, then reports **Text fixed** if the paste landed or **Couldn’t fix this text** otherwise. VoiceiQ restores your clipboard even if the app never reads the correction, unless you copied something else.

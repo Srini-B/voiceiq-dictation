@@ -118,10 +118,10 @@ public final class PasteInserter {
     ///
     /// Returns false without touching the clipboard when macOS 27.3+ would
     /// drop the ⌘V silently (`KeystrokeAccess`).
-    /// A whole-field correction instead waits for `landed` to confirm the
-    /// replacement before handing the clipboard back to a late reader.
+    /// Whole-field corrections wait for field confirmation. A slow target
+    /// gets two more seconds after the waiting notice, even if it never reads.
     public func paste(_ text: String, waitsForRead: Bool, stillSelected: @escaping @MainActor () -> Bool = { true },
-                      landed: (@MainActor () -> Bool)? = nil) async -> Bool {
+                      landed: (@MainActor () -> Bool)? = nil, onDelay: @escaping @MainActor () -> Void = {}) async -> Bool {
         // One paste at a time, in call order: a second paste taking its
         // clipboard snapshot during the first one's ⌘V would see only the
         // first one's text, which it leaves out, and restore an empty
@@ -130,7 +130,7 @@ public final class PasteInserter {
         let turn = Task { @MainActor [weak self] () -> Bool in
             _ = await previous?.value
             guard let self else { return false }
-            return await self.pasteNow(text, waitsForRead: waitsForRead, stillSelected: stillSelected, landed: landed)
+            return await self.pasteNow(text, waitsForRead: waitsForRead, stillSelected: stillSelected, landed: landed, onDelay: onDelay)
         }
         lastPaste = turn
         return await turn.value
@@ -139,7 +139,7 @@ public final class PasteInserter {
     private var lastPaste: Task<Bool, Never>?
 
     private func pasteNow(_ text: String, waitsForRead: Bool, stillSelected: @MainActor () -> Bool,
-                          landed: (@MainActor () -> Bool)?) async -> Bool {
+                          landed: (@MainActor () -> Bool)?, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard mayPost() else {
             Log.insertion.warning("no System & App Protection Override grant — ⌘V not posted")
             return false
@@ -147,21 +147,17 @@ public final class PasteInserter {
         await finishPendingRestore()
         guard stillSelected() else { return false }
         let pasteboard = self.pasteboard
-        // An unconfirmed correction can still be waiting for its first reader.
-        // Carry its original snapshot forward instead of copying our own item.
-        let snapshot = pending.flatMap { isCurrent($0) ? $0.snapshot : nil } ?? Self.snapshot(pasteboard)
+        let snapshot = Self.snapshot(pasteboard)
 
         // Lazily, the text is only promised: the pasteboard asks `provider`
         // for it when an app reads, and that read releases the restore.
         let (events, sink) = AsyncStream.makeStream(of: LazyText.Event.self)
-        let candidate = (waitsForRead || landed != nil) && canServeReads() == true ? LazyText(text: text, events: sink) : nil
+        let candidate = waitsForRead && canServeReads() == true ? LazyText(text: text, events: sink) : nil
         let item = Self.markedItem()
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
-        if landed != nil && provider == nil { return false }
         if provider == nil {
             item.setString(text, forType: .string)
         }
-        dropPending()
         pasteboard.clearContents()
         guard pasteboard.writeObjects([item]) else {
             if pasteboard.pasteboardItems?.isEmpty != false { Self.restore(snapshot, to: pasteboard) }
@@ -189,35 +185,30 @@ public final class PasteInserter {
         let canServeReads = self.canServeReads
 
         if let landed {
-            let changeCount = paste.changeCount
             let deadline = posted + .seconds(Self.readDeadline)
+            let restoreBy = deadline + .seconds(2)
             let delivery = Task { @MainActor in
+                var notified = false
                 repeat {
                     try? await Task.sleep(for: .milliseconds(50))
                     if landed() { return true }
-                } while ContinuousClock.now < deadline
+                    if !notified && ContinuousClock.now >= deadline {
+                        notified = true
+                        onDelay()
+                    }
+                } while ContinuousClock.now < restoreBy
                 return false
             }
             restoreTask = Task { @MainActor in
                 if await delivery.value {
-                    self.pending?.provider = nil
-                    try? await Task.sleep(until: max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay)),
-                                          clock: .continuous)
-                    self.settle(.restore)
-                    return
+                    let afterRead = max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay))
+                    try? await Task.sleep(until: min(afterRead, restoreBy), clock: .continuous)
                 }
-                // A posted ⌘V cannot be recalled. Keep the correction available
-                // until it is read, without blocking the next paste indefinitely.
-                Task { @MainActor [weak self] in
-                    for await event in events {
-                        if event == .read { try? await Task.sleep(for: .seconds(Self.afterReadDelay)) }
-                        guard let self, self.pending?.changeCount == changeCount else { return }
-                        self.settle(.restore)
-                        return
-                    }
-                }
+                self.settle(.restore)
             }
-            return await delivery.value
+            let confirmed = await delivery.value
+            await restoreTask?.value
+            return confirmed
         }
 
         restoreTask = Task { @MainActor in
@@ -406,8 +397,8 @@ public final class PasteInserter {
     /// A paste still inside its restore window (the previous of two queued
     /// dictations) keeps the clipboard until a slow app has read it, and its
     /// restore brings back the user's clipboard for the next snapshot. Up to
-    /// `readDeadline` plus `afterReadDelay` for a lazy paste, `restoreDelay`
-    /// otherwise; at once when nothing is pending.
+    /// `readDeadline` plus `afterReadDelay` for a lazy paste, four seconds
+    /// for a correction, or `restoreDelay` for a fixed timer.
     public func finishPendingRestore() async {
         if let check = pasteCheck { _ = await check.value }
         if let pending = restoreTask { await pending.value }

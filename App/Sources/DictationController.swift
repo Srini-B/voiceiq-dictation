@@ -771,12 +771,19 @@ final class DictationController {
                         self.updateCancelShortcut(self.coordinator.state)
                     }
                     guard !Task.isCancelled else { return }
+                    var waiting = false
                     let fixed = await FieldDraft.fixTypedText(in: target, using: self.transcriptionService) {
                         self.fixTypedTextTask?.isCancelled == false && !Self.screenIsLocked
-                    }
-                    if !fixed && !Task.isCancelled {
+                    } onDelay: {
+                        guard self.fixTypedTextTask?.isCancelled == false, !Self.screenIsLocked else { return }
+                        waiting = true
                         self.hud.show()
-                        self.showBackgroundNotice("Couldn’t fix this text", for: 4, sound: nil)
+                        self.showBackgroundNotice("Waiting for the paste…", for: 3, sound: nil)
+                    }
+                    guard !Task.isCancelled, !Self.screenIsLocked else { return }
+                    if !fixed || waiting {
+                        self.hud.show()
+                        self.showBackgroundNotice(fixed ? "Text fixed" : "Couldn’t fix this text", for: 4, sound: nil)
                     }
                 }
             case .meetingToggle:

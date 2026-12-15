@@ -178,7 +178,7 @@ public final class FieldDraft: TextDraft {
     /// A single paste keeps the original in the host app's undo stack. Do not
     /// select anything until the writer has returned and the field still matches.
     public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService,
-                                    active: @escaping @MainActor () -> Bool) async -> Bool {
+                                    active: @escaping @MainActor () -> Bool, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard active(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
         var target = AXInserter.focusedTextField(pid: app.processIdentifier)
@@ -245,11 +245,10 @@ public final class FieldDraft: TextDraft {
             safeFocus() && AXInserter.fieldText(of: element) == result.cleanedTranscript
         }
         guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false,
-                                                  stillSelected: selected, landed: landed) else {
+                                                  stillSelected: selected, landed: landed, onDelay: onDelay) else {
             if let now = reading(), wholeField(now) || now == original { _ = selectRange(original.caret, original.selectionLength) }
             return false
         }
-        await paster.finishPendingRestore()
         return true
     }
 

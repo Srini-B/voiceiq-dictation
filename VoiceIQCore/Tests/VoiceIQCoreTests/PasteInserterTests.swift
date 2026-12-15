@@ -94,34 +94,36 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "original")
     }
 
-    func testCorrectionWaitsForLateReaderAndRejectsUnconfirmedPaste() async throws {
+    func testCorrectionCanLandAfterWaitingNotice() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }
-        let readAt = ContinuousClock.now + .milliseconds(1300)
+        var notices = 0
+        let readAt = ContinuousClock.now + .milliseconds(2500)
         let delivered = await inserter.paste("correction", waitsForRead: false, landed: {
             ContinuousClock.now >= readAt && board.string(forType: .string) == "correction"
-        })
+        }, onDelay: { notices += 1 })
+        XCTAssertEqual(notices, 1)
         XCTAssertTrue(delivered)
-        await inserter.finishPendingRestore()
-        XCTAssertEqual(board.string(forType: .string), "original")
-        let missed = await inserter.paste("missed", waitsForRead: false, landed: { false })
-        XCTAssertFalse(missed)
-        await inserter.finishPendingRestore()
-        XCTAssertEqual(board.string(forType: .string), "missed", "A posted ⌘V can still read after the deadline")
-        try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(board.string(forType: .string), "original")
     }
 
-    func testUnreadCorrectionCarriesOriginalClipboardIntoNextPaste() async {
+    func testUnreadCorrectionRestoresOriginalClipboardWithoutAnotherPaste() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }
         let missed = await inserter.paste("missed", waitsForRead: false, landed: { false })
         XCTAssertFalse(missed)
-        let next = await inserter.paste("next", waitsForRead: false)
-        XCTAssertTrue(next)
-        XCTAssertEqual(board.string(forType: .string), "next")
-        await inserter.finishPendingRestore()
         XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testCopyDuringCorrectionGracePeriodWins() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let delivered = await inserter.paste("correction", waitsForRead: false, landed: { false }, onDelay: {
+            board.clearContents()
+            board.setString("new copy", forType: .string)
+        })
+        XCTAssertFalse(delivered)
+        XCTAssertEqual(board.string(forType: .string), "new copy")
     }
 
     func testCancelledCorrectionCannotPasteWhileWaitingForClipboard() async {
