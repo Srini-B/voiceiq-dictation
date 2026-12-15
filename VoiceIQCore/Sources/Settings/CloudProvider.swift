@@ -2,9 +2,7 @@ import Combine
 import Foundation
 
 /// The cloud account that transcribes and writes dictations and meetings with
-/// the user's own key. Each device picks its own, like the dictation source
-/// (`SharedSetting.both`): a key on one device says nothing about consent on
-/// another.
+/// the user's own key. The choice syncs, but consent stays on each device.
 public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
     /// STT-3.7 (streaming while the user speaks, then pre-recorded), and the
     /// writing model on the LLM Gateway.
@@ -68,8 +66,10 @@ enum CloudDictationMode: String {
     static func key(for provider: CloudProvider) -> String { provider.rawValue + "DictationTiming" }
 
     static func selected(for provider: CloudProvider, defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: key(for: provider)).flatMap(Self.init(rawValue:))
-            ?? (provider == .assemblyAI ? .live : .standard)
+        guard let stored = defaults.string(forKey: key(for: provider)) else {
+            return provider == .assemblyAI ? .live : .standard
+        }
+        return Self(rawValue: stored) ?? .standard
     }
 
     func save(for provider: CloudProvider, defaults: UserDefaults = .standard) {

@@ -24,6 +24,7 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var hasKey = KeychainStore.hasModelKey
     @State private var provider = SettingsStore().cloudProvider
     @State private var timing = CloudDictationMode.selected(for: SettingsStore().cloudProvider)
+    @State private var fallbackNotes = SettingsStore().speechFallbackNotes
     @State private var language = SettingsStore().dictationLanguage
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @ObservedObject private var nano = LocalModelStore.store(for: .cohereTranscribe2Nano)
@@ -48,7 +49,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 ForEach(CloudProvider.allCases) { Text($0.displayName).tag($0) }
             }
             .sourcePickerStyle()
-            if !dictationLocal {
+            if dictationSource == .cloud {
                 Picker("Transcription", selection: Binding(get: { timing }, set: {
                     timing = $0
                     timing.save(for: provider)
@@ -72,7 +73,9 @@ public struct SpeechSourceSection<Header: View>: View {
             header("Cloud")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if !dictationLocal {
+                Text("iCloud syncs your provider, dictation source and Live or Standard choice for each provider.")
+                ForEach(fallbackNotes, id: \.self) { Text($0) }
+                if dictationSource == .cloud && hasKey {
                     if timing == .live && !timing.streams(provider, language: language) {
                         Text("AssemblyAI uploads as you speak but transcribes only after you stop. For a live draft, choose a specific STT-3.7 language, such as English.")
                     } else if timing == .live {
@@ -106,7 +109,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 }
                 .sourcePickerStyle()
             }
-            if let script = outputScript {
+            if hasKey, let script = outputScript {
                 Picker("Output script", selection: Binding(get: { outputScript ?? script }, set: {
                     outputScript = $0
                     settings.setOutputScript($0)
@@ -129,13 +132,11 @@ public struct SpeechSourceSection<Header: View>: View {
             header("Speech")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if outputScript == .roman {
+                if hasKey && outputScript == .roman {
                     Text("The writing model spells words in Roman letters the way people text them, without translating them.")
                 }
                 if !LocalModelSupport.isAvailable {
                     Text(LocalModelSupport.requirement)
-                } else if !dictationLocal, !hasKey {
-                    Text("\(provider.displayName) needs your own \(provider.displayName) key. Without one, pick On device.")
                 } else if anyOnDevice {
                     Text(cleanupNote)
                 }
@@ -166,6 +167,7 @@ public struct SpeechSourceSection<Header: View>: View {
             case "onDeviceSpeechModel": localModel = settings.localSpeechModel
             default: return
             }
+            fallbackNotes = settings.speechFallbackNotes
             outputScript = settings.availableOutputScript
         }
 
@@ -197,7 +199,7 @@ public struct SpeechSourceSection<Header: View>: View {
         }
     }
 
-    private var dictationLocal: Bool { dictationSource == .onDevice }
+    private var dictationLocal: Bool { dictationSource == .onDevice || (!hasKey && LocalModelSupport.isAvailable) }
     private var anyOnDevice: Bool { dictationLocal }
     /// An on-device dictation goes in without a writing step, so it is tidied.
     /// Without a key a cloud choice is tidied too.
@@ -250,17 +252,47 @@ public struct SpeechSourceSection<Header: View>: View {
         #else
         let keys = "Settings › Speech model"
         #endif
+        guard hasKey else {
+            return ["To use \(provider.displayName) here, add or approve its key in \(keys)."]
+        }
         switch provider {
         case .assemblyAI:
-            return ["Dictation, meetings and notes go to your AssemblyAI account. Add its key in \(keys)."]
+            return ["Cloud dictation, meetings and notes use your AssemblyAI account."]
         case .gemini:
             let mode = geminiMode == .writer
                 ? "With writing rules: Gemini Transcribe 1 transcribes, then Gemini 3.8 Flash writes it by your writing rules."
                 : "Transcription alone: Gemini Transcribe 1 drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
             // On device, the Speech section's Writing rules row decides instead.
             let scope = dictationLocal ? " This applies when Gemini transcribes; on-device dictations follow Writing rules below." : ""
-            return ["Dictation, meetings and notes go to your Gemini account. Add its key in \(keys).",
+            return ["Cloud dictation, meetings and notes use your Gemini account.",
                     mode + scope, CloudProvider.gemini.limits ?? ""]
         }
+    }
+}
+
+extension SettingsStore {
+    var speechFallbackNotes: [String] {
+        let provider = cloudProvider
+        let hasKey = KeychainStore.hasModelKey
+        var notes: [String] = []
+        if let saved = Self.defaults.string(forKey: Self.cloudProviderKey), saved != provider.rawValue {
+            notes.append("This version doesn't support your saved provider. The cloud provider here is \(provider.displayName).")
+        }
+        if let source = Self.defaults.string(forKey: "transcriptionSource"), source != dictationSource.rawValue {
+            notes.append("Your saved dictation source isn't available here.")
+            if hasKey {
+                notes.append("\(provider.displayName) transcribes instead.")
+            } else if !LocalModelSupport.isAvailable {
+                notes.append("Dictation needs a usable key.")
+            }
+        }
+        if !hasKey && LocalModelSupport.isAvailable {
+            notes.append("Without an approved \(provider.displayName) key, dictation uses the on-device model when downloaded.")
+        }
+        if dictationSource == .cloud, let mode = Self.defaults.string(forKey: CloudDictationMode.key(for: provider)),
+           CloudDictationMode(rawValue: mode) == nil {
+            notes.append("This version doesn't support your saved transcription mode. It uses Standard here.")
+        }
+        return notes
     }
 }

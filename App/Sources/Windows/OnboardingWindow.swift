@@ -484,7 +484,7 @@ private struct APIKeyScreen: View {
         if let localModel, !KeychainStore.hasModelKey {
             let settings = SettingsStore()
             // Over an earlier AssemblyAI choice, as the iPhone's card does.
-            if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
+            if settings.dictationSource == .cloud { settings.setDictationSource(.onDevice) }
             if case .notDownloaded = localModel.state { localModel.download() }
             if case .failed = localModel.state { localModel.download() }
         }

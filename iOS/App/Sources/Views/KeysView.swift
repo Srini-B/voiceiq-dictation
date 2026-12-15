@@ -44,7 +44,7 @@ struct ModelKeysForm: View {
 struct OnDeviceCard: View {
     private let settings = SettingsStore()
     @ObservedObject private var store = LocalModelStore.store(for: SettingsStore().localSpeechModel)
-    @State private var onDevice = SettingsStore().localTranscriptionEnabled
+    @State private var onDevice = SettingsStore().dictationSource == .onDevice
 
     var body: some View {
         Card {
@@ -65,7 +65,7 @@ struct OnDeviceCard: View {
             action
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "transcriptionSource" { onDevice = settings.localTranscriptionEnabled }
+            if note.object as? String == "transcriptionSource" { onDevice = settings.dictationSource == .onDevice }
         }
     }
 
@@ -86,7 +86,7 @@ struct OnDeviceCard: View {
                 Button("Cancel") { store.cancelDownload() }.buttonStyle(.compactSecondary)
             }
         case .ready:
-            if !onDevice { Button("Use on this \(UIDevice.current.localizedModel)", action: use).buttonStyle(.primaryPill) }
+            if !onDevice { Button("Choose on-device dictation", action: use).buttonStyle(.primaryPill) }
         case .deleting, .unsupported:
             EmptyView()
         }
@@ -97,7 +97,7 @@ struct OnDeviceCard: View {
     private func use() {
         // Only over a cloud choice: left unchosen, the source goes back to
         // the cloud when a key is added later.
-        if !settings.localTranscriptionEnabled { settings.setDictationSource(.onDevice) }
+        if settings.dictationSource == .cloud { settings.setDictationSource(.onDevice) }
         onDevice = true
         if store.state != .ready { store.download() }
     }

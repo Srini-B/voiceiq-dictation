@@ -331,20 +331,69 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(settingsSync.cloudSeen)
     }
 
-    /// A setting this device does not share (agent access, the microphone,
-    /// where dictation is sent) is never stored here from iCloud.
+    func testSpeechChoicesTravelBothWaysWithoutUploadingFallbacks() throws {
+        let settings = SettingsStore()
+        let assembly = CloudDictationMode.key(for: .assemblyAI)
+        let gemini = CloudDictationMode.key(for: .gemini)
+        let keys = ["cloudProvider", "transcriptionSource", assembly, gemini]
+        let shared = SharedSetting.both.filter { keys.contains($0.key) }
+        let migrated = Set(shared.filter(\.previouslyLocal).map(\.key))
+        XCTAssertEqual(migrated, Set(keys))
+        let saved = shared.map(\.value)
+        defer { for (setting, value) in zip(shared, saved) { setting.apply(value) } }
+
+        let empty = Dictionary(uniqueKeysWithValues: shared.map { ($0.key, SyncedValue?.none) })
+        var mac = Device(empty), phone = Device(empty)
+        sync(&mac, at: 1)
+        sync(&phone, at: 1)
+        mac.settings["cloudProvider"] = .string("gemini")
+        mac.settings["transcriptionSource"] = .string("onDevice")
+        mac.settings[gemini] = .string("live")
+        phone.settings[assembly] = .string("standard")
+        sync(&mac, at: 2)
+        sync(&phone, at: 3)
+        sync(&mac, at: 4)
+        XCTAssertEqual(mac.value(assembly), .string("standard"))
+        for setting in shared { setting.apply(phone.value(setting.key)) }
+        XCTAssertEqual(settings.cloudProvider, .gemini)
+        XCTAssertEqual(settings.localTranscriptionEnabled, LocalModelSupport.isAvailable)
+        XCTAssertEqual(CloudDictationMode.selected(for: .gemini), .live)
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI), .standard)
+
+        let timing = try XCTUnwrap(shared.first { $0.key == assembly })
+        timing.apply(.string("futureMode"))
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI), .standard)
+        XCTAssertEqual(timing.value, .string("futureMode"))
+        let provider = try XCTUnwrap(shared.first { $0.key == "cloudProvider" })
+        provider.apply(.string("futureProvider"))
+        XCTAssertTrue(settings.speechFallbackNotes.contains { $0.contains("saved provider") })
+        XCTAssertEqual(provider.value, .string("futureProvider"))
+        let source = try XCTUnwrap(shared.first { $0.key == "transcriptionSource" })
+        XCTAssertEqual(source.value, .string("onDevice"))
+        source.apply(.string("futureSource"))
+        let notes = settings.speechFallbackNotes.joined(separator: " ")
+        XCTAssertTrue(notes.contains("saved dictation source"))
+        if LocalModelSupport.isAvailable && !KeychainStore.hasModelKey {
+            XCTAssertTrue(notes.contains("on-device model"))
+            XCTAssertFalse(notes.contains("needs a usable key"))
+        }
+        XCTAssertEqual(source.value, .string("futureSource"))
+    }
+
+    /// A setting this device does not share is never stored here from iCloud.
     func testPerDeviceSettingsAreNeverShared() {
         let shared = Set((SharedSetting.both + SharedSetting.mac + SharedSetting.iPhone).map(\.key))
         let perDevice = ["agentAccessEnabled", "agentAccessRemovedClients", "preferredInputDeviceUID", "microphoneChoice",
                          "dictationTrigger", "hotkeyKey", "pillAnchor", "calendarForMeetings", "screenContextEnabled",
                          "pauseMediaWhileDictating", "meetingMarkdownFolder", "hasCompletedOnboarding",
-                         "mobileOnboardingDone", "transcriptionSource", "cleanupSource", "onDeviceSpeechModel",
+                         "mobileOnboardingDone", "apiKey", "geminiApiKey", "cleanupSource", "onDeviceSpeechModel",
                          "onDeviceSpeechLanguage", "writingModelOverride", "audioRetentionDays", "transcriptRetentionDays", CloudSync.disabledKey, "DebugDataFolder",
                          SettingsSync.ledgerKey, SettingsSync.changedAtKey]
         XCTAssertTrue(shared.isDisjoint(with: perDevice), "\(shared.intersection(perDevice))")
 
         let remote = ["agentAccessEnabled": SyncedSetting(value: .bool(true), updatedAt: Date(timeIntervalSince1970: 9)),
-                      "transcriptionSource": SyncedSetting(value: .string("gemini"), updatedAt: Date(timeIntervalSince1970: 9))]
+                      "apiKey": SyncedSetting(value: .string("ignored"), updatedAt: Date(timeIntervalSince1970: 9)),
+                      "geminiApiKey": SyncedSetting(value: .string("ignored"), updatedAt: Date(timeIntervalSince1970: 9))]
         let current = Dictionary(uniqueKeysWithValues: SharedSetting.here.map { ($0.key, SyncedValue?.none) })
         let plan = SettingsSyncPlan.make(current: current, ledger: [:], remote: remote, now: Date(), existingInstall: false,
                                          cloudSeen: true, launchedAt: .distantPast)

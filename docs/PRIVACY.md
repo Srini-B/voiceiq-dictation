@@ -24,7 +24,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
 ## What leaves your machine (the complete list)
 
 1. **Cloud dictation**. On Mac and iPhone, choose **Settings → Dictation → Cloud → Transcription**
-   separately for each provider on each device. Standard sends audio only
+   separately for each provider. This choice syncs through iCloud. Standard sends audio only
    after you stop. Live also sends audio as you speak. Cancelling closes
    the connection but can't recall audio already sent. Both transcription
    requests can incur charges. Neither choice changes meetings or Cohere.
@@ -212,8 +212,9 @@ provider's terms. It is off by default; details in
   and iPhone apps share it. Your custom writing rules are kept there too, for the
   same reason, and so are your settings (the dictation language and which options are on, including the meeting owner name and the apps Press
   Return works in), so your devices match and a reinstall gets them back.
-  Consent to send audio to AssemblyAI, and where each device sends its
-  dictations, are not: each device keeps its own. The final text of each finished dictation, with
+  The cloud provider, cloud or on-device choice, and each provider's Live
+  or Standard setting sync too. Each device needs your consent before it can
+  use a provider. API keys sync separately through iCloud Keychain. The final text of each finished dictation, with
   its time, length, app name and device name, is kept in your own iCloud
   account too (VoiceiQ's private CloudKit database), so History is the same
   on both. Audio, the "as heard" transcript and errors never go to iCloud.
