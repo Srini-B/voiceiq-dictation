@@ -338,6 +338,8 @@ The picker appears only for a selected non-Latin language with writing on. Assem
 
 ### Dictation spelling evidence
 
+On Mac and iPhone, `PromptV1.rules` asks both writers to check each sentence for misheard words, including extra words. A correction needs both a similar sound and a clear fit in the dictated sentence. Screen text can confirm spelling, never supply missing content. The writer keeps unusual wording that makes sense and leaves uncertain names alone.
+
 If the name rules reject a clause-end note, `PromptV1` applies it before writing only when the note changes more than capitalization and the screen shows the result as a whole word. “Book it with Web with two Bs.” becomes “Book it with Webb.” with “Webb” on screen. “Webbing” does not count. Notes the name rules already accept still go to the writer.
 
 Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.

@@ -22,6 +22,28 @@ final class OnDeviceDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testWriterChecksMisheardPhrasesAndKeepsTheSpeakersCorrection() async throws {
+        let settings = SettingsStore()
+        settings.setCleanupSource(.cloud)
+        for provider in CloudProvider.allCases {
+            settings.setCloudProvider(provider)
+            for (raw, clean) in [("Send the calendar in white.", "Send the calendar invite."),
+                                 ("Send it to Devika, I mean Arun.", "Send it to Arun.")] {
+                let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "cohere-transcribe-2-local")
+                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { selected in
+                    XCTAssertEqual(selected, provider)
+                    return { prompt, _, _ in
+                        XCTAssertTrue(prompt.contains("how it sounds and the surrounding words in RAW"))
+                        XCTAssertTrue(prompt.contains("Keep wording that makes sense or is uncertain"))
+                        return (clean, .sameLine)
+                    }
+                }
+                XCTAssertEqual(result.cleanedTranscript, clean, provider.rawValue)
+                XCTAssertNil(result.notice)
+            }
+        }
+    }
+
     func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
         SettingsStore().setCleanupSource(.cloud)
         _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
