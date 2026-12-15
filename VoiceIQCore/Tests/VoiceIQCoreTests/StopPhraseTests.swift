@@ -25,6 +25,16 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertEqual(command.removingSuffix(from: "Send it—CAFE\u{301}!"), "Send it")
     }
 
+    func testStopPhraseWithoutSpacesUsesWordBoundaries() throws {
+        let command = try XCTUnwrap(StopPhrase("停止"))
+        XCTAssertEqual(command.removingSuffix(from: "发送报告停止。"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，停止。"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "レポートを送って停止。"), "レポートを送って")
+        XCTAssertNil(command.removingSuffix(from: "停止发送报告。"))
+        XCTAssertNil(command.removingSuffix(from: "example.com/停止"))
+        XCTAssertNil(try XCTUnwrap(StopPhrase("止")).removingSuffix(from: "停止。"))
+    }
+
     func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
         let command = try XCTUnwrap(StopPhrase("finish now"))
         for separator in [", ", "; ", ": ", " — ", "–", " \"", " (", " '"] {
