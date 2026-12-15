@@ -96,6 +96,7 @@ struct DictationPane: View {
                     Toggle("Only on speakers", isOn: $muteOnlySpeakers)
                         .padding(.leading, 20)
                         .disabled(!muteOtherAudio)
+                        .opacity(muteOtherAudio ? 1 : 0.4)
                         .help("Leave headphones and unrecognized outputs alone.")
                     Toggle("Pause Music and Spotify while dictating", isOn: $pauseMedia)
                         .onChange(of: pauseMedia) { _, enabled in
