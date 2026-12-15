@@ -7,3 +7,9 @@ On December 15, the branch moved to the 0.18.0 base. The coordinator test sends 
 Review of `c7729240` found that History could put the command back and that saying only the command could show a failure. A voice stop now records the phrase and preceding text in `meta.json` for retry and recovery, including a later on-device decode. A command alone ends before transcription and leaves no retryable recording.
 
 Review of `60a00449` found that the Talk key stayed locked until transcription ended. A matching voice stop now resets the key immediately. The regression test holds the first transcription open, starts another dictation with one press and checks that both results arrive in order.
+
+On December 15, `bd3129c3` passed CI and the Mac Core suite (758 tests, one skipped). The signed test app showed Off, remembered “finish now” and returned to Off when cleared. The test used silence, not a live AssemblyAI command.
+
+Neon scored that revision 74/100 (four Medium, two Low, 319,920 tokens, `voiceiq-c54f-417.json`). Joining turns could turn two questions into a stop. Only a new final turn can now trigger a command. The matcher keeps compound words intact and removes punctuation that introduced the command. Gemini Smart retries strip the command before Dictionary replacements. The Mac pane and the listener share one settings key.
+
+A command alone now cancels capture. Publishing a silent History update before capture closed could delete open audio under Never keep audio. The coordinator writes the discard decision only to disk until capture closes. The recovery test restores that snapshot and checks the SQLite index and recording folder after a simulated restart.

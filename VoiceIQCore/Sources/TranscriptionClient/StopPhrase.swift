@@ -9,14 +9,35 @@ struct StopPhrase: Codable, Equatable, Sendable {
     }
 
     private static func tokens(_ text: String) -> [Substring] {
-        text.split { $0.isWhitespace || $0.isPunctuation }
+        var result: [Substring] = []
+        var start = text.startIndex
+        for i in text.indices {
+            let character = text[i]
+            guard character.isWhitespace || character.isPunctuation else { continue }
+            let next = text.index(after: i)
+            if start < i, "-'’/._".contains(character), next < text.endIndex,
+               !text[next].isWhitespace, !text[next].isPunctuation { continue }
+            if start < i { result.append(text[start..<i]) }
+            start = next
+        }
+        if start < text.endIndex { result.append(text[start...]) }
+        return result
     }
 
     /// Nil means no command. An empty string means the command was all we heard.
     func removingSuffix(from text: String) -> String? {
-        let tail = Self.tokens(text).suffix(words.count)
+        let tokens = Self.tokens(text)
+        let tail = tokens.suffix(words.count)
         guard let first = tail.first, tail.map({ $0.lowercased() }) == words else { return nil }
-        return text[..<first.startIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard tokens.count > words.count else { return "" }
+        var prefix = text[..<first.startIndex]
+        while let last = prefix.last {
+            if last == "\"" || last == "'" {
+                if let before = prefix.dropLast().last, !before.isWhitespace, !",;:-–—([{".contains(before) { break }
+            } else if !last.isWhitespace && !",;:-–—(“‘[{«".contains(last) { break }
+            prefix.removeLast()
+        }
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
