@@ -4,12 +4,28 @@ import XCTest
 @testable import VoiceIQCore
 
 final class FixTypedTextTests: XCTestCase {
+    @MainActor func testMultilineSelectionUsesAccessibilityOffsetsButWriterGetsValue() {
+        for offsets in ["AB", "A\nB", "A\n\n\nB"] {
+            for clamps in [true, false] {
+                let field = PasteCheck.Reading(value: "A\nB", caret: offsets.utf16.count, selectionLength: 0)
+                let text = FieldDraft.selectionText(value: field.value) { count in
+                    guard clamps || count <= offsets.utf16.count else { return nil }
+                    return String(offsets.prefix(count))
+                }
+                XCTAssertEqual(text, offsets)
+                XCTAssertEqual(FieldDraft.typedInput(field, offsets: offsets)?.cleanedTranscript, "A\nB")
+            }
+        }
+        XCTAssertNil(FieldDraft.selectionText(value: "A\nB") { _ in nil })
+        XCTAssertNil(FieldDraft.selectionText(value: "A\nB") { String("AC".prefix($0)) })
+    }
+
     @MainActor func testWholeFieldLimitCountsUTF16EvenWithPartialSelection() {
         let text = String(repeating: "📝", count: 10_000)
         var field = PasteCheck.Reading(value: text, caret: 0, selectionLength: 2)
-        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, text)
+        XCTAssertEqual(FieldDraft.typedInput(field, offsets: text)?.cleanedTranscript, text)
         field.value += "a"
-        XCTAssertNil(FieldDraft.typedInput(field))
+        XCTAssertNil(FieldDraft.typedInput(field, offsets: field.value))
     }
 
     @MainActor func testOverlayOrMissingSystemFocusBlocksReplacement() {

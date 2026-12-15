@@ -141,9 +141,37 @@ public final class FieldDraft: TextDraft {
         !secureInput && (role == "AXTextField" || role == "AXTextArea") && !PasswordField.matches(role: role, subrole: subrole)
     }
 
-    static func typedInput(_ field: PasteCheck.Reading) -> TranscriptionResult? {
+    /// Chromium counts block breaks differently in AXValue and AXSelectedTextRange.
+    /// Find the last complete AX prefix, including fields that clamp long requests.
+    static func selectionText(value: String, string: (Int) -> String?) -> String? {
+        guard value.utf16.count <= maxFieldLength else { return nil }
+        guard value.utf16.contains(0x0A) else { return value }
+        let length = value.utf16.count
+        if string(length) == value, string(length + 1).map({ $0 == value }) ?? true { return value }
+        guard let first = value.unicodeScalars.first, string(first.utf16.count) != nil else { return nil }
+        var low = 0, high = maxFieldLength + 1
+        var whole = ""
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if let prefix = string(mid), prefix.utf16.count == mid {
+                low = mid
+                whole = prefix
+            } else if mid < high, let next = string(mid + 1), next.utf16.count == mid + 1 {
+                // A probe halfway through a surrogate pair can fail inside the field.
+                low = mid + 1
+                whole = next
+            } else {
+                high = mid - 1
+            }
+        }
+        guard low > 0, low <= maxFieldLength,
+              PasteCheck.valueRange(of: low, string: whole, value: value)?.upperBound == length else { return nil }
+        return whole
+    }
+
+    static func typedInput(_ field: PasteCheck.Reading, offsets: String) -> TranscriptionResult? {
         guard field.value.utf16.count <= maxFieldLength, field.value.contains(where: { !$0.isWhitespace }),
-              SurroundingText(value: field.value, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
+              SurroundingText(value: offsets, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
         return TranscriptionResult(rawTranscript: field.value, cleanedTranscript: field.value, modelID: "typed")
     }
 
@@ -174,19 +202,25 @@ public final class FieldDraft: TextDraft {
             guard status == .success || status == .attributeUnsupported || status == .noValue else { return false }
             return canFixTypedText(role: role as? String, subrole: subrole as? String, secureInput: IsSecureEventInputEnabled())
         }
-        guard active(), safeFocus(), let original = PasteCheck.reading(of: element), let input = typedInput(original),
+        func offsets(for value: String) -> String? {
+            guard value.utf16.contains(0x0A), isInWebArea(element) else { return value }
+            return selectionText(value: value) { PasteCheck.string(of: element, upTo: $0) }
+        }
+        guard active(), safeFocus(), let original = PasteCheck.reading(of: element),
+              let rangeText = offsets(for: original.value), let input = typedInput(original, offsets: rangeText),
               let result = try? await service.write(input, context: context), active(),
               !result.cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if result.cleanedTranscript == original.value { return true }
         let paster = PasteInserter.shared
         await paster.finishPendingRestore()
-        guard active(), await typingPaused(), active(), safeFocus(), PasteCheck.reading(of: element) == original else { return false }
+        guard active(), await typingPaused(), active(), safeFocus(), offsets(for: original.value) == rangeText,
+              PasteCheck.reading(of: element) == original else { return false }
         func selectRange(_ start: Int, _ length: Int) -> Bool {
             var range = CFRange(location: start, length: length)
             guard let value = AXValueCreate(.cfRange, &range) else { return false }
             return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
         }
-        let length = original.value.utf16.count
+        let length = rangeText.utf16.count
         guard selectRange(0, length) else { return false }
         func reading() -> PasteCheck.Reading? {
             guard safeFocus(), let now = PasteCheck.reading(of: element), now.value == original.value else { return nil }
@@ -195,14 +229,18 @@ public final class FieldDraft: TextDraft {
         func wholeField(_ now: PasteCheck.Reading) -> Bool {
             now.caret == 0 && now.selectionLength == length
         }
+        func confirmed() -> Bool {
+            guard let text = selectedText(of: element) else { return false }
+            return text == original.value || text == rangeText
+        }
         func selected() -> Bool {
             guard active(), let now = reading() else { return false }
-            return wholeField(now) && selectedText(of: element) == original.value
+            return wholeField(now) && confirmed()
         }
         let ready = await waitForSelection(0, length, holding: original.value, read: {
             guard let now = reading(), now == original || wholeField(now) else { return nil }
             return now
-        }, confirmed: { selectedText(of: element) == original.value })
+        }, confirmed: confirmed)
         guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
             if let now = reading(), wholeField(now) || now == original { _ = selectRange(original.caret, original.selectionLength) }
             return false
