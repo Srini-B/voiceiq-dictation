@@ -7,3 +7,5 @@ Focus an editable text field and press the shortcut. VoiceiQ processes the entir
 With writing off, VoiceiQ tidies the text locally. With writing on, a failed, truncated or rejected answer leaves your text alone. Press **⌘Esc** to cancel before the paste. Starting a dictation, a meeting or Paste last also cancels a pending correction.
 
 Press **⌘Z** in the app to undo the paste. The app must support undo. A plain-text paste can remove formatting.
+
+If VoiceiQ can't confirm the paste within two seconds, it shows **Couldn’t fix this text**. A slow app can still paste after that notice. VoiceiQ keeps the correction on the clipboard until a reader requests it, then restores the previous clipboard unless you copied something else.

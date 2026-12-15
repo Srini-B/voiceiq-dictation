@@ -147,18 +147,22 @@ public final class PasteInserter {
         await finishPendingRestore()
         guard stillSelected() else { return false }
         let pasteboard = self.pasteboard
-        let snapshot = Self.snapshot(pasteboard)
+        // An unconfirmed correction can still be waiting for its first reader.
+        // Carry its original snapshot forward instead of copying our own item.
+        let snapshot = pending.flatMap { isCurrent($0) ? $0.snapshot : nil } ?? Self.snapshot(pasteboard)
 
         // Lazily, the text is only promised: the pasteboard asks `provider`
         // for it when an app reads, and that read releases the restore.
         let (events, sink) = AsyncStream.makeStream(of: LazyText.Event.self)
-        let candidate = waitsForRead && canServeReads() == true ? LazyText(text: text, events: sink) : nil
-        pasteboard.clearContents()
+        let candidate = (waitsForRead || landed != nil) && canServeReads() == true ? LazyText(text: text, events: sink) : nil
         let item = Self.markedItem()
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
+        if landed != nil && provider == nil { return false }
         if provider == nil {
             item.setString(text, forType: .string)
         }
+        dropPending()
+        pasteboard.clearContents()
         guard pasteboard.writeObjects([item]) else {
             if pasteboard.pasteboardItems?.isEmpty != false { Self.restore(snapshot, to: pasteboard) }
             return false
@@ -185,6 +189,7 @@ public final class PasteInserter {
         let canServeReads = self.canServeReads
 
         if let landed {
+            let changeCount = paste.changeCount
             let deadline = posted + .seconds(Self.readDeadline)
             let delivery = Task { @MainActor in
                 repeat {
@@ -195,10 +200,22 @@ public final class PasteInserter {
             }
             restoreTask = Task { @MainActor in
                 if await delivery.value {
+                    self.pending?.provider = nil
                     try? await Task.sleep(until: max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay)),
                                           clock: .continuous)
+                    self.settle(.restore)
+                    return
                 }
-                self.settle(.restore)
+                // A posted ⌘V cannot be recalled. Keep the correction available
+                // until it is read, without blocking the next paste indefinitely.
+                Task { @MainActor [weak self] in
+                    for await event in events {
+                        if event == .read { try? await Task.sleep(for: .seconds(Self.afterReadDelay)) }
+                        guard let self, self.pending?.changeCount == changeCount else { return }
+                        self.settle(.restore)
+                        return
+                    }
+                }
             }
             return await delivery.value
         }
