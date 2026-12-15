@@ -1,6 +1,6 @@
 # Cost tracking
 
-VoiceiQ meters every AssemblyAI call and shows the result under
+VoiceiQ meters AssemblyAI and Gemini calls and shows the result under
 Settings → Cost Analysis (`voiceiq://settings/cost`) and per dictation in
 History. Costs are in US dollars.
 
@@ -24,9 +24,8 @@ OpenAI's transcription models and ElevenLabs Scribe). It was added in
 migration `v2-audioSeconds`; per-minute calls booked before it have no length.
 
 Activities: `dictation`, `meeting`, `other`. Stages: `liveTranscribe` (the
-STT-3.7 Realtime stream of a dictation, the draft shown while it is
-written), `transcribe` (pre-recorded STT-3.7 or Universal-2 of every cloud
-dictation's recording, the transcript the writer gets, since 2026-12-07),
+AssemblyAI or Gemini stream), `transcribe` (the recording in Standard,
+when the language cannot stream, or when Live fails or is incomplete),
 `cleanup` (the writing model), `meetingTranscribe`, `meetingSummary`,
 `meetingChat`. The activities `askAnything`, `translate` and `agent` and the
 stages `answer`, `translate`, `webQuery` and `agentStep` are no longer
@@ -37,8 +36,12 @@ audio never changes what it cost.
 
 ## Where the counts come from
 
-Every call goes through `AssemblyAIClient` (and `RealtimeTranscription` for
-the stream), and model IDs are booked as `assemblyai/<model>`.
+For a single dictation, expect one transcription stage and `cleanup` for
+the writer. Gemini's Transcription alone skips `cleanup`. A fallback can
+produce both transcription stages. Retry from History uses the recording.
+
+AssemblyAI calls go through `AssemblyAIClient` and `RealtimeTranscription`.
+Their model IDs are booked as `assemblyai/<model>`.
 
 - **Speech** is billed per hour of audio, so the call is booked with its cost
   (`TokenUsage.reportedCostUSD`) and `audioSeconds`. Pre-recorded STT-3.7
@@ -54,14 +57,13 @@ the stream), and model IDs are booked as `assemblyai/<model>`.
   The dictation writer, meeting notes and meeting chat use it.
 
 `AssemblyAIPrices` in `AssemblyAIClient.swift` holds the speech list prices
-from assemblyai.com/pricing. At those prices a 20-second dictation costs
-about ₹0.35 (2026-12-07: ₹0.11 pre-recorded STT-3.7, ₹0.16 for the Realtime
-stream that shows the draft, ₹0.08 for GPT-6 Luna writing an 8,000-token
-prompt), and a meeting about ₹28 per hour of speech. AssemblyAI's free credit is not subtracted.
+from assemblyai.com/pricing. One minute costs $0.0035 for recorded STT-3.7
+or $0.005 for a minute of Realtime, plus the writer's token cost.
+AssemblyAI's free credit is not subtracted.
 
 ## Retired providers
 
-Gemini was the provider until 0.8.0, OpenAI and ElevenLabs until 0.7.12,
+Older builds used Gemini before 0.8.0, OpenAI and ElevenLabs until 0.7.12,
 and Claude until 2026-11-10. Their rows keep their stored cost, and `PriceBook` keeps their
 prices so rows without one still price: Gemini's token prices, OpenAI's token prices and per-minute
 transcription prices (`gpt-transcribe`, `gpt-live-transcribe`,
@@ -88,7 +90,9 @@ $0.10 in, $0.01 cached, $0.50 out, read 2026-11-28). An `assemblyai/`,
 and need no entry. Gemini Transcribe 1 (`gemini-transcribe-1`, and
 `gemini-transcribe-1-smart` for Smart transcription) is priced per token:
 $1.25 per million audio tokens (25 a second) and $7.50 per million output
-tokens, about $0.19 an hour. Gemini 3.8 Flash, its writer, costs $0.75 in
+tokens, about $0.19 an hour. Gemini Transcribe Live 1 costs $2.50 and $15
+respectively. VoiceiQ estimates live usage from sent audio and final text.
+Gemini 3.8 Flash, its writer, costs $0.75 in
 and $3.75 out until 2027-01-01, then $1.50 and $7.50 (read 2026-12-11).
 When an interaction carries no `usage`, its audio is booked at 25 tokens a
 second and its text at a quarter of its characters, marked estimated. Models without an entry are stored with `costUSD = nil`

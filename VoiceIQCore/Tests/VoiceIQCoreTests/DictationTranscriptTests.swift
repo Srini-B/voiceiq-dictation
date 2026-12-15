@@ -80,7 +80,11 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(try turns.completedTranscript(), "Send it. Tomorrow.")
     }
 
-    func testGeminiSmartReplacesEarlierTextAndStopsOnFinalCommand() throws {
+    func testGeminiSmartReplacesEarlierTextAndStopsOnFinalCommand() async throws {
+        let setup = try GeminiLiveTranscription.setup(languages: [], vocabulary: [], smart: true)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(setup.utf8)) as? [String: [String: Any]])
+        let input = try XCTUnwrap(json["setup"]?["inputAudioTranscription"] as? [String: Any])
+        XCTAssertEqual(input["mode"] as? String, "SMART")
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         var turns = GeminiLiveTurns(smart: true)
         _ = turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: phrase)
@@ -92,7 +96,13 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(stop?.body, "Send it tomorrow.")
         XCTAssertEqual(try turns.draft(), "Send it tomorrow. Finish now!")
         _ = turns.receive(["inputTranscription": [:]], phrase: phrase)
-        XCTAssertEqual(turns.transcript, "")
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "3s", phrase: phrase)
+        let cleared = try turns.draft()
+        let result = try await CloudTranscriptionService.heard(recording: {
+            XCTFail("Replaying the recording can undo a spoken deletion")
+            throw TranscriptionError.timeout
+        }, stream: { cleared }, provider: .gemini, smart: true)
+        XCTAssertEqual(result.text, "")
     }
 
     func testGeminiLiveStopsOnlyOnFinalSpeech() throws {
