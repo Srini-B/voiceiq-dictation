@@ -4,7 +4,7 @@ In **Settings › Dictation › Stop phrase**, enter a distinctive phrase. Say i
 
 Say the whole phrase without a long pause between words. VoiceiQ checks the end of each completed utterance. If you ask “When will the race finish?” and then ask “Now?” after a pause, the two questions stay separate. Capitalization and surrounding punctuation don't matter. A phrase like “stop” won't match “non-stop” or “example.com/stop”.
 
-For Mandarin and Japanese, VoiceiQ checks word boundaries even without spaces. With “停止” set, “发送报告停止。” leaves “发送报告”.
+In Chinese and Japanese, pause before the phrase so it starts a new utterance, or separate it with a space or punctuation. With “停止” set, “停止。” stops recording and “发送报告，停止。” leaves “发送报告”. Without a separator, “发送报告停止。” keeps recording.
 
 On Mac this requires a working AssemblyAI realtime stream with a supported language selected. Detect, Gemini and on-device transcription have no live transcript for this command. Use the dictation key there. VoiceiQ never opens a second microphone or transcription service for this setting.
 

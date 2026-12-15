@@ -14,4 +14,6 @@ Neon scored that revision 74/100 (four Medium, two Low, 319,920 tokens, `voiceiq
 
 A command alone now cancels capture. Publishing a silent History update before capture closed could delete open audio under Never keep audio. The coordinator writes the discard decision only to disk until capture closes. The recovery test restores that snapshot and checks the SQLite index and recording folder after a simulated restart.
 
-[Codex found a missing word boundary](https://github.com/Srini-B/voiceiq-dictation/pull/417#discussion_r4924841450) on `93d42f24`. With “停止” configured, “发送报告停止。” stayed in the recording. The shared Core matcher now uses Foundation word boundaries for scripts without spaces. It leaves compounds and URLs intact.
+[Codex found a missing word boundary](https://github.com/Srini-B/voiceiq-dictation/pull/417#discussion_r4924841450) on `93d42f24`. We tried Foundation word segmentation on `55c69797`. CI and both unsigned builds passed. Mac Core passed 763 tests with one keyboard layout skip. The old recovery scanner left a row and folder and called transcription once for a command alone. The revised scanner discarded it without transcription.
+
+Neon scored `55c69797` 86/100 (237,339 tokens, `voiceiq-c54f-417b.json`). It closed all earlier findings but found two gaps in segmentation: decimals earlier in a turn and a Latin command after Chinese text. We removed segmentation and kept trailing commands after separators. [Issue #419](https://github.com/Srini-B/voiceiq-dictation/issues/419) tracks support for commands without a separator.
