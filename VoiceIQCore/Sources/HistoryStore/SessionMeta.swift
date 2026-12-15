@@ -29,6 +29,14 @@ public struct SessionMeta: Codable, Equatable, Sendable {
     public var status: Status
     public var targetAppBundleID: String?
     public var targetAppName: String?
+    var voiceStop: VoiceStop?
+
+    var retryContext: DictationContext {
+        var context = DictationContext(targetAppBundleID: targetAppBundleID, targetAppName: targetAppName)
+        context.voiceStop = voiceStop
+        return context
+    }
+
     public var audioDurationSeconds: Double?
     /// Device-change gap markers: seconds-from-start where audio may have a seam.
     public var gapMarkers: [Double]

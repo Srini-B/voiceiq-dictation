@@ -194,8 +194,7 @@ public struct DictationContext: Equatable, Sendable {
     /// When the key ended the recording. Press Return after paste skips the
     /// Return when Esc came after it.
     public var recordingEndedAt: Date?
-    var stopPhrase: StopPhrase?
-    var stoppedTranscript: String?
+    var voiceStop: VoiceStop?
 
     public init(
         targetAppBundleID: String? = nil,

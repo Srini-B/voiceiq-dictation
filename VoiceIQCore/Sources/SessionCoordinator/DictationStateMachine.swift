@@ -185,6 +185,7 @@ public enum DictationStateMachine {
 /// machine — and every exhaustive switch over it — for a copy change would be
 /// the wrong trade.
 public enum SilenceReason: Equatable, Sendable {
+    case stopPhraseOnly
     /// Genuinely quiet — a held key in a quiet room, or a muted mic.
     case noSpeech
     /// A loud room with nothing rising above it. The recording is KEPT, because a

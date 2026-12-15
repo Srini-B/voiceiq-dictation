@@ -68,7 +68,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         if provider != .assemblyAI { live?.cancel() }
         if provider == .gemini, settings.geminiConfig.dictation == .smart {
             var result = try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
-            guard context.stopPhrase != nil else { return result }
+            guard context.voiceStop != nil else { return result }
             result.rawTranscript = context.withoutStopPhrase(result.rawTranscript)
             result.cleanedTranscript = context.withoutStopPhrase(result.cleanedTranscript)
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
