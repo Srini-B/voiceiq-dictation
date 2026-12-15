@@ -2,4 +2,4 @@
 
 In **Settings › Dictation**, enable **Mute other audio while dictating**, then **Only on speakers**. The second option starts off. It applies to the next dictation, including output changes during recording. Pausing Music and Spotify is a separate setting.
 
-VoiceiQ checks Core Audio’s transport, output source, device ID and stream type. It mutes built-in speakers, display and AirPlay outputs, and external devices that identify as speakers. It skips headphone jacks, headsets and ambiguous USB or Bluetooth routes. Some speakers do not identify themselves or let macOS mute them.
+VoiceiQ checks how the output connects to the Mac and whether Core Audio identifies headphones. It mutes built-in speakers, display outputs and AirPlay unless it detects headphones. For USB, Thunderbolt and Bluetooth devices, every output stream must identify as a speaker. If a device mixes speaker and headphone outputs, VoiceiQ leaves it alone. Some speakers do not identify themselves or let macOS mute them.

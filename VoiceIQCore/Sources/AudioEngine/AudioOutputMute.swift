@@ -52,7 +52,7 @@ public final class AudioOutputMute {
 
     public func mute() {
         active = true
-        speakersOnly = UserDefaults.standard.bool(forKey: "muteOnlySpeakers")
+        speakersOnly = UserDefaults.standard.bool(forKey: SettingsStore.muteOnlySpeakersKey)
         guard debt == nil, let device = defaultOutputDevice() else { return }
         applyMute(to: device)
     }
@@ -154,19 +154,33 @@ public final class AudioOutputMute {
             guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
             return value
         }
-        let stream = read(device, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        let stride = MemoryLayout<AudioStreamID>.stride
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr,
+              size > 0, Int(size).isMultiple(of: stride) else { return false }
+        var streams = [AudioStreamID](repeating: 0, count: Int(size) / stride)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr,
+              size > 0 else { return false }
+        let terminals = streams.prefix(Int(size) / stride).map { read($0, kAudioStreamPropertyTerminalType) }
         return Self.isSpeaker(transport: read(device, kAudioDevicePropertyTransportType),
                               source: read(device, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput),
-                              terminal: stream.flatMap { read($0, kAudioStreamPropertyTerminalType) }, uid: uid)
+                              terminals: terminals, uid: uid)
     }
 
-    nonisolated static func isSpeaker(transport: UInt32?, source: UInt32?, terminal: UInt32?, uid: String) -> Bool {
-        guard source != 0x6864_706E, !uid.localizedCaseInsensitiveContains("headphone"),
-              !uid.localizedCaseInsensitiveContains("headset"), terminal != kAudioStreamTerminalTypeHeadphones else { return false }
-        if terminal == kAudioStreamTerminalTypeSpeaker { return true }
+    nonisolated static func isSpeaker(transport: UInt32?, source: UInt32?, terminals: [UInt32?], uid: String) -> Bool {
+        let headphoneJack: UInt32 = 0x6864_706E // 'hdpn'
+        guard let transport, source != headphoneJack, !uid.localizedCaseInsensitiveContains("headphone"),
+              !uid.localizedCaseInsensitiveContains("headset"), !terminals.isEmpty,
+              !terminals.contains(kAudioStreamTerminalTypeHeadphones) else { return false }
         switch transport {
         case kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeHDMI,
              kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeAirPlay: return true
+        case kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeThunderbolt,
+             kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
+            return terminals.allSatisfy { $0 == kAudioStreamTerminalTypeSpeaker }
         default: return false
         }
     }
