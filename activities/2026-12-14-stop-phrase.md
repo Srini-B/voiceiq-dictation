@@ -22,4 +22,4 @@ Neon scored `55c69797` 86/100 (237,339 tokens, `voiceiq-c54f-417b.json`). It clo
 
 On December 15, #420 merged at `ac6f7632` after Neon scored `e55d30db` 94/100 (222,333 tokens, `voiceiq-c54f-420.json`). The previous matcher failed nine assertions. All eight focused tests passed on the new matcher. Mac Core passed 786 tests with one keyboard layout skip. CI and both unsigned builds passed.
 
-The release owner requested a separate fix for two Low findings in #421. Trimming spaces first could expose and remove a closing quote from the dictated text. The matcher now checks for a straight quote immediately before the command once. A Chinese sentence ending can precede that quote without being removed itself.
+The release owner requested a separate fix for two Low findings in #421. Trimming spaces could expose and remove a closing quote from the dictated text. Codex also found that a space or parenthesis inside a quoted command could leave a stray opening quote. The matcher checks the quote once. If separators come between it and the command, the command needs its own closing quote. A Chinese sentence ending can precede the quote without being removed itself.
