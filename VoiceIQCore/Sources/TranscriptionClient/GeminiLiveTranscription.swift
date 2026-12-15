@@ -5,6 +5,7 @@ import Foundation
 struct GeminiLiveTurns {
     private var turns = FinalTurns()
     private var order = 0
+    private var awaitingFinal = false
     var transcript: String { turns.transcript }
 
     enum StreamState { case sending, flushed, failed }
@@ -17,13 +18,15 @@ struct GeminiLiveTurns {
     mutating func fail() { state = .failed }
 
     func draft() throws -> String {
-        guard state == .flushed else { throw TranscriptionError.network("live_incomplete") }
+        guard state == .flushed, !awaitingFinal else { throw TranscriptionError.network("live_incomplete") }
         return transcript
     }
 
-    mutating func receive(_ content: [String: Any], phrase: StopPhrase?) -> VoiceStop? {
+    mutating func receive(_ content: [String: Any], activity: String? = nil, phrase: StopPhrase?) -> VoiceStop? {
+        if activity == "ACTIVITY_START" || content["interimInputTranscription"] != nil { awaitingFinal = true }
         guard let final = content["inputTranscription"] as? [String: Any],
-              let text = final["text"] as? String else { return nil }
+              let text = final["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        awaitingFinal = false
         order += 1
         return turns.record(order: order, text: text, phrase: phrase)
     }
@@ -102,10 +105,11 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
             while true {
                 let message = try await Self.receive(socket)
                 if message["error"] != nil { throw TranscriptionError.network("live_error") }
-                guard let content = message["serverContent"] as? [String: Any] else { continue }
+                let content = message["serverContent"] as? [String: Any] ?? [:]
+                let activity = (message["voiceActivity"] as? [String: Any])?["type"] as? String
                 let (stop, observer) = state.lock.withLock {
                     let observer = state.observer
-                    return (state.turns.receive(content, phrase: observer?.0), observer)
+                    return (state.turns.receive(content, activity: activity, phrase: observer?.0), observer)
                 }
                 if let stop { observer?.1(stop) }
             }

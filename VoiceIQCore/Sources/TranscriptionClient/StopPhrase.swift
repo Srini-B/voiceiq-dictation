@@ -31,10 +31,21 @@ struct StopPhrase: Codable, Equatable, Sendable {
     }
 
     /// Nil means no command. An empty string means the command was all we heard.
-    func removingSuffix(from text: String) -> String? {
+    func removingSuffix(from text: String, confirmedBody: String? = nil) -> String? {
         let tokens = Self.tokens(text)
         let tail = tokens.suffix(words.count)
-        guard let first = tail.first, tail.map(Self.matchKey) == words else { return nil }
+        guard let first = tail.first else { return nil }
+        let heard = tail.map(Self.matchKey)
+        if heard != words {
+            // Only after a confirmed voice stop, tolerate a single spelling
+            // edit in a multiword command ("Finnish now" for "finish now").
+            guard let confirmedBody, words.count > 1,
+                  tokens.count >= Self.tokens(confirmedBody).count + words.count else { return nil }
+            let differences = zip(words, heard).filter { $0 != $1 }
+            guard differences.count == 1, let (expected, actual) = differences.first,
+                  (5...64).contains(expected.count), abs(expected.count - actual.count) <= 1,
+                  SpokenWords.distance(expected, actual) == 1 else { return nil }
+        }
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
         let separators = ",;:-–—(“‘[{«，、；：「『（"
@@ -54,10 +65,13 @@ struct VoiceStop: Codable, Equatable, Sendable {
 }
 
 extension DictationContext {
-    /// If the recording recognizer spells the command differently, use the
-    /// live text that triggered the stop instead of inserting the command.
-    func withoutStopPhrase(_ text: String) -> String {
+    /// Gemini confirms individual turns only. A mismatched recording suffix
+    /// must not replace the recording with a possibly shorter live body.
+    func withoutStopPhrase(_ text: String, recordingProvider: CloudProvider? = nil) -> String {
         guard let voiceStop else { return text }
+        if recordingProvider == .gemini {
+            return voiceStop.phrase.removingSuffix(from: text, confirmedBody: voiceStop.body) ?? text
+        }
         guard let body = voiceStop.phrase.removingSuffix(from: text), !body.isEmpty else { return voiceStop.body }
         return body
     }

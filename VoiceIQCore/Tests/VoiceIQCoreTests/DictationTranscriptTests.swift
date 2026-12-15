@@ -38,12 +38,22 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: try XCTUnwrap(DictationLanguage.all.first { !$0.streams })))
     }
 
+    private static func waitForDraft(_ signal: AsyncStream<Void>) async throws {
+        try await AssemblyAIClient.withDeadline(seconds: 3) {
+            for await _ in signal { break }
+        }
+    }
+
     func testGeminiLiveDraftNeverReplacesTheRecording() async throws {
         let drafts = Drafts()
+        let shown = AsyncStream.makeStream(of: Void.self)
         let heard = try await CloudTranscriptionService.heard(recording: {
-            try await Task.sleep(for: .milliseconds(50))
+            try await Self.waitForDraft(shown.stream)
             return ("Send it tomorrow.", "gemini-transcribe-1", "en")
-        }, stream: { "Send it" }, provider: .gemini, overStream: 0, onStream: drafts.add)
+        }, stream: { "Send it" }, provider: .gemini, overStream: 0, onStream: {
+            drafts.add($0)
+            shown.continuation.finish()
+        })
         XCTAssertEqual(drafts.all, ["Send it"])
         XCTAssertTrue(heard.streamed)
         XCTAssertEqual(heard.text, "Send it tomorrow.")
@@ -73,6 +83,10 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertThrowsError(try turns.draft())
         turns.flushed()
         XCTAssertEqual(try turns.draft(), "Send it.")
+        _ = turns.receive([:], activity: "ACTIVITY_START", phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive(["interimInputTranscription": ["text": "Tomorrow"]], phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
         _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
         XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
     }
@@ -92,14 +106,18 @@ final class DictationTranscriptTests: XCTestCase {
     func testGeminiRecordingFailureBeforeAndAfterDraft() async throws {
         for draftFirst in [false, true] {
             let drafts = Drafts()
+            let shown = AsyncStream.makeStream(of: Void.self)
             do {
                 _ = try await CloudTranscriptionService.heard(recording: {
-                    if draftFirst { try await Task.sleep(for: .milliseconds(100)) }
+                    if draftFirst { try await Self.waitForDraft(shown.stream) }
                     throw TranscriptionError.network("recording_failed")
                 }, stream: {
-                    if !draftFirst { try await Task.sleep(for: .milliseconds(100)) }
+                    if !draftFirst { try await Self.waitForDraft(shown.stream) }
                     return "Incomplete"
-                }, provider: .gemini, overStream: 1, onStream: drafts.add)
+                }, provider: .gemini, overStream: 1, onStream: {
+                    drafts.add($0)
+                    shown.continuation.finish()
+                })
                 XCTFail("A draft must never rescue a failed Gemini recording")
             } catch {
                 XCTAssertEqual(error as? TranscriptionError, .network("recording_failed"))

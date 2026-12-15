@@ -75,7 +75,21 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertEqual(context.withoutStopPhrase("Finish now!"), "Send it to Mark.")
     }
 
-    func testSmartRetryRemovesCommandBeforeDictionaryEvenOnLiveFallback() throws {
+    func testGeminiKeepsWordsTheLiveStopMissed() throws {
+        var context = DictationContext()
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        context.voiceStop = VoiceStop(phrase: phrase, body: "Send it")
+        XCTAssertNil(phrase.removingSuffix(from: "Send it tomorrow. Finnish now!"))
+        for suffix in [" Finish now!", " Finnish now!", ""] {
+            let text = "Send it tomorrow." + suffix
+            XCTAssertEqual(context.withoutStopPhrase(text, recordingProvider: .gemini), "Send it tomorrow.")
+            let transcript = AssemblyAIClient.Transcript(text: text, words: [], model: "smart", audioSeconds: 2)
+            let result = try CloudTranscriptionService.smartResult(transcript, context: context, replacements: [])
+            XCTAssertEqual(result.cleanedTranscript, "Send it tomorrow.")
+        }
+    }
+
+    func testSmartRetryRemovesCommandBeforeDictionary() throws {
         var context = DictationContext()
         context.voiceStop = VoiceStop(phrase: try XCTUnwrap(StopPhrase("finish now")), body: "Send the report.")
         let rules = [ReplacementEngine.Rule(wrong: "report", right: "summary"), .init(wrong: "now", right: "immediately")]

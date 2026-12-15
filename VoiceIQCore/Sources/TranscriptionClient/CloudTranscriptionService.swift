@@ -99,7 +99,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                                          audioSeconds: durationSeconds, language: heard.language)
             return try Self.smartResult(transcript, context: context, replacements: DictionaryStore().replacementRules())
         }
-        let body = context.withoutStopPhrase(heard.text)
+        let body = context.withoutStopPhrase(heard.text, recordingProvider: provider)
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             // The coordinator classifies silence vs dropped-transcript by energy.
             throw TranscriptionError.emptyTranscript
@@ -242,7 +242,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     static func smartResult(_ transcript: AssemblyAIClient.Transcript, context: DictationContext,
                             replacements: [ReplacementEngine.Rule]) throws -> TranscriptionResult {
-        let body = context.withoutStopPhrase(transcript.text)
+        let body = context.withoutStopPhrase(transcript.text, recordingProvider: .gemini)
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
                                            to: body.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
