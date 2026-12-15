@@ -22,6 +22,18 @@ option in **Dictation** and **Writing rules** to AssemblyAI or Gemini.
 The Speech section saves each choice separately. Switching providers keeps
 an explicit **On device** or **Off** selection.
 
+iCloud shares the cloud provider, **Dictation** source, and each provider's
+**Live** or **Standard** choice. The Cohere model and its language stay on
+each device. Settings explains when a device uses a fallback:
+
+- Without an approved key for the selected provider, download Cohere to
+  dictate locally on a supported device.
+- If Cohere is missing or unsupported, the selected cloud provider can
+  transcribe audio only with a key you approved on that device.
+- If the app doesn't recognize a transcription mode, it uses Standard.
+
+These fallbacks leave the saved choices intact.
+
 | Row | Values | Key | Default |
 | --- | --- | --- | --- |
 | Dictation | Selected provider, On device | `transcriptionSource` | Selected provider with a key in use, On device without one |

@@ -7,7 +7,8 @@ back. With no key it transcribes on the device (Cohere Transcribe 2 Nano, a free
 530 MB download); with your own AssemblyAI or Gemini key, that provider does, as on the Mac
 (Settings › Speech model). Notes need a key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
 
-**Agree and use** selects the provider on this device once the key is usable.
+**Agree and use** selects the provider once the key is usable. The selection
+syncs through iCloud. Consent applies only to this device.
 This applies to a new key and a key synced from another device. Declining,
 losing the synced key before agreeing, or failing to save the key leaves the
 previous selection alone. Replacing an already approved key does not switch
@@ -1584,7 +1585,8 @@ when it changed. The later change wins per setting, so edits to two
 different settings on two devices both survive.
 
 Shared (`SharedSetting`):
-- both apps: tidy style and dictation language;
+- both apps: tidy style, cloud dictation language, cloud provider, cloud or
+  on-device dictation, and Live or Standard separately for AssemblyAI and Gemini;
 - Mac only, between the user's Macs: the resting dot, hiding the pill from
   screen sharing, sounds and their volume, muting other audio, Press Return
   after paste and its apps, copying recovered text, meeting detection, the
@@ -1606,12 +1608,10 @@ Voice isolation off. It does not sync its own value back, and updated builds
 never read the key.
 
 Writing rules and the Dictionary, prioritized words included, have their own
-values (above). Everything else stays on each device. That includes where a
-dictation goes (dictation source, cleanup source, the on-device model and its
-language, the writing model): the same choice means something else on a
-device that has not consented to AssemblyAI (#184), lacks the model, or has
-no key, and syncing it could send audio from a device the user meant to keep
-on device. Retention (how long audio and dictations are kept) is per device
+values (above). The app syncs the saved choices, never the route a device
+uses while a key or model is missing. See [On-device speech](ON_DEVICE.md#settings).
+The cleanup source, on-device model and its language, and writing model stay
+on each device. Retention (how long audio and dictations are kept) is per device
 too, so a change on one device never deletes History or audio on another.
 Also per device: the microphone, the dictation key and shortcuts,
 the pill's place, settings that need a permission on that device (calendar,
