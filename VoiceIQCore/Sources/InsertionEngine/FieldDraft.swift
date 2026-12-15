@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Carbon.HIToolbox
 import ApplicationServices
 import Foundation
 import VoiceIQBridge
@@ -134,6 +135,162 @@ public final class FieldDraft: TextDraft {
             marks.showSpinner(at: spot)
         }
         return draft
+    }
+
+    static func canFixTypedText(role: String?, subrole: String?, secureInput: Bool, webArea: Bool?) -> Bool {
+        webArea != nil && !secureInput && (role == "AXTextField" || role == "AXTextArea")
+            && !PasswordField.matches(role: role, subrole: subrole)
+    }
+
+    static func typedInput(_ field: PasteCheck.Reading) -> TranscriptionResult? {
+        guard field.value.utf16.count <= maxFieldLength, field.value.contains(where: { !$0.isWhitespace }),
+              SurroundingText(value: field.value, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
+        return TranscriptionResult(rawTranscript: field.value, cleanedTranscript: field.value, modelID: "typed")
+    }
+
+    static func keepingTypedLines(_ original: String, written: String) -> String? {
+        guard written.contains(where: { !$0.isWhitespace }) else { return nil }
+        guard original.contains("\n") else { return written }
+        var lines = original.components(separatedBy: "\n")
+        var replacements = written.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.makeIterator()
+        for index in lines.indices where !lines[index].allSatisfy(\.isWhitespace) {
+            guard let replacement = replacements.next() else { return nil }
+            lines[index] = String(replacement)
+        }
+        return replacements.next() == nil ? lines.joined(separator: "\n") : nil
+    }
+
+    /// Chromium counts <br> but not block boundaries in its selection offsets.
+    /// Find the end in that coordinate space, not in AXValue's.
+    static func selectionText(for value: String, prefix: (Int) -> String?) -> String? {
+        let characters = value.filter { !$0.isNewline }
+        var lower = characters.utf16.count
+        var upper = maxFieldLength + 1
+        while lower < upper {
+            let middle = (lower + upper + 1) / 2
+            if let text = prefix(middle), text.utf16.count == middle { lower = middle }
+            else { upper = middle - 1 }
+        }
+        guard lower <= maxFieldLength, let text = prefix(lower), text.utf16.count == lower,
+              text.filter({ !$0.isNewline }).utf8.elementsEqual(characters.utf8) else { return nil }
+        return text
+    }
+
+    /// A single paste keeps the original in the host app's undo stack.
+    public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService,
+                                    active: @escaping @MainActor () -> Bool, onDelay: @escaping @MainActor () -> Void) async -> Bool {
+        guard active(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
+        let pid = app.processIdentifier
+        let started = Date()
+        let chromium = ScreenNameSampler.isChromium(pid)
+        let wake = chromium && ScreenNameSampler.webTreeIsOpen(pid) == false
+        defer {
+            if wake, !ScreenNameSampler.switchOff(pid) {
+                Task.detached { _ = ScreenNameSampler.switchOff(pid) }
+            }
+        }
+        if wake {
+            guard await ScreenNameSampler.whileWebTreeOpen(pid, read: { true }) == true,
+                  active(), !PasteCheck.userActed(since: started), NSWorkspace.shared.frontmostApplication == app else { return false }
+        }
+        guard let element = AXInserter.focusedTextField(pid: pid), let web = webAreaMembership(element) else { return false }
+        let context = DictationContext(targetAppBundleID: app.bundleIdentifier, targetPID: app.processIdentifier)
+        func safeFocus() -> Bool {
+            guard !PasswordField.isFocused, let current = focusedTarget(context: context),
+                  sameFocus(element, app: current, system: AXInserter.focusedElement(targetPID: app.processIdentifier)) else { return false }
+            var role: CFTypeRef?, subrole: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success else { return false }
+            let status = AXUIElementCopyAttributeValue(current, kAXSubroleAttribute as CFString, &subrole)
+            guard status == .success || status == .attributeUnsupported || status == .noValue else { return false }
+            let membership = webAreaMembership(element)
+            return membership == web && canFixTypedText(role: role as? String, subrole: subrole as? String,
+                                                        secureInput: IsSecureEventInputEnabled(), webArea: membership)
+        }
+        guard active(), safeFocus(), let original = PasteCheck.reading(of: element),
+              original.value.utf16.count <= maxFieldLength, original.value.contains(where: { !$0.isWhitespace }) else { return false }
+        let needsCopy = web && original.value.contains("\n")
+            && (chromium || isChromiumOrElectron(bundleID: app.bundleIdentifier, bundleURL: app.bundleURL))
+        let selection: String
+        if needsCopy {
+            guard let text = selectionText(for: original.value, prefix: { PasteCheck.string(of: element, upTo: $0) }) else { return false }
+            selection = text
+        } else {
+            selection = original.value
+        }
+        let paster = PasteInserter.shared
+        func selectRange(_ start: Int, _ length: Int) -> Bool {
+            var range = CFRange(location: start, length: length)
+            guard let value = AXValueCreate(.cfRange, &range) else { return false }
+            return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
+        }
+        let length = selection.utf16.count
+        func reading() -> PasteCheck.Reading? {
+            guard safeFocus(), let now = PasteCheck.reading(of: element), now.value == original.value else { return nil }
+            return now
+        }
+        func wholeField(_ now: PasteCheck.Reading) -> Bool {
+            now.caret == 0 && now.selectionLength == length
+        }
+        func confirmed() -> Bool {
+            selectedText(of: element) == selection
+        }
+        func selected() -> Bool {
+            guard active(), let now = reading() else { return false }
+            return wholeField(now) && confirmed()
+        }
+        var changedSelection = false
+        func selectAll() async -> Bool {
+            await paster.finishPendingRestore()
+            guard active(), await typingPaused(), active(), reading() == original, selectRange(0, length) else { return false }
+            changedSelection = true
+            return await waitForSelection(0, length, holding: original.value, read: {
+                guard let now = reading(), now == original || wholeField(now) else { return nil }
+                return now
+            }, confirmed: confirmed)
+        }
+        func restoreSelection() {
+            if changedSelection, let now = reading(), wholeField(now) { _ = selectRange(original.caret, original.selectionLength) }
+            changedSelection = false
+        }
+        var draft = original
+        if needsCopy {
+            guard await selectAll(), let plain = await paster.copyParagraphs(matching: original.value, stillSelected: selected) else {
+                restoreSelection()
+                return false
+            }
+            restoreSelection()
+            guard await waitForSelection(original.caret, original.selectionLength, holding: original.value, read: reading) else { return false }
+            draft.value = plain
+        }
+        guard active(), reading() == original, let input = typedInput(draft),
+              let result = try? await service.write(input, context: context), active(),
+              let replacement = keepingTypedLines(draft.value, written: result.cleanedTranscript) else { return false }
+        if replacement == draft.value { return true }
+        guard await selectAll() else { restoreSelection(); return false }
+        if needsCopy, await paster.copyParagraphs(matching: original.value, stillSelected: selected) != draft.value {
+            restoreSelection()
+            return false
+        }
+        func landed() -> Bool? {
+            correctionChanged(original: original.value, focused: safeFocus(), read: { AXInserter.fieldText(of: element) })
+        }
+        guard active(), await paster.paste(replacement, waitsForRead: false,
+                                                  stillSelected: selected, landed: landed, onDelay: onDelay) else {
+            restoreSelection()
+            return false
+        }
+        return true
+    }
+
+    static func correctionChanged(original: String, focused: Bool, read: () -> String?) -> Bool? {
+        guard focused, let value = read() else { return nil }
+        return value != original
+    }
+
+    static func sameFocus(_ original: AXUIElement, app: AXUIElement?, system: AXUIElement?) -> Bool {
+        guard let app, let system else { return false }
+        return CFEqual(original, app) && CFEqual(original, system)
     }
 
     public func show(_ text: String) async -> DraftShown {
@@ -430,17 +587,13 @@ public final class FieldDraft: TextDraft {
         await inserter.finishPendingPaste()
         // ⌘V goes to the focused field only, and only while the draft is
         // still exactly what is selected.
-        let passwordFocused = PasswordField.isFocused
-        guard !passwordFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
-              let selected = PasteCheck.reading(of: element), selected.value == reading.value,
-              selected.caret == span.location, selected.selectionLength == span.length,
-              Self.selectedText(of: element).map({ DraftSpan.matches($0.utf16, span.text.utf16) }) ?? true else {
-            await restoreIfStillSelected()
-            Log.insertion.info("draft: not focused, or the selection is not the draft — kept as it was")
-            keptReason = passwordFocused ? "a password field was focused" : "the field lost focus or changed before the swap"
-            return false
+        func stillSelected() -> Bool {
+            guard !PasswordField.isFocused, Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
+                  let selected = PasteCheck.reading(of: element), selected.value == reading.value,
+                  selected.caret == span.location, selected.selectionLength == span.length else { return false }
+            return Self.selectedText(of: element).map { DraftSpan.matches($0.utf16, span.text.utf16) } ?? true
         }
-        guard await inserter.paste(written) else {
+        guard await inserter.paste(written, stillSelected: stillSelected) else {
             await restoreIfStillSelected()
             keptReason = "the paste failed"
             return false
@@ -474,7 +627,7 @@ public final class FieldDraft: TextDraft {
     private static func typingPaused() async -> Bool {
         let deadline = Date().addingTimeInterval(typingWait)
         while CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause {
-            guard Date() < deadline else { return false }
+            guard !Task.isCancelled, Date() < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return true
@@ -544,11 +697,16 @@ public final class FieldDraft: TextDraft {
         guard let rangeValue = AXValueCreate(.cfRange, &range),
               AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, rangeValue) == .success
         else { return false }
+        return await Self.waitForSelection(location, length, holding: value, read: { PasteCheck.reading(of: element) })
+    }
+
+    static func waitForSelection(_ location: Int, _ length: Int, holding value: String?,
+                                 read: () -> PasteCheck.Reading?, confirmed: () -> Bool = { true }) async -> Bool {
         for attempt in 0..<6 {
             if attempt > 0 { try? await Task.sleep(for: .milliseconds(40)) }
-            guard let now = PasteCheck.reading(of: element) else { return false }
+            guard let now = read() else { return false }
             if let value, now.value != value { return false }
-            if now.caret == location, now.selectionLength == length { return true }
+            if now.caret == location, now.selectionLength == length, confirmed() { return true }
         }
         return false
     }
@@ -694,18 +852,25 @@ public final class FieldDraft: TextDraft {
     /// WebKit and Chromium page fields report a selected-text write as
     /// done and ignore it, so they are written by ⌘V.
     nonisolated static func isInWebArea(_ element: AXUIElement) -> Bool {
+        webAreaMembership(element) == true
+    }
+
+    /// A missing parent does not establish whether browser offsets apply.
+    nonisolated static func webAreaMembership(_ element: AXUIElement) -> Bool? {
         var current = element
         for _ in 0..<80 {
             AXUIElementSetMessagingTimeout(current, 0.25)
             var role: CFTypeRef?
-            if AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success,
-               role as? String == "AXWebArea" { return true }
+            guard AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success,
+                  let name = role as? String else { return nil }
+            if name == "AXWebArea" { return true }
+            if name == "AXWindow" || name == "AXApplication" { return false }
             var parent: CFTypeRef?
             guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
-                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
+                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
             current = unsafeDowncast(parent as AnyObject, to: AXUIElement.self)
         }
-        return false
+        return nil
     }
 
     /// One rect per line the range covers, from the field's line ranges;

@@ -38,6 +38,80 @@ final class OnDeviceDictationTests: XCTestCase {
         }
     }
 
+    func testTypedWriterDoesNotReturnTidyOnFailure() async throws {
+        let settings = SettingsStore()
+        settings.setDictationSource(.cloud)
+        settings.setCloudProvider(.assemblyAI)
+        let raw = "Um, ask Priya for 42 copies."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")
+        for failure in [TranscriptionError.auth, .network("output_truncated"), .safetyBlocked] {
+            do {
+                _ = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                    { _, _, _ in throw failure }
+                }
+                XCTFail("A failed writer returned a replacement")
+            } catch { XCTAssertEqual(error as? TranscriptionError, failure) }
+        }
+        let missing = try? await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+        XCTAssertNil(missing)
+        let success = try await service.write(input, context: DictationContext(), onHeard: nil) { provider in
+            XCTAssertEqual(provider, .assemblyAI)
+            return { _, _, _ in ("Ask Priya for 42 copies.", .sameLine) }
+        }
+        XCTAssertEqual(success.cleanedTranscript, "Ask Priya for 42 copies.")
+    }
+
+    func testCancelledTypedWriterCannotReturnAReplacement() async {
+        SettingsStore().setDictationSource(.cloud)
+        SettingsStore().setCloudProvider(.assemblyAI)
+        let raw = "Um, ask Priya for 42 copies."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let task = Task { [service] in
+            defer { signal.finish() }
+            return try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in
+                    signal.yield(())
+                    try? await Task.sleep(for: .seconds(2))
+                    return ("Ask Priya for 42 copies.", .sameLine)
+                }
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        guard await iterator.next() != nil else { return XCTFail("The writer never started") }
+        task.cancel()
+        let result = try? await task.value
+        XCTAssertNil(result)
+    }
+
+    func testTypedWriterRejectionLeavesOriginalAlone() async {
+        SettingsStore().setDictationSource(.cloud)
+        SettingsStore().setCloudProvider(.assemblyAI)
+        _ = DictionaryStore().add(term: "Hannah", misspelling: "Hanna")
+        let raw = "Ask Hannah with two Ns without the H to join."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")
+        let result = try? await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in ("Ask Hannah to join.", .sameLine) }
+        }
+        XCTAssertNil(result)
+    }
+
+    func testTypedCloudTranscriptionAloneUsesCloudLanguageWithoutWriter() async throws {
+        let settings = SettingsStore()
+        settings.setDictationSource(.cloud)
+        settings.setCloudProvider(.gemini)
+        settings.setGeminiDictationMode(.smart)
+        settings.setDictationLanguage(.english)
+        settings.setLocalSpeechLanguage("pt-BR")
+        let raw = "Um, we we should, uh, leave."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")
+        let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            XCTFail("Transcription alone must not use the writer")
+            return nil
+        }
+        XCTAssertEqual(result.cleanedTranscript, "We should leave.")
+    }
+
     func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
         SettingsStore().setCleanupSource(.cloud)
         _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")

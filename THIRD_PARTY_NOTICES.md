@@ -439,6 +439,8 @@ SOFTWARE.
   `src/suppression/dictation_key.rs`, for the Mac mic key and its release.
 - `MicTap` follows Hex `cc3e571d`, `src/meeting/capture.rs`, in zeroing meeting
   microphone samples during dictation without shortening the track.
+- Hex's Typed Text shortcut (`cc3e571d`, `src/rune_ui/output.rs`) inspired Fix typed text.
+  VoiceiQ uses `FieldDraft` and its own writer and paste logic.
 - License: MIT
 
 ```

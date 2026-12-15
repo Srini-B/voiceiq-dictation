@@ -24,6 +24,9 @@ import Sauce
 ///    false) writes the text and restores on the fixed ~1s timer, as before.
 @MainActor
 public final class PasteInserter {
+    /// Every paste to the general pasteboard must wait for the same restore.
+    static let shared = PasteInserter()
+
     /// When the user's clipboard comes back after ⌘V for a paste written as
     /// plain data, and the earliest it does for a lazy one, even one read at
     /// once (a clipboard manager may read before the target).
@@ -44,11 +47,11 @@ public final class PasteInserter {
     private let canServeReads: @Sendable () -> Bool?
     private let sendCmdV: @MainActor () async -> Bool
 
-    public convenience init() {
+    private convenience init() {
         self.init(pasteboard: .general,
                   mayPost: { KeystrokeAccess.mayPost },
                   canServeReads: { PasteInserter.mainLoopServesReads() },
-                  sendCmdV: { await PasteInserter.postCmdV() })
+                  sendCmdV: { await PasteInserter.postCommand(CGKeyCode(Sauce.shared.keyCode(for: .v))) })
     }
 
     /// Tests use their own pasteboard, say whether reads can be served, and
@@ -115,7 +118,10 @@ public final class PasteInserter {
     ///
     /// Returns false without touching the clipboard when macOS 27.3+ would
     /// drop the ⌘V silently (`KeystrokeAccess`).
-    public func paste(_ text: String, waitsForRead: Bool) async -> Bool {
+    /// Whole-field corrections wait for field confirmation. A slow target
+    /// gets two more seconds after the waiting notice, even if it never reads.
+    public func paste(_ text: String, waitsForRead: Bool, stillSelected: @escaping @MainActor () -> Bool = { true },
+                      landed: (@MainActor () -> Bool?)? = nil, onDelay: @escaping @MainActor () -> Void = {}) async -> Bool {
         // One paste at a time, in call order: a second paste taking its
         // clipboard snapshot during the first one's ⌘V would see only the
         // first one's text, which it leaves out, and restore an empty
@@ -124,7 +130,7 @@ public final class PasteInserter {
         let turn = Task { @MainActor [weak self] () -> Bool in
             _ = await previous?.value
             guard let self else { return false }
-            return await self.pasteNow(text, waitsForRead: waitsForRead)
+            return await self.pasteNow(text, waitsForRead: waitsForRead, stillSelected: stillSelected, landed: landed, onDelay: onDelay)
         }
         lastPaste = turn
         return await turn.value
@@ -132,12 +138,43 @@ public final class PasteInserter {
 
     private var lastPaste: Task<Bool, Never>?
 
-    private func pasteNow(_ text: String, waitsForRead: Bool) async -> Bool {
+    /// Chromium omits paragraph breaks even in its selected text. Only accept the
+    /// browser's plain text when every non-break character matches Accessibility.
+    func copyParagraphs(matching value: String, stillSelected: @escaping @MainActor () -> Bool,
+                        sendCopy: @escaping @MainActor () async -> Bool = {
+                            await PasteInserter.postCommand(CGKeyCode(Sauce.shared.keyCode(for: .c)))
+                        }) async -> String? {
+        let previous = lastPaste
+        let copy = Task { @MainActor [self] () -> String? in
+            _ = await previous?.value
+            await finishPendingRestore()
+            guard mayPost(), stillSelected() else { return nil }
+            let before = pasteboard.changeCount
+            let snapshot = Self.snapshot(pasteboard)
+            guard before == pasteboard.changeCount, stillSelected(), await sendCopy() else { return nil }
+            let deadline = ContinuousClock.now + .seconds(1)
+            while pasteboard.changeCount == before && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            let copied = pasteboard.changeCount
+            guard copied != before, let text = pasteboard.string(forType: .string),
+                  text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
+                  copied == pasteboard.changeCount else { return nil }
+            Self.restore(snapshot, to: pasteboard)
+            return stillSelected() ? text : nil
+        }
+        lastPaste = Task { await copy.value != nil }
+        return await copy.value
+    }
+
+    private func pasteNow(_ text: String, waitsForRead: Bool, stillSelected: @MainActor () -> Bool,
+                          landed: (@MainActor () -> Bool?)?, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard mayPost() else {
             Log.insertion.warning("no System & App Protection Override grant — ⌘V not posted")
             return false
         }
         await finishPendingRestore()
+        guard stillSelected() else { return false }
         let pasteboard = self.pasteboard
         let snapshot = Self.snapshot(pasteboard)
 
@@ -145,13 +182,16 @@ public final class PasteInserter {
         // for it when an app reads, and that read releases the restore.
         let (events, sink) = AsyncStream.makeStream(of: LazyText.Event.self)
         let candidate = waitsForRead && canServeReads() == true ? LazyText(text: text, events: sink) : nil
-        pasteboard.clearContents()
         let item = Self.markedItem()
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
         if provider == nil {
             item.setString(text, forType: .string)
         }
-        pasteboard.writeObjects([item])
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects([item]) else {
+            if pasteboard.pasteboardItems?.isEmpty != false { Self.restore(snapshot, to: pasteboard) }
+            return false
+        }
         pending = PendingPaste(text: text, snapshot: snapshot, changeCount: pasteboard.changeCount,
                                provider: provider, quitObserver: observeQuit())
 
@@ -159,6 +199,10 @@ public final class PasteInserter {
         // already advanced above) and ⌘V is posted only after, so no reader can
         // observe the old pasteboard. The 100ms here was pure latency between
         // the transcript existing and the user seeing it.
+        guard stillSelected(), let paste = pending, isCurrent(paste) else {
+            settle(.restore)
+            return false
+        }
         guard await sendCmdV() else {
             // A dictation's text stays on the clipboard — it's the fallback
             // content. A draft's never does.
@@ -168,6 +212,36 @@ public final class PasteInserter {
         let posted = ContinuousClock.now
         let restoreAt = posted + .seconds(Self.restoreDelay)
         let canServeReads = self.canServeReads
+
+        if let landed {
+            let deadline = posted + .seconds(Self.readDeadline)
+            let restoreBy = deadline + .seconds(2)
+            let delivery = Task { @MainActor in
+                var notified = false
+                while true {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    let changed = landed()
+                    if changed == true { return true }
+                    // A lost focus or unreadable value cannot confirm failure.
+                    // Keep the clipboard available for the full grace period.
+                    if ContinuousClock.now >= restoreBy { return changed == nil }
+                    if changed == false && !notified && ContinuousClock.now >= deadline {
+                        notified = true
+                        onDelay()
+                    }
+                }
+            }
+            restoreTask = Task { @MainActor in
+                if await delivery.value {
+                    let afterRead = max(restoreAt, ContinuousClock.now + .seconds(Self.afterReadDelay))
+                    try? await Task.sleep(until: min(afterRead, restoreBy), clock: .continuous)
+                }
+                self.settle(.restore)
+            }
+            let confirmed = await delivery.value
+            await restoreTask?.value
+            return confirmed
+        }
 
         restoreTask = Task { @MainActor in
             guard provider != nil else {
@@ -355,8 +429,8 @@ public final class PasteInserter {
     /// A paste still inside its restore window (the previous of two queued
     /// dictations) keeps the clipboard until a slow app has read it, and its
     /// restore brings back the user's clipboard for the next snapshot. Up to
-    /// `readDeadline` plus `afterReadDelay` for a lazy paste, `restoreDelay`
-    /// otherwise; at once when nothing is pending.
+    /// `readDeadline` plus `afterReadDelay` for a lazy paste, four seconds
+    /// for a correction, or `restoreDelay` for a fixed timer.
     public func finishPendingRestore() async {
         if let check = pasteCheck { _ = await check.value }
         if let pending = restoreTask { await pending.value }
@@ -387,9 +461,8 @@ public final class PasteInserter {
         _ = Sauce.shared
     }
 
-    private static func postCmdV() async -> Bool {
+    private static func postCommand(_ keyCode: CGKeyCode) async -> Bool {
         guard let source = CGEventSource(stateID: .privateState) else { return false }
-        let keyCode = CGKeyCode(Sauce.shared.keyCode(for: .v))
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return false
