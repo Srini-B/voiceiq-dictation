@@ -53,6 +53,7 @@ struct PillView: View {
     private var hasInteractiveControls: Bool {
         switch model.state {
         case .idleDot, .listening(locked: true), .meetingPrompt, .meetingRecording, .meetingEnding: return true
+        case .listening(locked: false): return model.dictationMic.hardwareMuted
         default: return false
         }
     }
@@ -94,7 +95,8 @@ struct PillView: View {
                 .padding(.vertical, 20) // stable panel hit area
 
         case .listening(let locked):
-            beacon(ring: VQ.Colors.accent) {
+            let mic = model.dictationMic
+            beacon(ring: VQ.Colors.accent, warning: mic.hardwareMuted) {
                 HStack(spacing: 5) {
                     if expanded {
                         if locked {
@@ -106,16 +108,25 @@ struct PillView: View {
                             .font(VoiceIQUI.TypeScale.numeric())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
-                    DictationWave(level: model.level)
-                        .frame(width: 15, height: 15)
-                        .opacity(model.micReady ? 1 : 0.35)
-                        .animation(.easeOut(duration: 0.15), value: model.micReady)
+                    if mic.hardwareMuted {
+                        Image(systemName: "mic.slash.fill").foregroundStyle(VQ.Colors.record).accessibilityHidden(true)
+                        HardwareMuteStatus(mic: mic).foregroundStyle(VoiceIQUI.Colors.error)
+                        if expanded { HardwareMuteChip(mic: mic, unmute: model.unmuteDictation) }
+                    } else {
+                        DictationWave(level: model.level)
+                            .frame(width: 15, height: 15)
+                            .opacity(model.micReady ? 1 : 0.35)
+                            .animation(.easeOut(duration: 0.15), value: model.micReady)
+                    }
                     if expanded && locked {
                         cancelButton
                         stopButton
                     }
                 }
             }
+            .animation(nil, value: mic)
+            .animation(nil, value: mic.hardwareMuted && expanded)
+            .animation(nil, value: mic.hardwareMuted && locked)
 
         case .processing:
             beacon(ring: VQ.Colors.accent, warning: model.slow) {
@@ -152,7 +163,7 @@ struct PillView: View {
             }
 
         case let .meetingRecording(since, micMute, lowDiskSpace):
-            beacon(ring: VQ.Colors.record, warning: lowDiskSpace || micMute.needsWarning) {
+            beacon(ring: VQ.Colors.record, warning: lowDiskSpace || micMute.isMuted) {
                 MeetingRecordingContent(since: since, micMute: micMute, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
@@ -163,6 +174,7 @@ struct PillView: View {
             }
             .animation(nil, value: micMute)
             .animation(nil, value: micMute.isMuted && expanded)
+            .animation(nil, value: lowDiskSpace)
 
         case .meetingEnding(let until):
             pillSurface {
@@ -326,8 +338,9 @@ struct PillView: View {
     private var accessibilityDescription: String {
         switch model.state {
         case .hidden, .idleDot: return "VoiceiQ — ready"
-        case .listening(true): return model.micReady ? "Listening — hands-free locked" : "Starting the microphone — hands-free locked"
-        case .listening(false): return model.micReady ? "Listening" : "Starting the microphone"
+        case .listening(let locked):
+            let status = model.dictationMic.statusText ?? (model.micReady ? "Listening" : "Starting the microphone")
+            return status + (locked ? " — hands-free locked" : "")
         case .processing: return processingLabel
         case .success(let words): return "Inserted\(words.map { " \($0) words" } ?? "")"
         case .notice(let message): return message

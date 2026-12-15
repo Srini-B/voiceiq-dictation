@@ -32,8 +32,8 @@ public final class MicTap: @unchecked Sendable {
         mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     private lazy var deviceListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
         self?.control.async { [weak self] in
-            self?.invalidateMute()
             self?.moveToWantedDevice()
+            self?.monitor?.refresh()
         }
     }
     private var formatAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamFormat,
@@ -68,12 +68,11 @@ public final class MicTap: @unchecked Sendable {
     private let failure: MeetingWriteFailure
 
     private let source: CallSource?
-    private let muteChanged: @MainActor @Sendable () -> Void
-    private var session: MeetingInputMute?
-    private var muteGeneration = 0
+    private let muteChanged: @MainActor @Sendable (RecordingMic) -> Void
+    private var monitor: RecordingMicMonitor?
 
     init(url: URL, device: AudioDeviceID? = nil, failure: MeetingWriteFailure, source: CallSource?,
-         muteChanged: @escaping @MainActor @Sendable () -> Void) {
+         muteChanged: @escaping @MainActor @Sendable (RecordingMic) -> Void) {
         self.url = url; preferred = device; self.failure = failure
         self.source = source; self.muteChanged = muteChanged
     }
@@ -87,43 +86,9 @@ public final class MicTap: @unchecked Sendable {
     }
     private let mute = OSAllocatedUnfairLock(initialState: false)
 
-    private var matchingInput: MeetingInputMute.Input? {
-        guard deviceID != kAudioObjectUnknown, deviceID == Self.defaultInputDevice(),
-              let uid = AudioInputDevices.uid(of: deviceID) else { return nil }
-        if let source, let callInput = CallDetector.processes(for: source)?.inputDevice,
-           callInput != deviceID { return nil }
-        return .init(id: deviceID, uid: uid)
-    }
-
-    var muteState: MeetingMicMute { control.sync { session?.state ?? .live } }
-
-    func setMuted(_ value: Bool, displayed: MeetingMicMute) -> MeetingMicMute {
-        if value { muted = true }
-        return control.sync {
-            if value {
-                muteGeneration += 1
-                let generation = muteGeneration
-                let session = MeetingInputMute(hardware: .coreAudio(queue: control)) { [weak self] in
-                    guard let self, self.muteGeneration == generation, let session = self.session else { return }
-                    session.propertyChanged(self.matchingInput)
-                    self.muted = session.state.isMuted
-                    if !self.muted { self.session = nil }
-                    Task { @MainActor in self.muteChanged() }
-                }
-                self.session = session
-                session.mute(matchingInput)
-            } else {
-                session?.unmute(matchingInput, displayed: displayed)
-                if session?.state == .live { session = nil; muted = false }
-            }
-            return session?.state ?? .live
-        }
-    }
-
-    private func invalidateMute() {
-        guard let session, session.state != .differentInput else { return }
-        session.routeChanged()
-        Task { @MainActor in muteChanged() }
+    func toggleMute(displayed: RecordingMic) {
+        if !displayed.isMuted { muted = true }
+        monitor?.toggle(displayed: displayed)
     }
 
     public func start() throws {
@@ -142,6 +107,15 @@ public final class MicTap: @unchecked Sendable {
             writer?.close(); writer = nil
             throw error
         }
+        monitor = RecordingMicMonitor(queue: control, route: { [weak self] in
+            guard let self else { return nil }
+            let call = self.source.flatMap(CallDetector.processes(for:))
+            return .recorded(self.deviceID, call: call?.inputDevice)
+        }, update: { [weak self] snapshot, local in
+            guard let self else { return }
+            self.muted = local
+            DispatchQueue.main.async { self.muteChanged(snapshot) }
+        })
         _ = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInputAddress, control, deviceListener)
         listening = true
     }
@@ -151,7 +125,7 @@ public final class MicTap: @unchecked Sendable {
             _ = AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInputAddress, control, deviceListener)
             listening = false
         }
-        control.sync { session = nil; detach(); writer?.close(); writer = nil }
+        control.sync { monitor = nil; detach(); writer?.close(); writer = nil }
         Log.meeting.notice("mic stopped: frames=\(self.frames)")
         return Double(frames) / target.sampleRate
     }
@@ -205,7 +179,6 @@ public final class MicTap: @unchecked Sendable {
     public func use(device: AudioDeviceID) {
         control.async { [weak self] in
             guard let self, self.preferred != device else { return }
-            if device != self.deviceID { self.invalidateMute() }
             if let failed = self.failed, failed.device == device, Date().timeIntervalSince(failed.at) < Self.failedBackoff { return }
             self.preferred = device
             self.moveToWantedDevice()
@@ -223,7 +196,7 @@ public final class MicTap: @unchecked Sendable {
         if generation == nil { moveGeneration += 1 }
         let current = moveGeneration
         let wasRunning = deviceID != kAudioObjectUnknown
-        if device != deviceID { invalidateMute() }
+        defer { monitor?.refresh() }
         detach()
         // The callbacks are drained, so lastBufferAt is the old device's last write.
         if wasRunning, padFrom == nil { padFrom = lastBufferAt }

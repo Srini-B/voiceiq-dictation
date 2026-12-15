@@ -17,7 +17,7 @@ enum PillState: Equatable {
     /// A call was noticed; the pill offers to record it. The string names the app or site.
     case meetingPrompt(String)
     /// A meeting is recording: live waveform and mute scope, and on hover timer, mute, Discard, Stop.
-    case meetingRecording(since: Date, micMute: MeetingMicMute, lowDiskSpace: Bool)
+    case meetingRecording(since: Date, micMute: RecordingMic, lowDiskSpace: Bool)
     /// The recorded call ended; the meeting stops at `until` unless kept.
     case meetingEnding(until: Date)
     /// A stopped meeting's notes are being made; ends in the success check.
@@ -48,6 +48,8 @@ final class PillModel: ObservableObject {
     /// Until then the listening pill's waveform is dimmed: a cold mic, such as
     /// a Bluetooth headset, takes a moment to start after the key press.
     @Published var micReady = false
+    @Published var dictationMic: RecordingMic = .live
+    var unmuteDictation: (RecordingMic) -> Void = { _ in }
     /// `SettingsStore.pillAnchor`, mirrored so the pill hugs the panel edge
     /// the anchor points at instead of floating in the panel's middle.
     @Published var anchor: Double = SettingsStore().pillAnchor

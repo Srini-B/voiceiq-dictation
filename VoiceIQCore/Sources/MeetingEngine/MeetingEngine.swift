@@ -67,11 +67,11 @@ import VoiceIQSpeech
     /// Read at every start; tests set it.
     var microphoneStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
 
-    @Published public private(set) var micMute: MeetingMicMute = .live
+    @Published public private(set) var micMute: RecordingMic = .live
 
-    public func toggleMicMute(displayed: MeetingMicMute) {
+    public func toggleMicMute(displayed: RecordingMic) {
         guard isRecording, let mic, displayed == micMute else { return }
-        micMute = mic.setMuted(!displayed.isMuted, displayed: displayed)
+        mic.toggleMute(displayed: displayed)
     }
 
     private var endWatch: Task<Void, Never>?
@@ -346,9 +346,9 @@ import VoiceIQSpeech
                 stopRecording()
             }
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice,
-                             failure: failure, source: source) { [weak self] in
-                guard let self, currentMeta?.id == id, let tap = self.mic else { return }
-                micMute = tap.muteState
+                             failure: failure, source: source) { [weak self] snapshot in
+                guard let self, currentMeta?.id == id else { return }
+                micMute = snapshot
             }
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure)
             #else

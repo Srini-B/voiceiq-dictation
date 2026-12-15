@@ -138,7 +138,7 @@ struct MeetingsPane: View {
                 let micMute = engine.micMute
                 VStack(spacing: VoiceIQUI.Spacing.xs) {
                     Button {
-                        engine.toggleMicMute(displayed: micMute)
+                        micMute.performAction { engine.toggleMicMute(displayed: $0) }
                     } label: {
                         Label(micMute.actionTitle, systemImage: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
@@ -147,7 +147,9 @@ struct MeetingsPane: View {
                     .tint(micMute.isMuted ? VQ.Colors.recordText : nil)
                     .help(micMute.actionHelp)
                     .accessibilityValue(micMute.statusText ?? "")
-                    if let status = micMute.statusText {
+                    if micMute.hardwareMuted {
+                        HardwareMuteStatus(mic: micMute).foregroundStyle(VQ.Colors.recordText)
+                    } else if let status = micMute.statusText {
                         Text(status)
                             .font(VoiceIQUI.TypeScale.label())
                             .foregroundStyle(VQ.Colors.recordText)
@@ -158,6 +160,7 @@ struct MeetingsPane: View {
                 }
                 .controlSize(.large)
                 .buttonStyle(.bordered)
+                .animation(nil, value: micMute)
                 .padding(.horizontal, VQ.Spacing.page)
                 .padding(.bottom, VoiceIQUI.Spacing.xs)
             }

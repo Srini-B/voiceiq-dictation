@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VoiceIQCore
 
@@ -116,44 +117,83 @@ struct PillChip: View {
     }
 }
 
-extension MeetingMicMute {
-    var needsWarning: Bool { isMuted && self != .device }
+extension RecordingMic {
+    var hardwareMuted: Bool {
+        state == .device || state == .externallyMuted || state == .unmuteFailed
+    }
+
+    var muteDetail: String? { state == .externallyMuted ? "Muted outside VoiceiQ" : nil }
 
     var statusText: String? {
-        switch self {
+        switch state {
         case .live: nil
-        case .device: "Mic muted across apps"
+        case .device, .externallyMuted, .unmuteFailed: "\(name) is muted" + (muteDetail.map { ", \($0)" } ?? "")
         case .voiceIQOnly: "Muted in VoiceiQ only"
         case .differentInput: "Muted in VoiceiQ only · Different mic"
-        case .externallyMuted: "Mic muted elsewhere"
-        case .unmuteFailed: "Mic still muted · Try again"
         }
     }
 
     var actionTitle: String {
-        switch self {
+        switch state {
         case .live: "Mute my mic"
-        case .device: "Unmute my mic"
-        case .voiceIQOnly, .differentInput, .externallyMuted: "Unmute in VoiceiQ"
-        case .unmuteFailed: "Retry unmute"
+        case .device, .externallyMuted: "Unmute"
+        case .voiceIQOnly, .differentInput: "Unmute in VoiceiQ"
+        case .unmuteFailed: "Sound settings"
         }
     }
 
     var actionHelp: String {
-        switch self {
+        switch state {
         case .live: "Mute this mic for all apps using it if possible, or just in VoiceiQ. The other side keeps recording."
-        case .device: "Unmute this mic for all apps using it and record your voice again."
+        case .device, .externallyMuted: "Unmute this mic for all apps using it and record your voice again."
         case .voiceIQOnly: "VoiceiQ couldn’t confirm the mic is muted. Other apps may still hear you. Resume recording your voice in VoiceiQ."
         case .differentInput: "The mic inputs don’t match. Other apps may still hear you. Resume recording your voice in VoiceiQ."
-        case .externallyMuted: "Resume mic capture in VoiceiQ only. The mic stays muted until you unmute it where it was muted."
-        case .unmuteFailed: "VoiceiQ couldn’t unmute this mic. Try again to unmute it for all apps using it."
+        case .unmuteFailed: "VoiceiQ couldn’t unmute this mic. Check the input in Sound settings."
         }
+    }
+
+    @MainActor func performAction(toggle: (RecordingMic) -> Void) {
+        if state == .unmuteFailed {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!)
+        } else {
+            toggle(self)
+        }
+    }
+}
+
+struct HardwareMuteStatus: View {
+    let mic: RecordingMic
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 3) {
+                // Truncate only the name, never the reason recording is silent.
+                Text(mic.name).truncationMode(.middle).frame(maxWidth: 136)
+                Text("is muted").fixedSize()
+            }
+            if let detail = mic.muteDetail { Text(detail) }
+        }
+        .font(mic.muteDetail == nil ? VoiceIQUI.TypeScale.label() : VoiceIQUI.TypeScale.labelSmall())
+        .lineLimit(1)
+        .help(mic.name)
+        .accessibilityHidden(true) // The pill or sidebar button reads the full status.
+    }
+}
+
+struct HardwareMuteChip: View {
+    let mic: RecordingMic
+    let unmute: (RecordingMic) -> Void
+
+    var body: some View {
+        PillChip(title: mic.actionTitle, role: .neutral) { mic.performAction(toggle: unmute) }
+            .help(mic.actionHelp)
+            .accessibilityValue(mic.statusText ?? "")
     }
 }
 
 /// Recording: the meeting window's live waveform, you above the line and the
 /// call below, and on hover the elapsed time, mute,
-/// Discard and Stop. A muted mic draws as dots on your side and, collapsed, a red slashed mic.
+/// Discard and Stop. Hardware mute replaces the waveform with the device warning.
 /// The timer is a `TimelineView` over the start date, so no published tick is needed.
 /// Discard asks first, in the pill; moving the pointer off the pill answers Keep.
 /// The question is laid over the recording row, which keeps its width: the
@@ -161,7 +201,7 @@ extension MeetingMicMute {
 /// the pointer, which read as leaving and answered Keep (Neon on #143).
 struct MeetingRecordingContent: View {
     let since: Date
-    let micMute: MeetingMicMute
+    let micMute: RecordingMic
     let lowDiskSpace: Bool
     /// The pointer is on the pill: show the time and the buttons.
     let expanded: Bool
@@ -171,8 +211,22 @@ struct MeetingRecordingContent: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            let status = expanded || micMute.needsWarning ? micMute.statusText : nil
-            if lowDiskSpace || status != nil {
+            let status = micMute.statusText
+            if micMute.hardwareMuted {
+                if lowDiskSpace {
+                    Text("Low disk space\nRecording may stop")
+                        .multilineTextAlignment(.center)
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .foregroundStyle(VoiceIQUI.Colors.error)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
+                Image(systemName: "mic.slash.fill").foregroundStyle(VQ.Colors.record).accessibilityHidden(true)
+                HardwareMuteStatus(mic: micMute)
+                    .foregroundStyle(VoiceIQUI.Colors.error)
+                    // Leave room for the disk warning, hour clock and Sound settings.
+                    .frame(maxWidth: lowDiskSpace ? 144 : nil)
+            } else if lowDiskSpace || status != nil {
                 // Stack both messages so the controls still fit the 600 pt panel.
                 VStack(spacing: 0) {
                     if lowDiskSpace { Text("Low disk space · Recording may stop") }
@@ -208,12 +262,12 @@ struct MeetingRecordingContent: View {
                     .frame(minWidth: 28)
             }
         }
-        if micMute.isMuted && !expanded {
+        if micMute.isMuted && !expanded && !micMute.hardwareMuted {
             Image(systemName: "mic.slash.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(VQ.Colors.record)
                 .accessibilityLabel("Mic muted")
-        } else {
+        } else if !micMute.hardwareMuted {
             LiveWaveBars { [levels] in
                 let level = levels() ?? (0, 0)
                 return (you: level.mic.map { VQWave.height(rms: $0) }, call: VQWave.height(rms: level.call))
@@ -228,19 +282,25 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var controls: some View {
-        Button {
-            NotificationCenter.default.post(name: .pillMeetingMuteTapped, object: micMute)
-        } label: {
-            Image(systemName: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(micMute.isMuted ? VoiceIQUI.Colors.error : VoiceIQUI.Colors.onSurfaceVariant)
-                .frame(width: 25, height: 25)
-                .contentShape(Rectangle())
+        if micMute.hardwareMuted {
+            HardwareMuteChip(mic: micMute) { displayed in
+                NotificationCenter.default.post(name: .pillMeetingMuteTapped, object: displayed)
+            }
+        } else {
+            Button {
+                NotificationCenter.default.post(name: .pillMeetingMuteTapped, object: micMute)
+            } label: {
+                Image(systemName: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(micMute.isMuted ? VoiceIQUI.Colors.error : VoiceIQUI.Colors.onSurfaceVariant)
+                    .frame(width: 25, height: 25)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(micMute.actionHelp)
+            .accessibilityLabel(micMute.actionTitle)
+            .accessibilityValue(micMute.statusText ?? "")
         }
-        .buttonStyle(.plain)
-        .help(micMute.actionHelp)
-        .accessibilityLabel(micMute.actionTitle)
-        .accessibilityValue(micMute.statusText ?? "")
         // A trash can, not ×: × reads as closing the pill (Fable, M6).
         Button {
             confirmingDiscard = true

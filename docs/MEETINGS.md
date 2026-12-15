@@ -427,11 +427,11 @@ measured on a live call.
 VoiceiQ writes silence to `mic.caf` so the tracks stay aligned. The far side keeps recording.
 The pill shows a slashed mic and tells you who can still hear you:
 
-- **Mic muted across apps** means macOS confirmed the device mute. This affects every app using that mic. Zoom or Meet may still show its own mic button as on.
+- **[Mic name] is muted** means macOS reports that input muted. This affects every app using that mic. Zoom or Meet may still show its own mic button as on.
 - **Muted in VoiceiQ only** means other apps may still hear you. Mute in the call app too. VoiceiQ adds **Different mic** if the recorded input differs from the Mac default or the detected call input.
-- **Mic muted elsewhere** means VoiceiQ leaves the device alone. **Unmute in VoiceiQ** resumes local capture only.
+- **Muted outside VoiceiQ** means the mic was already muted when recording started or VoiceiQ saw a mute it didn't set during this recording. This warning also appears when you dictate.
 
-**Unmute my mic** clears a confirmed mute on the same device during this meeting. If the device refuses, the pill offers a retry.
+**Unmute** turns the named device back on for every app using it, even when it was muted before recording started. If the device refuses, choose **Sound settings**. **Unmute in VoiceiQ** only resumes local capture.
 Switching mics doesn't transfer the mute. Stopping, discarding, quitting, or starting another meeting doesn't unmute the device.
 If you want the mic live after the meeting, unmute it before stopping or use the device's own controls.
 

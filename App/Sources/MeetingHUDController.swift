@@ -76,7 +76,7 @@ final class MeetingHUDController {
             Task { @MainActor in self?.meetings.stopRecording() }
         }
         center.addObserver(forName: .pillMeetingMuteTapped, object: nil, queue: .main) { [weak self] note in
-            guard let displayed = note.object as? MeetingMicMute else { return }
+            guard let displayed = note.object as? RecordingMic else { return }
             Task { @MainActor in
                 self?.meetings.toggleMicMute(displayed: displayed)
             }

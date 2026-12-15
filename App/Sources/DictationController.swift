@@ -34,6 +34,8 @@ final class DictationController {
     private var cancellables: Set<AnyCancellable> = []
 
     private var sessionStartedAt: Date?
+    private var inputMonitor: RecordingMicMonitor?
+    private var inputSession: UUID?
     private var cancelConfirmation = CancelConfirmation()
     private var elapsedTimer: Timer?
     private var slowTimer: Timer?
@@ -916,6 +918,25 @@ final class DictationController {
     }
 
     private func transition(to state: DictationState) {
+        switch state {
+        case .warming, .recording:
+            if inputMonitor == nil {
+                let id = UUID()
+                inputSession = id
+                let monitor = RecordingMicMonitor { [weak self] mic in
+                    guard let self, inputSession == id else { return }
+                    hud.model.dictationMic = mic
+                }
+                inputMonitor = monitor
+                hud.model.unmuteDictation = { [weak monitor] mic in
+                    if mic.isMuted { monitor?.toggle(displayed: mic) }
+                }
+            }
+        default:
+            inputSession = nil
+            inputMonitor = nil
+            hud.model.dictationMic = .live
+        }
         if case .recording = state {
             let settings = SettingsStore()
             // The mute silences the earcons too: with the start tone to come
