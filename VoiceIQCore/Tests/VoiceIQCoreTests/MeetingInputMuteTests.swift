@@ -197,6 +197,31 @@ final class MeetingInputMuteTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
     }
 
+    func testUnmuteShrinksPastStationaryPointerAndPanelExit() {
+        let pointer = CGPoint(x: 445, y: 28)
+        let muted = CGRect(x: 100, y: 10, width: 400, height: 36)
+        let live = CGRect(x: 210, y: 10, width: 180, height: 36)
+        XCTAssertTrue(MeetingPillHover.contains(pointer, in: muted))
+        XCTAssertFalse(MeetingPillHover.contains(pointer, in: live))
+        XCTAssertFalse(MeetingPillHover.contains(nil, in: muted))
+        XCTAssertTrue(MeetingPillHover.contains(CGPoint(x: 300, y: 28), in: live))
+    }
+
+    func testMuteBeforeFirstReadResolvesTheRecordingInput() {
+        let session = start()
+        session.toggle(displayed: .live) { self.mic }
+        XCTAssertEqual(session.state, .device)
+        XCTAssertEqual(writes, [true])
+    }
+
+    func testInitialMuteCannotFollowAReplacement() {
+        let session = start()
+        session.propertyChanged(mic)
+        session.toggle(displayed: .live) { .init(id: 12, uid: "replacement") }
+        XCTAssertEqual(session.state, .voiceIQOnly)
+        XCTAssertTrue(writes.isEmpty)
+    }
+
     func testCallInputTakesPrecedenceOverSystemDefault() {
         let target = MeetingInputMute.Input.targetDevice(call: 7, defaultInput: 12)
         XCTAssertEqual(target, mic.id)

@@ -1,5 +1,14 @@
 import SwiftUI
 
+#if os(macOS)
+public enum MeetingPillHover {
+    public static func contains(_ pointer: CGPoint?, in frame: CGRect) -> Bool {
+        guard let pointer else { return false }
+        return Capsule().path(in: frame).contains(pointer)
+    }
+}
+#endif
+
 /// Type for the meeting waveforms; each app passes its own scale. Colours
 /// come from the shared design tokens (`VQ.Colors`), the same on both.
 public struct WaveformStyle: Sendable {

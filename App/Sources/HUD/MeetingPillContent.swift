@@ -167,12 +167,13 @@ extension RecordingMic {
 
 struct HardwareMuteStatus: View {
     let mic: RecordingMic
+    var nameLimit: CGFloat?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 3) {
                 // Truncate only the name, never the reason recording is silent.
-                Text(mic.name).truncationMode(.middle).frame(maxWidth: 136)
+                Text(mic.name).truncationMode(.middle).frame(maxWidth: nameLimit)
                 Text(mic.state == .unconfirmed ? "· Check mute" : "is muted").fixedSize()
             }
             if let detail = mic.muteDetail { Text(detail) }
@@ -226,7 +227,7 @@ struct MeetingRecordingContent: View {
                         .accessibilityHidden(true)
                 }
                 Image(systemName: "mic.slash.fill").foregroundStyle(VQ.Colors.record).accessibilityHidden(true)
-                HardwareMuteStatus(mic: micMute)
+                HardwareMuteStatus(mic: micMute, nameLimit: 136)
                     .foregroundStyle(VoiceIQUI.Colors.error)
                     // Leave room for the disk warning, hour clock and Sound settings.
                     .frame(maxWidth: lowDiskSpace ? 144 : nil)

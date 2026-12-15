@@ -35,7 +35,7 @@ final class LevelSource {
 
 @MainActor
 final class PillModel: ObservableObject {
-    let meetingPointerMoved = PassthroughSubject<CGPoint, Never>()
+    let meetingPointerMoved = PassthroughSubject<Void, Never>()
     @Published var state: PillState = .idleDot
     @Published var draftNotice: String?
     @Published var elapsed: TimeInterval = 0

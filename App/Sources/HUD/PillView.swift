@@ -62,6 +62,11 @@ struct PillView: View {
         return Capsule().path(in: collapsedFrame).contains(point)
     }
 
+    private func checkMeetingHover(in frame: CGRect) {
+        guard armed, !frame.isEmpty else { return }
+        if !MeetingPillHover.contains(pointerInPanel(), in: frame) { hover(false) }
+    }
+
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
     private func hover(_ inside: Bool) {
@@ -156,11 +161,11 @@ struct PillView: View {
                 MeetingRecordingContent(since: since, micMute: micMute, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels)
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { meetingFrame = $0 }
-            .onReceive(model.meetingPointerMoved) { point in
-                guard armed, !meetingFrame.isEmpty else { return }
-                if !Capsule().path(in: meetingFrame).contains(point) { hover(false) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                meetingFrame = frame
+                checkMeetingHover(in: frame)
             }
+            .onReceive(model.meetingPointerMoved) { _ in checkMeetingHover(in: meetingFrame) }
             .animation(nil, value: micMute)
             .animation(nil, value: micMute.isMuted && expanded)
             .animation(nil, value: lowDiskSpace)

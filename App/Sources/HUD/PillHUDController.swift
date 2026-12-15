@@ -167,7 +167,7 @@ final class PillHUDController {
     /// the pill goes with the glance so it is never behind them.
     private func followMouse() {
         guard mouseMonitor == nil else { return }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited]) { [weak self] event in
             self?.checkMeetingMargin()
             return event
         }
@@ -188,8 +188,8 @@ final class PillHUDController {
 
     // The transparent margin can deliver the move to the app behind the panel.
     private func checkMeetingMargin() {
-        guard case .meetingRecording = model.state, let pointerInPanel else { return }
-        model.meetingPointerMoved.send(pointerInPanel)
+        guard case .meetingRecording = model.state else { return }
+        model.meetingPointerMoved.send(())
     }
 
     private func stopFollowingMouse() {

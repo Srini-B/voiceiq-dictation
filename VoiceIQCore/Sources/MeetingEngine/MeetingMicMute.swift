@@ -79,7 +79,10 @@ final class MeetingInputMute {
         if moved || current?.uid != nil { lastUID = current?.uid }
         var next = current
         if !moved, next?.name == nil { next?.name = input?.name }
-        let changedInput = input != next
+        // The first live read binds the already visible Mute button to this
+        // route. Only subsequent changes invalidate that click.
+        let firstInput = input == nil && snapshot == .live
+        let changedInput = !firstInput && input != next
         if moved {
             cancel?()
             cancel = current.flatMap { hardware.observe($0.id, changed) }
