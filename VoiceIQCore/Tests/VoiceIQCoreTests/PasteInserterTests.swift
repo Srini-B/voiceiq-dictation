@@ -18,6 +18,25 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertNil(board.string(forType: .html))
     }
 
+    func testTimedOutBrowserCopyRestoresOnlyOurClipboard() async {
+        let (paster, board) = makeInserter(clipboard: "saved")
+        defer { board.releaseGlobally() }
+        for lateText in [nil, "Alpha\n\nBeta", "new copy"] {
+            let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+                board.clearContents()
+                if let lateText {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1150))
+                        board.setString(lateText, forType: .string)
+                    }
+                }
+                return true
+            }
+            XCTAssertNil(result)
+            XCTAssertEqual(board.string(forType: .string), lateText == "new copy" ? "new copy" : "saved")
+        }
+    }
+
     func testBrowserClearsBeforePublishingText() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

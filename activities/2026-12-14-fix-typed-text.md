@@ -18,4 +18,6 @@ In Chrome, two adjacent paragraphs read as one newline in `AXValue` and none in 
 
 On `a3499947`, the signed app left the copied field on the clipboard once in three Chrome textarea trials. A pasteboard clear can change the count before text arrives. The copy now waits for text and leaves unrelated copies alone. Chrome and WKWebView also inserted an extra empty paragraph between adjacent paragraphs. In the orb, Chromium kept the two original breaks and undid the paste when offered explicit HTML breaks alongside plain text. The web correction now escapes the text before adding breaks.
 
+After the one-second copy deadline, the correction fails. The clipboard queue allows two more seconds for cleanup. It restores the snapshot for matching late text or the same still-empty board and leaves unrelated content alone.
+
 Proposed release note: Assign **Fix typed text** in Settings › Dictation › Shortcuts to clean up a whole text field, including supported web editors. Press ⌘Z to undo in apps that support it.

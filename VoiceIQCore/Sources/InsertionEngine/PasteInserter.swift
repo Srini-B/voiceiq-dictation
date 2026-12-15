@@ -155,17 +155,26 @@ public final class PasteInserter {
             let snapshot = Self.snapshot(pasteboard)
             guard before == pasteboard.changeCount, stillSelected(), await sendCopy() else { return nil }
             let deadline = ContinuousClock.now + .seconds(1)
+            let restoreBy = deadline + .seconds(2)
+            var cleared: Int?
             repeat {
                 // Clearing the board advances changeCount before Chrome supplies its text.
                 let copied = pasteboard.changeCount
-                if copied != before, let text = pasteboard.string(forType: .string) {
-                    guard text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
-                          copied == pasteboard.changeCount else { return nil }
-                    Self.restore(snapshot, to: pasteboard)
-                    return stillSelected() ? text : nil
+                if copied != before {
+                    if let text = pasteboard.string(forType: .string) {
+                        guard text.filter({ !$0.isNewline }).utf8.elementsEqual(value.filter { !$0.isNewline }.utf8),
+                              copied == pasteboard.changeCount else { return nil }
+                        Self.restore(snapshot, to: pasteboard)
+                        return ContinuousClock.now < deadline && stillSelected() ? text : nil
+                    }
+                    if cleared == nil { cleared = copied }
                 }
                 try? await Task.sleep(for: .milliseconds(20))
-            } while ContinuousClock.now < deadline
+            } while ContinuousClock.now < restoreBy
+            // An empty board is ours to restore only if no subsequent clear or write took it.
+            if let cleared, pasteboard.pasteboardItems?.isEmpty != false, pasteboard.changeCount == cleared {
+                Self.restore(snapshot, to: pasteboard)
+            }
             return nil
         }
         lastPaste = Task { await copy.value != nil }
