@@ -6,6 +6,9 @@ struct GeminiLiveTurns {
     private var turns = FinalTurns()
     private var order = 0
     private var awaitingFinal = false
+    private var lastSound = 0
+    private var settledThrough: TimeInterval?
+    private(set) var sent = 0
     var transcript: String { turns.transcript }
 
     enum StreamState { case sending, flushed, failed }
@@ -17,13 +20,28 @@ struct GeminiLiveTurns {
 
     mutating func fail() { state = .failed }
 
+    mutating func sentAudio(_ samples: ArraySlice<Int16>) {
+        if let index = samples.lastIndex(where: { abs(Double($0)) >= SpeechRange.trimFloor }) {
+            lastSound = sent + (index - samples.startIndex) + 1
+        }
+        sent += samples.count
+    }
+
     func draft() throws -> String {
-        guard state == .flushed, !awaitingFinal else { throw TranscriptionError.network("live_incomplete") }
+        // Even ACTIVITY_START can arrive late. A previous turn's end cannot
+        // vouch for speech sent beyond its audio offset.
+        guard state == .flushed, !awaitingFinal, let settledThrough,
+              settledThrough >= Double(lastSound) / 16_000 else { throw TranscriptionError.network("live_incomplete") }
         return transcript
     }
 
-    mutating func receive(_ content: [String: Any], activity: String? = nil, phrase: StopPhrase?) -> VoiceStop? {
+    mutating func receive(_ content: [String: Any], activity: String? = nil, offset: String? = nil,
+                          phrase: StopPhrase?) -> VoiceStop? {
         if activity == "ACTIVITY_START" || content["interimInputTranscription"] != nil { awaitingFinal = true }
+        if activity == "ACTIVITY_END", let offset, offset.hasSuffix("s"),
+           let seconds = Double(offset.dropLast()), seconds.isFinite {
+            settledThrough = seconds
+        }
         guard let final = content["inputTranscription"] as? [String: Any],
               let text = final["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         awaitingFinal = false
@@ -43,7 +61,6 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
         let lock = NSLock()
         var observer: (StopPhrase, @Sendable (VoiceStop) -> Void)?
         var turns = GeminiLiveTurns()
-        var sent = 0
     }
 
     static func setup(languages: [String], vocabulary: [String]) throws -> String {
@@ -66,7 +83,7 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
             defer {
                 let (sent, text) = state.lock.withLock {
                     state.turns.fail()
-                    return (state.sent, state.turns.transcript)
+                    return (state.turns.sent, state.turns.transcript)
                 }
                 audio.finish()
                 session.invalidateAndCancel()
@@ -106,10 +123,12 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                 let message = try await Self.receive(socket)
                 if message["error"] != nil { throw TranscriptionError.network("live_error") }
                 let content = message["serverContent"] as? [String: Any] ?? [:]
-                let activity = (message["voiceActivity"] as? [String: Any])?["type"] as? String
+                let activity = message["voiceActivity"] as? [String: Any]
                 let (stop, observer) = state.lock.withLock {
                     let observer = state.observer
-                    return (state.turns.receive(content, activity: activity, phrase: observer?.0), observer)
+                    let stop = state.turns.receive(content, activity: activity?["type"] as? String,
+                                                   offset: activity?["audioOffset"] as? String, phrase: observer?.0)
+                    return (stop, observer)
                 }
                 if let stop { observer?.1(stop) }
             }
@@ -129,7 +148,7 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
     private static func send(_ samples: ArraySlice<Int16>, socket: URLSessionWebSocketTask, state: State) async throws {
         let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString()
         try await socket.send(.string(#"{"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000","data":"\#(data)"}}}"#))
-        state.lock.withLock { state.sent += samples.count }
+        state.lock.withLock { state.turns.sentAudio(samples) }
     }
 
     func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {

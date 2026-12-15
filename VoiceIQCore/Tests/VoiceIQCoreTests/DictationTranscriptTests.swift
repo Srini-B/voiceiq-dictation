@@ -78,8 +78,11 @@ final class DictationTranscriptTests: XCTestCase {
 
     func testGeminiPauseBeforeStopNeedsNoSecondCompletion() throws {
         var turns = GeminiLiveTurns()
+        turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
         _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
         _ = turns.receive(["generationComplete": true], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.100s", phrase: nil)
+        turns.sentAudio(ArraySlice(repeating: 0, count: 3200))
         XCTAssertThrowsError(try turns.draft())
         turns.flushed()
         XCTAssertEqual(try turns.draft(), "Send it.")
@@ -91,9 +94,23 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
     }
 
+    func testGeminiDraftRejectsTailBeforeAnyEventForThatSpeechArrives() throws {
+        var turns = GeminiLiveTurns()
+        turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
+        _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.100s", phrase: nil)
+        turns.sentAudio(ArraySlice(repeating: -500, count: 1600))
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.200s", phrase: nil)
+        XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
+    }
+
     func testGeminiStreamFailureDiscardsSettledTextEvenIfSendCompletesLater() {
         var turns = GeminiLiveTurns()
         _ = turns.receive(["inputTranscription": ["text": "Previous turn."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
         var flushed = turns
         flushed.flushed()
         flushed.fail()
