@@ -139,6 +139,7 @@ final class DictationController {
         Task { @MainActor [weak self] in
             for await (intent, fromModifier) in intentStream {
                 guard let self else { break }
+                if intent == .begin || intent == .cancel { self.fixTypedTextTask?.cancel() }
                 // The event tap still sees the key at the lock screen; a
                 // dictation there would record the room behind a locked Mac
                 // (FluidVoice ignores it too, altic-dev/FluidVoice).
@@ -464,6 +465,7 @@ final class DictationController {
     func applyHotkeySettings() {
         let settings = SettingsStore()
         engine.setTriggers(settings.dictationTriggers)
+        globalShortcutEngine.reloadShortcuts()
     }
 
     private func applySettingChange(key: String?) {
@@ -686,6 +688,7 @@ final class DictationController {
     /// grammar stays idle for these; the pill's stop button ends them, and so
     /// does a press of the dictation key (its refused begin becomes the stop).
     func startHandsFree() {
+        fixTypedTextTask?.cancel()
         // No session without a visible pill and a working stop path: before the
         // engine is active there is no pill surface and no fn stop gesture — a
         // hot mic with zero UI (production pass 2).
@@ -721,6 +724,7 @@ final class DictationController {
     /// finalize synchronously enough that the CAF is complete and meta says
     /// .recorded; next launch's RecoveryScanner picks the transcript up.
     func prepareForTermination() {
+        fixTypedTextTask?.cancel()
         sleepGuard.stop()
         deferredMute?.cancel()
         outputMute.unmute()
@@ -731,13 +735,22 @@ final class DictationController {
         mediaPause.resumeForTermination()
     }
 
+    private var fixTypedTextTask: Task<Void, Never>?
+    private var pastingLast = false
+    private var typedTextTarget: NSRunningApplication?
+
     private func registerGlobalShortcuts() {
         globalShortcutEngine.onKeyDown = { [weak self] action in
             guard let self else { return }
             switch action {
+            case .fixTypedText:
+                typedTextTarget = nil
+                guard !isInUse, !Self.screenIsLocked else { return }
+                typedTextTarget = NSWorkspace.shared.frontmostApplication
             case .pasteLastTranscript:
-                break
+                fixTypedTextTask?.cancel()
             case .meetingToggle:
+                fixTypedTextTask?.cancel()
                 self.meetingHUD.toggle()
             }
         }
@@ -747,6 +760,32 @@ final class DictationController {
             case .pasteLastTranscript:
                 Log.hotkey.info("paste-last shortcut fired")
                 self.pasteLastTranscript()
+            case .fixTypedText:
+                guard let target = typedTextTarget else { return }
+                typedTextTarget = nil
+                guard !isInUse, !Self.screenIsLocked else { return }
+                engine.setExternalSessionActive(true)
+                fixTypedTextTask = Task { @MainActor in
+                    defer {
+                        self.fixTypedTextTask = nil
+                        self.updateCancelShortcut(self.coordinator.state)
+                    }
+                    guard !Task.isCancelled else { return }
+                    var waiting = false
+                    let fixed = await FieldDraft.fixTypedText(in: target, using: self.transcriptionService) {
+                        self.fixTypedTextTask?.isCancelled == false && !Self.screenIsLocked
+                    } onDelay: {
+                        guard self.fixTypedTextTask?.isCancelled == false, !Self.screenIsLocked else { return }
+                        waiting = true
+                        self.hud.show()
+                        self.showBackgroundNotice("Waiting for the paste…", for: 3, sound: nil)
+                    }
+                    guard !Task.isCancelled, !Self.screenIsLocked else { return }
+                    if !fixed || waiting {
+                        self.hud.show()
+                        self.showBackgroundNotice(fixed ? "Text fixed" : "Couldn’t fix this text", for: 4, sound: nil)
+                    }
+                }
             case .meetingToggle:
                 break
             }
@@ -807,13 +846,19 @@ final class DictationController {
     }
 
     func pasteLastTranscript() {
+        fixTypedTextTask?.cancel()
+        guard !pastingLast else { return }
         guard let text = coordinator.lastResult else {
             // A silent no-op reads as a broken menu item.
             showNotice("Nothing to paste yet — dictate something first", for: 2.5, sound: nil)
             return
         }
+        pastingLast = true
+        let app = NSWorkspace.shared.frontmostApplication
         Task { @MainActor [weak self] in
-            let app = NSWorkspace.shared.frontmostApplication
+            defer { self?.pastingLast = false }
+            await self?.fixTypedTextTask?.value
+            guard app == NSWorkspace.shared.frontmostApplication else { return }
             let context = DictationContext(
                 targetAppBundleID: app?.bundleIdentifier,
                 targetAppName: app?.localizedName,
@@ -835,6 +880,18 @@ final class DictationController {
     // MARK: - State → HUD/earcons (frame-synced: sound fires on the same tick)
 
     private func bind() {
+        meetings.$phase.sink { [weak self] phase in
+            switch phase {
+            case .idle, .failed: break
+            default: self?.fixTypedTextTask?.cancel()
+            }
+        }.store(in: &cancellables)
+        meetings.$processing.sink { [weak self] jobs in
+            if !jobs.isEmpty { self?.fixTypedTextTask?.cancel() }
+        }.store(in: &cancellables)
+        coordinator.$hasBackgroundJobs.sink { [weak self] active in
+            if active { self?.fixTypedTextTask?.cancel() }
+        }.store(in: &cancellables)
         coordinator.onDetachedResult = { [weak self] result in self?.reportDetached(result) }
         coordinator.$capturesInFlight
             .map { $0 > 0 }
@@ -916,6 +973,15 @@ final class DictationController {
         }
     }
 
+    private func updateCancelShortcut(_ state: DictationState) {
+        switch state {
+        case .finalizing, .transcribing, .recording:
+            engine.setExternalSessionActive(true)
+        default:
+            engine.setExternalSessionActive(fixTypedTextTask?.isCancelled == false)
+        }
+    }
+
     private func transition(to state: DictationState) {
         if case .recording = state {
             let settings = SettingsStore()
@@ -953,16 +1019,7 @@ final class DictationController {
             earcons.cancelPendingStart()
         }
 
-        // ⌘Esc must reach us even when the grammar is idle: in-flight transcription
-        // and UI-started hands-free are "externally active" (audit L8/L13).
-        // NOT .inserting: cancel is rejected there by design (the text exists),
-        // so consuming ⌘Esc would just eat the user's keystroke for ~1s.
-        switch state {
-        case .finalizing, .transcribing, .recording:
-            engine.setExternalSessionActive(true)
-        default:
-            engine.setExternalSessionActive(false)
-        }
+        updateCancelShortcut(state)
 
         // Background notices deferred during an active session flush once it ends.
         if case .idle = state { flushPendingNotice() }
@@ -1037,6 +1094,7 @@ final class DictationController {
     /// Anything an update relaunch would cut short: a dictation, a meeting
     /// (detected, recording, or making notes), or a History retry.
     private var isInUse: Bool {
+        if fixTypedTextTask != nil || pastingLast { return true }
         switch coordinator.state {
         case .idle, .done, .cancelled, .failed: break
         default: return true

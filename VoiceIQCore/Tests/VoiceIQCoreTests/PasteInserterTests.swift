@@ -5,6 +5,25 @@ import XCTest
 
 @MainActor
 final class PasteInserterTests: XCTestCase {
+    func testBrowserCopyRestoresClipboardAndRejectsUnrelatedText() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("saved", forType: .string)
+        let paster = PasteInserter(pasteboard: board, mayPost: { true }, canServeReads: { true }, sendCmdV: { false })
+        let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+            board.clearContents()
+            return board.setString("Alpha\n\nBeta", forType: .string)
+        }
+        XCTAssertEqual(result, "Alpha\n\nBeta")
+        XCTAssertEqual(board.string(forType: .string), "saved")
+        let unrelated = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+            board.clearContents()
+            return board.setString("user copy", forType: .string)
+        }
+        XCTAssertNil(unrelated)
+        XCTAssertEqual(board.string(forType: .string), "user copy")
+    }
+
     /// Supplies data only when asked, and records what was asked for.
     final class Provider: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
         var requested: [NSPasteboard.PasteboardType] = []
@@ -79,6 +98,100 @@ final class PasteInserterTests: XCTestCase {
         let inserter = PasteInserter(pasteboard: pasteboard, mayPost: { true },
                                      canServeReads: canServeReads, sendCmdV: { true })
         return (inserter, pasteboard)
+    }
+
+    func testTypedCorrectionAfterDictationRestoresOriginalClipboard() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let dictated = await inserter.paste("dictation", waitsForRead: true)
+        XCTAssertTrue(dictated)
+        XCTAssertEqual(board.string(forType: .string), "dictation")
+        let corrected = await inserter.paste("correction", waitsForRead: false)
+        XCTAssertTrue(corrected)
+        XCTAssertEqual(board.string(forType: .string), "correction")
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testCorrectionCanLandAfterWaitingNotice() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        var notices = 0
+        let readAt = ContinuousClock.now + .milliseconds(2500)
+        let delivered = await inserter.paste("correction", waitsForRead: false, landed: {
+            ContinuousClock.now >= readAt && board.string(forType: .string) == "correction"
+        }, onDelay: { notices += 1 })
+        XCTAssertEqual(notices, 1)
+        XCTAssertTrue(delivered)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testFocusLossAfterPostingDoesNotReportFailure() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let done = await inserter.paste("correction", waitsForRead: false, landed: {
+            FieldDraft.correctionChanged(original: "draft", focused: false) {
+                XCTFail("Do not read another field")
+                return "draft"
+            }
+        }, onDelay: {
+            XCTFail("An unreadable field cannot confirm that the draft is unchanged")
+        })
+        XCTAssertTrue(done)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testUnreadCorrectionRestoresOriginalClipboardWithoutAnotherPaste() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        var notices = 0
+        let missed = await inserter.paste("missed", waitsForRead: false, landed: {
+            FieldDraft.correctionChanged(original: "draft", focused: true) { "draft" }
+        }, onDelay: { notices += 1 })
+        XCTAssertEqual(notices, 1)
+        XCTAssertFalse(missed)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testNormalizedPasteCountsAsChangedButUnreadableValueIsUnknown() {
+        XCTAssertEqual(FieldDraft.correctionChanged(original: "um hello", focused: true) { "Hello.\n" }, true)
+        XCTAssertNil(FieldDraft.correctionChanged(original: "um hello", focused: true) { nil })
+    }
+
+    func testCopyDuringCorrectionGracePeriodWins() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let delivered = await inserter.paste("correction", waitsForRead: false, landed: { false }, onDelay: {
+            board.clearContents()
+            board.setString("new copy", forType: .string)
+        })
+        XCTAssertFalse(delivered)
+        XCTAssertEqual(board.string(forType: .string), "new copy")
+    }
+
+    func testCancelledCorrectionCannotPasteWhileWaitingForClipboard() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let first = await inserter.paste("dictation", waitsForRead: false)
+        XCTAssertTrue(first)
+        let active = Flag(true)
+        let correction = Task { @MainActor in
+            await inserter.paste("cancelled", waitsForRead: false, stillSelected: { active.isSet })
+        }
+        await Task.yield()
+        active.isSet = false
+        let posted = await correction.value
+        XCTAssertFalse(posted)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testLostSelectionLeavesClipboardUntouched() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let before = board.changeCount
+        let pasted = await inserter.paste("correction", waitsForRead: false, stillSelected: { false })
+        XCTAssertFalse(pasted)
+        XCTAssertEqual(board.changeCount, before)
     }
 
     /// Flipped by a test while a paste waits; read off the main thread.

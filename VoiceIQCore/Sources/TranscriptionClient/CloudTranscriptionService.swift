@@ -292,7 +292,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel].contains { transcript.modelID.hasPrefix($0) }
         let style = settings.tidyStyle
         let provider = settings.cloudProvider
-        let writer = heardInCloud || settings.cleanupSource != .none ? writerFor(provider) : nil
+        let typed = transcript.modelID == "typed"
+        let cloudText = typed && !settings.localTranscriptionEnabled
+        let usesWriter: Bool
+        if cloudText {
+            usesWriter = provider != .gemini || settings.geminiConfig.dictation != .smart
+        } else {
+            usesWriter = heardInCloud || settings.cleanupSource != .none
+        }
+        let writer = usesWriter ? writerFor(provider) : nil
+        if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
         let writing = writer != nil
         if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
@@ -307,11 +316,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
         func tidied(notice: String?) throws -> TranscriptionResult {
+            // A typed draft already exists in the app. Never overwrite it with a fallback.
+            if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             // The language the transcript was heard in: as the provider
             // detected it, else its setting, or the on-device model's ("um" is
             // a word in Portuguese).
             let local = settings.localSpeechLanguage
-            let language = heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+            let language = cloudText ? settings.dictationLanguage.code ?? LocalSpeechLanguage.detected(in: raw)
+                : heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
             let keepNotes = !writing && style == .asSpoken
             let text = keepNotes ? original : raw
@@ -394,6 +406,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             throw TranscriptionError.emptyTranscript
         } catch {
             try Task.checkCancellation()
+            if typed { throw error }
             Log.transcription.error("Writing rules skipped: \(String(describing: error), privacy: .public)")
             return try tidied(notice: Self.notice(for: error, provider: provider))
         }
