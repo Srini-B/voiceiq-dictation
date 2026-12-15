@@ -81,6 +81,28 @@ final class PasteInserterTests: XCTestCase {
         return (inserter, pasteboard)
     }
 
+    func testTypedCorrectionAfterDictationRestoresOriginalClipboard() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let dictated = await inserter.paste("dictation", waitsForRead: true)
+        XCTAssertTrue(dictated)
+        XCTAssertEqual(board.string(forType: .string), "dictation")
+        let corrected = await inserter.paste("correction", waitsForRead: false)
+        XCTAssertTrue(corrected)
+        XCTAssertEqual(board.string(forType: .string), "correction")
+        await inserter.finishPendingRestore()
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testLostSelectionLeavesClipboardUntouched() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let before = board.changeCount
+        let pasted = await inserter.paste("correction", waitsForRead: false, stillSelected: { false })
+        XCTAssertFalse(pasted)
+        XCTAssertEqual(board.changeCount, before)
+    }
+
     /// Flipped by a test while a paste waits; read off the main thread.
     final class Flag: @unchecked Sendable {
         private let lock = NSLock()

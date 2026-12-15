@@ -731,12 +731,16 @@ final class DictationController {
     }
 
     private var fixingTypedText = false
+    private var typedTextTarget: NSRunningApplication?
 
     private func registerGlobalShortcuts() {
         globalShortcutEngine.onKeyDown = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .pasteLastTranscript, .fixTypedText:
+            case .fixTypedText:
+                typedTextTarget = NSWorkspace.shared.frontmostApplication
+                AccessibilityWaker.wakeIfNeeded(bundleID: typedTextTarget?.bundleIdentifier, pid: typedTextTarget?.processIdentifier)
+            case .pasteLastTranscript:
                 break
             case .meetingToggle:
                 self.meetingHUD.toggle()
@@ -749,6 +753,8 @@ final class DictationController {
                 Log.hotkey.info("paste-last shortcut fired")
                 self.pasteLastTranscript()
             case .fixTypedText:
+                guard let target = typedTextTarget else { return }
+                typedTextTarget = nil
                 guard !fixingTypedText else { return }
                 switch coordinator.state {
                 case .idle, .done, .cancelled, .failed: break
@@ -757,7 +763,7 @@ final class DictationController {
                 fixingTypedText = true
                 Task { @MainActor in
                     defer { self.fixingTypedText = false }
-                    if !(await FieldDraft.fixTypedText(using: self.transcriptionService)) {
+                    if !(await FieldDraft.fixTypedText(in: target, using: self.transcriptionService)) {
                         self.showBackgroundNotice("Couldn’t fix this field. Check the text and try again.", for: 4, sound: nil)
                     }
                 }

@@ -143,10 +143,20 @@ public final class FieldDraft: TextDraft {
 
     /// A single paste keeps the original in the host app's undo stack. Do not
     /// select anything until the writer has returned and the field still matches.
-    public static func fixTypedText(using service: CloudTranscriptionService) async -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              !IsSecureEventInputEnabled(), !PasswordField.isFocused,
-              let element = AXInserter.focusedTextField(pid: app.processIdentifier) else { return false }
+    public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService) async -> Bool {
+        guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
+        var target = AXInserter.focusedTextField(pid: app.processIdentifier)
+        if target == nil, AppQuirks.needsManualAccessibility.contains(app.bundleIdentifier ?? "") || AccessibilityWaker.isElectron(app.bundleURL) {
+            // Chromium builds the tree asynchronously after the key-down wake.
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
+                target = AXInserter.focusedTextField(pid: app.processIdentifier)
+                if target != nil { break }
+            }
+        }
+        guard let element = target else { return false }
         let context = DictationContext(targetAppBundleID: app.bundleIdentifier, targetPID: app.processIdentifier)
         func safeFocus() -> Bool {
             guard let current = focusedTarget(context: context), CFEqual(current, element), !PasswordField.contains(current) else { return false }
@@ -162,7 +172,8 @@ public final class FieldDraft: TextDraft {
         let input = TranscriptionResult(rawTranscript: original.value, cleanedTranscript: original.value, modelID: "typed")
         guard let result = try? await service.write(input, context: context), !result.cleanedTranscript.isEmpty else { return false }
         if result.cleanedTranscript == original.value { return true }
-        let paster = PasteInserter()
+        let paster = PasteInserter.shared
+        await paster.finishPendingRestore()
         guard await typingPaused(), safeFocus(), PasteCheck.reading(of: element) == original else { return false }
         func selectRange(_ start: Int, _ length: Int) -> Bool {
             var range = CFRange(location: start, length: length)

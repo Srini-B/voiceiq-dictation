@@ -18,7 +18,7 @@ public struct InsertionCoordinator: TextInserting {
 
     @MainActor
     public init() {
-        self.paster = PasteInserter()
+        self.paster = .shared
     }
 
     /// The result as it should land next to the text already in the target

@@ -24,6 +24,9 @@ import Sauce
 ///    false) writes the text and restores on the fixed ~1s timer, as before.
 @MainActor
 public final class PasteInserter {
+    /// Every paste to the general pasteboard must wait for the same restore.
+    static let shared = PasteInserter()
+
     /// When the user's clipboard comes back after ⌘V for a paste written as
     /// plain data, and the earliest it does for a lazy one, even one read at
     /// once (a clipboard manager may read before the target).
@@ -44,7 +47,7 @@ public final class PasteInserter {
     private let canServeReads: @Sendable () -> Bool?
     private let sendCmdV: @MainActor () async -> Bool
 
-    public convenience init() {
+    private convenience init() {
         self.init(pasteboard: .general,
                   mayPost: { KeystrokeAccess.mayPost },
                   canServeReads: { PasteInserter.mainLoopServesReads() },
@@ -138,6 +141,7 @@ public final class PasteInserter {
             return false
         }
         await finishPendingRestore()
+        guard stillSelected() else { return false }
         let pasteboard = self.pasteboard
         let snapshot = Self.snapshot(pasteboard)
 
