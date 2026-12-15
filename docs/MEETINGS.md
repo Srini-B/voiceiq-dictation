@@ -423,6 +423,12 @@ after an AirPods switch. Before 2026-11-26, switching headphones mid-call could 
 rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
+**Leave dictation out of meeting recordings** is off by default in Settings ›
+Dictation, below **Offer to record calls**. Turn it on before dictating.
+VoiceiQ records silence on your meeting mic track while it captures dictation,
+including a dictation you cancel. The call audio keeps recording in sync.
+This does not mute you on the call. A mic you muted by hand stays muted.
+
 **Mute my mic.** While a meeting records, the Meetings window shows **Mute
 my mic** under Stop recording, and the pill, when the pointer is on it, has a
 mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same

@@ -841,6 +841,14 @@ final class DictationController {
             .removeDuplicates()
             .sink { [weak self] open in self?.hud.dictationMicIsOpen = open }
             .store(in: &cancellables)
+        // Warming starts before capture setup. Cancelled captures can drain across the next press.
+        coordinator.$state.combineLatest(coordinator.$capturesInFlight)
+            .map { state, captures in state == .warming || captures > 0 }
+            .removeDuplicates()
+            .sink { [weak self] active in
+                self?.meetings.excludingDictation = active && UserDefaults.standard.bool(forKey: SettingsStore.excludeMeetingDictationKey)
+            }
+            .store(in: &cancellables)
         coordinator.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
