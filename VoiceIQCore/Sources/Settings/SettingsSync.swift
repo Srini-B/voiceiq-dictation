@@ -29,17 +29,16 @@ struct SharedSetting: Sendable {
     /// Older builds could store this preference before they shared it.
     var previouslyLocal = false
 
-    /// Both apps read these. What carries a dictation where (dictation
-    /// source, cleanup source, the on-device model and its language, the
-    /// writing model) stays on each device: the same choice means different
-    /// things on a device without consent (#184), without the model
-    /// downloaded, or without a key, and could send audio to AssemblyAI that
-    /// the user meant to keep on that device. Retention stays on each device
-    /// too: a change on one must never delete History or audio on another.
+    /// Share explicit choices, never the route derived from local consent,
+    /// keys or downloads. Each provider's timing can change independently.
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
         .init(key: "dictationLanguage", kind: .string),
-    ]
+        .init(key: SettingsStore.cloudProviderKey, kind: .string, previouslyLocal: true),
+        .init(key: "transcriptionSource", kind: .string, previouslyLocal: true),
+    ] + CloudProvider.allCases.map {
+        SharedSetting(key: CloudDictationMode.key(for: $0), kind: .string, previouslyLocal: true)
+    }
 
     /// Shared settings of removed features: Voice isolation (0.12.0). Older
     /// builds still read and sync them (`SettingsSyncPlan.retirements`).
@@ -69,8 +68,8 @@ struct SharedSetting: Sendable {
         .map { SharedSetting(key: $0, kind: .bool, inAppGroup: true) }
 
     /// The ones this app reads and syncs; another platform's are left alone.
-    /// Everything else stays on each device: the speech route and retention
-    /// above, the microphone, the dictation key and shortcuts, the pill's place,
+    /// Everything else stays on each device: model downloads, local language,
+    /// cleanup, retention, microphone, dictation key and shortcuts, pill position,
     /// anything that needs a permission here (calendar, screen text, pausing
     /// media), the Markdown folder, agent access, onboarding, AssemblyAI
     /// consent (in the Keychain) and debug switches.

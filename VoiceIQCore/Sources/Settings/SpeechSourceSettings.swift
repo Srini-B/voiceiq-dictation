@@ -44,7 +44,7 @@ public extension SettingsStore {
     }
 
     internal func availableOutputScript(hasModelKey: @autoclosure () -> Bool) -> OutputScript? {
-        let local = localTranscriptionEnabled
+        let local = dictationSource == .onDevice
         let code = local ? localSpeechLanguage.cohereCode : dictationLanguage.code
         guard let code, ["ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "kn", "ko",
                          "ml", "mr", "pa", "ru", "ta", "te", "ur", "zh"].contains(code) else { return nil }
@@ -64,15 +64,20 @@ public extension SettingsStore {
         Self.set(script.rawValue, forKey: "outputScript")
     }
 
-    /// Who transcribes dictation. On a device without local models it reads
-    /// as AssemblyAI.
-    var dictationSource: TranscriptionSource { source(forKey: "transcriptionSource") }
+    /// Show the saved choice when the picker offers it, even without a key.
+    var dictationSource: TranscriptionSource {
+        guard LocalModelSupport.isAvailable else { return .cloud }
+        return Self.defaults.string(forKey: "transcriptionSource").flatMap(TranscriptionSource.init(rawValue:))
+            ?? (KeychainStore.hasModelKey ? .cloud : .onDevice)
+    }
 
     func setDictationSource(_ source: TranscriptionSource) {
         Self.set(source.rawValue, forKey: "transcriptionSource")
     }
 
-    var localTranscriptionEnabled: Bool { dictationSource == .onDevice }
+    var localTranscriptionEnabled: Bool {
+        LocalModelSupport.isAvailable && (dictationSource == .onDevice || !KeychainStore.hasModelKey)
+    }
 
     /// Who applies the writing rules to a dictation. Unchosen, AssemblyAI
     /// with a key in use and Off without one, as `dictationSource`, so a
@@ -127,13 +132,5 @@ public extension SettingsStore {
 
     func setLocalSpeechLanguage(_ code: String) {
         Self.set(code, forKey: "onDeviceSpeechLanguage")
-    }
-
-    /// Unchosen, it is AssemblyAI with a key stored and on device without
-    /// one, so VoiceiQ dictates with no key. A choice the user made stays.
-    private func source(forKey key: String) -> TranscriptionSource {
-        guard LocalModelSupport.isAvailable else { return .cloud }
-        return Self.defaults.string(forKey: key).flatMap(TranscriptionSource.init(rawValue:))
-            ?? (KeychainStore.hasModelKey ? .cloud : .onDevice)
     }
 }
