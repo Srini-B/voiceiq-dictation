@@ -21,6 +21,24 @@ struct StopPhrase: Codable, Equatable, Sendable {
             start = next
         }
         if start < text.endIndex { result.append(text[start...]) }
+        return result.flatMap { wordsInToken($0, in: text) }
+    }
+
+    private static func wordsInToken(_ token: Substring, in text: String) -> [Substring] {
+        // Internal punctuation belongs to a compound or URL. Keep it intact
+        // even when Foundation would split it into separate words.
+        guard token.contains(where: SurroundingText.isSpaceless), !token.contains(where: \.isPunctuation) else {
+            return [token]
+        }
+        var result: [Substring] = []
+        var start = token.startIndex
+        text.enumerateSubstrings(in: token.startIndex..<token.endIndex, options: [.byWords, .substringNotRequired]) { _, range, _, _ in
+            let boundary = range.lowerBound
+            guard boundary > start, SurroundingText.isSpaceless(token[boundary]) else { return }
+            result.append(token[start..<boundary])
+            start = boundary
+        }
+        result.append(token[start...])
         return result
     }
 
@@ -34,7 +52,7 @@ struct StopPhrase: Codable, Equatable, Sendable {
         while let last = prefix.last {
             if last == "\"" || last == "'" {
                 if let before = prefix.dropLast().last, !before.isWhitespace, !",;:-–—([{".contains(before) { break }
-            } else if !last.isWhitespace && !",;:-–—(“‘[{«".contains(last) { break }
+            } else if !last.isWhitespace && !",;:-–—(“‘[{«，、；：「『（".contains(last) { break }
             prefix.removeLast()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)

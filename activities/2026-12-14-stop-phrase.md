@@ -13,3 +13,5 @@ On December 15, `bd3129c3` passed CI and the Mac Core suite (758 tests, one skip
 Neon scored that revision 74/100 (four Medium, two Low, 319,920 tokens, `voiceiq-c54f-417.json`). Joining turns could turn two questions into a stop. Only a new final turn can now trigger a command. The matcher keeps compound words intact and removes punctuation that introduced the command. Gemini Smart retries strip the command before Dictionary replacements. The Mac pane and the listener share one settings key.
 
 A command alone now cancels capture. Publishing a silent History update before capture closed could delete open audio under Never keep audio. The coordinator writes the discard decision only to disk until capture closes. The recovery test restores that snapshot and checks the SQLite index and recording folder after a simulated restart.
+
+[Codex found a missing word boundary](https://github.com/Srini-B/voiceiq-dictation/pull/417#discussion_r4924841450) on `93d42f24`. With “停止” configured, “发送报告停止。” stayed in the recording. The shared Core matcher now uses Foundation word boundaries for scripts without spaces. It leaves compounds and URLs intact.
