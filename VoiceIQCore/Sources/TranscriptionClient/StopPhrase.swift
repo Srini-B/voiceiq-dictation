@@ -19,3 +19,11 @@ struct StopPhrase: Equatable, Sendable {
         return text[..<first.startIndex].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
+extension DictationContext {
+    /// If the recording recognizer spells the command differently, use the
+    /// live text that triggered the stop instead of inserting the command.
+    func withoutStopPhrase(_ text: String) -> String {
+        stopPhrase?.removingSuffix(from: text) ?? stoppedTranscript ?? text
+    }
+}

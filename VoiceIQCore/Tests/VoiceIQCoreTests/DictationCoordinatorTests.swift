@@ -489,6 +489,25 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(pipeline, sum, accuracy: 0.000_1, "the steps add up to the pipeline shown above them")
     }
 
+    func testVoiceStopOnlyEndsTheMatchingHandsFreeSessionOnce() async throws {
+        let c = makeCoordinator()
+        c.handle(.begin)
+        await recording(c)
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        c.stopByVoice(transcript: "held", sessionID: id)
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.lockIn)
+        c.stopByVoice(transcript: "stale", sessionID: UUID())
+        XCTAssertEqual(c.state, .recording(locked: true))
+        c.stopByVoice(transcript: "current", sessionID: id)
+        c.stopByVoice(transcript: "duplicate", sessionID: id)
+        await settle()
+        XCTAssertEqual(c.state, .done(.inserted))
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(inserter.insertedTexts.count, 1)
+    }
+
     func testLockInMarksHandsFree() async {
         let c = makeCoordinator()
         c.handle(.begin)

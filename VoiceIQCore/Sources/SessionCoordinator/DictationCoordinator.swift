@@ -415,9 +415,7 @@ public final class DictationCoordinator: ObservableObject {
                 realtime.observeFinalTurns { [weak self] text in
                     guard let body = phrase.removingSuffix(from: text) else { return }
                     Task { @MainActor in
-                        guard let self, self.session?.id == sessionID, self.state == .recording(locked: true) else { return }
-                        self.session?.context.stoppedTranscript = body
-                        self.finalizeSession()
+                        self?.stopByVoice(transcript: body, sessionID: sessionID)
                     }
                 }
             }
@@ -517,6 +515,12 @@ public final class DictationCoordinator: ObservableObject {
     private func ingest(rms: Float) {
         micRMS = rms
         noiseFloor.ingest(level: AudioLevelCurve.level(fromRMS: rms))
+    }
+
+    func stopByVoice(transcript: String, sessionID: UUID) {
+        guard session?.id == sessionID, state == .recording(locked: true) else { return }
+        session?.context.stoppedTranscript = transcript
+        finalizeSession()
     }
 
     private func finalizeSession() {
