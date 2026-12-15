@@ -84,7 +84,7 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
     public func reloadShortcuts() {
         var loaded: [ShortcutAction: KeyShortcut] = [:]
         for action in ShortcutAction.allCases { loaded[action] = store.shortcut(for: action) }
-        if let fix = loaded[.fixTypedText], store.conflicts(fix, for: .fixTypedText, dictation: SettingsStore().dictationTrigger) {
+        if let fix = loaded[.fixTypedText], store.conflicts(fix, for: .fixTypedText) {
             loaded[.fixTypedText] = nil
         }
         lock.lock()

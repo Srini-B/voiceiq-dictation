@@ -121,7 +121,7 @@ public final class PasteInserter {
     /// Whole-field corrections wait for field confirmation. A slow target
     /// gets two more seconds after the waiting notice, even if it never reads.
     public func paste(_ text: String, waitsForRead: Bool, stillSelected: @escaping @MainActor () -> Bool = { true },
-                      landed: (@MainActor () -> Bool)? = nil, onDelay: @escaping @MainActor () -> Void = {}) async -> Bool {
+                      landed: (@MainActor () -> Bool?)? = nil, onDelay: @escaping @MainActor () -> Void = {}) async -> Bool {
         // One paste at a time, in call order: a second paste taking its
         // clipboard snapshot during the first one's ⌘V would see only the
         // first one's text, which it leaves out, and restore an empty
@@ -139,7 +139,7 @@ public final class PasteInserter {
     private var lastPaste: Task<Bool, Never>?
 
     private func pasteNow(_ text: String, waitsForRead: Bool, stillSelected: @MainActor () -> Bool,
-                          landed: (@MainActor () -> Bool)?, onDelay: @escaping @MainActor () -> Void) async -> Bool {
+                          landed: (@MainActor () -> Bool?)?, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard mayPost() else {
             Log.insertion.warning("no System & App Protection Override grant — ⌘V not posted")
             return false
@@ -189,15 +189,18 @@ public final class PasteInserter {
             let restoreBy = deadline + .seconds(2)
             let delivery = Task { @MainActor in
                 var notified = false
-                repeat {
+                while true {
                     try? await Task.sleep(for: .milliseconds(50))
-                    if landed() { return true }
-                    if !notified && ContinuousClock.now >= deadline {
+                    let changed = landed()
+                    if changed == true { return true }
+                    // A lost focus or unreadable value cannot confirm failure.
+                    // Keep the clipboard available for the full grace period.
+                    if ContinuousClock.now >= restoreBy { return changed == nil }
+                    if changed == false && !notified && ContinuousClock.now >= deadline {
                         notified = true
                         onDelay()
                     }
-                } while ContinuousClock.now < restoreBy
-                return false
+                }
             }
             restoreTask = Task { @MainActor in
                 if await delivery.value {

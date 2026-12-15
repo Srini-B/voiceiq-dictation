@@ -54,11 +54,19 @@ public final class ShortcutStore: @unchecked Sendable {
         }
     }
 
-    public func conflicts(_ shortcut: KeyShortcut, for action: ShortcutAction, dictation: DictationTrigger) -> Bool {
+    public func rejectionMessage(_ shortcut: KeyShortcut, for action: ShortcutAction) -> String? {
+        if action == .fixTypedText && !Self.allowedFixShortcut(shortcut) {
+            return "Choose a letter with at least two of ⌃⌥⇧"
+        }
+        return conflicts(shortcut, for: action) ? "In use. Try again…" : nil
+    }
+
+    public func conflicts(_ shortcut: KeyShortcut, for action: ShortcutAction, dictation: DictationTrigger? = nil) -> Bool {
+        let trigger = dictation ?? SettingsStore.dictationTrigger(in: defaults)
         if boundAction(for: shortcut, excluding: action) != nil { return true }
         if action == .fixTypedText {
             guard Self.allowedFixShortcut(shortcut) else { return true }
-            if case .modifier(let key) = dictation {
+            if case .modifier(let key) = trigger {
                 switch key {
                 case .leftCommand, .rightCommand, .fn: return false
                 case .leftOption, .rightOption: return shortcut.modifiers.contains(.option)
@@ -66,12 +74,12 @@ public final class ShortcutStore: @unchecked Sendable {
                 }
             }
         }
-        guard case .combo(let key) = dictation else { return false }
+        guard case .combo(let key) = trigger else { return false }
         return key.keyCode == shortcut.keyCode && key.modifiers == shortcut.modifiers
     }
 
     public func set(_ shortcut: KeyShortcut, for action: ShortcutAction) {
-        if action == .fixTypedText && conflicts(shortcut, for: action, dictation: SettingsStore().dictationTrigger) { return }
+        if action == .fixTypedText && conflicts(shortcut, for: action) { return }
         guard let data = try? encoder.encode(shortcut) else { return }
         defaults.set(data, forKey: key(for: action))
         NotificationCenter.default.post(name: .voiceIQShortcutDidChange, object: action)

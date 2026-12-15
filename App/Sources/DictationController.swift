@@ -746,7 +746,6 @@ final class DictationController {
                 typedTextTarget = nil
                 guard !isInUse, !Self.screenIsLocked else { return }
                 typedTextTarget = NSWorkspace.shared.frontmostApplication
-                AccessibilityWaker.wakeIfNeeded(bundleID: typedTextTarget?.bundleIdentifier, pid: typedTextTarget?.processIdentifier)
             case .pasteLastTranscript:
                 fixTypedTextTask?.cancel()
             case .meetingToggle:

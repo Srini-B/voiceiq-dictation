@@ -107,12 +107,36 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "original")
     }
 
+    func testFocusLossAfterPostingDoesNotReportFailure() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let done = await inserter.paste("correction", waitsForRead: false, landed: {
+            FieldDraft.correctionChanged(original: "draft", focused: false) {
+                XCTFail("Do not read another field")
+                return "draft"
+            }
+        }, onDelay: {
+            XCTFail("An unreadable field cannot confirm that the draft is unchanged")
+        })
+        XCTAssertTrue(done)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
     func testUnreadCorrectionRestoresOriginalClipboardWithoutAnotherPaste() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }
-        let missed = await inserter.paste("missed", waitsForRead: false, landed: { false })
+        var notices = 0
+        let missed = await inserter.paste("missed", waitsForRead: false, landed: {
+            FieldDraft.correctionChanged(original: "draft", focused: true) { "draft" }
+        }, onDelay: { notices += 1 })
+        XCTAssertEqual(notices, 1)
         XCTAssertFalse(missed)
         XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
+    func testNormalizedPasteCountsAsChangedButUnreadableValueIsUnknown() {
+        XCTAssertEqual(FieldDraft.correctionChanged(original: "um hello", focused: true) { "Hello.\n" }, true)
+        XCTAssertNil(FieldDraft.correctionChanged(original: "um hello", focused: true) { nil })
     }
 
     func testCopyDuringCorrectionGracePeriodWins() async {

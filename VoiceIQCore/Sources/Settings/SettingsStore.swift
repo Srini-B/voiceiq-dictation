@@ -249,11 +249,15 @@ public struct SettingsStore: Sendable {
     /// The dictation key. `dictationTrigger` (JSON) wins; installs from before
     /// combos were allowed still carry the bare key under `hotkeyKey`.
     public var dictationTrigger: DictationTrigger {
-        if let data = Self.defaults.data(forKey: "dictationTrigger"),
+        Self.dictationTrigger(in: Self.defaults)
+    }
+
+    static func dictationTrigger(in defaults: UserDefaults) -> DictationTrigger {
+        if let data = defaults.data(forKey: "dictationTrigger"),
            let trigger = try? JSONDecoder().decode(DictationTrigger.self, from: data) {
             return trigger
         }
-        if let key = Self.defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
+        if let key = defaults.string(forKey: "hotkeyKey").flatMap(HotkeyKey.init(rawValue:)) {
             return .modifier(key)
         }
         return .default

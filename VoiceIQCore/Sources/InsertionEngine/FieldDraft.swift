@@ -137,41 +137,14 @@ public final class FieldDraft: TextDraft {
         return draft
     }
 
-    static func canFixTypedText(role: String?, subrole: String?, secureInput: Bool) -> Bool {
-        !secureInput && (role == "AXTextField" || role == "AXTextArea") && !PasswordField.matches(role: role, subrole: subrole)
+    static func canFixTypedText(role: String?, subrole: String?, secureInput: Bool, webArea: Bool?) -> Bool {
+        webArea == false && !secureInput && (role == "AXTextField" || role == "AXTextArea")
+            && !PasswordField.matches(role: role, subrole: subrole)
     }
 
-    /// Chromium counts block breaks differently in AXValue and AXSelectedTextRange.
-    /// Find the last complete AX prefix, including fields that clamp long requests.
-    static func selectionText(value: String, string: (Int) -> String?) -> String? {
-        guard value.utf16.count <= maxFieldLength else { return nil }
-        guard value.utf16.contains(0x0A) else { return value }
-        let length = value.utf16.count
-        if string(length) == value, string(length + 1).map({ $0 == value }) ?? true { return value }
-        guard let first = value.unicodeScalars.first, string(first.utf16.count) != nil else { return nil }
-        var low = 0, high = maxFieldLength + 1
-        var whole = ""
-        while low < high {
-            let mid = (low + high + 1) / 2
-            if let prefix = string(mid), prefix.utf16.count == mid {
-                low = mid
-                whole = prefix
-            } else if mid < high, let next = string(mid + 1), next.utf16.count == mid + 1 {
-                // A probe halfway through a surrogate pair can fail inside the field.
-                low = mid + 1
-                whole = next
-            } else {
-                high = mid - 1
-            }
-        }
-        guard low > 0, low <= maxFieldLength,
-              PasteCheck.valueRange(of: low, string: whole, value: value)?.upperBound == length else { return nil }
-        return whole
-    }
-
-    static func typedInput(_ field: PasteCheck.Reading, offsets: String) -> TranscriptionResult? {
+    static func typedInput(_ field: PasteCheck.Reading) -> TranscriptionResult? {
         guard field.value.utf16.count <= maxFieldLength, field.value.contains(where: { !$0.isWhitespace }),
-              SurroundingText(value: offsets, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
+              SurroundingText(value: field.value, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
         return TranscriptionResult(rawTranscript: field.value, cleanedTranscript: field.value, modelID: "typed")
     }
 
@@ -181,17 +154,7 @@ public final class FieldDraft: TextDraft {
                                     active: @escaping @MainActor () -> Bool, onDelay: @escaping @MainActor () -> Void) async -> Bool {
         guard active(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
-        var target = AXInserter.focusedTextField(pid: app.processIdentifier)
-        if target == nil, AppQuirks.needsManualAccessibility.contains(app.bundleIdentifier ?? "") || AccessibilityWaker.isElectron(app.bundleURL) {
-            // Chromium builds the tree asynchronously after the key-down wake.
-            for _ in 0..<5 {
-                try? await Task.sleep(for: .milliseconds(60))
-                guard active(), NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
-                target = AXInserter.focusedTextField(pid: app.processIdentifier)
-                if target != nil { break }
-            }
-        }
-        guard let element = target else { return false }
+        guard let element = AXInserter.focusedTextField(pid: app.processIdentifier) else { return false }
         let context = DictationContext(targetAppBundleID: app.bundleIdentifier, targetPID: app.processIdentifier)
         func safeFocus() -> Bool {
             guard !PasswordField.isFocused, let current = focusedTarget(context: context),
@@ -200,27 +163,24 @@ public final class FieldDraft: TextDraft {
             guard AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success else { return false }
             let status = AXUIElementCopyAttributeValue(current, kAXSubroleAttribute as CFString, &subrole)
             guard status == .success || status == .attributeUnsupported || status == .noValue else { return false }
-            return canFixTypedText(role: role as? String, subrole: subrole as? String, secureInput: IsSecureEventInputEnabled())
-        }
-        func offsets(for value: String) -> String? {
-            guard value.utf16.contains(0x0A), isInWebArea(element) else { return value }
-            return selectionText(value: value) { PasteCheck.string(of: element, upTo: $0) }
+            return canFixTypedText(role: role as? String, subrole: subrole as? String,
+                                   secureInput: IsSecureEventInputEnabled(), webArea: webAreaMembership(element))
         }
         guard active(), safeFocus(), let original = PasteCheck.reading(of: element),
-              let rangeText = offsets(for: original.value), let input = typedInput(original, offsets: rangeText),
+              let input = typedInput(original),
               let result = try? await service.write(input, context: context), active(),
               !result.cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if result.cleanedTranscript == original.value { return true }
         let paster = PasteInserter.shared
         await paster.finishPendingRestore()
-        guard active(), await typingPaused(), active(), safeFocus(), offsets(for: original.value) == rangeText,
+        guard active(), await typingPaused(), active(), safeFocus(),
               PasteCheck.reading(of: element) == original else { return false }
         func selectRange(_ start: Int, _ length: Int) -> Bool {
             var range = CFRange(location: start, length: length)
             guard let value = AXValueCreate(.cfRange, &range) else { return false }
             return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
         }
-        let length = rangeText.utf16.count
+        let length = original.value.utf16.count
         guard selectRange(0, length) else { return false }
         func reading() -> PasteCheck.Reading? {
             guard safeFocus(), let now = PasteCheck.reading(of: element), now.value == original.value else { return nil }
@@ -230,8 +190,7 @@ public final class FieldDraft: TextDraft {
             now.caret == 0 && now.selectionLength == length
         }
         func confirmed() -> Bool {
-            guard let text = selectedText(of: element) else { return false }
-            return text == original.value || text == rangeText
+            selectedText(of: element) == original.value
         }
         func selected() -> Bool {
             guard active(), let now = reading() else { return false }
@@ -241,8 +200,8 @@ public final class FieldDraft: TextDraft {
             guard let now = reading(), now == original || wholeField(now) else { return nil }
             return now
         }, confirmed: confirmed)
-        func landed() -> Bool {
-            safeFocus() && AXInserter.fieldText(of: element) == result.cleanedTranscript
+        func landed() -> Bool? {
+            correctionChanged(original: original.value, focused: safeFocus(), read: { AXInserter.fieldText(of: element) })
         }
         guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false,
                                                   stillSelected: selected, landed: landed, onDelay: onDelay) else {
@@ -250,6 +209,11 @@ public final class FieldDraft: TextDraft {
             return false
         }
         return true
+    }
+
+    static func correctionChanged(original: String, focused: Bool, read: () -> String?) -> Bool? {
+        guard focused, let value = read() else { return nil }
+        return value != original
     }
 
     static func sameFocus(_ original: AXUIElement, app: AXUIElement?, system: AXUIElement?) -> Bool {
@@ -816,18 +780,26 @@ public final class FieldDraft: TextDraft {
     /// WebKit and Chromium page fields report a selected-text write as
     /// done and ignore it, so they are written by ⌘V.
     nonisolated static func isInWebArea(_ element: AXUIElement) -> Bool {
+        webAreaMembership(element) == true
+    }
+
+    /// Whole-field replacement requires a known native ancestor. A missing
+    /// parent or an incomplete accessibility tree is not evidence of one.
+    nonisolated static func webAreaMembership(_ element: AXUIElement) -> Bool? {
         var current = element
         for _ in 0..<80 {
             AXUIElementSetMessagingTimeout(current, 0.25)
             var role: CFTypeRef?
-            if AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success,
-               role as? String == "AXWebArea" { return true }
+            guard AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success,
+                  let name = role as? String else { return nil }
+            if name == "AXWebArea" { return true }
+            if name == "AXWindow" || name == "AXApplication" { return false }
             var parent: CFTypeRef?
             guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
-                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
+                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
             current = unsafeDowncast(parent as AnyObject, to: AXUIElement.self)
         }
-        return false
+        return nil
     }
 
     /// One rect per line the range covers, from the field's line ranges;

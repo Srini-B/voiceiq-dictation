@@ -4,28 +4,22 @@ import XCTest
 @testable import VoiceIQCore
 
 final class FixTypedTextTests: XCTestCase {
-    @MainActor func testMultilineSelectionUsesAccessibilityOffsetsButWriterGetsValue() {
-        for offsets in ["AB", "A\nB", "A\n\n\nB"] {
-            for clamps in [true, false] {
-                let field = PasteCheck.Reading(value: "A\nB", caret: offsets.utf16.count, selectionLength: 0)
-                let text = FieldDraft.selectionText(value: field.value) { count in
-                    guard clamps || count <= offsets.utf16.count else { return nil }
-                    return String(offsets.prefix(count))
-                }
-                XCTAssertEqual(text, offsets)
-                XCTAssertEqual(FieldDraft.typedInput(field, offsets: offsets)?.cleanedTranscript, "A\nB")
-            }
+    @MainActor func testRefusesWebFieldsAndIncompleteAncestry() {
+        for role in ["AXTextField", "AXTextArea"] {
+            XCTAssertFalse(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: true))
+            XCTAssertFalse(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: nil))
+            XCTAssertTrue(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: false))
         }
-        XCTAssertNil(FieldDraft.selectionText(value: "A\nB") { _ in nil })
-        XCTAssertNil(FieldDraft.selectionText(value: "A\nB") { String("AC".prefix($0)) })
+        let field = PasteCheck.Reading(value: "A\n\nB", caret: 4, selectionLength: 0)
+        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, "A\n\nB")
     }
 
     @MainActor func testWholeFieldLimitCountsUTF16EvenWithPartialSelection() {
         let text = String(repeating: "📝", count: 10_000)
         var field = PasteCheck.Reading(value: text, caret: 0, selectionLength: 2)
-        XCTAssertEqual(FieldDraft.typedInput(field, offsets: text)?.cleanedTranscript, text)
+        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, text)
         field.value += "a"
-        XCTAssertNil(FieldDraft.typedInput(field, offsets: field.value))
+        XCTAssertNil(FieldDraft.typedInput(field))
     }
 
     @MainActor func testOverlayOrMissingSystemFocusBlocksReplacement() {
@@ -77,11 +71,37 @@ final class FixTypedTextTests: XCTestCase {
     }
 
     @MainActor func testOnlyPlainTextFieldsQualify() {
-        XCTAssertTrue(FieldDraft.canFixTypedText(role: "AXTextArea", subrole: nil, secureInput: false))
-        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXTextField", subrole: "AXSecureTextField", secureInput: false))
-        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXSecureTextField", subrole: nil, secureInput: false))
-        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXTextField", subrole: nil, secureInput: true))
-        XCTAssertFalse(FieldDraft.canFixTypedText(role: nil, subrole: nil, secureInput: false))
+        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXTextField", subrole: "AXSecureTextField", secureInput: false, webArea: false))
+        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXSecureTextField", subrole: nil, secureInput: false, webArea: false))
+        XCTAssertFalse(FieldDraft.canFixTypedText(role: "AXTextField", subrole: nil, secureInput: true, webArea: false))
+        XCTAssertFalse(FieldDraft.canFixTypedText(role: nil, subrole: nil, secureInput: false, webArea: false))
+    }
+
+    func testBindingUsesDictationKeyInShortcutSuite() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+        let key = KeyShortcut(keyCode: 3, modifiers: [.control, .option])
+        defaults.set(HotkeyKey.leftOption.rawValue, forKey: "hotkeyKey")
+        store.set(key, for: .fixTypedText)
+        XCTAssertNil(store.shortcut(for: .fixTypedText))
+        defaults.set(try JSONEncoder().encode(DictationTrigger.modifier(.fn)), forKey: "dictationTrigger")
+        store.set(key, for: .fixTypedText)
+        XCTAssertEqual(store.shortcut(for: .fixTypedText), key)
+    }
+
+    func testInvalidShortcutAndDuplicateHaveDistinctMessages() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+        let copy = KeyShortcut(keyCode: 8, modifiers: [.command])
+        XCTAssertEqual(store.rejectionMessage(copy, for: .fixTypedText), "Choose a letter with at least two of ⌃⌥⇧")
+        let key = KeyShortcut(keyCode: 3, modifiers: [.control, .option])
+        XCTAssertNil(store.rejectionMessage(key, for: .fixTypedText))
+        store.set(key, for: .meetingToggle)
+        XCTAssertEqual(store.rejectionMessage(key, for: .fixTypedText), "In use. Try again…")
     }
 
     func testResetUnbindsShortcut() throws {
