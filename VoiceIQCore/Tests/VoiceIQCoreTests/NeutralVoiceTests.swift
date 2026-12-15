@@ -3,6 +3,13 @@ import XCTest
 @testable import VoiceIQCore
 
 final class NeutralVoiceTests: XCTestCase {
+    func testQuantitiesKeepTheirCurrencyAndDecimalPoint() {
+        let raw = "I'll pay $12.50 tomorrow."
+        XCTAssertTrue(ValidationGate.preservesNeutralContent("I will pay $12.50 tomorrow.", transcript: raw))
+        XCTAssertFalse(ValidationGate.preservesNeutralContent("I will pay €12.50 tomorrow.", transcript: raw))
+        XCTAssertFalse(ValidationGate.preservesNeutralContent("I will pay $12,50 tomorrow.", transcript: raw))
+    }
+
     func testWriterRequestAndFallback() async throws {
         let raw = "I'm gonna ask Ada not to send 42 crates."
         let legacy = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,

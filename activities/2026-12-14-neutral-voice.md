@@ -2,4 +2,6 @@
 
 Hex’s Neutral voice inspired this option. VoiceiQ uses its existing writer and checks content locally. The option adds no model call. The tests compare the disabled prompt byte for byte and use synthetic answers for names, negation, translation and numbers.
 
-No paid writer evaluation was authorized. Needs a check (for cyron): three real dictations with Neutral voice on.
+Before rebase, the writer test failed nine assertions against the previous service and passed on `5a3ae53a`. The Core suite passed on rerun after a temporary audio file cleanup failed. Both builds passed. Signed, notarized build 103 started with Neutral voice off and saved the enabled setting in test mode.
+
+The rebase keeps main’s spelling and replacement checks on the field-free retry. The content check also compares currencies and number separators. No paid writer evaluation was authorized. Needs a check (for cyron): three real dictations with Neutral voice on.

@@ -1138,6 +1138,9 @@ public enum ValidationGate {
     /// A free paraphrase can change a fact even if every number survives.
     /// Compare in order after allowing only narrow changes in register.
     static func preservesNeutralContent(_ text: String, transcript: String) -> Bool {
+        func quantities(_ input: String) -> [Substring] {
+            input.matches(of: #/\p{Sc}|[+−%<>=]|\d+(?:[.,:/–-]\d+)*/#).map(\.output)
+        }
         func content(_ input: String) -> [String] {
             let normalized = input.lowercased().replacingOccurrences(of: "’", with: "'")
             let tokens = normalized.split { !$0.isLetter && !$0.isNumber && $0 != "'" && !"+-/%".contains($0) }
@@ -1159,7 +1162,7 @@ public enum ValidationGate {
                 }
             }
         }
-        return !text.isEmpty && content(text) == content(transcript)
+        return quantities(text) == quantities(transcript) && content(text) == content(transcript)
     }
 
     private static func words(_ text: String) -> [String] {
