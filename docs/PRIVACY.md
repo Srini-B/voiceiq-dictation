@@ -2,21 +2,16 @@
 
 ## The promise
 
-Your voice goes from your Mac directly to AssemblyAI
-(`streaming.assemblyai.com`, `api.assemblyai.com` and its LLM Gateway,
-`llm-gateway.assemblyai.com`), using your own API key, when you add one. With
-a key, dictation, meetings and screen context all use it by default; without
-one, dictation runs on the device and nothing goes to AssemblyAI. On the
-iPhone and iPad, VoiceiQ lists what AssemblyAI will receive and asks before
-it saves a key. VoiceiQ sends nothing
-to any other model service. You can instead transcribe dictations on your
-Mac, iPhone or iPad (Settings → Dictation → Speech, see
-[ON_DEVICE.md](ON_DEVICE.md)); meetings always go to AssemblyAI. For a dictation
-transcribed on device, "Writing rules" decides what AssemblyAI gets. Set to AssemblyAI, it gets the
-transcript text (with the screen's text, if screen context is on),
-and the audio only if the on-device model is missing, busy or fails. Set
-to Off, nothing transcribed on device goes to AssemblyAI for writing, but a recording the on-device models could not transcribe still goes
-to AssemblyAI as audio when a key is stored. Finished text still syncs to your own iCloud like any dictation
+VoiceiQ sends cloud dictations and meetings directly to the provider you
+choose on each device, AssemblyAI or Google (Gemini), with your own API key.
+On iPhone and iPad, VoiceiQ lists what the provider receives and asks before
+it saves a key. Without a key, dictation runs on the device.
+
+For [on-device dictation](ON_DEVICE.md), **Writing rules** decides whether
+your provider receives the transcript and any enabled screen context. Choose
+**Off** to keep the writing step on the device. Even with writing off, if the
+local model is missing, busy or fails, VoiceiQ sends the recording to your
+provider when it has a usable key. Finished text still syncs to your own iCloud like any dictation
 (see iCloud below). Models download from Hugging Face only when you ask for
 them, except the 21.6 MB meeting speaker model, which downloads for the first
 meeting; it runs on the device and sends nothing. On the iPhone, the keyboard's
@@ -28,13 +23,18 @@ With no usable key, nothing is sent and the recording stays on your Mac.
 
 ## What leaves your machine (the complete list)
 
-1. **Each dictation**, in two steps. While you speak, the audio streams to
-   AssemblyAI's STT-3.7 Realtime as it is recorded, so the audio leaves
-   your Mac before you stop; if you cancel, the stream is closed and
-   nothing is inserted or kept. If the stream fails, or for a language
-   STT-3.7 lacks (Settings → Dictation → Language), the FLAC-compressed
-   recording is uploaded to AssemblyAI after you stop and transcribed
-   there (STT-3.7, or Universal-2). Then the transcript and the dictation
+1. **Cloud dictation**. On Mac and iPhone, choose **Settings → Dictation → Cloud → Transcription**
+   separately for each provider on each device. Standard sends audio only
+   after you stop. Live also sends audio as you speak. Cancelling closes
+   the connection but can't recall audio already sent. Both transcription
+   requests can incur charges. Neither choice changes meetings or Cohere.
+
+   With AssemblyAI, Live (the default) streams to STT-3.7 Realtime and
+   uploads a WAV in parallel for transcription after you stop. In Live,
+   Detect and Universal-2 only upload the WAV as you speak. They don't open
+   a realtime stream. Standard and failed uploads send
+   the FLAC recording after you stop. AssemblyAI transcribes the recording
+   with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,
    which answers with the finished text; it never gets the audio.
    The prompt contains the built-in writing rules, your custom rules from
@@ -51,8 +51,9 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    model reads intent from your speech and uses the app and window names
    only to tell what kind of text this is and how names on screen are
    spelled.
-   **With Gemini as the provider** (Settings → Dictation → Cloud), nothing
-   streams while you speak. After you stop, the FLAC recording goes to
+   **With Gemini**, Standard is the default. Live sends microphone audio,
+   the language hint and Dictionary vocabulary to Gemini Transcribe Live 1.
+   In both modes, after you stop, the FLAC recording goes to
    Google's Gemini API: inline in the request when it is under 14 MB, or
    else uploaded through the Files API and deleted once it is heard. Gemini
    Transcribe 1 transcribes it. Requests under 10 minutes ask Google not to
@@ -336,9 +337,10 @@ or screen text is read.
 ## Verify it
 
 - Build from source (`./scripts/build.sh`).
-- Watch traffic with Little Snitch or `nettop` — a dictation reaches
-  `streaming.assemblyai.com` and `llm-gateway.assemblyai.com` (and
-  `api.assemblyai.com` when the stream fails) and no other model host.
+- Watch traffic with Little Snitch or `nettop`. AssemblyAI uses
+  `api.assemblyai.com`, `streaming.assemblyai.com` (Live only) and
+  `llm-gateway.assemblyai.com`. Gemini uses `generativelanguage.googleapis.com`
+  for both the Live socket and the recording.
 - Read the prompts: they are source files. The dictation prompt is
   [PromptV1.swift](../VoiceIQCore/Sources/FormattingPipeline/PromptV1.swift), which holds
   the built-in writing rules;

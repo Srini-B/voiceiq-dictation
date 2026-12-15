@@ -68,7 +68,7 @@ struct DictationPane: View {
                 Section {
                     TextField("Stop phrase", text: $stopPhrase, prompt: Text("Off"))
                 } footer: {
-                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires AssemblyAI live transcription and a supported language other than Detect. Clear to turn off.")
+                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Standard and on-device dictation need the key. Clear to turn off.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -179,7 +179,7 @@ struct DictationPane: View {
                     Text("Custom rules")
                         .font(VoiceIQUI.TypeScale.labelSmall())
                 } footer: {
-                    Text("\(provider == .gemini ? "Gemini Transcribe 1 transcribes each dictation when you stop, then Gemini 3.8 Flash" : "AssemblyAI transcribes each dictation as you speak, then a writing model on AssemblyAI") writes it by the built-in writing rules and yours: corrections you speak later fix what you said earlier, fillers and false starts are taken out and your own words kept, sentences are split by meaning rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
+                    Text("\(provider == .gemini ? "Gemini 3.8 Flash" : "A writing model on AssemblyAI") writes your transcript by the built-in writing rules and yours: corrections you speak later fix what you said earlier, fillers and false starts are taken out and your own words kept, sentences are split by meaning rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }

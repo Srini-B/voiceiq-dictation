@@ -226,13 +226,22 @@ public final class RecordingUpload: @unchecked Sendable {
     }
 }
 
-/// What goes out while a dictation is recorded: the realtime stream that
-/// drafts it (English and the other streamed languages) and its upload.
+protocol DictationStream: Sendable {
+    func append(_ samples: [Int16])
+    func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void)
+    func finish(timeout: TimeInterval) async throws -> String
+    func cancel()
+}
+
+extension RealtimeTranscription: DictationStream {}
+
 public final class LiveDictation: Sendable {
-    public let stream: RealtimeTranscription?
+    let provider: CloudProvider
+    let stream: (any DictationStream)?
     public let upload: RecordingUpload?
 
-    public init(stream: RealtimeTranscription?, upload: RecordingUpload?) {
+    init(provider: CloudProvider, stream: (any DictationStream)?, upload: RecordingUpload? = nil) {
+        self.provider = provider
         self.stream = stream
         self.upload = upload
     }

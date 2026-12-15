@@ -16,7 +16,7 @@ public struct SettingsStore: Sendable {
 
     public init() {}
 
-    static func set(_ value: Any?, forKey key: String) {
+    static func set(_ value: Any?, forKey key: String, defaults: UserDefaults = .standard) {
         defaults.set(value, forKey: key)
         let shown = privateTextKeys.contains(key) ? (value as? String).map { "\($0.count) characters" } ?? "default"
                                                   : logDescription(of: value)

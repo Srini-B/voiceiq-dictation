@@ -9,8 +9,7 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
     /// STT-3.7 (streaming while the user speaks, then pre-recorded), and the
     /// writing model on the LLM Gateway.
     case assemblyAI = "assemblyai"
-    /// Gemini Transcribe 1 on the recording after key-up, and Gemini 3.8 Flash
-    /// as the writing model. No realtime stream.
+    /// Gemini Transcribe 1 and optional Transcribe Live 1, with Gemini 3.8 Flash.
     case gemini
 
     public var id: String { rawValue }
@@ -58,8 +57,27 @@ public enum CloudProvider: String, CaseIterable, Sendable, Identifiable {
         case .assemblyAI:
             return nil
         case .gemini:
-            return "No live transcript while you speak: the transcript shows a moment after you let go. Meetings tell up to 8 voices apart; with more people, some may come back as new speakers to rename. Free-tier keys let Google use what you send to improve its products; a billed key does not."
+            return "Meetings tell up to 8 voices apart; with more people, some may come back as new speakers to rename. Free-tier keys let Google use what you send to improve its products; a billed key does not."
         }
+    }
+}
+
+enum CloudDictationMode: String {
+    case live, standard
+
+    static func key(for provider: CloudProvider) -> String { provider.rawValue + "DictationTiming" }
+
+    static func selected(for provider: CloudProvider, defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: key(for: provider)).flatMap(Self.init(rawValue:))
+            ?? (provider == .assemblyAI ? .live : .standard)
+    }
+
+    func save(for provider: CloudProvider, defaults: UserDefaults = .standard) {
+        SettingsStore.set(rawValue, forKey: Self.key(for: provider), defaults: defaults)
+    }
+
+    func streams(_ provider: CloudProvider, language: DictationLanguage) -> Bool {
+        self == .live && (provider == .gemini || (language.streams && language.code != nil))
     }
 }
 

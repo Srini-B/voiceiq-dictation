@@ -13,7 +13,7 @@ public struct GeminiConfig: Sendable, Equatable {
 
     public static let defaultWritingModel = "gemini-3.8-flash"
     /// Pre-recorded transcription (ai.google.dev/gemini-api/docs/transcribe,
-    /// read 2026-12-11). Gemini Transcribe Live 1 streams; VoiceiQ doesn't use it.
+    /// read 2026-12-11). Gemini Transcribe Live 1 provides the optional draft.
     public static let transcribeModel = "gemini-transcribe-1"
 
     public static let api = URL(string: "https://generativelanguage.googleapis.com")!

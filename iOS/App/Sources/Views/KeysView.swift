@@ -282,7 +282,7 @@ private struct KeyCard: View {
         case .assemblyAI:
             return "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI."
         case .gemini:
-            return "Or use your own Gemini API key from Google AI Studio (optional). Gemini Transcribe 1 transcribes after you stop speaking, and Gemini 3.8 Flash applies your writing rules and writes Notes. The account, and its terms, are between you and Google. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to Google."
+            return "Or use your own Gemini API key from Google AI Studio (optional). Gemini Transcribe 1 transcribes the recording. Live also sends audio to Gemini Transcribe Live 1 as you speak. Gemini 3.8 Flash applies your writing rules and writes Notes. The account, and its terms, are between you and Google. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to Google."
         }
     }
 

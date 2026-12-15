@@ -8,6 +8,8 @@ Straight and curly quotes and apostrophes match the same command. For example, `
 
 In Chinese and Japanese, pause before the phrase so it starts a new utterance, or separate it with a space or punctuation. With “停止” set, “停止。” stops recording and “发送报告，停止。” leaves “发送报告”. Without a separator, “发送报告停止。” keeps recording.
 
-On Mac this requires a working AssemblyAI realtime stream with a supported language selected. Detect, Gemini and on-device transcription have no live transcript for this command. Use the dictation key there. VoiceiQ never opens a second microphone or transcription service for this setting.
+On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. With AssemblyAI, select an STT-3.7 language such as English. Detect and Universal-2 upload audio as you speak in Live but can't detect a stop phrase. With Gemini, both writing options support the phrase, including with Detect. Google limits live sessions to 10 minutes.
+
+Use the dictation key in Standard, on device, or if the stream disconnects or expires. Recording continues even when the live connection ends. The phrase never starts another stream. On iPhone, stop manually in both modes.
 
 If you say only the stop phrase, VoiceiQ stops without inserting text or creating a History entry. When the phrase ends a longer dictation, VoiceiQ saves the phrase and the preceding live text with that recording. Retry and crash recovery use the saved phrase even if you later change or clear the setting.

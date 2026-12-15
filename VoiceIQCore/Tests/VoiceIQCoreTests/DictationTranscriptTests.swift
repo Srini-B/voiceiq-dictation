@@ -14,6 +14,135 @@ final class DictationTranscriptTests: XCTestCase {
 
     private static let recorded = AssemblyAIConfig.transcribeModel
 
+    func testEachProviderKeepsItsOwnMode() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .live)
+        XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .standard)
+        let changed = expectation(forNotification: .gtSettingDidChange, object: nil) {
+            $0.object as? String == CloudDictationMode.key(for: .gemini)
+        }
+        CloudDictationMode.standard.save(for: .assemblyAI, defaults: defaults)
+        CloudDictationMode.live.save(for: .gemini, defaults: defaults)
+        wait(for: [changed], timeout: 1)
+        XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .standard)
+        XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .live)
+        for provider in CloudProvider.allCases {
+            XCTAssertFalse(CloudDictationMode.standard.streams(provider, language: .english))
+            XCTAssertTrue(CloudDictationMode.live.streams(provider, language: .english))
+        }
+        let detect = try XCTUnwrap(DictationLanguage.all.first { $0.code == nil })
+        XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: detect))
+        XCTAssertTrue(CloudDictationMode.live.streams(.gemini, language: detect))
+        XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: try XCTUnwrap(DictationLanguage.all.first { !$0.streams })))
+    }
+
+    private static func waitForDraft(_ signal: AsyncStream<Void>) async throws {
+        try await AssemblyAIClient.withDeadline(seconds: 3) {
+            for await _ in signal { break }
+        }
+    }
+
+    func testGeminiLiveDraftNeverReplacesTheRecording() async throws {
+        let drafts = Drafts()
+        let shown = AsyncStream.makeStream(of: Void.self)
+        let heard = try await CloudTranscriptionService.heard(recording: {
+            try await Self.waitForDraft(shown.stream)
+            return ("Send it tomorrow.", "gemini-transcribe-1", "en")
+        }, stream: { "Send it" }, provider: .gemini, overStream: 0, onStream: {
+            drafts.add($0)
+            shown.continuation.finish()
+        })
+        XCTAssertEqual(drafts.all, ["Send it"])
+        XCTAssertTrue(heard.streamed)
+        XCTAssertEqual(heard.text, "Send it tomorrow.")
+        XCTAssertEqual(heard.model, "gemini-transcribe-1")
+    }
+
+    func testGeminiLiveStopsOnlyOnFinalSpeech() throws {
+        let setup = try GeminiLiveTranscription.setup(languages: ["en-IN"], vocabulary: ["VoiceiQ"])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(setup.utf8)) as? [String: [String: Any]])
+        XCTAssertEqual(json["setup"]?["model"] as? String, "models/gemini-transcribe-live-1")
+        let input = try XCTUnwrap(json["setup"]?["inputAudioTranscription"] as? [String: Any])
+        XCTAssertEqual(input["mode"] as? String, "VERBATIM")
+        XCTAssertEqual(input["languageCodes"] as? [String], ["en-IN"])
+        XCTAssertEqual(input["customVocabulary"] as? [String], ["VoiceiQ"])
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        var turns = GeminiLiveTurns()
+        XCTAssertNil(turns.receive(["interimInputTranscription": ["text": "Finish now"]], phrase: phrase))
+        XCTAssertNil(turns.receive(["inputTranscription": ["text": "Finish now or wait?"]], phrase: phrase))
+        let stop = turns.receive(["inputTranscription": ["text": "Wait. Finish now!"]], phrase: phrase)
+        XCTAssertEqual(stop?.body, "Finish now or wait? Wait.")
+    }
+
+    func testGeminiPauseBeforeStopNeedsNoSecondCompletion() throws {
+        var turns = GeminiLiveTurns()
+        turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
+        _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = turns.receive(["generationComplete": true], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.100s", phrase: nil)
+        turns.sentAudio(ArraySlice(repeating: 0, count: 3200))
+        XCTAssertThrowsError(try turns.draft())
+        turns.flushed()
+        XCTAssertEqual(try turns.draft(), "Send it.")
+        _ = turns.receive([:], activity: "ACTIVITY_START", phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive(["interimInputTranscription": ["text": "Tomorrow"]], phrase: nil)
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
+        XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
+    }
+
+    func testGeminiDraftRejectsTailBeforeAnyEventForThatSpeechArrives() throws {
+        var turns = GeminiLiveTurns()
+        turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
+        _ = turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.100s", phrase: nil)
+        turns.sentAudio(ArraySlice(repeating: -500, count: 1600))
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+        _ = turns.receive(["inputTranscription": ["text": "Tomorrow."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "0.200s", phrase: nil)
+        XCTAssertEqual(try turns.draft(), "Send it. Tomorrow.")
+    }
+
+    func testGeminiStreamFailureDiscardsSettledTextEvenIfSendCompletesLater() {
+        var turns = GeminiLiveTurns()
+        _ = turns.receive(["inputTranscription": ["text": "Previous turn."]], phrase: nil)
+        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+        var flushed = turns
+        flushed.flushed()
+        flushed.fail()
+        XCTAssertThrowsError(try flushed.draft())
+        turns.fail()
+        turns.flushed()
+        XCTAssertThrowsError(try turns.draft())
+    }
+
+    func testGeminiRecordingFailureBeforeAndAfterDraft() async throws {
+        for draftFirst in [false, true] {
+            let drafts = Drafts()
+            let shown = AsyncStream.makeStream(of: Void.self)
+            do {
+                _ = try await CloudTranscriptionService.heard(recording: {
+                    if draftFirst { try await Self.waitForDraft(shown.stream) }
+                    throw TranscriptionError.network("recording_failed")
+                }, stream: {
+                    if !draftFirst { try await Self.waitForDraft(shown.stream) }
+                    return "Incomplete"
+                }, provider: .gemini, overStream: 1, onStream: {
+                    drafts.add($0)
+                    shown.continuation.finish()
+                })
+                XCTFail("A draft must never rescue a failed Gemini recording")
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .network("recording_failed"))
+            }
+            XCTAssertEqual(drafts.all, draftFirst ? ["Incomplete"] : [])
+        }
+    }
+
     func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {
         let drafts = Drafts()
         let heard = try await CloudTranscriptionService.heard(
