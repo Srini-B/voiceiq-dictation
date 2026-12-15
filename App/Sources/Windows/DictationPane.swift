@@ -55,7 +55,7 @@ struct DictationPane: View {
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
     @State private var microphones = AudioInputDevices.list()
     @State private var language = SettingsStore().dictationLanguage
-    @AppStorage("stopPhrase") private var stopPhrase = ""
+    @AppStorage(SettingsStore.stopPhraseKey) private var stopPhrase = ""
     @State private var provider = SettingsStore().cloudProvider
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
 

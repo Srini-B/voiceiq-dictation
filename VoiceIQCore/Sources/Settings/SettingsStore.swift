@@ -276,6 +276,7 @@ public struct SettingsStore: Sendable {
         Self.set(value, forKey: Self.customWritingRulesKey)
     }
 
+    public static let stopPhraseKey = "stopPhrase"
     public static let customWritingRulesKey = "customWritingRules"
     static let customWritingRulesUpdatedAtKey = "customWritingRulesUpdatedAt"
 

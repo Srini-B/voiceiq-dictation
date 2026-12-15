@@ -67,12 +67,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let dictation = provider == .assemblyAI ? live : nil
         if provider != .assemblyAI { live?.cancel() }
         if provider == .gemini, settings.geminiConfig.dictation == .smart {
-            var result = try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds)
-            guard context.voiceStop != nil else { return result }
-            result.rawTranscript = context.withoutStopPhrase(result.rawTranscript)
-            result.cleanedTranscript = context.withoutStopPhrase(result.cleanedTranscript)
-            guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
-            return result
+            return try await smartTranscription(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
         }
         let clock = ContinuousClock()
         let started = clock.now
@@ -241,7 +236,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     /// request writes it (fillers out, spoken corrections and edits applied,
     /// lists and numbers formatted), then the Dictionary's replacement rules
     /// apply. No draft: nothing is shown before the text itself.
-    private func smartTranscription(audioURL: URL, durationSeconds: Double) async throws -> TranscriptionResult {
+    private func smartTranscription(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
         let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: settings.dictationLanguage),
                                               vocabulary: DictionaryStore().sanitizedVocabulary(), smart: true)
         let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
@@ -249,10 +244,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             try await clients.gemini.transcribe(audio: try Self.trimmedFLAC(audioURL), seconds: durationSeconds,
                                                 request: request, deadline: deadline, stage: .transcribe)
         }
-        let text = ReplacementEngine.apply(Self.rules(DictionaryStore().replacementRules(), sparing: transcript.text),
-                                           to: transcript.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        return try Self.smartResult(transcript, context: context, replacements: DictionaryStore().replacementRules())
+    }
+
+    static func smartResult(_ transcript: AssemblyAIClient.Transcript, context: DictationContext,
+                            replacements: [ReplacementEngine.Rule]) throws -> TranscriptionResult {
+        let body = context.withoutStopPhrase(transcript.text)
+        let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
+                                           to: body.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
-        var result = TranscriptionResult(rawTranscript: transcript.text, cleanedTranscript: text, modelID: transcript.model)
+        var result = TranscriptionResult(rawTranscript: body, cleanedTranscript: text, modelID: transcript.model)
         result.language = transcript.language
         return result
     }
