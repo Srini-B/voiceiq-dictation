@@ -20,4 +20,6 @@ On `a3499947`, the signed app left the copied field on the clipboard once in thr
 
 After the one-second copy deadline, the correction fails. The clipboard queue allows two more seconds for cleanup. It restores the snapshot for matching late text or the same still-empty board and leaves unrelated content alone.
 
+On `1b48ccdf`, all three clipboard controls failed without the fixes and passed with them. The signed app restored the clipboard on six Chrome textarea corrections and on an unchanged field that needed only one copy. Chrome and WKWebView preserved native copied line counts and exact undo. The follow-up accepts CRLF writer answers and refuses to restore over a second clipboard owner even if the text matches.
+
 Proposed release note: Assign **Fix typed text** in Settings › Dictation › Shortcuts to clean up a whole text field, including supported web editors. Press ⌘Z to undo in apps that support it.

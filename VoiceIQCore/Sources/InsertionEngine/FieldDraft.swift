@@ -151,7 +151,7 @@ public final class FieldDraft: TextDraft {
         guard written.contains(where: { !$0.isWhitespace }) else { return nil }
         guard original.contains("\n") else { return written }
         var lines = original.components(separatedBy: "\n")
-        var replacements = written.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.makeIterator()
+        var replacements = written.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.makeIterator()
         for index in lines.indices where !lines[index].allSatisfy(\.isWhitespace) {
             guard let replacement = replacements.next() else { return nil }
             lines[index] = String(replacement)

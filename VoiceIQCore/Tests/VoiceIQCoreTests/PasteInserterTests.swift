@@ -18,6 +18,19 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertNil(board.string(forType: .html))
     }
 
+    func testNewerCopyWinsEvenWhenCharactersMatchTheField() async {
+        let (paster, board) = makeInserter(clipboard: "saved")
+        defer { board.releaseGlobally() }
+        let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+            board.clearContents()
+            board.setString("Alpha\n\nBeta", forType: .string)
+            board.clearContents()
+            return board.setString("Alpha\nBeta", forType: .string)
+        }
+        XCTAssertNil(result)
+        XCTAssertEqual(board.string(forType: .string), "Alpha\nBeta")
+    }
+
     func testTimedOutBrowserCopyRestoresOnlyOurClipboard() async {
         let (paster, board) = makeInserter(clipboard: "saved")
         defer { board.releaseGlobally() }
