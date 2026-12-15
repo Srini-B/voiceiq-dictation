@@ -191,7 +191,7 @@ public final class FieldDraft: TextDraft {
             }
         }
         if wake {
-            guard await ScreenNameSampler.whileWebTreeOpen(pid, read: { true }) == true,
+            guard await ScreenNameSampler.openWebTree(pid),
                   active(), !PasteCheck.userActed(since: started), NSWorkspace.shared.frontmostApplication == app else { return false }
         }
         guard let element = AXInserter.focusedTextField(pid: pid), let web = webAreaMembership(element) else { return false }

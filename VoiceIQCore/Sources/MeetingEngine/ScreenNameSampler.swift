@@ -288,9 +288,9 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     if looked { record(lines, at: time); looked = false }
                     pulsedPID.withLock { $0 = pid }; switchOffTries = 0
                     // A Meet room's text and tiles come from one walk.
-                    let read = await Self.whileWebTreeOpen(pid) {
+                    let read: CallWindowText.MeetPage? = if await Self.openWebTree(pid) {
                         CallWindowText.meetPage(pid: pid) ?? .init(lines: CallWindowText.lines(pid: pid, browser: true, chats: chats), tiles: [:])
-                    }
+                    } else { nil }
                     let page = read?.lines ?? []
                     // Its own sample, stamped when it was read (before a
                     // switch-off that can wait 2 s), about 3 s after the
@@ -409,15 +409,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// manager), the tree is open and is read on every tick without touching
     /// it (`webTreeIsOpen`), so their view of Chrome never changes (agy on #146).
     /// The caller switches it off (`switchOff`) and confirms it.
-    static func whileWebTreeOpen<Read>(_ pid: pid_t, read: () -> Read) async -> Read? {
+    static func openWebTree(_ pid: pid_t) async -> Bool {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
         UserDefaults.standard.set(Int(pid), forKey: pulsedKey)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
         try? await Task.sleep(for: .milliseconds(2500))
-        guard !Task.isCancelled else { return nil }
-        return read()
+        return !Task.isCancelled
     }
 
     /// Sets it back to false; true once a read-back shows it off, the
