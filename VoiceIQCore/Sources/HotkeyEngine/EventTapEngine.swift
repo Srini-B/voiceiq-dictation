@@ -29,7 +29,7 @@ public final class EventTapEngine: @unchecked Sendable {
 
     /// Called with each intent, on an arbitrary internal thread — the owner hops
     /// to the main actor.
-    public var onIntent: ((HotkeyIntent) -> Void)?
+    public var onIntent: ((HotkeyIntent, _ fromModifier: Bool) -> Void)?
     /// Called when the tap had to be revived (telemetry for the #1 field failure).
     public var onTapRevived: (() -> Void)?
     /// Called on the tap thread for each Return or Enter key-down, before the
@@ -37,10 +37,10 @@ public final class EventTapEngine: @unchecked Sendable {
     /// it well under the tap's timeout.
     public var onReturnKeyDown: (() -> Void)?
 
-    private var trigger: DictationTrigger
+    private var triggers: [DictationTrigger] = [.default]
     private let lock = NSLock()
     private var processor = HotkeyProcessor()
-    private var keyIsDown = false
+    private var heldModifiers: Set<CGKeyCode> = []
     // Rebinding can leave two consumed presses awaiting different releases.
     private var consumedKeys: Set<CGKeyCode> = []
     private var middleMouse = MiddleMouseHold()
@@ -67,25 +67,17 @@ public final class EventTapEngine: @unchecked Sendable {
         return body(&lifecycle)
     }
 
-    public init(trigger: DictationTrigger = .default) {
-        self.trigger = trigger
-    }
+    public init() {}
 
     deinit {
         stop()
     }
 
-    public func setTrigger(_ newTrigger: DictationTrigger) {
-        lock.lock()
-        // Same key ⇒ keep keyIsDown: resetting the edge detector while the user
-        // is physically holding the key would swallow the coming key-up and
-        // strand the session (reachable via any settings write re-applying
-        // hotkey config mid-hold).
-        if trigger != newTrigger {
-            trigger = newTrigger
-            keyIsDown = false
+    public func setTriggers(_ newTriggers: [DictationTrigger]) {
+        lock.withLock {
+            triggers = newTriggers
+            if !triggers.contains(.middleMouse) { middleMouse.up() }
         }
-        lock.unlock()
     }
 
     /// The coordinator refused our .begin — the grammar's session is phantom.
@@ -141,7 +133,11 @@ public final class EventTapEngine: @unchecked Sendable {
         life.healthTimer?.cancel()
         if let runLoop = life.runLoop { CFRunLoopStop(runLoop) }
         if let port = life.port { CGEvent.tapEnable(tap: port, enable: false) }
-        lock.withLock { consumedKeys.removeAll() }
+        lock.withLock {
+            consumedKeys.removeAll()
+            heldModifiers.removeAll()
+            middleMouse.up()
+        }
     }
 
     // MARK: - Tap thread
@@ -192,7 +188,7 @@ public final class EventTapEngine: @unchecked Sendable {
             CFMachPortInvalidate(tap)
             return
         }
-        Log.hotkey.info("EventTapEngine: tap running (trigger=\(self.trigger.displayName, privacy: .public))")
+        Log.hotkey.info("EventTapEngine: tap running")
         started.signal()
         // In slices, not CFRunLoopRun(): a stop() before the loop first runs
         // has nothing to stop, and this thread would run on alone.
@@ -230,20 +226,25 @@ public final class EventTapEngine: @unchecked Sendable {
             // While Settings records a shortcut the press belongs to that row,
             // not to dictation. A key already held keeps its release so the
             // edge detector is not stranded.
-            guard case .modifier(let configured) = trigger,
-                  keyCode == configured.keyCode, !(ShortcutCapture.isActive && !keyIsDown) else {
+            guard let key = HotkeyKey(keyCode: keyCode),
+                  heldModifiers.contains(code) || (triggers.contains(.modifier(key)) && !ShortcutCapture.isActive) else {
                 lock.unlock()
                 return Unmanaged.passUnretained(event)
             }
-            let isDown = configured.isDown(in: event.flags)
-            guard isDown != keyIsDown else {
+            let isDown = key.isDown(in: event.flags)
+            guard isDown != heldModifiers.contains(code) else {
                 lock.unlock()
                 return Unmanaged.passUnretained(event)
             }
-            keyIsDown = isDown
+            // Two modifiers held together are one gesture, not a start followed by a stop.
+            if isDown { heldModifiers.insert(code) } else { heldModifiers.remove(code) }
+            guard isDown ? heldModifiers.count == 1 : heldModifiers.isEmpty else {
+                lock.unlock()
+                return nil
+            }
             let fx = processor.handle(isDown ? .hotkeyDown : .hotkeyUp, at: now)
             lock.unlock()
-            apply(fx)
+            apply(fx, fromModifier: true)
             return nil // consume: this key is ours
 
         case .keyDown:
@@ -278,8 +279,10 @@ public final class EventTapEngine: @unchecked Sendable {
                 return nil
             }
             // A combo trigger is a tap: down and up reach the grammar together.
-            if case .combo(let shortcut) = trigger,
-               shortcut.matches(eventFlags: event.flags, keyCode: code) {
+            if triggers.contains(where: { trigger in
+                guard case .combo(let shortcut) = trigger else { return false }
+                return shortcut.matches(eventFlags: event.flags, keyCode: code)
+            }) {
                 consumedKeys.insert(code)
                 var fx = processor.handle(.hotkeyDown, at: now)
                 fx.intents += processor.handle(.hotkeyUp, at: now).intents
@@ -293,7 +296,7 @@ public final class EventTapEngine: @unchecked Sendable {
             let cancel = Self.isCancel(keyCode: keyCode, flags: event.flags)
             if cancel, externalSessionActive, !processor.isSessionActive {
                 lock.unlock()
-                onIntent?(.cancel)
+                onIntent?(.cancel, false)
                 return nil
             }
             guard processor.isSessionActive else {
@@ -311,7 +314,7 @@ public final class EventTapEngine: @unchecked Sendable {
             // ⌥-something. A combo already carries its key, and a key pressed
             // after the modifier was released (⌘-Tab to another app right
             // after the tap) is not a chord: it passes and the session stays.
-            guard trigger.isModifier, keyIsDown else {
+            guard !heldModifiers.isEmpty else {
                 lock.unlock()
                 return Unmanaged.passUnretained(event)
             }
@@ -340,7 +343,7 @@ public final class EventTapEngine: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         // While Settings records a trigger the click is the recorder's.
-        guard trigger == .middleMouse, !ShortcutCapture.isActive else {
+        guard triggers.contains(.middleMouse), !ShortcutCapture.isActive else {
             middleMouse.up()
             return
         }
@@ -364,7 +367,7 @@ public final class EventTapEngine: @unchecked Sendable {
         // read as a hold.
         let stillDown = CGEventSource.buttonState(.combinedSessionState, button: .center)
         lock.lock()
-        guard trigger == .middleMouse, middleMouse.fire(id), stillDown else {
+        guard triggers.contains(.middleMouse), !ShortcutCapture.isActive, middleMouse.fire(id), stillDown else {
             lock.unlock()
             return
         }
@@ -375,9 +378,9 @@ public final class EventTapEngine: @unchecked Sendable {
         apply(fx)
     }
 
-    private func apply(_ fx: HotkeyProcessor.Effects) {
+    private func apply(_ fx: HotkeyProcessor.Effects, fromModifier: Bool = false) {
         for intent in fx.intents {
-            onIntent?(intent)
+            onIntent?(intent, fromModifier)
         }
     }
 
@@ -403,7 +406,10 @@ public final class EventTapEngine: @unchecked Sendable {
     /// A release may have happened during the gap. Only suppress the tail of
     /// a press we took and the hardware still reports down. Never toggle here.
     func resyncKeys(isDown: (CGKeyCode) -> Bool) {
-        lock.withLock { consumedKeys = consumedKeys.filter(isDown) }
+        lock.withLock {
+            consumedKeys = consumedKeys.filter(isDown)
+            heldModifiers = heldModifiers.filter(isDown)
+        }
     }
 
     /// Re-enables the tap, under the lifecycle lock so a concurrent `stop()`

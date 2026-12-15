@@ -28,6 +28,22 @@ final class SettingsLiveUpdateTests: XCTestCase {
         NotificationCenter.default.removeObserver(observer)
     }
 
+    func testFirstShortcutRemainsTheHintAfterRelaunch() throws {
+        let list: [DictationTrigger] = [.combo(HotkeyKey.microphone), .modifier(.rightOption)]
+        UserDefaults.standard.set(try JSONEncoder().encode(list), forKey: "dictationTrigger")
+        XCTAssertEqual(SettingsStore().dictationTrigger, .combo(HotkeyKey.microphone))
+    }
+
+    func testAddingToASingleShortcutPreservesOrderAndPromotesNextOnRemoval() throws {
+        let mic = DictationTrigger.combo(HotkeyKey.microphone)
+        UserDefaults.standard.set(try JSONEncoder().encode(mic), forKey: "dictationTrigger")
+        XCTAssertEqual(settings.dictationTriggers, [mic])
+        settings.setDictationTriggers(settings.dictationTriggers + [.modifier(.rightOption), .middleMouse])
+        XCTAssertEqual(SettingsStore().dictationTriggers, [mic, .modifier(.rightOption), .middleMouse])
+        settings.setDictationTriggers(Array(settings.dictationTriggers.dropFirst()))
+        XCTAssertEqual(settings.dictationTrigger, .modifier(.rightOption))
+    }
+
     @MainActor func testDictationRechecksBothKeysAndProviderChanges() {
         for key in ["apiKey", "geminiApiKey", "cloudProvider", "transcriptionSource", "onDeviceSpeechModel", "localModelReady"] {
             XCTAssertTrue(DictationRoute.affectsAvailability(key), key)
@@ -84,7 +100,7 @@ final class SettingsLiveUpdateTests: XCTestCase {
     func testEverySetterPostsItsKey() {
         expectChange(forKey: "showIdleIndicator") { settings.setShowIdleIndicator(false) }
         expectChange(forKey: "soundsEnabled") { settings.setSoundsEnabled(false) }
-        expectChange(forKey: "dictationTrigger") { settings.setDictationTrigger(.modifier(.fn)) }
+        expectChange(forKey: "dictationTrigger") { settings.setDictationTriggers([.default, .modifier(.rightOption)]) }
         expectChange(forKey: "audioRetentionDays") { settings.setAudioRetentionDays(7) }
     }
 

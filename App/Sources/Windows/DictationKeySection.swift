@@ -15,65 +15,34 @@ struct DictationKeySection: View {
     // @State, not let: the struct is rebuilt on every render and a fresh UUID
     // would no longer own the capture it started.
     @State private var captureID = UUID()
-    @State private var trigger = SettingsStore().dictationTrigger
-    @State private var isRecording = false
+    @State private var triggers = SettingsStore().dictationTriggers
+    @State private var recordingIndex: Int?
     @State private var monitor: Any?
     @State private var conflict: String?
     @State private var pendingModifier: HotkeyKey?
 
     var body: some View {
         Section {
-            LabeledContent("Press to start and stop") {
-                HStack(spacing: 8) {
-                    Button {
-                        isRecording ? stopRecording() : startRecording()
-                    } label: {
-                        if isRecording { Text("Press a key or middle-click…") }
-                        else if case .combo(let shortcut) = trigger { ShortcutLabel(shortcut: shortcut) }
-                        else { Text(trigger.displayName) }
-                    }
-                    .buttonStyle(.bordered)
-                    .clipShape(Capsule())
-                    .controlSize(.small)
-
-                    if isRecording {
-                        Button("Use mic key") {
-                            record(HotkeyKey.microphone)
-                        }
-                        .controlSize(.small)
-                        Button {
-                            stopRecording()
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                        }
-                        .buttonStyle(.plain)
-                        .help("Cancel")
-                    }
-
-                    if case .combo(let shortcut) = trigger, !shortcut.modifiers.isEmpty {
-                        Text("Side")
-                        SearchablePicker("", selection: sideBinding(shortcut),
-                                         options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
-                        // The capture monitor would swallow the list's search typing.
-                        .disabled(isRecording)
-                    }
-
-                    Button {
-                        stopRecording()
-                        apply(.default)
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                    }
-                    .buttonStyle(.plain)
-                    .help("Reset to fn")
+            ForEach(Array(triggers.enumerated()), id: \.offset) { index, trigger in
+                LabeledContent(index == 0 ? "Press to start and stop" : "Shortcut \(index + 1)") {
+                    if recordingIndex == index { recorder }
+                    else { shortcutRow(trigger, at: index) }
                 }
             }
-            if trigger == .combo(HotkeyKey.microphone) {
+            if recordingIndex == triggers.count {
+                LabeledContent("New shortcut") { recorder }
+            } else {
+                Button { startRecording(at: triggers.count) } label: {
+                    Label("Add shortcut", systemImage: "plus")
+                }
+                .disabled(recordingIndex != nil)
+            }
+            if triggers.contains(.combo(HotkeyKey.microphone)) {
                 Text("If Apple Dictation also opens, change its shortcut in System Settings › Keyboard › Dictation.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                     .foregroundStyle(VQ.Colors.muted)
             }
-            if trigger == .middleMouse {
+            if triggers.contains(.middleMouse) {
                 Text("Hold the middle button for half a second to start or stop. Clicks still reach the app.")
                     .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                     .foregroundStyle(VQ.Colors.muted)
@@ -87,61 +56,107 @@ struct DictationKeySection: View {
             Text("Dictation key")
                 .font(VoiceIQUI.TypeScale.labelSmall())
         }
-        .onAppear { trigger = settings.dictationTrigger }
+        .onAppear { triggers = settings.dictationTriggers }
         .onDisappear { stopRecording() }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQMicrophoneKeyCaptured)) { note in
-            guard isRecording, note.object as? UUID == captureID else { return }
-            record(HotkeyKey.microphone)
+            guard note.object as? UUID == captureID else { return }
+            record(.combo(HotkeyKey.microphone))
         }
         .onReceive(NotificationCenter.default.publisher(for: .voiceIQShortcutCaptureDidBegin)) { note in
             if note.object as? UUID != captureID { stopRecording() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            switch note.object as? String {
-            case "dictationTrigger": trigger = settings.dictationTrigger
-            default: break
-            }
+            guard note.object as? String == "dictationTrigger", triggers != settings.dictationTriggers else { return }
+            stopRecording()
+            triggers = settings.dictationTriggers
         }
     }
 
-    private func sideBinding(_ shortcut: KeyShortcut) -> Binding<KeyShortcut.Side> {
+    private var recorder: some View {
+        HStack(spacing: 8) {
+            Text("Press a key or middle-click…")
+            Button("Use mic key") { record(.combo(HotkeyKey.microphone)) }
+            Button("Cancel", action: stopRecording)
+        }
+        .controlSize(.small)
+    }
+
+    private func shortcutRow(_ trigger: DictationTrigger, at index: Int) -> some View {
+        HStack(spacing: 8) {
+            Button { startRecording(at: index) } label: {
+                if case .combo(let shortcut) = trigger { ShortcutLabel(shortcut: shortcut) }
+                else { Text(trigger.displayName) }
+            }
+            .buttonStyle(.bordered)
+            .clipShape(Capsule())
+            if case .combo(let shortcut) = trigger, !shortcut.modifiers.isEmpty {
+                Text("Side")
+                SearchablePicker("", selection: sideBinding(shortcut, at: index),
+                                 options: KeyShortcut.Side.allCases.map { SearchOption(value: $0, name: $0.displayName) })
+            }
+            if index == 0 {
+                Button { apply(.default, at: index) } label: { Image(systemName: "arrow.counterclockwise") }
+                    .buttonStyle(.plain)
+                    .help("Reset to fn")
+            }
+            if triggers.count > 1 {
+                Button {
+                    triggers.remove(at: index)
+                    settings.setDictationTriggers(triggers)
+                    conflict = nil
+                } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(trigger.displayName)")
+                .help("Remove shortcut")
+            }
+        }
+        .controlSize(.small)
+        .disabled(recordingIndex != nil)
+    }
+
+    private func sideBinding(_ shortcut: KeyShortcut, at index: Int) -> Binding<KeyShortcut.Side> {
         Binding(
             get: { shortcut.side },
             set: { side in
-                apply(.combo(KeyShortcut(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers, side: side)))
+                apply(.combo(KeyShortcut(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers, side: side)), at: index)
             }
         )
     }
 
-    private func apply(_ newTrigger: DictationTrigger) {
-        settings.setDictationTrigger(newTrigger)
-        trigger = newTrigger
-        conflict = nil
-    }
-
-    private func record(_ shortcut: KeyShortcut) {
-        pendingModifier = nil
-        if let taken = shortcuts.boundAction(for: shortcut) {
+    private func apply(_ candidate: DictationTrigger, at index: Int) {
+        if let match = triggers.indices.first(where: { $0 != index && candidate.conflicts(with: triggers[$0]) }) {
+            let existing = triggers[match]
+            conflict = existing == candidate ? "\(candidate.displayName) is already a dictation shortcut."
+                : "\(candidate.displayName) overlaps with \(existing.displayName). Choose another shortcut or side."
+            return
+        }
+        if case .combo(let shortcut) = candidate, let taken = shortcuts.boundAction(for: shortcut) {
             conflict = "\(shortcut.displayString) is already used by \(taken.displayName)."
             return
         }
-        apply(.combo(shortcut))
-        stopRecording()
+        if index == triggers.count { triggers.append(candidate) }
+        else { triggers[index] = candidate }
+        settings.setDictationTriggers(triggers)
+        conflict = nil
     }
 
-    private func startRecording() {
+    private func record(_ candidate: DictationTrigger) {
+        guard let index = recordingIndex else { return }
+        stopRecording()
+        apply(candidate, at: index)
+    }
+
+    private func startRecording(at index: Int) {
         stopRecording()
         captureID = UUID()
-        isRecording = true
+        recordingIndex = index
         conflict = nil
         ShortcutCapture.begin(owner: captureID)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .otherMouseDown]) { event in
             switch event.type {
             case .otherMouseDown:
                 guard event.buttonNumber == 2 else { return event }
-                pendingModifier = nil
-                apply(.middleMouse)
-                stopRecording()
+                record(.middleMouse)
                 return nil
             case .keyDown:
                 if event.keyCode == 53 {
@@ -152,7 +167,7 @@ struct DictationKeySection: View {
                 let mic = HotkeyKey.microphone
                 let isMic = mic.matches(rawFlags: UInt64(event.modifierFlags.rawValue), keyCode: event.keyCode)
                 guard let shortcut = isMic ? mic : KeyShortcut.recorded(from: event) else { return nil }
-                record(shortcut)
+                record(.combo(shortcut))
                 return nil
             case .flagsChanged:
                 guard let key = HotkeyKey(keyCode: Int64(event.keyCode)) else { return event }
@@ -166,9 +181,7 @@ struct DictationKeySection: View {
                     return nil
                 }
                 guard pendingModifier == key else { return nil }
-                pendingModifier = nil
-                apply(.modifier(key))
-                stopRecording()
+                record(.modifier(key))
                 return nil
             default:
                 return event
@@ -179,7 +192,7 @@ struct DictationKeySection: View {
     private func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        isRecording = false
+        recordingIndex = nil
         pendingModifier = nil
         ShortcutCapture.end(owner: captureID)
     }

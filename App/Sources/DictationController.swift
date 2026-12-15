@@ -11,7 +11,7 @@ final class DictationController {
     let coordinator: DictationCoordinator
     /// Idle-time capture-graph prewarming — the key press pays only start().
     private let warmEngines = WarmEnginePool()
-    private let engine = EventTapEngine(trigger: .default)
+    private let engine = EventTapEngine()
     private let globalShortcutEngine = GlobalShortcutEngine()
     private let hud = PillHUDController()
     private let earcons = EarconPlayer()
@@ -126,9 +126,9 @@ final class DictationController {
         coordinator.onVoiceStop = engine.resetGrammar
         // Intents flow through one AsyncStream consumed sequentially — independent
         // Task hops have no ordering guarantee under load (audit L35).
-        let (intentStream, continuation) = AsyncStream.makeStream(of: HotkeyIntent.self)
-        engine.onIntent = { intent in
-            continuation.yield(intent)
+        let (intentStream, continuation) = AsyncStream.makeStream(of: (HotkeyIntent, Bool).self)
+        engine.onIntent = { intent, fromModifier in
+            continuation.yield((intent, fromModifier))
         }
         // Return often sends and clears the field (chat, email), so an edit
         // made just before it is read now rather than after the settle wait.
@@ -137,7 +137,7 @@ final class DictationController {
             learner.captureBeforeReturn(frontmostPID: pid)
         }
         Task { @MainActor [weak self] in
-            for await intent in intentStream {
+            for await (intent, fromModifier) in intentStream {
                 guard let self else { break }
                 // The event tap still sees the key at the lock screen; a
                 // dictation there would record the room behind a locked Mac
@@ -180,7 +180,7 @@ final class DictationController {
                     }
                 }
                 if intent == .begin, !capturing, let notice = Self.microphoneBlocker {
-                    if SettingsStore().dictationTrigger.isModifier {
+                    if fromModifier {
                         // .begin comes at modifier-down, before the grammar can
                         // tell a dictation press from ⌥-letter: no recording now,
                         // and the notice and Settings wait for the chord check.
@@ -463,7 +463,7 @@ final class DictationController {
 
     func applyHotkeySettings() {
         let settings = SettingsStore()
-        engine.setTrigger(settings.dictationTrigger)
+        engine.setTriggers(settings.dictationTriggers)
     }
 
     private func applySettingChange(key: String?) {

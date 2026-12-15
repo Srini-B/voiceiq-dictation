@@ -18,9 +18,23 @@ public enum DictationTrigger: Codable, Equatable, Sendable {
         }
     }
 
-    /// True for the bare-modifier form, whose side is part of the key itself.
-    public var isModifier: Bool {
-        if case .modifier = self { return true }
-        return false
+    public func conflicts(with other: DictationTrigger) -> Bool {
+        switch (self, other) {
+        case let (.combo(a), .combo(b)):
+            return a.keyCode == b.keyCode && a.modifiers == b.modifiers
+                && (a.side == b.side || a.side == .either || b.side == .either || a.modifiers.isEmpty)
+        case let (.modifier(key), .combo(combo)), let (.combo(combo), .modifier(key)):
+            // A bare modifier fires before the chord's keyDown would toggle a second time.
+            switch key {
+            case .fn: return false
+            case .leftCommand: return combo.side != .right && combo.modifiers.contains(.command)
+            case .rightCommand: return combo.side != .left && combo.modifiers.contains(.command)
+            case .leftOption: return combo.side != .right && combo.modifiers.contains(.option)
+            case .rightOption: return combo.side != .left && combo.modifiers.contains(.option)
+            case .leftControl: return combo.side != .right && combo.modifiers.contains(.control)
+            case .rightControl: return combo.side != .left && combo.modifiers.contains(.control)
+            }
+        default: return self == other
+        }
     }
 }
