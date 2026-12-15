@@ -167,7 +167,7 @@ final class PillHUDController {
     /// the pill goes with the glance so it is never behind them.
     private func followMouse() {
         guard mouseMonitor == nil else { return }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited]) { [weak self] event in
             self?.checkMeetingMargin()
             return event
         }
@@ -188,8 +188,8 @@ final class PillHUDController {
 
     // The transparent margin can deliver the move to the app behind the panel.
     private func checkMeetingMargin() {
-        guard case .meetingRecording = model.state, let pointerInPanel else { return }
-        model.meetingPointerMoved.send(pointerInPanel)
+        guard case .meetingRecording = model.state else { return }
+        model.meetingPointerMoved.send(())
     }
 
     private func stopFollowingMouse() {
@@ -280,13 +280,12 @@ private struct PillRootView: View {
     @State private var warning: (source: Source, text: String)?
 
     private enum Source: Equatable {
-        case dictation, meeting(Date), ending(Date)
+        case dictation, ending(Date)
     }
 
     private var source: Source? {
         switch model.state {
         case .listening: .dictation
-        case .meetingRecording(let since, _, _): .meeting(since)
         case .meetingEnding(let until): .ending(until)
         default: nil
         }
@@ -332,7 +331,7 @@ private struct PillRootView: View {
             }
             switch source {
             case .dictation: await InputMuteWarning.monitor(show: show)
-            case .meeting, .ending: await model.meetings?.monitorInputMute(show)
+            case .ending: await model.meetings?.monitorInputMute(show)
             }
         }
     }

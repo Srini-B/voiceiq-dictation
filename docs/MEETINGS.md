@@ -427,14 +427,23 @@ measured on a live call.
 my mic** under Stop recording, and the pill, when the pointer is on it, has a
 mic button beside the trash can (`pillMeetingMuteTapped`). Muted, `mic.caf` records silence of the same
 length, so the timeline stays aligned, and the far side keeps recording;
-the compact pill shows a red slashed mic. Hover to see the call waveform with dots on your side. **Unmute my mic** records your voice again.
-Every meeting starts with VoiceiQ's local mute off. This switch affects only the recording. It does not mute you in the call.
+the compact pill shows a red slashed mic. VoiceiQ also asks macOS to mute the
+recording mic for every app using it. The call app's own mute icon may not change.
+Other microphones stay live.
 
-**Device mute.** If macOS reports that the recording input is muted, the pill shows
-the microphone name and **Open Sound settings**. Dictation checks the default input.
-Meetings check the input `MicTap` actually records, which can differ from the default.
-VoiceiQ never changes the device mute. Some inputs do not report mute, so the absence
-of a warning does not guarantee that the microphone can hear you.
+**Check the pill before you speak.** The pill names the mic when Core Audio
+confirms its input mute. **Muted in VoiceiQ only** means other apps may still
+hear you. Mute in the call app too. This can happen if the input lacks a
+writable whole-device mute or the call uses a different mic. `MicTap` matches
+the recording input's UID against the call input when known, otherwise the
+Mac default. VoiceiQ never changes input gain or switches devices to mute.
+
+**Unmute** turns the named mic back on for all apps using it. **Unmute in
+VoiceiQ** resumes only the local track. If the mic refuses to unmute, check its
+physical switch and **Sound settings**. Stopping, discarding, changing inputs,
+and quitting leave the device mute alone. A new meeting checks its own input.
+Dictation still warns about a muted default input and links to Sound settings.
+Some inputs do not report mute, so no warning does not guarantee audio.
 
 **Discard.** Hover over the pill and click the trash can beside Stop.
 Choose **Discard?** to delete the recording or **Keep** to continue.

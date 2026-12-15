@@ -67,19 +67,16 @@ import VoiceIQSpeech
     /// Read at every start; tests set it.
     var microphoneStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
 
-    /// The mic track records silence while set; the far side keeps
-    /// recording. Hex has the same switch (anomalyco/hex `6118eb82`).
-    @Published public private(set) var micMuted = false
+    @Published public private(set) var micMute: RecordingMic = .live
 
     public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
         guard let mic else { return }
         await InputMuteWarning.monitor(device: { mic.recordingInput }, show: show)
     }
 
-    public func setMicMuted(_ muted: Bool) {
-        guard isRecording, let mic else { return }
-        mic.muted = muted; micMuted = muted
-        Log.meeting.info("meeting mic \(muted ? "muted" : "unmuted", privacy: .public)")
+    public func toggleMicMute(displayed: RecordingMic) {
+        guard isRecording, let mic, displayed == micMute else { return }
+        mic.toggleMute(displayed: displayed)
     }
 
     private var endWatch: Task<Void, Never>?
@@ -353,7 +350,11 @@ import VoiceIQSpeech
                 guard let self, currentMeta?.id == id else { return }
                 stopRecording()
             }
-            let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice, failure: failure)
+            let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice,
+                             failure: failure, source: source) { [weak self] snapshot in
+                guard let self, currentMeta?.id == id else { return }
+                micMute = snapshot
+            }
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))
@@ -405,7 +406,7 @@ import VoiceIQSpeech
         spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false
         following?.cancel(); following = nil
         endWatch?.cancel(); endWatch = nil
-        micMuted = false
+        micMute = .live
         #endif
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
@@ -449,7 +450,7 @@ import VoiceIQSpeech
         spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false; writeFailure = nil
         following?.cancel(); following = nil
         endWatch?.cancel(); endWatch = nil
-        micMuted = false
+        micMute = .live
         _ = screenNames?.stop(); screenNames = nil
         #endif
         endingAt = nil
