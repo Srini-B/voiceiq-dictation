@@ -300,6 +300,8 @@ public struct SettingsStore: Sendable {
         Self.set(snapshot.text, forKey: Self.customWritingRulesKey)
     }
 
+    public static let excludeMeetingDictationKey = "excludeMeetingDictation"
+
     /// Detect calls (mic in use by a call app or a meeting tab) and record
     /// them for meeting notes.
     public var meetingDetectionEnabled: Bool {

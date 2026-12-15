@@ -40,6 +40,7 @@ struct DictationPane: View {
     @State private var soundVolume = SettingsStore().soundVolume
     @State private var customRules = SettingsStore().customWritingRules
     @State private var meetingDetection = SettingsStore().meetingDetectionEnabled
+    @AppStorage(SettingsStore.excludeMeetingDictationKey) private var excludeMeetingDictation = false
     @State private var meetingOwnerName = SettingsStore().meetingOwnerName
     @AppStorage("meetingSummaryLength") private var summaryLength = MeetingSummaryLength.detailed
     @State private var showIdleDot = SettingsStore().showIdleIndicator
@@ -192,6 +193,8 @@ struct DictationPane: View {
                         }
                     Toggle("Offer to record calls", isOn: $meetingDetection)
                         .onChange(of: meetingDetection) { _, enabled in settings.setMeetingDetection(enabled) }
+                    Toggle("Leave dictation out of meeting recordings", isOn: $excludeMeetingDictation)
+                        .help("Silences your recorded mic while you dictate. People on the call can still hear you.")
                     TextField("Your name in meeting notes", text: $meetingOwnerName)
                         .onChange(of: meetingOwnerName) { _, name in settings.setMeetingOwnerName(name) }
                     Picker("Meeting summary", selection: Binding(get: { summaryLength }, set: settings.setMeetingSummaryLength)) {

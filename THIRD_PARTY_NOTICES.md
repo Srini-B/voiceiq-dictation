@@ -437,6 +437,8 @@ SOFTWARE.
   gaps through 500 ms with silence.
 - `EventTapEngine` and `HotkeyKey` follow Hex `62a60e0c`,
   `src/suppression/dictation_key.rs`, for the Mac mic key and its release.
+- `MicTap` follows Hex `cc3e571d`, `src/meeting/capture.rs`, in zeroing meeting
+  microphone samples during dictation without shortening the track.
 - License: MIT
 
 ```
