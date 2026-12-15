@@ -123,6 +123,7 @@ final class DictationController {
     func start() {
         applyHotkeySettings()
         registerGlobalShortcuts()
+        coordinator.onVoiceStop = engine.resetGrammar
         // Intents flow through one AsyncStream consumed sequentially — independent
         // Task hops have no ordering guarantee under load (audit L35).
         let (intentStream, continuation) = AsyncStream.makeStream(of: HotkeyIntent.self)

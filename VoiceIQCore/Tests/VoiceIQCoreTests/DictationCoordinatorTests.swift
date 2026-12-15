@@ -512,6 +512,37 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(SessionMeta.read(from: folder)?.voiceStop, stop)
     }
 
+    func testFirstTalkPressAfterVoiceStopStartsDuringTranscription() async throws {
+        let first = HeldCall()
+        defer { first.finish() }
+        let transcription = SequencedTranscription(["first", "second"])
+        transcription.held["first"] = first
+        let c = makeCoordinator(transcription: transcription)
+        var key = HotkeyProcessor()
+        c.onVoiceStop = { key.reset() }
+        for intent in key.handle(.hotkeyDown, at: 0).intents { c.handle(intent) }
+        _ = key.handle(.hotkeyUp, at: 0.1)
+        await waitUntil { c.state == .recording(locked: true) }
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        let stop = VoiceStop(phrase: try XCTUnwrap(StopPhrase("finish now")), body: "first")
+        c.stopByVoice(stop, sessionID: UUID())
+        XCTAssertTrue(key.isSessionActive)
+        c.stopByVoice(stop, sessionID: id)
+        XCTAssertFalse(key.isSessionActive)
+        await waitUntil { first.started }
+        XCTAssertEqual(c.state, .transcribing)
+        let next = key.handle(.hotkeyDown, at: 5).intents
+        guard next == [.begin, .lockIn] else { return XCTFail("Talk emitted \(next) after voice stop") }
+        for intent in next { c.handle(intent) }
+        await waitUntil { c.state == .recording(locked: true) }
+        XCTAssertTrue(c.hasBackgroundJobs)
+        c.handle(.finalize)
+        first.finish()
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["first", "second"])
+    }
+
     func testVoiceCommandAloneFinishesWithoutRetryOrInsertion() async throws {
         let cloud = FakeTranscription()
         let c = makeCoordinator(transcription: cloud)
