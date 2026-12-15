@@ -25,10 +25,23 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertEqual(command.removingSuffix(from: "Send it—CAFE\u{301}!"), "Send it")
     }
 
+    func testQuoteStyleDoesNotChangeTheCommandOrRewriteTheBody() throws {
+        let body = "O’Connor said “yes.”"
+        for setting in ["that’s all", "that's all", "“that's all”", "\"that’s all\""] {
+            let command = try XCTUnwrap(StopPhrase(setting))
+            for spoken in ["That's all.", "THAT’S ALL!", "“That's all”", "\"That’s all\""] {
+                XCTAssertEqual(command.removingSuffix(from: "\(body) \(spoken)"), body)
+            }
+            XCTAssertNil(command.removingSuffix(from: "That's all for now."))
+        }
+    }
+
     func testStopPhraseNeedsASeparatorOrItsOwnTurn() throws {
         let command = try XCTUnwrap(StopPhrase("停止"))
         XCTAssertEqual(command.removingSuffix(from: "停止。"), "")
         XCTAssertEqual(command.removingSuffix(from: "发送报告，停止。"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，\"停止\""), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，‘停止’"), "发送报告")
         XCTAssertEqual(command.removingSuffix(from: "レポートを送って 停止。"), "レポートを送って")
         XCTAssertNil(command.removingSuffix(from: "发送报告停止。"))
         XCTAssertNil(command.removingSuffix(from: "レポートを送って停止。"))

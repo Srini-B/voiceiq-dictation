@@ -4,8 +4,14 @@ struct StopPhrase: Codable, Equatable, Sendable {
     private let words: [String]
 
     init?(_ phrase: String) {
-        words = Self.tokens(phrase).map { $0.lowercased() }
+        words = Self.tokens(phrase).map(Self.matchKey)
         if words.isEmpty { return nil }
+    }
+
+    // Keep the original ranges for insertion. Double quotes delimit tokens;
+    // only apostrophes inside words survive tokenization.
+    private static func matchKey(_ word: Substring) -> String {
+        word.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "‘", with: "'")
     }
 
     private static func tokens(_ text: String) -> [Substring] {
@@ -15,7 +21,7 @@ struct StopPhrase: Codable, Equatable, Sendable {
             let character = text[i]
             guard character.isWhitespace || character.isPunctuation else { continue }
             let next = text.index(after: i)
-            if start < i, "-'’/._".contains(character), next < text.endIndex,
+            if start < i, "-'’‘/._".contains(character), next < text.endIndex,
                !text[next].isWhitespace, !text[next].isPunctuation { continue }
             if start < i { result.append(text[start..<i]) }
             start = next
@@ -28,13 +34,14 @@ struct StopPhrase: Codable, Equatable, Sendable {
     func removingSuffix(from text: String) -> String? {
         let tokens = Self.tokens(text)
         let tail = tokens.suffix(words.count)
-        guard let first = tail.first, tail.map({ $0.lowercased() }) == words else { return nil }
+        guard let first = tail.first, tail.map(Self.matchKey) == words else { return nil }
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
+        let separators = ",;:-–—(“‘[{«，、；：「『（"
         while let last = prefix.last {
             if last == "\"" || last == "'" {
-                if let before = prefix.dropLast().last, !before.isWhitespace, !",;:-–—([{".contains(before) { break }
-            } else if !last.isWhitespace && !",;:-–—(“‘[{«，、；：「『（".contains(last) { break }
+                if let before = prefix.dropLast().last, !before.isWhitespace, !separators.contains(before) { break }
+            } else if !last.isWhitespace && !separators.contains(last) { break }
             prefix.removeLast()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
