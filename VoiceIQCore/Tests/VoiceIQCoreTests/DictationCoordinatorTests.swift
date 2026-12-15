@@ -489,6 +489,123 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(pipeline, sum, accuracy: 0.000_1, "the steps add up to the pipeline shown above them")
     }
 
+    func testVoiceStopOnlyEndsTheMatchingHandsFreeSessionOnce() async throws {
+        let c = makeCoordinator()
+        c.handle(.begin)
+        await recording(c)
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        let stop = VoiceStop(phrase: phrase, body: "current")
+        c.stopByVoice(stop, sessionID: id)
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.lockIn)
+        c.stopByVoice(stop, sessionID: UUID())
+        XCTAssertEqual(c.state, .recording(locked: true))
+        c.stopByVoice(stop, sessionID: id)
+        c.stopByVoice(VoiceStop(phrase: phrase, body: "duplicate"), sessionID: id)
+        XCTAssertEqual(SessionMeta.read(from: folder)?.voiceStop, stop)
+        await settle()
+        XCTAssertEqual(c.state, .done(.inserted))
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(inserter.insertedTexts.count, 1)
+        XCTAssertEqual(SessionMeta.read(from: folder)?.voiceStop, stop)
+    }
+
+    func testFirstTalkPressAfterVoiceStopStartsDuringTranscription() async throws {
+        let first = HeldCall()
+        defer { first.finish() }
+        let transcription = SequencedTranscription(["first", "second"])
+        transcription.held["first"] = first
+        let c = makeCoordinator(transcription: transcription)
+        var key = HotkeyProcessor()
+        c.onVoiceStop = { key.reset() }
+        for intent in key.handle(.hotkeyDown, at: 0).intents { c.handle(intent) }
+        _ = key.handle(.hotkeyUp, at: 0.1)
+        await waitUntil { c.state == .recording(locked: true) }
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        let stop = VoiceStop(phrase: try XCTUnwrap(StopPhrase("finish now")), body: "first")
+        c.stopByVoice(stop, sessionID: UUID())
+        XCTAssertTrue(key.isSessionActive)
+        c.stopByVoice(stop, sessionID: id)
+        XCTAssertFalse(key.isSessionActive)
+        await waitUntil { first.started }
+        XCTAssertEqual(c.state, .transcribing)
+        let next = key.handle(.hotkeyDown, at: 5).intents
+        guard next == [.begin, .lockIn] else { return XCTFail("Talk emitted \(next) after voice stop") }
+        for intent in next { c.handle(intent) }
+        await waitUntil { c.state == .recording(locked: true) }
+        XCTAssertTrue(c.hasBackgroundJobs)
+        c.handle(.finalize)
+        first.finish()
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["first", "second"])
+    }
+
+    func testVoiceCommandAloneFinishesWithoutRetryOrInsertion() async throws {
+        let cloud = FakeTranscription()
+        let c = makeCoordinator(transcription: cloud)
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        let store = try HistoryStore(databaseURL: sandbox.appendingPathComponent("history.sqlite"))
+        var discarded: UUID?
+        c.onSessionUpdate = { store.upsert(meta: $0, folder: $1) }
+        c.onSessionDiscard = { id in
+            store.delete(id: id.uuidString, removeFolder: false)
+            discarded = id
+        }
+        c.handle(.begin)
+        c.handle(.lockIn)
+        await waitUntil { c.state == .recording(locked: true) }
+        let folder = try XCTUnwrap(c.activeSessionFolders.first)
+        let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        c.stopByVoice(VoiceStop(phrase: phrase, body: ""), sessionID: id)
+        XCTAssertEqual(c.state, .cancelled)
+        XCTAssertTrue(store.allIDsForTesting().isEmpty)
+        let interrupted = try XCTUnwrap(SessionMeta.read(from: folder))
+        await waitUntil { discarded == id }
+        XCTAssertTrue(store.allIDsForTesting().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+
+        // Restore the disk state from before the drain finished, as after a crash.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        interrupted.write(to: folder)
+        try Data([1]).write(to: FileLayout.audioCAF(in: folder))
+        await RecoveryScanner(store: store, transcription: cloud).scanAndRecover()
+        XCTAssertTrue(store.allIDsForTesting().isEmpty)
+        XCTAssertEqual(cloud.audioCalls.value, 0)
+        XCTAssertTrue(inserter.insertedTexts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testCancelWhileVoiceStopDrainsKeepsOnlyRealDictation() async throws {
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        for body in ["", "Keep this."] {
+            let c = makeCoordinator()
+            var discarded: UUID?
+            c.onSessionDiscard = { discarded = $0 }
+            c.handle(.begin)
+            c.handle(.lockIn)
+            await waitUntil { c.state == .recording(locked: true) }
+            let folder = try XCTUnwrap(c.activeSessionFolders.first)
+            let id = try XCTUnwrap(SessionMeta.read(from: folder)?.id)
+            capture.result = AudioCaptureResult(framesWritten: 16_000 * 60, durationSeconds: 60)
+            c.stopByVoice(VoiceStop(phrase: phrase, body: body), sessionID: id)
+            XCTAssertEqual(c.state, body.isEmpty ? .cancelled : .finalizing)
+            c.handle(.cancel)
+            await waitUntil { discarded != nil || c.coachingHint != nil }
+            if body.isEmpty {
+                XCTAssertEqual(discarded, id)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+            } else {
+                let kept = try XCTUnwrap(SessionMeta.read(from: folder))
+                XCTAssertEqual(kept.status, .cancelled)
+                XCTAssertEqual(kept.voiceStop?.body, body)
+            }
+        }
+    }
+
     func testLockInMarksHandsFree() async {
         let c = makeCoordinator()
         c.handle(.begin)

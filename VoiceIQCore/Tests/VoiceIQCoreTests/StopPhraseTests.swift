@@ -1,0 +1,102 @@
+import XCTest
+@testable import VoiceIQCore
+
+final class StopPhraseTests: XCTestCase {
+    func testOnlyAFreshTurnCanStopRecording() throws {
+        let command = try XCTUnwrap(StopPhrase("finish now"))
+        var turns = FinalTurns()
+        XCTAssertNil(turns.record(order: 1, text: "When will the race finish?", phrase: command))
+        XCTAssertNil(turns.record(order: 2, text: "Now?", phrase: command))
+        let stop = turns.record(order: 3, text: "Yes, finish now!", phrase: command)
+        XCTAssertEqual(stop?.body, "When will the race finish? Now? Yes")
+        XCTAssertNil(turns.record(order: 3, text: "Yes, finish now!", phrase: command))
+        XCTAssertNil(turns.record(order: 4, text: "", phrase: command))
+        XCTAssertNil(turns.record(order: 0, text: "Finish now!", phrase: command))
+        XCTAssertEqual(turns.transcript, "Finish now! When will the race finish? Now? Yes, finish now!")
+    }
+
+    func testCommandsDoNotSplitNamesCompoundsOrURLs() throws {
+        for (word, text) in [("stop", "non-stop."), ("done", "well-done."), ("out", "take-out"),
+                             ("end", "back-end"), ("Connor", "O'Connor"), ("Connor", "O’Connor"),
+                             ("stop", "example.com/stop"), ("stop", "full_stop"), ("K", "U.K.")] {
+            XCTAssertNil(try XCTUnwrap(StopPhrase(word)).removingSuffix(from: text), text)
+        }
+        let command = try XCTUnwrap(StopPhrase("café"))
+        XCTAssertEqual(command.removingSuffix(from: "Send it—CAFE\u{301}!"), "Send it")
+    }
+
+    func testQuoteStyleDoesNotChangeTheCommandOrRewriteTheBody() throws {
+        let body = "O’Connor said “yes.”"
+        for setting in ["that’s all", "that's all", "“that's all”", "\"that’s all\""] {
+            let command = try XCTUnwrap(StopPhrase(setting))
+            for spoken in ["That's all.", "THAT’S ALL!", "“That's all”", "\"That’s all\""] {
+                XCTAssertEqual(command.removingSuffix(from: "\(body) \(spoken)"), body)
+            }
+            XCTAssertNil(command.removingSuffix(from: "That's all for now."))
+        }
+    }
+
+    func testStopPhraseNeedsASeparatorOrItsOwnTurn() throws {
+        let command = try XCTUnwrap(StopPhrase("停止"))
+        XCTAssertEqual(command.removingSuffix(from: "停止。"), "")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，停止。"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，\"停止\""), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，‘停止’"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "レポートを送って 停止。"), "レポートを送って")
+        XCTAssertNil(command.removingSuffix(from: "发送报告停止。"))
+        XCTAssertNil(command.removingSuffix(from: "レポートを送って停止。"))
+        XCTAssertNil(command.removingSuffix(from: "停止发送报告。"))
+        XCTAssertNil(command.removingSuffix(from: "example.com/停止"))
+        XCTAssertNil(try XCTUnwrap(StopPhrase("止")).removingSuffix(from: "停止。"))
+    }
+
+    func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
+        let command = try XCTUnwrap(StopPhrase("finish now"))
+        for separator in [", ", "; ", ": ", " — ", "–", " \"", " (", " '"] {
+            XCTAssertEqual(command.removingSuffix(from: "Send it\(separator)finish now!"), "Send it")
+        }
+        for sentence in ["Send it.", "Send it?", "Send it!", "Send it…", "Say \"yes\"", "Say 'yes'", "Send (it)"] {
+            XCTAssertEqual(command.removingSuffix(from: "\(sentence) finish now."), sentence)
+        }
+        for text in ["... Finish now.", "— Finish now.", "\"Finish now.\""] {
+            XCTAssertEqual(command.removingSuffix(from: text), "")
+        }
+    }
+
+    func testRecordingKeepsBetterSpellingUnlessItMissesTheCommand() throws {
+        var context = DictationContext()
+        let recording = "Send it to Marc. Finish now!"
+        XCTAssertEqual(context.withoutStopPhrase(recording), recording)
+        XCTAssertEqual(context.withoutStopPhrase("Finish now or wait?"), "Finish now or wait?")
+        let phrase = try XCTUnwrap(StopPhrase("finish now"))
+        context.voiceStop = VoiceStop(phrase: phrase, body: "Send it to Mark.")
+        XCTAssertEqual(context.withoutStopPhrase(recording), "Send it to Marc.")
+        XCTAssertEqual(context.withoutStopPhrase("Send it to Marc. Finnish now!"), "Send it to Mark.")
+        XCTAssertEqual(context.withoutStopPhrase("Finish now!"), "Send it to Mark.")
+    }
+
+    func testSmartRetryRemovesCommandBeforeDictionaryEvenOnLiveFallback() throws {
+        var context = DictationContext()
+        context.voiceStop = VoiceStop(phrase: try XCTUnwrap(StopPhrase("finish now")), body: "Send the report.")
+        let rules = [ReplacementEngine.Rule(wrong: "report", right: "summary"), .init(wrong: "now", right: "immediately")]
+        for command in ["Finish now.", "Finnish now."] {
+            let transcript = AssemblyAIClient.Transcript(text: "Send the report. \(command)", words: [], model: "smart", audioSeconds: 2)
+            let result = try CloudTranscriptionService.smartResult(transcript, context: context, replacements: rules)
+            XCTAssertEqual(result.rawTranscript, "Send the report.")
+            XCTAssertEqual(result.cleanedTranscript, "Send the summary.")
+        }
+    }
+
+    func testOnlyTheLastWholePhraseIsRemoved() throws {
+        let command = try XCTUnwrap(StopPhrase("  Finish now!"))
+        XCTAssertNil(StopPhrase(" ... "))
+        XCTAssertNil(command.removingSuffix(from: "Finish now or wait?"))
+        XCTAssertNil(command.removingSuffix(from: "Refinish now"))
+        XCTAssertEqual(command.removingSuffix(from: "Finish now or wait? FINISH, now…"), "Finish now or wait?")
+        XCTAssertEqual(command.removingSuffix(from: "Finish—now!"), "")
+        XCTAssertEqual(command.removingSuffix(from: "(Finish now)"), "")
+        XCTAssertEqual(command.removingSuffix(from: "“Finish now!”"), "")
+        XCTAssertEqual(command.removingSuffix(from: "Send it. “Finish now!”"), "Send it.")
+        XCTAssertEqual(command.removingSuffix(from: "Hi 👋. Finish now. Finish now."), "Hi 👋. Finish now.")
+    }
+}

@@ -55,6 +55,7 @@ struct DictationPane: View {
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
     @State private var microphones = AudioInputDevices.list()
     @State private var language = SettingsStore().dictationLanguage
+    @AppStorage(SettingsStore.stopPhraseKey) private var stopPhrase = ""
     @State private var provider = SettingsStore().cloudProvider
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
 
@@ -63,6 +64,13 @@ struct DictationPane: View {
             PageHeader(title: "Dictation", subtitle: "Your Talk key, microphone, pasting, the pill, writing rules and meetings.")
             Form {
                 DictationKeySection()
+                Section {
+                    TextField("Stop phrase", text: $stopPhrase, prompt: Text("Off"))
+                } footer: {
+                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires AssemblyAI live transcription and a supported language other than Detect. Clear to turn off.")
+                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
+                        .foregroundStyle(VQ.Colors.muted)
+                }
                 PermissionsSection()
 
                 Section {

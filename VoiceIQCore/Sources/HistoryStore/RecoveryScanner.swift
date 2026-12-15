@@ -34,9 +34,15 @@ public final class RecoveryScanner {
         guard !interrupted.isEmpty else { return }
         Log.history.info("RecoveryScanner: \(interrupted.count) interrupted session(s) found")
 
-        for (index, record) in interrupted.enumerated() {
+        var mostRecent = true
+        for record in interrupted {
             let folder = record.folderURL
             guard var meta = SessionMeta.read(from: folder) else { continue }
+            if meta.voiceStop?.body.isEmpty == true {
+                store.delete(id: record.id, removeFolder: true)
+                continue
+            }
+            defer { mostRecent = false }
 
             // Crashed AFTER the transcript was stored (mid-insertion): the text
             // exists — surface it without re-uploading anything (audit L18).
@@ -47,7 +53,7 @@ public final class RecoveryScanner {
                 meta.status = .recovered
                 meta.write(to: folder)
                 store.upsert(meta: meta, folder: folder)
-                if index == 0 {
+                if mostRecent {
                     onRecovered?(meta.cleanedTranscript ?? meta.rawTranscript ?? "")
                 }
                 continue
@@ -62,7 +68,7 @@ public final class RecoveryScanner {
                 continue
             }
 
-            if index == 0 {
+            if mostRecent {
                 // Auto-transcribe only the most recent (quota-respectful).
                 do {
                     // Crashed sessions never wrote a duration — estimate from the
@@ -70,12 +76,8 @@ public final class RecoveryScanner {
                     let duration = meta.audioDurationSeconds
                         ?? FileLayout.estimatedDuration(ofCAF: cafURL)
                         ?? 60
-                    let context = DictationContext(
-                        targetAppBundleID: meta.targetAppBundleID,
-                        targetAppName: meta.targetAppName
-                    )
                     let result = try await transcription.transcribe(
-                        audioURL: cafURL, durationSeconds: duration, context: context
+                        audioURL: cafURL, durationSeconds: duration, context: meta.retryContext
                     )
                     meta.rawTranscript = result.rawTranscript
                     meta.cleanedTranscript = result.cleanedTranscript

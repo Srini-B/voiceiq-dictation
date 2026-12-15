@@ -169,6 +169,8 @@ public final class DictationCoordinator: ObservableObject {
     /// coming up — applied on engineStarted, cleared when the session ends.
     private var pendingLockIn = false
 
+    /// Release the Talk key's toggle before a second press can reach transcription.
+    public var onVoiceStop: (() -> Void)?
     /// Fired after every meta.json write — the app mirrors sessions into HistoryStore.
     public var onSessionUpdate: ((SessionMeta, URL) -> Void)?
     /// Fired when a session's artifacts were discarded entirely (blips, no-speech,
@@ -409,6 +411,15 @@ public final class DictationCoordinator: ObservableObject {
                 transcription.listen(context: session.context)
             }
             live = stream
+            #if os(macOS)
+            if let realtime = stream?.stream, let phrase = StopPhrase(UserDefaults.standard.string(forKey: SettingsStore.stopPhraseKey) ?? "") {
+                realtime.observeStopPhrase(phrase) { [weak self] stop in
+                    Task { @MainActor in
+                        self?.stopByVoice(stop, sessionID: sessionID)
+                    }
+                }
+            }
+            #endif
             if let stream { capture.onSamples = { samples in stream.append(samples) } }
         }
         // Off the main actor: a cold start (a Bluetooth input, or a graph
@@ -506,12 +517,32 @@ public final class DictationCoordinator: ObservableObject {
         noiseFloor.ingest(level: AudioLevelCurve.level(fromRMS: rms))
     }
 
+    func stopByVoice(_ stop: VoiceStop, sessionID: UUID) {
+        guard session?.id == sessionID, state == .recording(locked: true) else { return }
+        onVoiceStop?()
+        session?.context.voiceStop = stop
+        if stop.body.isEmpty {
+            // A crash while capture drains must not recover the command as speech.
+            // Don't publish a History update while the audio file is still open.
+            if var current = session {
+                current.meta.voiceStop = stop
+                current.meta.write(to: current.folder)
+            }
+            cancelSession(hint: nil)
+            return
+        }
+        finalizeSession()
+    }
+
     private func finalizeSession() {
         guard let sessionID = session?.id else { return }
         // The machine decides first; side effects only on an ACCEPTED finalize
         // (same pattern as cancelSession, audit #10). A second stop while a
         // session is in flight must not stop capture or clobber meta.
         guard apply(.finalize) else { return }
+        if let stop = session?.context.voiceStop {
+            updateMeta { $0.voiceStop = stop }
+        }
         transcription.warmUpWriter()
         finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
@@ -1019,7 +1050,7 @@ public final class DictationCoordinator: ObservableObject {
         // and destroys a recording of ANY length (production pass 2, P0).
         let duration = result?.durationSeconds ?? target.meta.audioDurationSeconds ?? 0
         let hasTranscript = target.meta.rawTranscript != nil
-        if hasTranscript || duration >= Self.cancelKeepThreshold {
+        if target.context.voiceStop?.body.isEmpty != true, hasTranscript || duration >= Self.cancelKeepThreshold {
             // Long cancels stay recoverable — History shows them with Retry.
             target.meta.status = .cancelled
             target.meta.audioDurationSeconds = target.meta.audioDurationSeconds ?? duration

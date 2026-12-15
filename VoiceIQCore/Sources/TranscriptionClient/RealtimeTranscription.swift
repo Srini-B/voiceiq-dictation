@@ -1,5 +1,30 @@
 import Foundation
 
+struct FinalTurns {
+    private var texts: [Int: String] = [:]
+    private var latest = Int.min
+
+    var transcript: String {
+        texts.keys.sorted().compactMap { texts[$0] }
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .joined(separator: " ")
+    }
+
+    mutating func record(order: Int, text: String, phrase: StopPhrase?) -> VoiceStop? {
+        guard let phrase else {
+            texts[order] = text
+            return nil
+        }
+        let isNew = order > latest
+        latest = max(order, latest)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        defer { texts[order] = text }
+        guard isNew, let prefix = phrase.removingSuffix(from: text) else { return nil }
+        let body = [transcript, prefix].filter { !$0.isEmpty }.joined(separator: " ")
+        return VoiceStop(phrase: phrase, body: body)
+    }
+}
+
 /// A dictation streamed to AssemblyAI-STT-3.7-Realtime while it is recorded,
 /// so its transcript is ready a fraction of a second after key-up.
 ///
@@ -23,7 +48,16 @@ public final class RealtimeTranscription: @unchecked Sendable {
     /// The dictation this stream belongs to; the socket's callbacks don't inherit it.
     private let scope = UsageMeter.scope
     private var pending: [Int16] = []
-    private var finals: [Int: String] = [:]
+    private var finals = FinalTurns()
+    private var stopPhrase: StopPhrase?
+    private var onStop: (@Sendable (VoiceStop) -> Void)?
+
+    func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {
+        lock.withLock {
+            stopPhrase = phrase
+            onStop = body
+        }
+    }
     private var failure: TranscriptionError?
     private var terminated = false
     private var waiter: CheckedContinuation<Void, Never>?
@@ -163,9 +197,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
             Log.transcription.error("realtime: no Termination within \(timeout)s")
             throw TranscriptionError.timeout
         }
-        return finals.keys.sorted().compactMap { finals[$0] }
-            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-            .joined(separator: " ")
+        return finals.transcript
     }
 
     /// Drops the stream: a cancelled dictation, or one that went another way.
@@ -207,8 +239,10 @@ public final class RealtimeTranscription: @unchecked Sendable {
         case "Turn":
             if json["end_of_turn"] as? Bool == true, let order = json["turn_order"] as? Int {
                 lock.lock()
-                finals[order] = json["transcript"] as? String ?? ""
+                let stop = finals.record(order: order, text: json["transcript"] as? String ?? "", phrase: stopPhrase)
+                let observer = onStop
                 lock.unlock()
+                if let stop { observer?(stop) }
             }
             return true
         case "Begin":

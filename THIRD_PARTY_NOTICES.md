@@ -295,6 +295,8 @@ SOFTWARE.
 
 ### Hex (Mac dictation behaviour)
 
+- The hands-free stop phrase and session check follow Hex `32934ace`,
+  `src/recognition/stop_phrase.rs`, rewritten in Swift.
 - `StartToneGate` adapts the Bluetooth threshold and timeout from Hex
   `0d798b8a`, `src/dictation/audio/first_audio.rs`, in Swift.
 - Files: `VoiceIQCore/Sources/InsertionEngine/TypingInserter.swift` (typing
