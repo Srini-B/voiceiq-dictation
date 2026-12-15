@@ -36,11 +36,29 @@ public final class ShortcutStore: @unchecked Sendable {
     }
 
     /// Sided shortcuts also collide with a binding that accepts either side.
-    public func boundAction(for shortcut: KeyShortcut) -> ShortcutAction? {
+    public func boundAction(for shortcut: KeyShortcut, excluding action: ShortcutAction? = nil) -> ShortcutAction? {
         ShortcutAction.allCases.first {
-            guard let bound = self.shortcut(for: $0) else { return false }
+            guard $0 != action, let bound = self.shortcut(for: $0) else { return false }
             return bound.keyCode == shortcut.keyCode && bound.modifiers == shortcut.modifiers
         }
+    }
+
+    public func conflicts(_ shortcut: KeyShortcut, for action: ShortcutAction, dictation: DictationTrigger) -> Bool {
+        if boundAction(for: shortcut, excluding: action) != nil { return true }
+        if action == .fixTypedText {
+            guard !shortcut.modifiers.isEmpty, shortcut.keyCode != HotkeyKey.microphone.keyCode,
+                  !(53...63).contains(shortcut.keyCode) else { return true }
+            if case .modifier(let key) = dictation {
+                switch key {
+                case .leftCommand, .rightCommand: return shortcut.modifiers.contains(.command)
+                case .leftOption, .rightOption: return shortcut.modifiers.contains(.option)
+                case .leftControl, .rightControl: return shortcut.modifiers.contains(.control)
+                case .fn: return false
+                }
+            }
+        }
+        guard case .combo(let key) = dictation else { return false }
+        return key.keyCode == shortcut.keyCode && key.modifiers == shortcut.modifiers
     }
 
     public func set(_ shortcut: KeyShortcut, for action: ShortcutAction) {

@@ -167,6 +167,10 @@ struct DictationKeySection: View {
                 }
                 guard pendingModifier == key else { return nil }
                 pendingModifier = nil
+                if let fix = shortcuts.shortcut(for: .fixTypedText), shortcuts.conflicts(fix, for: .fixTypedText, dictation: .modifier(key)) {
+                    conflict = "\(key.displayName) is already used by Fix typed text."
+                    return nil
+                }
                 apply(.modifier(key))
                 stopRecording()
                 return nil

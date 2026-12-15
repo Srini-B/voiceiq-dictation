@@ -94,6 +94,22 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "original")
     }
 
+    func testCancelledCorrectionCannotPasteWhileWaitingForClipboard() async {
+        let (inserter, board) = makeInserter(clipboard: "original")
+        defer { board.releaseGlobally() }
+        let first = await inserter.paste("dictation", waitsForRead: false)
+        XCTAssertTrue(first)
+        let active = Flag(true)
+        let correction = Task { @MainActor in
+            await inserter.paste("cancelled", waitsForRead: false, stillSelected: { active.isSet })
+        }
+        await Task.yield()
+        active.isSet = false
+        let posted = await correction.value
+        XCTAssertFalse(posted)
+        XCTAssertEqual(board.string(forType: .string), "original")
+    }
+
     func testLostSelectionLeavesClipboardUntouched() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }

@@ -1,8 +1,47 @@
 #if os(macOS)
+import ApplicationServices
 import XCTest
 @testable import VoiceIQCore
 
 final class FixTypedTextTests: XCTestCase {
+    @MainActor func testWholeFieldLimitCountsUTF16EvenWithPartialSelection() {
+        let text = String(repeating: "📝", count: 10_000)
+        var field = PasteCheck.Reading(value: text, caret: 0, selectionLength: 2)
+        XCTAssertEqual(FieldDraft.typedInput(field)?.cleanedTranscript, text)
+        field.value += "a"
+        XCTAssertNil(FieldDraft.typedInput(field))
+    }
+
+    @MainActor func testOverlayOrMissingSystemFocusBlocksReplacement() {
+        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        let overlay = AXUIElementCreateSystemWide()
+        XCTAssertTrue(FieldDraft.sameFocus(app, app: app, system: app))
+        XCTAssertFalse(FieldDraft.sameFocus(app, app: app, system: overlay))
+        XCTAssertFalse(FieldDraft.sameFocus(app, app: overlay, system: app))
+        XCTAssertFalse(FieldDraft.sameFocus(app, app: app, system: nil))
+    }
+
+    func testShortcutConflictsIncludeBareModifierAndStoredDuplicates() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+        let key = KeyShortcut(keyCode: 3, modifiers: [.option, .shift])
+        XCTAssertTrue(store.conflicts(key, for: .fixTypedText, dictation: .modifier(.leftOption)))
+        XCTAssertTrue(store.conflicts(key, for: .fixTypedText, dictation: .combo(key)))
+        XCTAssertFalse(store.conflicts(key, for: .fixTypedText, dictation: .modifier(.rightCommand)))
+        for reserved in [HotkeyKey.microphone, KeyShortcut(keyCode: 58, modifiers: [.option]),
+                         KeyShortcut(keyCode: 176, modifiers: [.command]), KeyShortcut(keyCode: 3, modifiers: [])] {
+            XCTAssertTrue(store.conflicts(reserved, for: .fixTypedText, dictation: .default))
+        }
+        let paste = try XCTUnwrap(ShortcutStore.defaultShortcut(for: .pasteLastTranscript))
+        store.set(paste, for: .meetingToggle)
+        XCTAssertTrue(store.conflicts(paste, for: .pasteLastTranscript, dictation: .default))
+        XCTAssertTrue(store.conflicts(paste, for: .fixTypedText, dictation: .default))
+        store.reset(.meetingToggle)
+        XCTAssertFalse(store.conflicts(paste, for: .pasteLastTranscript, dictation: .default))
+    }
+
     @MainActor func testWaitsForBothRangeAndSelectedText() async {
         let original = PasteCheck.Reading(value: "draft", caret: 3, selectionLength: 0)
         let selected = PasteCheck.Reading(value: "draft", caret: 0, selectionLength: 5)

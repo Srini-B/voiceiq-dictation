@@ -100,6 +100,11 @@ struct ShortcutRecorderRow: View {
                     modifiers: shortcut.modifiers,
                     side: side
                 )
+                guard !inUse(updated) else {
+                    startRecording()
+                    conflict = true
+                    return
+                }
                 store.set(updated, for: action)
                 self.shortcut = updated
             }
@@ -107,9 +112,7 @@ struct ShortcutRecorderRow: View {
     }
 
     private func inUse(_ shortcut: KeyShortcut) -> Bool {
-        if let bound = store.boundAction(for: shortcut), bound != action { return true }
-        guard case .combo(let key) = SettingsStore().dictationTrigger else { return false }
-        return key.keyCode == shortcut.keyCode && key.modifiers == shortcut.modifiers
+        store.conflicts(shortcut, for: action, dictation: SettingsStore().dictationTrigger)
     }
 
     private func startRecording() {

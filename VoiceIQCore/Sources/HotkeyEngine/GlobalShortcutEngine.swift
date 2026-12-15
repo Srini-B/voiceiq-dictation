@@ -81,9 +81,12 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
         if let tapPort { CGEvent.tapEnable(tap: tapPort, enable: false) }
     }
 
-    private func reloadShortcuts() {
+    public func reloadShortcuts() {
         var loaded: [ShortcutAction: KeyShortcut] = [:]
         for action in ShortcutAction.allCases { loaded[action] = store.shortcut(for: action) }
+        if let fix = loaded[.fixTypedText], store.conflicts(fix, for: .fixTypedText, dictation: SettingsStore().dictationTrigger) {
+            loaded[.fixTypedText] = nil
+        }
         lock.lock()
         shortcuts = loaded
         lock.unlock()
@@ -162,7 +165,8 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
             }
             lock.lock()
             let match = ShortcutAction.allCases.first {
-                shortcuts[$0]?.matches(rawFlags: event.flags.rawValue, keyCode: keyCode) == true
+                if $0 == .fixTypedText && event.flags.contains(.maskSecondaryFn) { return false }
+                return shortcuts[$0]?.matches(rawFlags: event.flags.rawValue, keyCode: keyCode) == true
             }
             if let match { activeActions[keyCode] = match }
             lock.unlock()

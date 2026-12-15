@@ -141,17 +141,24 @@ public final class FieldDraft: TextDraft {
         !secureInput && (role == "AXTextField" || role == "AXTextArea") && !PasswordField.matches(role: role, subrole: subrole)
     }
 
+    static func typedInput(_ field: PasteCheck.Reading) -> TranscriptionResult? {
+        guard field.value.utf16.count <= maxFieldLength, field.value.contains(where: { !$0.isWhitespace }),
+              SurroundingText(value: field.value, selectionLocation: field.caret, selectionLength: field.selectionLength) != nil else { return nil }
+        return TranscriptionResult(rawTranscript: field.value, cleanedTranscript: field.value, modelID: "typed")
+    }
+
     /// A single paste keeps the original in the host app's undo stack. Do not
     /// select anything until the writer has returned and the field still matches.
-    public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService) async -> Bool {
-        guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+    public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService,
+                                    active: @escaping @MainActor () -> Bool) async -> Bool {
+        guard active(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
         var target = AXInserter.focusedTextField(pid: app.processIdentifier)
         if target == nil, AppQuirks.needsManualAccessibility.contains(app.bundleIdentifier ?? "") || AccessibilityWaker.isElectron(app.bundleURL) {
             // Chromium builds the tree asynchronously after the key-down wake.
             for _ in 0..<5 {
                 try? await Task.sleep(for: .milliseconds(60))
-                guard NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
+                guard active(), NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
                 target = AXInserter.focusedTextField(pid: app.processIdentifier)
                 if target != nil { break }
             }
@@ -159,22 +166,21 @@ public final class FieldDraft: TextDraft {
         guard let element = target else { return false }
         let context = DictationContext(targetAppBundleID: app.bundleIdentifier, targetPID: app.processIdentifier)
         func safeFocus() -> Bool {
-            guard let current = focusedTarget(context: context), CFEqual(current, element), !PasswordField.contains(current) else { return false }
+            guard !PasswordField.isFocused, let current = focusedTarget(context: context),
+                  sameFocus(element, app: current, system: AXInserter.focusedElement(targetPID: app.processIdentifier)) else { return false }
             var role: CFTypeRef?, subrole: CFTypeRef?
             guard AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role) == .success else { return false }
             let status = AXUIElementCopyAttributeValue(current, kAXSubroleAttribute as CFString, &subrole)
             guard status == .success || status == .attributeUnsupported || status == .noValue else { return false }
             return canFixTypedText(role: role as? String, subrole: subrole as? String, secureInput: IsSecureEventInputEnabled())
         }
-        guard safeFocus(), let original = PasteCheck.reading(of: element), original.value.utf16.count <= maxFieldLength,
-              original.value.contains(where: { !$0.isWhitespace }),
-              SurroundingText(value: original.value, selectionLocation: original.caret, selectionLength: original.selectionLength) != nil else { return false }
-        let input = TranscriptionResult(rawTranscript: original.value, cleanedTranscript: original.value, modelID: "typed")
-        guard let result = try? await service.write(input, context: context), !result.cleanedTranscript.isEmpty else { return false }
+        guard active(), safeFocus(), let original = PasteCheck.reading(of: element), let input = typedInput(original),
+              let result = try? await service.write(input, context: context), active(),
+              !result.cleanedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if result.cleanedTranscript == original.value { return true }
         let paster = PasteInserter.shared
         await paster.finishPendingRestore()
-        guard await typingPaused(), safeFocus(), PasteCheck.reading(of: element) == original else { return false }
+        guard active(), await typingPaused(), active(), safeFocus(), PasteCheck.reading(of: element) == original else { return false }
         func selectRange(_ start: Int, _ length: Int) -> Bool {
             var range = CFRange(location: start, length: length)
             guard let value = AXValueCreate(.cfRange, &range) else { return false }
@@ -190,19 +196,24 @@ public final class FieldDraft: TextDraft {
             now.caret == 0 && now.selectionLength == length
         }
         func selected() -> Bool {
-            guard let now = reading() else { return false }
+            guard active(), let now = reading() else { return false }
             return wholeField(now) && selectedText(of: element) == original.value
         }
         let ready = await waitForSelection(0, length, holding: original.value, read: {
             guard let now = reading(), now == original || wholeField(now) else { return nil }
             return now
         }, confirmed: { selectedText(of: element) == original.value })
-        guard ready, await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
-            if let now = reading(), wholeField(now) { _ = selectRange(original.caret, original.selectionLength) }
+        guard ready, active(), await paster.paste(result.cleanedTranscript, waitsForRead: false, stillSelected: selected) else {
+            if let now = reading(), wholeField(now) || now == original { _ = selectRange(original.caret, original.selectionLength) }
             return false
         }
         await paster.finishPendingRestore()
         return true
+    }
+
+    static func sameFocus(_ original: AXUIElement, app: AXUIElement?, system: AXUIElement?) -> Bool {
+        guard let app, let system else { return false }
+        return CFEqual(original, app) && CFEqual(original, system)
     }
 
     public func show(_ text: String) async -> DraftShown {
@@ -543,7 +554,7 @@ public final class FieldDraft: TextDraft {
     private static func typingPaused() async -> Bool {
         let deadline = Date().addingTimeInterval(typingWait)
         while CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause {
-            guard Date() < deadline else { return false }
+            guard !Task.isCancelled, Date() < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return true
