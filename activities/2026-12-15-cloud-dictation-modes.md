@@ -6,4 +6,6 @@ The two providers now remember separate choices per device. AssemblyAI defaults 
 
 [Google's Live API](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe) supports Gemini Transcribe Live 1. Verbatim final turns preserve the spoken command even when the recording uses Smart transcription. Google confirms individual turns, not the entire recording, so the live draft never substitutes for a failed Gemini recording. The [model page](https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-live-1) gives the ten-minute limit and estimated token rates.
 
-`DictationTranscriptTests` covers separate preferences, language limits, the Live setup message, interim and final commands, and a slow recording that contains more speech than its draft. These fixtures do not verify a funded Google account.
+`DictationTranscriptTests` covers separate preferences, language limits, the Live setup message, interim and final commands, and a slow recording that contains more speech than its draft.
+
+The Google WebSocket accepted the API key header and synthetic English PCM. With an English hint, `audioStreamEnd` produced “Send the report tomorrow. Finish now.” followed by `generationComplete` without `turnComplete`. With Detect and two seconds of silence, the same final arrived before the audio ended. Ending that already silent stream produced no further final. In that case the recording supplies the text. These were API checks outside the app.

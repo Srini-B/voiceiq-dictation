@@ -60,6 +60,9 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertNil(turns.receive(["inputTranscription": ["text": "Finish now or wait?"]], phrase: phrase))
         let stop = turns.receive(["inputTranscription": ["text": "Wait. Finish now!"]], phrase: phrase)
         XCTAssertEqual(stop?.body, "Finish now or wait? Wait.")
+        XCTAssertFalse(GeminiLiveTurns.endsDraft(["generationComplete": true], ending: false))
+        XCTAssertTrue(GeminiLiveTurns.endsDraft(["generationComplete": true], ending: true))
+        XCTAssertTrue(GeminiLiveTurns.endsDraft(["turnComplete": true], ending: true))
     }
 
     func testTheWriterGetsTheRecordingWhileTheStreamIsTheDraft() async throws {

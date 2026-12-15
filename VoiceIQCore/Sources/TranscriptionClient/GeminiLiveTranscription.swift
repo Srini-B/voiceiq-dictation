@@ -7,6 +7,10 @@ struct GeminiLiveTurns {
     private var order = 0
     var transcript: String { turns.transcript }
 
+    static func endsDraft(_ content: [String: Any], ending: Bool) -> Bool {
+        ending && (content["generationComplete"] as? Bool == true || content["turnComplete"] as? Bool == true)
+    }
+
     mutating func receive(_ content: [String: Any], phrase: StopPhrase?) -> VoiceStop? {
         guard let final = content["inputTranscription"] as? [String: Any],
               let text = final["text"] as? String else { return nil }
@@ -87,7 +91,7 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                 guard let content = message["serverContent"] as? [String: Any] else { continue }
                 let (observer, ending) = state.lock.withLock { (state.observer, state.ending) }
                 if let stop = turns.receive(content, phrase: observer?.0) { observer?.1(stop) }
-                if ending && content["turnComplete"] as? Bool == true { return turns.transcript }
+                if GeminiLiveTurns.endsDraft(content, ending: ending) { return turns.transcript }
             }
         }
     }
