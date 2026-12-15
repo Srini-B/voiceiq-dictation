@@ -1,4 +1,5 @@
 #if os(macOS)
+import AVFoundation
 import XCTest
 @testable import VoiceIQCore
 
@@ -8,6 +9,38 @@ final class MeetingInputMuteTests: XCTestCase {
     private var writable = true
     private var delayed = false
     private var writes: [Bool] = []
+
+    func testDictationSilencesExactlyTheMicFramesAndPreservesManualMute() throws {
+        let tap = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                                 channels: 1, interleaved: true))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 321))
+        let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+        func record(_ count: Int, expecting sample: Int16) {
+            buffer.frameLength = AVAudioFrameCount(count)
+            samples.update(repeating: -1234, count: 321)
+            tap.applyMute(to: buffer)
+            XCTAssertEqual(Int(buffer.frameLength), count)
+            XCTAssertTrue(UnsafeBufferPointer(start: samples, count: count).allSatisfy { $0 == sample })
+            XCTAssertEqual(samples[count], -1234)
+        }
+        record(160, expecting: -1234)
+        tap.excludeDictation(true)
+        tap.updateLocalMute(false)
+        record(320, expecting: 0)
+        record(73, expecting: 0)
+        tap.excludeDictation(false)
+        record(160, expecting: -1234)
+
+        tap.toggleMute(displayed: .live)
+        tap.updateLocalMute(true)
+        tap.excludeDictation(true)
+        tap.excludeDictation(false)
+        record(160, expecting: 0)
+        tap.updateLocalMute(false)
+        record(160, expecting: -1234)
+    }
 
     private func start() -> MeetingInputMute {
         let hardware = MeetingInputMute.Hardware(read: { _ in self.muted }, write: { id, value in

@@ -80,7 +80,24 @@ public final class MicTap: @unchecked Sendable {
 
     /// Writes silence in place of the mic while set, so the track keeps its
     /// length and stays aligned with the far side.
-    private let mute = OSAllocatedUnfairLock(initialState: (pending: false, local: false))
+    private let mute = OSAllocatedUnfairLock(initialState: (pending: false, local: false, dictation: false))
+
+    func excludeDictation(_ active: Bool) {
+        mute.withLock { $0.dictation = active }
+    }
+
+    func updateLocalMute(_ local: Bool) {
+        mute.withLock {
+            $0.local = local
+            if local { $0.pending = false }
+        }
+    }
+
+    func applyMute(to output: AVAudioPCMBuffer) {
+        if mute.withLock({ $0.local || $0.pending || $0.dictation }), let samples = output.int16ChannelData?[0] {
+            samples.update(repeating: 0, count: Int(output.frameLength))
+        }
+    }
 
     var recordingInput: AudioDeviceID? {
         control.sync { deviceID == kAudioObjectUnknown ? nil : deviceID }
@@ -115,10 +132,7 @@ public final class MicTap: @unchecked Sendable {
             return .recorded(self.deviceID, call: call?.inputDevice)
         }, update: { [weak self] snapshot, local in
             guard let self else { return }
-            self.mute.withLock {
-                $0.local = local
-                if local { $0.pending = false }
-            }
+            self.updateLocalMute(local)
             DispatchQueue.main.async { self.muteChanged(snapshot) }
         })
         _ = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInputAddress, control, deviceListener)
@@ -257,9 +271,7 @@ public final class MicTap: @unchecked Sendable {
             supplied = true; outStatus.pointee = .haveData; return buffer
         }
         guard status != .error, output.frameLength > 0 else { return }
-        if mute.withLock({ $0.local || $0.pending }), let samples = output.int16ChannelData?[0] {
-            samples.update(repeating: 0, count: Int(output.frameLength))
-        }
+        applyMute(to: output)
         let now = ProcessInfo.processInfo.systemUptime
         if let from = padFrom {
             padFrom = nil

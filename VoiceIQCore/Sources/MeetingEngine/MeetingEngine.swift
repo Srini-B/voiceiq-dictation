@@ -69,6 +69,10 @@ import VoiceIQSpeech
 
     @Published public private(set) var micMute: RecordingMic = .live
 
+    public var excludingDictation = false {
+        didSet { mic?.excludeDictation(excludingDictation) }
+    }
+
     public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
         guard let mic else { return }
         await InputMuteWarning.monitor(device: { mic.recordingInput }, show: show)
@@ -355,6 +359,7 @@ import VoiceIQSpeech
                 guard let self, currentMeta?.id == id else { return }
                 micMute = snapshot
             }
+            mic.excludeDictation(excludingDictation)
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))
