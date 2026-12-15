@@ -8,4 +8,8 @@ On December 15, Neon scored `1fe49323` 58/100 (241,303 tokens). The check reject
 
 For the second pass, we removed the prompt change and the extra verifier. The same writer request now serves both settings. VoiceIQCore expands a fixed list of English words locally after the ordinary checks and replacements. Mac and iPhone share the switch. Turning it off restores ordinary writer output.
 
+Neon scored `99565c80` 76/100 (112,526 tokens). All first-pass findings closed. Hosted CI passed and Mac Core reported 753 tests, zero failures and one keyboard-layout skip. The signed Mac and iPhone simulator settings checks passed on `0c6daa34` with the earlier caption.
+
+Negative contractions broke word order in questions, and informal words could be names. The narrower version keeps only 12 pronoun contractions. It protects matching Dictionary spans and no longer infers code from punctuation or treats single apostrophes as quotation marks. [Issue #413](https://github.com/Srini-B/voiceiq-dictation/issues/413) tracks the deferred words. Release inclusion awaits cyron’s decision.
+
 No paid writer evaluation was authorized. Needs a check (for cyron): three real dictations with Neutral voice on.

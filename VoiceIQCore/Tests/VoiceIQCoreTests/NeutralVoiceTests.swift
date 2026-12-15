@@ -49,12 +49,12 @@ final class NeutralVoiceTests: XCTestCase {
                     return (raw, .sameLine)
                 }
             }
-            XCTAssertEqual(result.cleanedTranscript, enabled ? "I am going to ask Ada not to send 42 crates." : raw)
+            XCTAssertEqual(result.cleanedTranscript, enabled ? "I am gonna ask Ada not to send 42 crates." : raw)
         }
         settings.setNeutralVoice(true)
         let contractions = "We’re ready. I've checked, you're sure it isn't late. We didn't leave. We gotta cancel. I wanna coffee."
         let plain = try await write(contractions, answer: contractions)
-        XCTAssertEqual(plain, "We are ready. I have checked, you are sure it is not late. We did not leave. We gotta cancel. I wanna coffee.")
+        XCTAssertEqual(plain, "We are ready. I have checked, you are sure it isn't late. We didn't leave. We gotta cancel. I wanna coffee.")
         settings.setTidyStyle(.asSpoken)
         let unchanged = try await write(raw, answer: raw)
         XCTAssertEqual(unchanged, raw)
@@ -74,8 +74,33 @@ final class NeutralVoiceTests: XCTestCase {
             let result = try await write(question, answer: question)
             XCTAssertEqual(result, question)
         }
-        let statement = try await write("We can't call.", answer: "We can't call.")
-        XCTAssertEqual(statement, "We cannot call.")
+        for text in ["Don't the people in the U.S. agree?", "Isn't the call at 3:30 today?",
+                     "Isn't the price 3.50 today?", "Doesn't example.com work?", "Isn't the view lovely!",
+                     "We can't call.", "Lemme and Nope. Yeah, yep, nope, gonna, lemme."] {
+            XCTAssertEqual(NeutralVoice.apply(to: text, protected: []), text)
+        }
+    }
+
+    func testProseBoundariesAndCapitalization() {
+        for (text, expected) in [
+            ("let them know we're ready; they'll come.", "let them know we are ready; they will come."),
+            ("from here <west> you're close.", "from here <west> you are close."),
+            ("In the '90s\nwe're here.", "In the '90s\nwe are here."),
+            ("The parents' notes say they've left.", "The parents' notes say they have left."),
+            ("“The parents’ notes say we’re here.”", "“The parents’ notes say we’re here.”"),
+            ("(We're ready) [you've seen]—they're here.", "(We are ready) [you have seen]—they are here."),
+            ("Read We're Here and THEY'LL Stay.", "Read We're Here and THEY'LL Stay."),
+            ("I'll go. You've seen it. We'll call. They'll stay.", "I will go. You have seen it. We will call. They will stay."),
+            ("We've heard you'll join.", "We have heard you will join."),
+        ] {
+            XCTAssertEqual(NeutralVoice.apply(to: text, protected: []), expected, text)
+        }
+    }
+
+    func testDictionaryProtectsOnlyMatchingSpans() {
+        let text = "We’re Here Studio says we're ready. We’re Here Studio agrees."
+        XCTAssertEqual(NeutralVoice.apply(to: text, protected: ["We're Here Studio"]),
+                       "We’re Here Studio says we are ready. We’re Here Studio agrees.")
     }
 
     func testFinalSpellingsCorrectionsAndLayout() async throws {
@@ -113,10 +138,10 @@ final class NeutralVoiceTests: XCTestCase {
     func testLiteralSpansAndDictionaryStayIntact() async throws {
         settings.setNeutralVoice(true)
         DictionaryStore().add(term: "Gonna Studio")
-        let literal = "Gonna Studio said “I'm gonna go” and 'we're ready'. Visit https://example.com/yeah or `echo yep`."
+        let literal = "Gonna Studio said “I'm gonna go” and \"we're ready\". Visit https://example.com/(we're) or `echo we're`."
         let text = try await write("I'll call. " + literal, answer: "I'll call. " + literal)
         XCTAssertEqual(text, "I will call. " + literal)
-        let code = "Use this:\n```swift\nlet yep = true\nreturn yep\n```\nnot_yep yep@example.org yep.com yep-2 yep2"
+        let code = "Use this:\n```swift\nwe're ready\n```\nnot_we're we're@example.org we're.com we're-2 we're2"
         let result = try await write(code, answer: code)
         XCTAssertEqual(result, code)
         let wrapped = try await write("\"I'm ready.\"", answer: "\"I'm ready.\"")

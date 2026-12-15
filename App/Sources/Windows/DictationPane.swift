@@ -159,7 +159,7 @@ struct DictationPane: View {
                     Toggle("Neutral voice", isOn: $neutralVoice)
                         .onChange(of: neutralVoice) { _, enabled in settings.setNeutralVoice(enabled) }
                 } footer: {
-                    Text("When writing is on, expand common English contractions and informal phrases, like “I’m gonna” to “I am going to”. Names and personal details stay in the text.")
+                    Text("When writing is on, expand English contractions like “I’m” and “we’re” to “I am” and “we are”. Names and personal details stay in the text.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }

@@ -196,7 +196,7 @@ struct DictationSettingsView: View {
                 Toggle("Neutral voice", isOn: $neutralVoice)
                     .onChange(of: neutralVoice) { _, enabled in settings.setNeutralVoice(enabled) }
             } footer: {
-                Text("When writing is on, expand common English contractions and informal phrases, like “I’m gonna” to “I am going to”. Names and personal details stay in the text.")
+                Text("When writing is on, expand English contractions like “I’m” and “we’re” to “I am” and “we are”. Names and personal details stay in the text.")
             }
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
