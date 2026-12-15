@@ -34,18 +34,24 @@ struct StopPhrase: Codable, Equatable, Sendable {
     func removingSuffix(from text: String) -> String? {
         let tokens = Self.tokens(text)
         let tail = tokens.suffix(words.count)
-        guard let first = tail.first, tail.map(Self.matchKey) == words else { return nil }
+        guard let first = tail.first, let last = tail.last, tail.map(Self.matchKey) == words else { return nil }
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
         let separators = ",;:-–—(“‘[{«，、；：「『（"
-        // A straight quote exposed by trimming may close the preceding sentence.
+        func trimSeparators() {
+            while let end = prefix.last, end.isWhitespace || separators.contains(end) {
+                prefix.removeLast()
+            }
+        }
+        trimSeparators()
+        // Across a gap the quote can close the preceding sentence. Only remove
+        // it when the command has a matching closing quote of its own.
         if let quote = prefix.last, quote == "\"" || quote == "'",
+           prefix.endIndex == first.startIndex || text[last.endIndex...].contains(quote),
            let before = prefix.dropLast().last,
            before.isWhitespace || separators.contains(before) || "。！？".contains(before) {
             prefix.removeLast()
-        }
-        while let last = prefix.last, last.isWhitespace || separators.contains(last) {
-            prefix.removeLast()
+            trimSeparators()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
     }

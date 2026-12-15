@@ -57,6 +57,9 @@ final class StopPhraseTests: XCTestCase {
             let body = "She said \(quote)yes,\(quote)"
             XCTAssertEqual(finish.removingSuffix(from: "\(body) finish now."), body)
             XCTAssertEqual(finish.removingSuffix(from: "\(body) \(quote)finish now.\(quote)"), body)
+            XCTAssertEqual(finish.removingSuffix(from: "Send it \(quote) finish now.\(quote)"), "Send it")
+            XCTAssertEqual(finish.removingSuffix(from: "Send it \(quote)(finish now).\(quote)"), "Send it")
+            XCTAssertEqual(finish.removingSuffix(from: "\(body) \(quote)(finish now).\(quote)"), body)
             for end in ["。", "！", "？"] {
                 XCTAssertEqual(stop.removingSuffix(from: "发送报告\(end)\(quote)停止\(quote)"), "发送报告\(end)")
             }
