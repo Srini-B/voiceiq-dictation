@@ -21,10 +21,11 @@ final class PasteInserterTests: XCTestCase {
     func testMatchingFirstCopyAfterUserInputIsNotRestoredOver() async throws {
         let (paster, board) = makeInserter(clipboard: "saved")
         defer { board.releaseGlobally() }
-        let command = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true))
-        command.flags = .maskCommand
         for tagged in [true, false] {
-            command.setIntegerValueField(.eventSourceUserData, value: tagged ? SyntheticEventTag.magic : 0)
+            let command = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true))
+            command.flags = .maskCommand
+            if tagged { command.setIntegerValueField(.eventSourceUserData, value: SyntheticEventTag.magic) }
+            XCTAssertEqual(command.getIntegerValueField(.eventSourceUserData) == SyntheticEventTag.magic, tagged)
             let result = await paster.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
                 GlobalShortcutEngine.observeClipboardInput(command)
                 board.clearContents()
