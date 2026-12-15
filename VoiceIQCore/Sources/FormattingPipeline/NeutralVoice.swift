@@ -42,6 +42,14 @@ enum NeutralVoice {
             guard let expansion = expansions[token], !locked.contains(token),
                   word.dropFirst().allSatisfy({ !$0.isUppercase }),
                   !code.contains(where: { NSLocationInRange(match.range.location, $0.range) }) else { continue }
+            if token.hasSuffix("n't") {
+                let tail = text[range.upperBound...]
+                if tail.first(where: { $0.isNewline || ".!?;:".contains($0) }) == "?" { continue }
+                let next = tail.drop(while: { $0.isWhitespace && !$0.isNewline }).prefix(while: \.isLetter)
+                if next.first?.isUppercase == true || ["i", "you", "we", "they", "he", "she", "it", "there"].contains(next.lowercased()) {
+                    continue
+                }
+            }
             let replacement = word.first?.isUppercase == true ? expansion.prefix(1).uppercased() + expansion.dropFirst() : expansion
             result.replaceSubrange(range, with: replacement)
         }

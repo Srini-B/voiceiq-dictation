@@ -67,6 +67,17 @@ final class NeutralVoiceTests: XCTestCase {
         XCTAssertEqual(on.cleanedTranscript, off.cleanedTranscript)
     }
 
+    func testNegativeQuestionsKeepTheirWordOrder() async throws {
+        settings.setNeutralVoice(true)
+        for question in ["Can't you call?", "aren't we?", "It's fine, isn't it.", "Can't Priya call?",
+                         "Why won't they answer?", "We can't call?", "Can’t Priya call."] {
+            let result = try await write(question, answer: question)
+            XCTAssertEqual(result, question)
+        }
+        let statement = try await write("We can't call.", answer: "We can't call.")
+        XCTAssertEqual(statement, "We cannot call.")
+    }
+
     func testFinalSpellingsCorrectionsAndLayout() async throws {
         settings.setNeutralVoice(true)
         DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
