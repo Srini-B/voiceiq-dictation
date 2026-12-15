@@ -332,6 +332,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
+            let activeRules = Self.rules(rules, sparing: original)
             // The field's text changed what was said: ask once more without it,
             // and keep that answer only when it doesn't do the same. When it
             // does, or fails, neither answer is what was said, so the
@@ -339,11 +340,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             // The answer without the field keeps the first answer's line start:
             // only the field-aware prompt could judge it.
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
-                                                      transcript: raw, outputScript: context.outputScript) {
+                                                      transcript: raw, outputScript: context.outputScript,
+                                                      rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
                 let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
-                                                                     outputScript: context.outputScript) else {
+                                                                     outputScript: context.outputScript, rules: activeRules,
+                                                                     hasResolvedSpelling: !protected.isEmpty) else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
                     return try tidied(notice: Self.changedNotice)
                 }
@@ -370,7 +373,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 throw TranscriptionError.network("blank_answer")
             }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(Self.rules(rules, sparing: original), to: text, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(activeRules, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
                !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {

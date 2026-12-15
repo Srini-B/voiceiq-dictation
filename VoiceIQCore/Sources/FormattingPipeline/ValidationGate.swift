@@ -213,9 +213,11 @@ public enum ValidationGate {
     /// Seen 2026-12-03 (0.10.0 pass 2, TextEdit): with an email in the
     /// field, "reply to this email saying yes" came back "Yes." both times.
     public static func acceptedWithoutField(_ again: String, before: String, transcript: String,
-                                            outputScript: OutputScript = .native) -> Bool {
+                                            outputScript: OutputScript = .native, rules: [ReplacementEngine.Rule] = [],
+                                            hasResolvedSpelling: Bool = false) -> Bool {
         let text = stripArtifacts(again)
-        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript)
+        return !text.isEmpty && !writesAgainWithoutField(text, before: before, transcript: transcript, outputScript: outputScript,
+                                                        rules: rules, hasResolvedSpelling: hasResolvedSpelling)
     }
 
     /// The writer let the field's text change what was said, so the app asks
@@ -229,7 +231,8 @@ public enum ValidationGate {
     /// C5, C12): with field text the writer did these in 5 to 10 of 10 calls;
     /// without the field, 0 of 4 each.
     public static func writesAgainWithoutField(_ written: String, before: String, transcript: String,
-                                               outputScript: OutputScript = .native) -> Bool {
+                                               outputScript: OutputScript = .native, rules: [ReplacementEngine.Rule] = [],
+                                               hasResolvedSpelling: Bool = false) -> Bool {
         let field = Set(words(before))
         guard !field.isEmpty else { return false }
         // A spelling note and the word it spells become one word in the answer
@@ -239,7 +242,8 @@ public enum ValidationGate {
         // way at all when the code can't work out the spelling ("Horhay, with
         // a J" may rightly be "Jorge").
         var spelledAs: [String: Set<String>] = [:], spelledFreely = Set<String>()
-        for note in PromptV1.spelledWords(transcript) {
+        let notes = PromptV1.spelledWords(transcript)
+        for note in notes {
             guard let word = note.word else { continue }
             if let spelled = note.spelled {
                 for heard in words(word) { spelledAs[heard, default: []].formUnion(words(spelled)) }
@@ -430,9 +434,33 @@ public enum ValidationGate {
             && !token.startsSentence && token.word != "i"
             && (field.contains(token.word) || !(spelledAs[token.word] ?? []).isDisjoint(with: field))
             && !restart.contains(token.word) && !found.contains(token.word) && !changesScript(token.word) {
-            return true
+            if hasResolvedSpelling || !notes.isEmpty { return true }
+            return !keepsNameCorrection(written, transcript: transcript, missing: token.word, rules: rules)
         }
         return false
+    }
+
+    // A long instruction can leave the withdrawn name outside the cue's usual reach.
+    // Compare the entire reply, so another occurrence cannot cover a missing name.
+    private static func keepsNameCorrection(_ written: String, transcript: String, missing: String,
+                                            rules: [ReplacementEngine.Rule]) -> Bool {
+        guard transcript.contains(", I mean "),
+              let match = transcript.wholeMatch(of: #/((?:\p{L}+ )*(?:[Aa]sk|[Tt]ell|[Ii]nvite|[Rr]emind|to) )(\p{Lu}\p{Ll}+), I mean (\p{Lu}\p{Ll}+)((?: to \p{Ll}+(?: \p{L}+)*)?[.!?]?)/#) else { return false }
+        let (_, prefix, old, name, suffix) = match.output
+        let other = words(String(prefix) + suffix)
+        let names = [old.lowercased(), name.lowercased()]
+        let excluded = subjects.union(other).union(["him", "her", "them", "us", "me", "his", "its", "their", "my", "our", "your",
+                                                     "hers", "theirs", "mine", "ours", "yours", "himself", "herself", "themselves"])
+        guard old != name, names.contains(missing), excluded.isDisjoint(with: names),
+              !corrections.contains(where: { contains(other, $0.0) }) else { return false }
+        if written == "\(prefix)\(name)\(suffix)" { return true }
+        let mappings = rules.filter { $0.wrong.lowercased() == name.lowercased() }
+        guard mappings.count == 1, let mapped = mappings.first?.right,
+              mapped.wholeMatch(of: #/\p{Lu}\p{Ll}+/#) != nil, mapped != old,
+              !excluded.contains(mapped.lowercased()) else { return false }
+        // If the term guard would restore the withdrawn name, keep the retry and its warning.
+        return written == "\(prefix)\(mapped)\(suffix)"
+            && DictionaryTermGuard.apply(written, transcript: transcript, terms: [mapped]) == written
     }
 
     /// Where a correction cue must stand to take back the clause before it.
