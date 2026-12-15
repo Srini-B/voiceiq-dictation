@@ -14,4 +14,6 @@ Negative contractions broke word order in questions, and informal words could be
 
 After 0.23.0, work resumed on #413 from `9c6625ad`. Cyron chose the fuller option. It checks for a subject before a negative contraction rather than guessing where a sentence ends. Informal words need context, such as a following verb for “lemme.” The tests cover the six second-pass findings, including apostrophes and punctuation in prose. The switch only affects dictations. It leaves #435’s typed edits alone.
 
+On `030313cb`, the signed, notarized Mac app in test mode and the iPhone 17 Pro simulator on iOS 27 both started with Neutral voice off. The switch stayed on after leaving and reopening Dictation settings and switched back off. The Mac mini restored build 100 and its original preferences. All 12 focused tests passed. The two earlier implementations failed 20 and 19 assertions. The quote fix on `ff5b4659` passed the same suite with three added cases that failed on `030313cb`.
+
 No paid writer evaluation was authorized. Needs a check (for cyron): three real dictations with Neutral voice on.

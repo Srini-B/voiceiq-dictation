@@ -20,7 +20,8 @@ enum NeutralVoice {
         #"(?s)(`++|~{3,}+).*?(?:\1|\z)"#,
         #""(?:\\.|[^"\\])*(?:"|\z)|“[^”]*(?:”|\z)|«[^»]*(?:»|\z)|「[^」]*(?:」|\z)"#,
         // Try a possessive inside the quote before treating it as the closing mark.
-        #"(?<!\w)['‘](?!\d\d[sS]?\b)(?:[^'‘]++|(?<=\w)'(?=\w)|(?<=[sS])'(?=\s+\p{L}))*'(?!\w)"#,
+        #"(?<!\w)['‘](?:[^'‘]++|(?<=\w)'(?=\w)|(?<=[sS])'(?=\s))*'(?!\w)"#,
+        // Only treat a two-digit opener as a year when there is no closing quote.
         #"(?s)(?<!\w)['‘](?!\d\d[sS]?\b).*?\z"#,
         #"(?i:\b[a-z][a-z0-9+.-]*://|\bwww\.|\b[\w.'+-]++@|\b[\w-]+\.[\w-]+/)\S*"#,
         #"(?<![^\s(\[—–])(?<word>[a-zA-Z][a-z]*+'[a-z]++|[Gg]onna|[Ll]emme|[Yy]eah|[Yy]ep|[Nn]ope)(?=[,.!?;:…]*+(?:\s|[)\]—–]|\z))"#,

@@ -126,6 +126,8 @@ final class NeutralVoiceTests: XCTestCase {
     func testQuotedProseAndLiteralAddresses() {
         for literal in ["'I’m gonna go'", "‘we can’t go’", "\"Nope, they won't.\"", "`I'm gonna leave`",
                         "She said ‘The parents’ notes say we’re ready.’", "She said 'The parents' notes say we're ready.'",
+                        "She said ‘The parents’ 2026 notes say we’re ready.’", "She said 'The parents' 2026 notes say we're ready.'",
+                        "She said '42 people say we're ready.'", "She said ‘42 people say we’re ready.’",
                         "She said 'yes'", "‘James’ friends say they’ll be there’",
                         "~~~\nYeah, we can't.\n~~~", "https://example.com/(we're)", "we're@example.com",
                         "www.example.com/they're", "example.org/(we're)"] {
