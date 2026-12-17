@@ -153,8 +153,8 @@ public final class PasteInserter {
             guard mayPost(), stillSelected() else { return nil }
             let input = GlobalShortcutEngine.clipboardInput
             let before = pasteboard.changeCount
-            let snapshot = Self.snapshot(pasteboard)
-            guard before == pasteboard.changeCount, stillSelected(), input == GlobalShortcutEngine.clipboardInput,
+            guard let snapshot = Self.snapshot(pasteboard), before == pasteboard.changeCount,
+                  stillSelected(), input == GlobalShortcutEngine.clipboardInput,
                   await sendCopy() else { return nil }
             let deadline = ContinuousClock.now + .seconds(1)
             let restoreBy = deadline + .seconds(2)
@@ -195,7 +195,7 @@ public final class PasteInserter {
         await finishPendingRestore()
         guard stillSelected() else { return false }
         let pasteboard = self.pasteboard
-        let snapshot = Self.snapshot(pasteboard)
+        let snapshot = Self.snapshot(pasteboard) ?? []
 
         // Lazily, the text is only promised: the pasteboard asks `provider`
         // for it when an app reads, and that read releases the restore.
@@ -516,12 +516,13 @@ public final class PasteInserter {
         NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData"),
     ]
 
-    static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+    /// A remote copy (nil) can't be borrowed for a paragraph check. An empty clipboard can.
+    static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]]? {
         let items = pasteboard.pasteboardItems ?? []
         // Universal Clipboard marks the whole copy. Check before requesting any promised data.
         guard !items.contains(where: { item in
             item.types.contains { $0.rawValue.caseInsensitiveCompare("com.apple.is-remote-clipboard") == .orderedSame }
-        }) else { return [] }
+        }) else { return nil }
         return items
             // Never chain-snapshot our own transient transcript from a previous
             // rapid-fire dictation whose restore hasn't run yet (audit L23).

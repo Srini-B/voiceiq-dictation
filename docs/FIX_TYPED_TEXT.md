@@ -6,6 +6,8 @@ Click in a Mac text field or web editor and press the shortcut. VoiceiQ skips se
 
 Chrome may take a few seconds to expose the field. In Chromium browsers, VoiceiQ briefly copies multiline text to recover paragraph breaks that Accessibility leaves out. Clipboard managers can retain those copies. VoiceiQ checks the paragraphs again before pasting. If it can’t match the corrected lines to the original ones, it leaves the field alone.
 
+If Universal Clipboard brought your current copy from another device, VoiceiQ skips the browser copy so it won’t erase that text. To retry, copy something on this Mac first.
+
 VoiceiQ processes the entire field, even if you selected part of it. When writing is on, the configured writer receives the text. If you change the text or switch fields while the writer works, VoiceiQ skips the paste.
 
 With writing off, VoiceiQ tidies the text locally. With writing on, a failed, truncated or rejected answer leaves your text alone. Press **⌘Esc** to cancel before the paste. Starting a dictation, a meeting or Paste last also cancels a pending correction.

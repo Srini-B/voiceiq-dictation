@@ -137,12 +137,12 @@ final class PasteInserterTests: XCTestCase {
 
     /// The clipboard backup never reads a file promise, which would make the
     /// source app write the file, but still saves the item's other types.
-    func testSnapshotSkipsAFilePromise() {
+    func testSnapshotSkipsAFilePromise() throws {
         let provider = Provider()
         let pasteboard = makePasteboard(offering: [.string] + Self.filePromiseTypes, from: provider)
         defer { pasteboard.releaseGlobally() }
 
-        let snapshot = PasteInserter.snapshot(pasteboard)
+        let snapshot = try XCTUnwrap(PasteInserter.snapshot(pasteboard))
 
         for promised in Self.filePromiseTypes {
             XCTAssertFalse(provider.requested.contains(promised), "\(promised.rawValue) was read")
@@ -155,12 +155,12 @@ final class PasteInserterTests: XCTestCase {
 
     /// An item holding only file promises leaves nothing to save, so the
     /// restore must not write an empty item back.
-    func testSnapshotDropsPromiseOnlyItem() {
+    func testSnapshotDropsPromiseOnlyItem() throws {
         let provider = Provider()
         let pasteboard = makePasteboard(offering: Self.filePromiseTypes, from: provider)
         defer { pasteboard.releaseGlobally() }
 
-        let snapshot = PasteInserter.snapshot(pasteboard)
+        let snapshot = try XCTUnwrap(PasteInserter.snapshot(pasteboard))
 
         XCTAssertEqual(provider.requested, [])
         XCTAssertTrue(snapshot.isEmpty, "snapshot was \(snapshot)")
@@ -349,7 +349,7 @@ final class PasteInserterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(1900), "gave up waiting for a read too soon")
         XCTAssertNotEqual(pasteboard.changeCount, offered, "the text was not written out")
         XCTAssertEqual(pasteboard.string(forType: .string), "new")
-        XCTAssertEqual(PasteInserter.snapshot(pasteboard).first?[.string], Data("new".utf8))
+        XCTAssertEqual(PasteInserter.snapshot(pasteboard)?.first?[.string], Data("new".utf8))
     }
 
     /// A field draft's paste that nothing reads never costs the user their

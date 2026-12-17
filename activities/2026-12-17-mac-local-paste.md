@@ -10,3 +10,7 @@ Hex restores remote copies locally. VoiceiQ skips them as requested, before
 reading any promised data. The regression test uses a private pasteboard
 and checks that the target gets the dictation and the remote text stays unread
 and off the clipboard afterward. It cannot verify Handoff on a second device.
+
+CodeRabbit caught a separate use of the snapshot. A browser paragraph check
+can issue Copy without ever pasting. It now declines to borrow a remote
+clipboard before sending Copy. A second test checks that ownership stays put.
