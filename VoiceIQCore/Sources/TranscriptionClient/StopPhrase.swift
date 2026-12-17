@@ -34,7 +34,7 @@ struct StopPhrase: Codable, Equatable, Sendable {
     func removingSuffix(from text: String, confirmedBody: String? = nil) -> String? {
         let tokens = Self.tokens(text)
         let tail = tokens.suffix(words.count)
-        guard let first = tail.first else { return nil }
+        guard let first = tail.first, let last = tail.last else { return nil }
         let heard = tail.map(Self.matchKey)
         if heard != words {
             // Only after a confirmed voice stop, tolerate a single spelling
@@ -48,11 +48,19 @@ struct StopPhrase: Codable, Equatable, Sendable {
         }
         guard tokens.count > words.count else { return "" }
         var prefix = text[..<first.startIndex]
-        let separators = ",;:-–—(“‘[{«，、；：「『（"
-        while let last = prefix.last {
-            if last == "\"" || last == "'" {
-                if let before = prefix.dropLast().last, !before.isWhitespace, !separators.contains(before) { break }
-            } else if !last.isWhitespace && !separators.contains(last) { break }
+        var closing = text[last.endIndex...]
+        let openers = "(“‘[{«「『（"
+        while let mark = prefix.last {
+            if mark == "\"" || mark == "'" {
+                // A straight quote can also close the body. Each trailing quote
+                // accounts for at most one opener around the command.
+                if let match = closing.firstIndex(of: mark) {
+                    closing = closing[closing.index(after: match)...]
+                } else {
+                    guard prefix.endIndex == first.startIndex, let before = prefix.dropLast().last,
+                          before.isWhitespace || openers.contains(before) else { break }
+                }
+            } else if !mark.isWhitespace && !openers.contains(mark) { break }
             prefix.removeLast()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)

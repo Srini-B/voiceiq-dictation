@@ -4,9 +4,9 @@ In **Settings › Dictation › Stop phrase**, enter a distinctive phrase. Say i
 
 Say the whole phrase without a long pause between words. VoiceiQ checks the end of each completed utterance. If you ask “When will the race finish?” and then ask “Now?” after a pause, the two questions stay separate. Capitalization and surrounding punctuation don't matter. A phrase like “stop” won't match “non-stop” or “example.com/stop”.
 
-Straight and curly quotes and apostrophes match the same command. For example, `that's all` matches `that’s all`. VoiceiQ keeps the original punctuation in the preceding text.
+Straight and curly quotes and apostrophes match the same command. For example, `that's all` matches `that’s all`. VoiceiQ removes quotes around the command and keeps punctuation before it. Both `She said "yes," finish now.` and `She said "yes," "finish now."` leave `She said "yes,"`.
 
-In Chinese and Japanese, pause before the phrase so it starts a new utterance, or separate it with a space or punctuation. With “停止” set, “停止。” stops recording and “发送报告，停止。” leaves “发送报告”. Without a separator, “发送报告停止。” keeps recording.
+In Chinese and Japanese, pause before the phrase so it starts a new utterance, or separate it with a space or punctuation. With “停止” set, “停止。” stops recording and `发送报告，停止。` leaves `发送报告，`. Without a separator, “发送报告停止。” keeps recording.
 
 On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. With AssemblyAI, select an STT-3.7 language such as English. Detect and Universal-2 upload audio as you speak in Live but can't detect a stop phrase. With Gemini, both writing options support the phrase, including with Detect. Google limits live sessions to 10 minutes.
 
