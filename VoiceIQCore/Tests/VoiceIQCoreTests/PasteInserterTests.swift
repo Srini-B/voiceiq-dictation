@@ -180,6 +180,21 @@ final class PasteInserterTests: XCTestCase {
         return (inserter, pasteboard)
     }
 
+    func testPasteDoesNotRestoreRemoteClipboardOrReadItsText() async {
+        let provider = Provider()
+        let remote = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
+        let board = makePasteboard(offering: [.string, remote], from: provider)
+        defer { board.releaseGlobally() }
+        let inserter = PasteInserter(pasteboard: board, mayPost: { true },
+                                     canServeReads: { true }, sendCmdV: { true })
+        let posted = await inserter.paste("dictation", waitsForRead: true)
+        XCTAssertTrue(posted)
+        XCTAssertEqual(board.string(forType: .string), "dictation")
+        await inserter.finishPendingRestore()
+        XCTAssertFalse(provider.requested.contains(.string))
+        XCTAssertTrue(board.pasteboardItems?.isEmpty ?? true)
+    }
+
     func testTypedCorrectionAfterDictationRestoresOriginalClipboard() async {
         let (inserter, board) = makeInserter(clipboard: "original")
         defer { board.releaseGlobally() }
