@@ -106,6 +106,34 @@ final class MeetingTranscriptEditTests: XCTestCase {
         return meta.id
     }
 
+    func testFixSecondWordAndUndoWithoutOverwritingLaterEdits() throws {
+        let line = TranscriptSegment(speaker: "you", text: "🎙 Revue, revue!", chunkIndex: 0)
+        let id = try finishedMeeting([line, line])
+        let second = try store.loadTranscript(id: id)[1]
+        XCTAssertNil(TranscriptWord(second, utf16Offset: 8))
+        let word = try XCTUnwrap(TranscriptWord(second, utf16Offset: 11))
+        XCTAssertEqual(word.heard, "revue")
+        let fixed = try XCTUnwrap(store.replaceSegment(second.id, expected: second, text: word.replacing(with: "review"), meeting: id))
+        XCTAssertEqual(try store.loadTranscript(id: id).map(\.text), [line.text, "🎙 Revue, review!"])
+        XCTAssertNil(try store.replaceSegment(second.id, expected: second, text: "stale", meeting: id))
+        XCTAssertNotNil(try store.replaceSegment(fixed.id, expected: fixed, text: second.text, meeting: id))
+        XCTAssertEqual(try store.loadTranscript(id: id), [line, second])
+        XCTAssertNil(try store.replaceSegment(fixed.id, expected: fixed, text: "stale undo", meeting: id))
+    }
+
+    func testCountOtherMeetingsOnceAndSuggestSavedSpellings() throws {
+        let id = try finishedMeeting(transcript)
+        let word = try XCTUnwrap(TranscriptWord(transcript[1], utf16Offset: 0))
+        _ = try finishedMeeting(transcript + transcript)
+        _ = try finishedMeeting([transcript[0]])
+        _ = try finishedMeeting([TranscriptSegment(speaker: "you", text: "Repricing", chunkIndex: 0)])
+        XCTAssertEqual(store.otherMeetingCount(with: word, excluding: id), 2)
+        let entries = [DictionaryEntry(term: "Prize", misspellings: ["price", "pricing"]), DictionaryEntry(term: "Prising")]
+        let names = ["Princing Lee", "Prising", "Printing", "Stella"]
+        XCTAssertEqual(word.suggestions(for: "", entries: entries, names: names), ["Prize", "Princing", "Prising"])
+        XCTAssertEqual(word.suggestions(for: "ste", entries: entries, names: names), ["Stella"])
+    }
+
     func testEditAndDeleteChangeOnlyTheirTurnAndKeepEveryID() throws {
         let id = try finishedMeeting(transcript)
         let before = try store.loadTranscript(id: id)

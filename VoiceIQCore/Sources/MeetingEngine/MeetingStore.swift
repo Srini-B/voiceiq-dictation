@@ -110,11 +110,18 @@ public final class MeetingStore: @unchecked Sendable {
     /// every other turn. The notes are not written again. Nothing happens
     /// when the turn is gone, as after a sync replaced the transcript.
     public func editTranscriptSegment(_ segmentID: TranscriptSegment.ID, text: String, meeting id: MeetingID) throws {
+        _ = try replaceSegment(segmentID, expected: nil, text: text.trimmingCharacters(in: .whitespacesAndNewlines), meeting: id)
+    }
+
+    /// A word fix or its undo must not overwrite a newer edit to the same line.
+    public func replaceSegment(_ segmentID: TranscriptSegment.ID, expected: TranscriptSegment?, text: String, meeting id: MeetingID) throws -> TranscriptSegment? {
         var transcript = try loadTranscript(id: id)
-        guard let index = transcript.firstIndex(where: { $0.id == segmentID }) else { return }
+        guard let index = transcript.firstIndex(where: { $0.id == segmentID }),
+              expected == nil || transcript[index] == expected else { return nil }
         transcript[index].savedID = segmentID
-        transcript[index].text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        transcript[index].text = text
         try save(transcript: transcript, id: id)
+        return transcript[index]
     }
     /// Removes one turn and leaves every other one as it was. A speaker's
     /// last turn takes their voice and name with it.

@@ -1086,7 +1086,15 @@ queried.
 
 A finished meeting's transcript can be corrected one line at a time; a
 turn under one speaker heading can hold several lines, each edited on its
-own. On the Mac, right-click a line in the transcript column:
+own. On the Mac, right-click a spoken word and choose **Fix spelling…**.
+Pick one of up to three suggestions from your Dictionary and saved speaker
+names, or type the spelling. Save fixes the clicked occurrence and adds
+the heard form to the Dictionary. If the pair already exists, or you only
+want to change this spot, clear **Add to Dictionary**. You can then use
+**Undo** above the transcript. The count covers other local meetings with
+the same whole word, regardless of case. Those meetings stay unchanged.
+
+To change a whole line on the Mac, right-click it in the transcript column:
 **Edit** opens a field above the transcript with the line's words (Return
 or Save keeps them, Escape or Cancel leaves them), and **Delete…** asks
 first, as deleting a meeting does. On iPhone, touch and hold a line in the
