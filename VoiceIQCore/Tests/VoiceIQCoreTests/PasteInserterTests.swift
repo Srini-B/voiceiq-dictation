@@ -180,6 +180,20 @@ final class PasteInserterTests: XCTestCase {
         return (inserter, pasteboard)
     }
 
+    func testParagraphCheckLeavesRemoteClipboardAlone() async {
+        let (inserter, board) = makeInserter(clipboard: "remote text")
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(board.setData(Data(), forType: .init("com.apple.is-remote-clipboard")))
+        let before = board.changeCount
+        let result = await inserter.copyParagraphs(matching: "Alpha\nBeta", stillSelected: { true }) {
+            XCTFail("The browser copy would replace the remote clipboard")
+            return false
+        }
+        XCTAssertNil(result)
+        XCTAssertEqual(board.changeCount, before)
+        XCTAssertEqual(board.string(forType: .string), "remote text")
+    }
+
     func testPasteDoesNotRestoreRemoteClipboardOrReadItsText() async {
         let provider = Provider()
         let remote = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
