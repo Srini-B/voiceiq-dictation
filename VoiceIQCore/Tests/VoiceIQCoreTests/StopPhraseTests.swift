@@ -8,7 +8,7 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertNil(turns.record(order: 1, text: "When will the race finish?", phrase: command))
         XCTAssertNil(turns.record(order: 2, text: "Now?", phrase: command))
         let stop = turns.record(order: 3, text: "Yes, finish now!", phrase: command)
-        XCTAssertEqual(stop?.body, "When will the race finish? Now? Yes")
+        XCTAssertEqual(stop?.body, "When will the race finish? Now? Yes,")
         XCTAssertNil(turns.record(order: 3, text: "Yes, finish now!", phrase: command))
         XCTAssertNil(turns.record(order: 4, text: "", phrase: command))
         XCTAssertNil(turns.record(order: 0, text: "Finish now!", phrase: command))
@@ -22,7 +22,7 @@ final class StopPhraseTests: XCTestCase {
             XCTAssertNil(try XCTUnwrap(StopPhrase(word)).removingSuffix(from: text), text)
         }
         let command = try XCTUnwrap(StopPhrase("café"))
-        XCTAssertEqual(command.removingSuffix(from: "Send it—CAFE\u{301}!"), "Send it")
+        XCTAssertEqual(command.removingSuffix(from: "Send it—CAFE\u{301}!"), "Send it—")
     }
 
     func testQuoteStyleDoesNotChangeTheCommandOrRewriteTheBody() throws {
@@ -39,9 +39,7 @@ final class StopPhraseTests: XCTestCase {
     func testStopPhraseNeedsASeparatorOrItsOwnTurn() throws {
         let command = try XCTUnwrap(StopPhrase("停止"))
         XCTAssertEqual(command.removingSuffix(from: "停止。"), "")
-        XCTAssertEqual(command.removingSuffix(from: "发送报告，停止。"), "发送报告")
-        XCTAssertEqual(command.removingSuffix(from: "发送报告，\"停止\""), "发送报告")
-        XCTAssertEqual(command.removingSuffix(from: "发送报告，‘停止’"), "发送报告")
+        XCTAssertEqual(command.removingSuffix(from: "发送报告，停止。"), "发送报告，")
         XCTAssertEqual(command.removingSuffix(from: "レポートを送って 停止。"), "レポートを送って")
         XCTAssertNil(command.removingSuffix(from: "发送报告停止。"))
         XCTAssertNil(command.removingSuffix(from: "レポートを送って停止。"))
@@ -50,10 +48,30 @@ final class StopPhraseTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(StopPhrase("止")).removingSuffix(from: "停止。"))
     }
 
+    func testOnlyQuotesAroundTheCommandLeaveWithIt() throws {
+        let finish = try XCTUnwrap(StopPhrase("finish now"))
+        let stop = try XCTUnwrap(StopPhrase("停止"))
+        for (open, close) in [("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’")] {
+            let body = "She said \(open)yes,\(close)"
+            for ending in [" finish now.", "finish now.", " \(open) finish now.\(close)", " \(open)(finish now).\(close)"] {
+                XCTAssertEqual(finish.removingSuffix(from: body + ending), body)
+            }
+            for mark in ["。", "！", "？", "，"] {
+                let quoted = "她说\(open)好\(mark)\(close)"
+                XCTAssertEqual(stop.removingSuffix(from: quoted + "停止。"), quoted)
+                let report = "发送报告\(mark)"
+                XCTAssertEqual(stop.removingSuffix(from: report + "\(open)停止\(close)"), report)
+            }
+        }
+    }
+
     func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
         let command = try XCTUnwrap(StopPhrase("finish now"))
-        for separator in [", ", "; ", ": ", " — ", "–", " \"", " (", " '"] {
+        for separator in [" \"", " (", " '", " (\""] {
             XCTAssertEqual(command.removingSuffix(from: "Send it\(separator)finish now!"), "Send it")
+        }
+        for mark in [",", ";", ":", " —", "–"] {
+            XCTAssertEqual(command.removingSuffix(from: "Send it\(mark) finish now!"), "Send it\(mark)")
         }
         for sentence in ["Send it.", "Send it?", "Send it!", "Send it…", "Say \"yes\"", "Say 'yes'", "Send (it)"] {
             XCTAssertEqual(command.removingSuffix(from: "\(sentence) finish now."), sentence)
