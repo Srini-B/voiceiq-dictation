@@ -33,15 +33,15 @@ final class GranolaImportTests: XCTestCase {
     @MainActor
     func testExportAllAsGranolaCSVIntoAnotherLibrary() async throws {
         let start = Date(timeIntervalSince1970: 1_792_852_480.125)
-        let title = "Atlas, \"Q1\" ☕"
+        let title = "=Atlas, \"Q1\" ☕"
         var meta = MeetingMeta(id: planning, startedAt: start, status: .done, speakerNames: ["s2": "Ada: Design"])
         meta.userTitle = title
         meta.calendarEvent = CalendarMeetings.Event(title: "Old title", attendees: ["Pat", "Jo"])
         _ = try store.create(meta: meta)
-        var notes = MeetingNotes(title: "Old title", summary: "**Keep this**\n\n## Literal heading",
+        var notes = MeetingNotes(title: "Old title", summary: "\t**Keep this**\n\n## Literal heading",
                                  sections: [NoteSection(title: "Next steps", items: ["Beta\n◦ Later"])],
                                  decisions: ["Ship"], actions: [ActionItem(text: "Call", owner: "Pat", deadline: "Friday")],
-                                 notes: ["=1+1", "- check \"A,B\"\nagain"], participants: ["Pat"])
+                                 notes: ["first", "\tsecond", "- check \"A,B\"\nagain"], participants: ["Pat"])
         try store.save(notes: notes, id: planning)
         let words = "Hello, \"Jo\"\nYou: still Ada"
         try store.save(transcript: [TranscriptSegment(speaker: "s2", text: words, chunkIndex: 0)], id: planning)
@@ -55,29 +55,60 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(rows.first, ["document_id", "user_email", "document_title", "workspace_name", "document_created", "summary", "notes", "transcript"])
         XCTAssertEqual(rows.map(\.count), [8, 8, 8, 8])
         let row = try XCTUnwrap(rows.dropFirst().first)
-        XCTAssertEqual(Array(row.prefix(5)), [planning.uuid.uuidString.lowercased(), "", title, "VoiceiQ", "2026-10-24T14:34:40.125Z"])
+        let copy = MeetingID(uuid: try XCTUnwrap(UUID(uuidString: try XCTUnwrap(row.first))))
+        XCTAssertNotEqual(copy, planning)
+        XCTAssertEqual(Array(row.dropFirst().prefix(4)), ["", "'" + title, "VoiceiQ", "2026-10-24T14:34:40.125Z"])
         XCTAssertTrue(row.contains { $0.contains("## Participants\n- Pat\n- Jo") })
-        XCTAssertTrue(row.contains { $0.hasPrefix("'=1+1") })
+        XCTAssertEqual(try GranolaCSV.export(store).data, csv.data)
         XCTAssertEqual(rows.dropFirst(2).first?.last, "You: Just audio notes")
 
         let url = root.appendingPathComponent("meetings.csv")
         try csv.data.write(to: url)
         let destination = MeetingStore(root: root.appendingPathComponent("new"))
         let export = try GranolaImport.read(url)
-        XCTAssertFalse(GranolaImport.plan(export, store: store).recordsBaselines)
+        let local = GranolaImport.plan(export, store: store)
+        XCTAssertFalse(local.recordsBaselines)
+        XCTAssertEqual(local.skipped.count, 3)
         let report = await GranolaImport.run(GranolaImport.plan(export, store: destination), store: destination)
         XCTAssertEqual(report.imported, 3)
         XCTAssertTrue(report.skipped.isEmpty)
         let saved = try XCTUnwrap(destination.list().first)
-        XCTAssertEqual(saved.id, planning)
+        XCTAssertEqual(saved.id, copy)
         XCTAssertEqual(saved.startedAt.timeIntervalSince1970, start.timeIntervalSince1970, accuracy: 0.001)
         XCTAssertEqual(saved.displayTitle(), title)
         notes.title = title
         notes.participants = ["Pat", "Jo"]
-        XCTAssertEqual(try destination.loadNotes(id: planning), notes)
-        XCTAssertEqual(try destination.loadTranscript(id: planning), [TranscriptSegment(speaker: "Ada: Design", text: words, chunkIndex: 0)])
-        XCTAssertEqual(try destination.loadTranscript(id: hiring).first?.speaker, MeetingSpeaker.you)
+        XCTAssertEqual(try destination.loadNotes(id: copy), notes)
+        XCTAssertEqual(try destination.loadTranscript(id: copy), [TranscriptSegment(speaker: "Ada: Design", text: words, chunkIndex: 0)])
+        let second = try XCTUnwrap(destination.list().dropFirst().first)
+        XCTAssertEqual(try destination.loadTranscript(id: second.id).first?.speaker, MeetingSpeaker.you)
         XCTAssertEqual(GranolaImport.plan(export, store: destination).unchanged.count, 3)
+        _ = try destination.create(meta: meta)
+        try destination.delete(id: copy)
+        XCTAssertNotNil(destination.folder(for: planning))
+        XCTAssertFalse(destination.deletedImports.contains(planning.uuid.uuidString))
+    }
+
+    @MainActor
+    func testVoiceiQCSVProtectsOriginalOnFallbackAndUpgradesOlderReader() async throws {
+        let header = "document_id,user_email,document_title,workspace_name,document_created,summary,notes,transcript\n"
+        let row = "\(planning.uuid.uuidString),,Plan,VoiceiQ,2026-10-24T14:34:40Z,,,Ada: Hello"
+        func read(_ row: String) throws -> GranolaExport {
+            try GranolaImport.csvExport([("notes.csv", Data((header + row).utf8))])
+        }
+        _ = try store.create(meta: MeetingMeta(id: planning, startedAt: Date(), status: .done))
+        let fallback = try read(row.replacingOccurrences(of: "Ada: Hello", with: "Edited without a label"))
+        XCTAssertEqual(fallback.meetings.first?.source, "VoiceiQ")
+        XCTAssertFalse(GranolaImport.plan(fallback, store: store).recordsBaselines)
+
+        let destination = MeetingStore(root: root.appendingPathComponent("older"))
+        let generic = try read(row.replacingOccurrences(of: "VoiceiQ", with: "Other"))
+        _ = await GranolaImport.run(GranolaImport.plan(generic, store: destination), store: destination)
+        let upgrade = GranolaImport.plan(try read(row), store: destination)
+        let result = await GranolaImport.run(upgrade, store: destination)
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(destination.list().first?.importedFrom, "VoiceiQ")
+        XCTAssertEqual(try destination.loadTranscript(id: planning).first?.speaker, "Ada")
     }
 
     func testExportRefusesEmptyLibraryAndDamagedNotes() throws {

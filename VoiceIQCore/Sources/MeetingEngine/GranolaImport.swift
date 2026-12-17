@@ -327,6 +327,7 @@ public enum GranolaImport {
                 return .failure(Reason(text: "No notes, summary or transcript"))
             }
             if meeting.workspace == "VoiceiQ", value("user_email", row) == nil {
+                meeting.source = "VoiceiQ"
                 var original = meeting
                 original.title = GranolaCSV.unescape(value("document_title", row) ?? title)
                 original.summary = GranolaCSV.unescape(value("summary", row) ?? "")
@@ -444,7 +445,13 @@ public enum GranolaImport {
         let here = store.meetingFolders()
         let deleted = store.deletedImports
         var plan = GranolaImportPlan(new: [], updated: [], unchanged: [], skipped: export.skipped)
+        let localCopies = export.meetings.contains { $0.source == "VoiceiQ" } ? Set(here.keys.map(GranolaCSV.copyID)) : []
         for var meeting in export.meetings.sorted(by: { $0.createdAt < $1.createdAt }) {
+            if meeting.source == "VoiceiQ", localCopies.contains(meeting.id), here[meeting.id] == nil {
+                plan.skipped.append(GranolaSkip(place: place(meeting.createdAt), title: meeting.title,
+                                                reason: "The original meeting is already in VoiceiQ"))
+                continue
+            }
             if here[meeting.id] == nil, let legacy = meeting.legacyDocumentID {
                 let old = meetingID(documentID: legacy)
                 if here[old] != nil || deleted.contains(old.uuid.uuidString) { meeting.documentID = legacy }
@@ -552,7 +559,8 @@ public enum GranolaImport {
         let file = { folder.appendingPathComponent($0) }
         guard let old = try? store.load(MeetingMeta.self, from: file("meta.json")) else { return nil }
         // A text export must never replace the original recording's timed turns or import baseline.
-        if meeting.source == "VoiceiQ", old.importedFrom != meeting.source { return nil }
+        let upgrade = meeting.source == "VoiceiQ" && old.importedFrom == sourceName && old.importBaseline != nil
+        if meeting.source == "VoiceiQ", old.importedFrom != meeting.source, !upgrade { return nil }
         let notes = notes(meeting), transcript = meeting.segments
         let theirs = baseline(meeting)
         let stored = try? store.load(MeetingNotes.self, from: file("notes.json"))
@@ -564,6 +572,7 @@ public enum GranolaImport {
         // user's edit, so it stays.
         let last = old.importBaseline
         var refresh = Refresh(old: old, meta: old)
+        if upgrade { refresh.meta.importedFrom = meeting.source }
         // A part the file leaves out keeps the baseline it had.
         refresh.meta.importBaseline = ImportBaseline(
             notes: meeting.hasNotesColumns ? theirs.notes : last?.notes ?? theirs.notes,

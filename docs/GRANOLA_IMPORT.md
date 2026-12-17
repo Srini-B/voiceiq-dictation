@@ -16,7 +16,7 @@ In the receiving app, choose **Import from Granola** and select the CSV directly
 No Granola account or ZIP is needed.
 
 The CSV contains every local meeting, newest first, including imported meetings.
-It uses the eight columns below. VoiceiQ uses the displayed title, the meeting UUID,
+It uses the eight columns below. VoiceiQ uses the displayed title, a stable export UUID,
 and the start time in UTC. It leaves the owner email blank and sets the workspace to `VoiceiQ`.
 The summary includes sections, decisions, action items, participants and calendar invitees.
 Typed notes stay separate. Speaker names appear in the transcript as text.
@@ -24,7 +24,9 @@ Granola has no fields for folders, audio, chat, duration or speaker timing.
 An unfinished meeting with no text says “No notes or transcript yet.” Export again after it finishes.
 
 VoiceiQ reads its own Markdown layout back into structured notes and keeps speaker labels even for a single turn.
-Importing the CSV into the original library leaves the originals alone.
+VoiceiQ skips a copy when the original is already on this device. If you import before
+the original syncs, the text copy has its own ID. Editing or deleting it won't change the recording.
+If an older VoiceiQ version imported the CSV as Granola, import it again after updating to restore unedited notes and turns.
 Spreadsheet-sensitive cells can have a leading apostrophe, which VoiceiQ removes on import.
 
 [Muesli](https://github.com/Muesli-HQ/muesli/blob/main/native/MuesliNative/Sources/MuesliCore/GranolaImport.swift)
@@ -32,6 +34,7 @@ accepts 50 MB and 10,000 meetings. [Wispr Flow](https://docs.wisprflow.ai/articl
 accepts 50 MB and 5,000 rows, with limits per summary (256 KB), notes (2 MB) and transcript (8 MB).
 For larger exports, split the CSV at **record** boundaries with a CSV reader and keep the header in each part.
 Splitting at line breaks can cut a transcript in half.
+Splitting cannot fix a field over its limit. Shorten that field in a copy of the CSV before importing the meeting.
 
 ## Import from Granola
 

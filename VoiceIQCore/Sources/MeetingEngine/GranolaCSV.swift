@@ -4,6 +4,11 @@ struct GranolaCSV: Sendable {
     let data: Data
     let count: Int
 
+    // CloudKit keys saves and deletions by meeting UUID, including on older readers.
+    static func copyID(_ id: MeetingID) -> MeetingID {
+        GranolaImport.meetingID(documentID: "voiceiq-export:\(id.uuid.uuidString)")
+    }
+
     static func export(_ store: MeetingStore) throws -> GranolaCSV {
         var data = Data("document_id,user_email,document_title,workspace_name,document_created,summary,notes,transcript\r\n".utf8)
         let date = ISO8601DateFormatter()
@@ -20,7 +25,7 @@ struct GranolaCSV: Sendable {
             var people = notes?.participants ?? []
             for name in meta.calendarEvent?.attendees ?? [] where !people.contains(name) { people.append(name) }
             let summary = markdown(notes, participants: people)
-            let typed = (notes?.notes ?? []).map(indent).joined(separator: "\n")
+            let typed = (notes?.notes ?? []).map { "• " + indent($0) }.joined(separator: "\n")
             let suggestions = meta.suggestions(notes)
             let transcript = segments.map { segment in
                 let name = MeetingSpeaker.displayName(segment.speaker, names: meta.speakerNames, suggested: suggestions)
@@ -29,7 +34,7 @@ struct GranolaCSV: Sendable {
             }.joined(separator: "\n")
             // A single empty row makes Muesli reject the whole file.
             let empty = [summary, typed, transcript].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let fields = [meta.id.uuid.uuidString.lowercased(), "", title, "VoiceiQ", date.string(from: meta.startedAt),
+            let fields = [copyID(meta.id).uuid.uuidString.lowercased(), "", title, "VoiceiQ", date.string(from: meta.startedAt),
                           empty ? "No notes or transcript yet." : summary, typed, transcript]
             let row = fields.map { field in
                 // CSV quoting alone doesn't stop a spreadsheet from evaluating a formula.
@@ -90,14 +95,19 @@ struct GranolaCSV: Sendable {
                 else { result.append(line) }
             }
         }
+        let typed = meeting.notes.isEmpty ? [] : lines(meeting.notes)
+        guard typed.allSatisfy({ $0.hasPrefix("• ") }) else { return }
         var notes = MeetingNotes(title: meeting.title, summary: "", decisions: [], actions: [],
-                                 notes: meeting.notes.isEmpty ? [] : lines(meeting.notes))
+                                 notes: typed.map { String($0.dropFirst(2)) })
         var sections: [NoteSection] = []
         for block in meeting.summary.components(separatedBy: "\n\n") {
+            if block.hasPrefix("## Summary\n") {
+                notes.summary = String(block.dropFirst("## Summary\n".count)).replacingOccurrences(of: "\n\t", with: "\n")
+                continue
+            }
             let parts = lines(block)
             guard let heading = parts.first else { return }
             let body = parts.dropFirst()
-            if heading == "## Summary" { notes.summary = body.joined(separator: "\n"); continue }
             if heading == "## Action items" {
                 for line in body {
                     if line.hasPrefix("- [ ] ") { notes.actions.append(ActionItem(text: String(line.dropFirst(6)))) }
@@ -125,7 +135,6 @@ struct GranolaCSV: Sendable {
                                                   text: String(line[colon.upperBound...]), chunkIndex: 0))
             }
         }
-        meeting.source = "VoiceiQ"
         meeting.restoredSegments = segments
         meeting.participants = notes.participants ?? []
         if meeting.summary != "No notes or transcript yet.", !meeting.summary.isEmpty || !meeting.notes.isEmpty {
