@@ -116,9 +116,7 @@ final class TypingBridge: ObservableObject {
     func didAppear() {
         refreshHostTraits()
         keyboard?.keyboardDidAppear()
-        keyboard?.warmUpTextCheckerAsync()
         keyboard?.textDidChange()
-        loadTypingModel()
     }
 
     /// Smart context autocorrect, as Hex's `KeyboardViewController.syncTypingLM` does it: once
@@ -127,7 +125,7 @@ final class TypingBridge: ObservableObject {
     /// allows (`TypingLMBudget`), and is a no-op when it is loaded or was set aside; the keys
     /// type as before until it answers. VoiceiQ's keyboard never records, so it never has to
     /// step aside for a dictation.
-    private func loadTypingModel() {
+    func loadTypingModel() {
         guard controller?.hasFullAccess == true, TypingLMHardwareGate.isEligible(),
               FullKeyboardSettings().smartContextAutocorrect else { return }
         let model = KeyboardNeuralLM.shared
@@ -150,7 +148,10 @@ final class TypingBridge: ObservableObject {
             }
             Self.seenInstall = installedAt
         }
-        model.setLog { Self.typingModelLog.notice("\($0, privacy: .public)") }
+        model.setLog {
+            Self.typingModelLog.notice("\($0, privacy: .public)")
+            DebugLog.write(level: "info", category: "keyboard-launch", $0)
+        }
         model.warmUp()
     }
 
@@ -269,7 +270,7 @@ final class TypingBridge: ObservableObject {
     /// written out, since iOS may end the extension before it is shown again.
     func disappeared() {
         KeyboardNeuralLM.shared.clearPrefetch()
-        keyboard?.closeEmojiPanel()
+        keyboard?.keyboardDidDisappear()
         keyboard?.handleMemoryWarning()
         saveLearning()
     }

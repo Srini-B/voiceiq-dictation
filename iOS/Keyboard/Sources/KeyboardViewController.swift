@@ -3,6 +3,10 @@ import UIKit
 import VoiceIQBridge
 
 class KeyboardViewController: UIInputViewController {
+    private let created = CACurrentMediaTime()
+    private var appearing: CFTimeInterval?
+    private var warmUp: Task<Void, Never>?
+    private var requestedLexicon = false
     private let model = KeyboardModel()
     private let dictionaryOffer = DictionaryOffer()
     private let editor = EditController()
@@ -21,6 +25,7 @@ class KeyboardViewController: UIInputViewController {
     /// Adopts `UIInputViewAudioFeedback` on the root input view so `UIDevice.playInputClick()`
     /// plays system key clicks when enabled in iOS Settings.
     override func loadView() {
+        logLaunch("load")
         super.loadView()
         let system = inputView
         let input = KeyboardInputView(frame: system?.frame ?? .zero, inputViewStyle: system?.inputViewStyle ?? .keyboard)
@@ -66,8 +71,6 @@ class KeyboardViewController: UIInputViewController {
         typing.dictation.onDictateTap = { [weak model] in model?.micTapped() }
         typing.dictation.onOpenURL = { [weak self] url in self?.openURL(url) }
 
-        requestLexicon()
-
         let hosting = UIHostingController(
             rootView: KeyboardView(model: model, offer: dictionaryOffer, editor: editor, typing: typing)
         )
@@ -98,10 +101,25 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func logLaunch(_ event: String) {
+        guard DebugLog.isEnabled else { return }
+        let now = CACurrentMediaTime()
+        let memory = KeyboardNeuralLM.Memory.current()
+        let elapsed = Int((now - (appearing ?? created)) * 1000)
+        DebugLog.write(level: "info", category: "keyboard-launch",
+                       "controller \(keyboardID) \(event) +\(elapsed)ms age \(Int((now - created) * 1000))ms footprint \(memory.footprint / 1024)KiB available \(memory.available / 1024)KiB")
+    }
+
     func requestLexicon() {
-        requestSupplementaryLexicon { @Sendable [weak typing] lexicon in
+        requestSupplementaryLexicon { @Sendable [weak self] lexicon in
             Task { @MainActor in
-                typing?.loadLexicon(lexicon)
+                guard let self else { return }
+                guard self.warmUp != nil else {
+                    self.requestedLexicon = false
+                    return
+                }
+                self.typing.loadLexicon(lexicon)
+                self.logLaunch("lexicon ready")
             }
         }
     }
@@ -120,6 +138,8 @@ class KeyboardViewController: UIInputViewController {
     }
 
     override func viewWillAppear(_ animated: Bool) {
+        appearing = CACurrentMediaTime()
+        logLaunch("will appear")
         super.viewWillAppear(animated)
         HostAppResolver.keyboardWillAppear()
         // The keyboard may come back for another field: an earlier dictation settles on
@@ -151,6 +171,9 @@ class KeyboardViewController: UIInputViewController {
     }
 
     override func didReceiveMemoryWarning() {
+        logLaunch("memory warning")
+        warmUp?.cancel()
+        warmUp = nil
         super.didReceiveMemoryWarning()
         typing.handleMemoryWarning()
     }
@@ -166,11 +189,33 @@ class KeyboardViewController: UIInputViewController {
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         editor.textChanged()
         dictionaryOffer.shown(in: textDocumentProxy)
+        logLaunch("appeared")
+        // Let the keys draw before UIKit builds the lexicon and checker. Sample
+        // the typing model's memory budget on a later turn, after those allocations.
+        warmUp?.cancel()
+        warmUp = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(KeyboardLaunchWork.afterFirstFrame))
+                self?.warmUpSpelling()
+                try await Task.sleep(for: .seconds(KeyboardLaunchWork.optionalWorkDelay - KeyboardLaunchWork.afterFirstFrame))
+                self?.logLaunch("model check")
+                self?.typing.loadTypingModel()
+            } catch { return }
+        }
         #if DEBUG && targetEnvironment(simulator)
         DraftProbe.shared.attach(self, key: { [weak typing] in typing?.insertText($0) },
                                  backspace: { [weak typing] in typing?.deleteBackward() },
                                  mic: { [weak model] in model?.micTapped() })
         #endif
+    }
+
+    private func warmUpSpelling() {
+        logLaunch("spelling")
+        typing.keyboard?.warmUpTextCheckerAsync()
+        if !requestedLexicon {
+            requestedLexicon = true
+            requestLexicon()
+        }
     }
 
     /// Every globe touch, from the keys and the strip's chip, comes here:
@@ -192,6 +237,8 @@ class KeyboardViewController: UIInputViewController {
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        warmUp?.cancel()
+        warmUp = nil
         super.viewWillDisappear(animated)
         // While the text connection still reaches the field.
         model.willDisappear()
@@ -205,6 +252,7 @@ class KeyboardViewController: UIInputViewController {
         model.disappeared()
         dictionaryOffer.disappeared()
         typing.disappeared()
+        logLaunch("hidden")
     }
 
     #if DEBUG && targetEnvironment(simulator)
