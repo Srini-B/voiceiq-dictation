@@ -42,7 +42,7 @@ Beacon is a 32 pt dark circle. The inset ring is blue for dictation and red for 
 
 Rest the pointer on Beacon for 120 ms to open a 36 pt high capsule. It shows a drag handle and the controls for the current state. The buttons accept clicks 300 ms after expansion starts because Stop can move under the pointer at the right screen edge. Moving away collapses the pill. VoiceOver and Switch Control keep it open.
 
-During a meeting, hover to see the timer, split meter, mic, trash, and Stop. The **Making notes…** capsule keeps its label and handle visible without hovering. Offers, countdowns, notices, and errors still have room for their text.
+During a meeting, hover to see the timer, split meter, mic, trash, and Stop. If you move just outside the pill and return, the same 120 ms delay applies. You don't need to leave the panel or move again. The **Making notes…** capsule keeps its label and handle visible without hovering. Offers, countdowns, notices, and errors still have room for their text.
 
 ### 1.3 States (state machine: `hidden → idleDot ↔ listening → processing → inserting → success → idleDot`, with `locked`, `error`, `secureField`, `offline` branches)
 

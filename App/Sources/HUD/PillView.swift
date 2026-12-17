@@ -70,8 +70,14 @@ struct PillView: View {
     /// Opens after a short rest, so a pointer crossing on its way to the Dock
     /// doesn't spring it open, and arms the buttons once it has grown.
     private func hover(_ inside: Bool) {
-        hoverDelay?.cancel()
-        guard inside else { hovering = false; armed = false; return }
+        guard inside else {
+            hoverDelay?.cancel()
+            hoverDelay = nil
+            hovering = false
+            armed = false
+            return
+        }
+        guard hoverDelay == nil else { return }
         hoverDelay = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -165,7 +171,16 @@ struct PillView: View {
                 meetingFrame = frame
                 checkMeetingHover(in: frame)
             }
-            .onReceive(model.meetingPointerMoved) { _ in checkMeetingHover(in: meetingFrame) }
+            .onReceive(model.meetingPointerMoved) { _ in
+                // Returning from the transparent margin can skip SwiftUI's hover entry.
+                if expanded {
+                    checkMeetingHover(in: meetingFrame)
+                } else if pointerOnCollapsedPill {
+                    hover(true)
+                } else if hoverDelay != nil {
+                    hover(false)
+                }
+            }
             .animation(nil, value: micMute)
             .animation(nil, value: micMute.isMuted && expanded)
             .animation(nil, value: lowDiskSpace)
