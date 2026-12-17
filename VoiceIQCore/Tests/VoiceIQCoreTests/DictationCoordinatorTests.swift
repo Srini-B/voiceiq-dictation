@@ -1154,18 +1154,19 @@ extension DictationCoordinatorTests {
     }
 
     func testQuietLiveDictationKeepsWordsButDiscardsSilence() async {
-        for text in ["keep these words", ""] {
+        for (duration, text, keep) in [(1.0, "keep these words", true), (1.0, "", false),
+                                       (0.3, "Hi", true), (0.19, "Hi", false)] {
             let c = makeCoordinator(transcription: QuietLive(text: text))
-            capture.result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1, peakLevel: 0.03)
+            capture.result = AudioCaptureResult(framesWritten: Int64(duration * 16_000), durationSeconds: duration, peakLevel: 0.03)
             c.handle(.begin)
             await recording(c)
-            for _ in 0..<10 { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.029)) }
+            for _ in 0..<Int(duration * 10) { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.029)) }
             capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.03))
             await heard(0.03, c)
             c.handle(.finalize)
             await settle()
-            XCTAssertEqual(c.state, text.isEmpty ? .done(.silent) : .done(.inserted))
-            XCTAssertEqual(inserter.insertedTexts, text.isEmpty ? [] : [text])
+            XCTAssertEqual(c.state, keep ? .done(.inserted) : .done(.silent), "\(duration)s")
+            XCTAssertEqual(inserter.insertedTexts, keep ? [text] : [])
         }
     }
 

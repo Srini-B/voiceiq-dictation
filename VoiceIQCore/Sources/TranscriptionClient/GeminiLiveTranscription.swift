@@ -6,6 +6,8 @@ struct GeminiLiveTurns {
     let smart: Bool
     private var turns = FinalTurns()
     private var hadText = false
+    private var hadInterimText = false
+    var heardSpeech: Bool { hadText || hadInterimText }
     private var order = 0
     private enum Turn { case speaking, ended, finalized, settled }
     private var turn = Turn.settled
@@ -55,6 +57,10 @@ struct GeminiLiveTurns {
 
     mutating func receive(_ content: [String: Any], activity: String? = nil, offset: String? = nil,
                           phrase: StopPhrase?) -> VoiceStop? {
+        if let interim = content["interimInputTranscription"] as? [String: Any],
+           let text = interim["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            hadInterimText = true
+        }
         if activity == "ACTIVITY_START" {
             if turn == .ended { fail() }
             turn = .speaking
@@ -194,6 +200,8 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
         try await socket.send(.string(#"{"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000","data":"\#(data)"}}}"#))
         state.lock.withLock { state.turns.sentAudio(samples) }
     }
+
+    var heardSpeech: Bool { state.lock.withLock { state.turns.heardSpeech } }
 
     func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {
         state.lock.withLock { state.observer = (phrase, body) }
