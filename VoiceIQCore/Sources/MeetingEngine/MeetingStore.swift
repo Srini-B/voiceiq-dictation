@@ -39,6 +39,15 @@ public final class MeetingStore: @unchecked Sendable {
     public func list() -> [MeetingMeta] {
         listWithFolders().map(\.meta)
     }
+    /// Unlike the browser, an export must not silently omit an unreadable meeting.
+    func exportFolders() throws -> [(meta: MeetingMeta, folder: URL)] {
+        let urls: [URL]
+        do { urls = try contents(root) } catch CocoaError.fileReadNoSuchFile { return [] }
+        return try urls.compactMap { folder -> (meta: MeetingMeta, folder: URL)? in
+            guard UUID(uuidString: String(folder.lastPathComponent.suffix(36))) != nil else { return nil }
+            return (try load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")), folder)
+        }.sorted { $0.meta.startedAt > $1.meta.startedAt }
+    }
     func listWithFolders() -> [(meta: MeetingMeta, folder: URL)] {
         let urls = (try? contents(root)) ?? []
         return urls.compactMap { folder -> (meta: MeetingMeta, folder: URL)? in

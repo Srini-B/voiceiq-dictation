@@ -28,6 +28,12 @@ public struct GranolaMeeting: Equatable, Sendable {
     public var source = GranolaImport.sourceName
     /// The people a Markdown file lists as attending.
     public var participants: [String] = []
+    var restoredNotes: MeetingNotes?
+    var restoredSegments: [TranscriptSegment]?
+
+    var segments: [TranscriptSegment] {
+        restoredSegments ?? GranolaImport.transcript(transcript, participants: participants)
+    }
 
     /// The same for the same Granola note on every device and every import,
     /// so a repeat import or iCloud never makes a second copy.
@@ -310,7 +316,7 @@ public enum GranolaImport {
             let hasID = !text("document_id").isEmpty
             // Without an id, the creation time to the millisecond: the export
             // has no length or attendees, and a title can change in Granola.
-            let meeting = GranolaMeeting(
+            var meeting = GranolaMeeting(
                 documentID: hasID ? text("document_id") : "created:\(Int64((date.timeIntervalSince1970 * 1000).rounded()))",
                 title: title, createdAt: date, summary: text("summary"), notes: text("notes"),
                 transcript: text("transcript"), workspace: text("workspace_name"),
@@ -319,6 +325,16 @@ public enum GranolaImport {
                 hasTranscriptColumn: index["transcript"] != nil)
             guard !meeting.summary.isEmpty || !meeting.notes.isEmpty || !meeting.transcript.isEmpty else {
                 return .failure(Reason(text: "No notes, summary or transcript"))
+            }
+            if meeting.workspace == "VoiceiQ", value("user_email", row) == nil {
+                meeting.source = "VoiceiQ"
+                var original = meeting
+                original.title = GranolaCSV.unescape(value("document_title", row) ?? title)
+                original.summary = GranolaCSV.unescape(value("summary", row) ?? "")
+                original.notes = GranolaCSV.unescape(value("notes", row) ?? "")
+                original.transcript = GranolaCSV.unescape(value("transcript", row) ?? "")
+                GranolaCSV.restore(&original)
+                if original.restoredSegments != nil { meeting = original }
             }
             return .success(meeting)
         }
@@ -429,7 +445,13 @@ public enum GranolaImport {
         let here = store.meetingFolders()
         let deleted = store.deletedImports
         var plan = GranolaImportPlan(new: [], updated: [], unchanged: [], skipped: export.skipped)
+        let localCopies = export.meetings.contains { $0.source == "VoiceiQ" } ? Set(here.keys.map(GranolaCSV.copyID)) : []
         for var meeting in export.meetings.sorted(by: { $0.createdAt < $1.createdAt }) {
+            if meeting.source == "VoiceiQ", localCopies.contains(meeting.id), here[meeting.id] == nil {
+                plan.skipped.append(GranolaSkip(place: place(meeting.createdAt), title: meeting.title,
+                                                reason: "The original meeting is already in VoiceiQ"))
+                continue
+            }
             if here[meeting.id] == nil, let legacy = meeting.legacyDocumentID {
                 let old = meetingID(documentID: legacy)
                 if here[old] != nil || deleted.contains(old.uuid.uuidString) { meeting.documentID = legacy }
@@ -504,7 +526,7 @@ public enum GranolaImport {
                 // Each save queues an upload, which reads the files when it
                 // goes, so the meeting goes up whole after the last one.
                 _ = try store.create(meta: meta(meeting))
-                let segments = transcript(meeting.transcript, participants: meeting.participants)
+                let segments = meeting.segments
                 if !segments.isEmpty { try store.save(transcript: segments, id: meeting.id) }
                 if let notes = notes(meeting) { try store.save(notes: notes, id: meeting.id) }
                 report.imported += 1
@@ -536,7 +558,10 @@ public enum GranolaImport {
     static func refresh(_ meeting: GranolaMeeting, folder: URL, store: MeetingStore) -> Refresh? {
         let file = { folder.appendingPathComponent($0) }
         guard let old = try? store.load(MeetingMeta.self, from: file("meta.json")) else { return nil }
-        let notes = notes(meeting), transcript = transcript(meeting.transcript, participants: meeting.participants)
+        // A text export must never replace the original recording's timed turns or import baseline.
+        let upgrade = meeting.source == "VoiceiQ" && old.importedFrom == sourceName && old.importBaseline != nil
+        if meeting.source == "VoiceiQ", old.importedFrom != meeting.source, !upgrade { return nil }
+        let notes = notes(meeting), transcript = meeting.segments
         let theirs = baseline(meeting)
         let stored = try? store.load(MeetingNotes.self, from: file("notes.json"))
         let here = ImportBaseline(
@@ -547,6 +572,7 @@ public enum GranolaImport {
         // user's edit, so it stays.
         let last = old.importBaseline
         var refresh = Refresh(old: old, meta: old)
+        if upgrade { refresh.meta.importedFrom = meeting.source }
         // A part the file leaves out keeps the baseline it had.
         refresh.meta.importBaseline = ImportBaseline(
             notes: meeting.hasNotesColumns ? theirs.notes : last?.notes ?? theirs.notes,
@@ -613,7 +639,7 @@ public enum GranolaImport {
     /// The parts as this import writes them.
     static func baseline(_ meeting: GranolaMeeting) -> ImportBaseline {
         ImportBaseline(notes: digest(TitledNotes(title: meeting.title, notes: notes(meeting))),
-                       transcript: digest(transcript(meeting.transcript, participants: meeting.participants)))
+                       transcript: digest(meeting.segments))
     }
 
     private static func digest<T: Encodable>(_ value: T) -> String {
