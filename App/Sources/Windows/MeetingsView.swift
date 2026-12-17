@@ -336,6 +336,12 @@ struct MeetingsPane: View {
                         } else {
                             let editable = !engine.isBusy(meeting.id)
                             MeetingTranscriptColumn(meeting: meeting, notes: notes, transcript: transcript,
+                                                    store: store, meetings: meetings,
+                                                    replace: { line, text in
+                                                        guard selection == meeting.id, !engine.isBusy(meeting.id) else { return nil }
+                                                        defer { loadSelection() }
+                                                        return try store.replaceSegment(line.id, expected: line, text: text, meeting: meeting.id)
+                                                    },
                                                     play: audio.isAvailable ? { player.play(audio, from: $0) } : nil,
                                                     edit: editable ? { segment, text in
                                                         try? store.editTranscriptSegment(segment, text: text, meeting: meeting.id)

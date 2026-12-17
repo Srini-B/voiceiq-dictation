@@ -12,7 +12,9 @@ struct RichTextView: NSViewRepresentable {
     var inset = NSSize(width: 0, height: 0)
     /// Items put above the text view's own right-click menu, given the
     /// attributes of the character clicked.
-    var menuItems: (@MainActor ([NSAttributedString.Key: Any]) -> [MenuItem])? = nil
+    typealias MenuProvider = @MainActor ([NSAttributedString.Key: Any], Int, CGPoint) -> [MenuItem]
+    var menuItems: MenuProvider? = nil
+    var scrollKey: AnyHashable?
     var openLink: (@MainActor (URL) -> Void)? = nil
 
     struct MenuItem {
@@ -38,6 +40,7 @@ struct RichTextView: NSViewRepresentable {
             .cursor: NSCursor.pointingHand,
         ]
         view.textStorage?.setAttributedString(text)
+        context.coordinator.scrollKey = scrollKey
         context.coordinator.menuItems = menuItems
         context.coordinator.openLink = openLink
         view.delegate = context.coordinator
@@ -45,16 +48,19 @@ struct RichTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        let reset = scrollKey == nil || context.coordinator.scrollKey != scrollKey
+        context.coordinator.scrollKey = scrollKey
         context.coordinator.menuItems = menuItems
         context.coordinator.openLink = openLink
         guard let view = scroll.documentView as? NSTextView,
               view.textStorage?.isEqual(to: text) == false else { return }
         view.textStorage?.setAttributedString(text)
-        view.scroll(.zero)
+        if reset { view.scroll(.zero) }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
-        var menuItems: (@MainActor ([NSAttributedString.Key: Any]) -> [MenuItem])?
+        var menuItems: MenuProvider?
+        var scrollKey: AnyHashable?
         var openLink: (@MainActor (URL) -> Void)?
         private var actions: [@MainActor () -> Void] = []
 
@@ -66,7 +72,10 @@ struct RichTextView: NSViewRepresentable {
 
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
             guard let menuItems, let storage = view.textStorage, charIndex < storage.length else { return menu }
-            let items = menuItems(storage.attributes(at: charIndex, effectiveRange: nil))
+            guard let scroll = view.enclosingScrollView else { return menu }
+            var point = scroll.convert(event.locationInWindow, from: nil)
+            if !scroll.isFlipped { point.y = scroll.bounds.height - point.y }
+            let items = menuItems(storage.attributes(at: charIndex, effectiveRange: nil), charIndex, point)
             guard !items.isEmpty else { return menu }
             actions = items.map(\.action)
             menu.insertItem(.separator(), at: 0)

@@ -324,7 +324,7 @@ public enum SoundAlikeSpelling {
     }
 
     /// Edits (insert, delete, substitute, swap two neighbours) from `a` to `b`, or nil past `limit`.
-    private static func editDistance(_ a: String, _ b: String, limit: Int) -> Int? {
+    static func editDistance(_ a: String, _ b: String, limit: Int) -> Int? {
         let a = Array(a), b = Array(b)
         guard abs(a.count - b.count) <= limit else { return nil }
         var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)

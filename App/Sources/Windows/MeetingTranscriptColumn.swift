@@ -10,10 +10,14 @@ struct MeetingTranscriptColumn: View {
     static let inset = NSSize(width: 14, height: 4)
     /// Marks each line's text with its segment's id, for the right-click menu.
     private static let segmentKey = NSAttributedString.Key("VoiceIQTranscriptSegment")
+    private static let bodyStart = NSAttributedString.Key("VoiceIQTranscriptBodyStart")
 
     let meeting: MeetingMeta
     let notes: MeetingNotes?
     let transcript: [TranscriptSegment]
+    let store: MeetingStore
+    let meetings: [MeetingMeta]
+    let replace: (TranscriptSegment, String) throws -> TranscriptSegment?
     let play: ((TimeInterval) -> Void)?
     /// Nil while the meeting is recording or being redone, which would overwrite the change.
     let edit: ((TranscriptSegment.ID, String) -> Void)?
@@ -26,6 +30,10 @@ struct MeetingTranscriptColumn: View {
     @State private var draft = ""
     @FocusState private var editorFocused: Bool
     @State private var deleting: TranscriptSegment?
+    @State private var fixing: TranscriptWord?
+    @State private var anchor = CGPoint.zero
+    @State private var undo: (line: TranscriptSegment, original: String)?
+    @State private var failed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,27 +60,60 @@ struct MeetingTranscriptColumn: View {
             .padding(.horizontal, VoiceIQUI.Spacing.s)
             .padding(.top, VoiceIQUI.Spacing.s)
             if let editing, edit != nil { editor(editing) }
+            if let undo, edit != nil {
+                HStack {
+                    Text("Spelling changed").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Undo") {
+                        if (try? replace(undo.line, undo.original)) == nil { failed = true }
+                        self.undo = nil
+                    }
+                    Button { self.undo = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, VoiceIQUI.Spacing.s)
+            }
             if shown.isEmpty {
                 Text("No matches").foregroundStyle(VQ.Colors.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // One text view for the whole transcript. A SwiftUI Text per segment with
                 // selection enabled froze the window on scroll at twenty minutes of speech.
-                RichTextView(text: text, inset: Self.inset, menuItems: menuItems, openLink: { url in
+                RichTextView(text: text, inset: Self.inset, menuItems: menuItems, scrollKey: [meeting.id.uuid.uuidString, trimmedQuery], openLink: { url in
                     if let start = TimeInterval(url.lastPathComponent) { play?(start) }
                 })
+                .popover(isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } }),
+                         attachmentAnchor: .rect(.rect(CGRect(origin: anchor, size: CGSize(width: 1, height: 1))))) {
+                    if let word = fixing {
+                        WordFixPopover(word: word, names: meetings.flatMap { $0.speakerNames.values },
+                                       store: store, meeting: meeting.id) { spelling, remember in
+                            guard let changed = try replace(word.segment, word.replacing(with: spelling)) else { return false }
+                            if remember { DictionaryStore().add(term: spelling, misspelling: word.heard) }
+                            undo = remember ? nil : (changed, word.segment.text)
+                            fixing = nil
+                            return true
+                        }
+                    }
+                }
             }
         }
-        .onChange(of: meeting.id) { _, _ in editing = nil }
+        .onChange(of: meeting.id) { _, _ in editing = nil; fixing = nil; undo = nil }
+        .onChange(of: edit == nil) { _, busy in if busy { fixing = nil; undo = nil } }
+        .alert("Couldn’t undo this fix. Check the latest transcript.", isPresented: $failed) {}
         .confirmationDialog("Delete this line?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             presenting: deleting) { segment in
             Button("Delete", role: .destructive) { delete?(segment.id) }
         }
     }
 
-    private func menuItems(_ attributes: [NSAttributedString.Key: Any]) -> [RichTextView.MenuItem] {
+    private func menuItems(_ attributes: [NSAttributedString.Key: Any], index: Int, point: CGPoint) -> [RichTextView.MenuItem] {
         guard edit != nil, delete != nil, let id = attributes[Self.segmentKey] as? String,
               let segment = transcript.first(where: { $0.id == id }) else { return [] }
-        return [
+        var items: [RichTextView.MenuItem] = []
+        if editing == nil, let start = attributes[Self.bodyStart] as? Int,
+           let word = TranscriptWord(segment, utf16Offset: index - start) {
+            items.append(.init(title: "Fix spelling…") { anchor = point; fixing = word })
+        }
+        return items + [
             .init(title: "Edit") { draft = segment.text; editing = segment },
             .init(title: "Delete…") { deleting = segment },
         ]
@@ -219,7 +260,7 @@ struct MeetingTranscriptColumn: View {
                 // Only the words are highlighted, as the headings' names are not.
                 let said = NSMutableAttributedString(string: segment.text + "\n", attributes: [
                     .font: body, .foregroundColor: entry.aside ? NSColor(VQ.Colors.muted) : NSColor.labelColor,
-                    .paragraphStyle: style, Self.segmentKey: segment.id,
+                    .paragraphStyle: style, Self.segmentKey: segment.id, Self.bodyStart: out.length + words.length,
                 ])
                 highlight(said)
                 words.append(said)
