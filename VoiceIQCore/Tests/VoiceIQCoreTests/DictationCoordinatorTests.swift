@@ -1126,6 +1126,50 @@ final class DictationCoordinatorTests: XCTestCase {
 @MainActor
 extension DictationCoordinatorTests {
 
+    private struct QuietStream: DictationStream {
+        let text: String
+        var heardSpeech: Bool { !text.isEmpty }
+        func append(_ samples: [Int16]) {}
+        func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {}
+        func finish(timeout: TimeInterval) async throws -> String { text }
+        func cancel() {}
+    }
+
+    private struct QuietLive: TranscriptionServicing {
+        let text: String
+        func listen(context: DictationContext) -> LiveDictation? {
+            LiveDictation(provider: .assemblyAI, stream: QuietStream(text: text))
+        }
+        func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
+            XCTFail("Silence should not trigger an upload")
+            throw TranscriptionError.emptyTranscript
+        }
+        func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
+                        live: LiveDictation?, onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+            let stream = try XCTUnwrap(live?.stream)
+            let words = try await stream.finish(timeout: 4)
+            XCTAssertFalse(words.isEmpty, "An open stream alone is not speech")
+            return TranscriptionResult(rawTranscript: words, cleanedTranscript: words, modelID: "test")
+        }
+    }
+
+    func testQuietLiveDictationKeepsWordsButDiscardsSilence() async {
+        for (duration, text, keep) in [(1.0, "keep these words", true), (1.0, "", false),
+                                       (0.3, "Hi", true), (0.19, "Hi", false)] {
+            let c = makeCoordinator(transcription: QuietLive(text: text))
+            capture.result = AudioCaptureResult(framesWritten: Int64(duration * 16_000), durationSeconds: duration, peakLevel: 0.03)
+            c.handle(.begin)
+            await recording(c)
+            for _ in 0..<Int(duration * 10) { capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.029)) }
+            capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.03))
+            await heard(0.03, c)
+            c.handle(.finalize)
+            await settle()
+            XCTAssertEqual(c.state, keep ? .done(.inserted) : .done(.silent), "\(duration)s")
+            XCTAssertEqual(inserter.insertedTexts, keep ? [text] : [])
+        }
+    }
+
     /// Strictly safer, and unflagged: a quiet absolute peak that nonetheless rose
     /// far above a very quiet room is someone speaking softly, not a dead mic.
     /// This clause may only ever PREVENT a discard.

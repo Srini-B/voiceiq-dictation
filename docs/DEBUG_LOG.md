@@ -66,6 +66,11 @@ A cloud dictation with writing rules logs `[transcription] timing: transcript`
 when the writer's input is ready. The model identifies the stream or the
 recording. `Live transcript unavailable or incomplete, using recording`
 means VoiceiQ started a fallback. `key-up to text` includes the writing step.
+If AssemblyAI or Gemini Live has already returned nonblank text when capture
+ends, a low peak alone cannot discard the recording. Even interim words count
+for this check. Only a complete transcript can go to the writer or the field.
+Clips under 0.2 seconds still stop before transcription finishes.
+
 Every dictation that reaches insertion
 gets one `[session] timing` line from key-up to the result; a dictation that
 fails before then has none:
