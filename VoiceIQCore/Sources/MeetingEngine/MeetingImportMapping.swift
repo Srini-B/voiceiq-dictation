@@ -23,6 +23,7 @@ extension GranolaImport {
     /// typed notes, which get their own places. What the user typed becomes
     /// Notes. Nil when there is none of it.
     static func notes(_ meeting: GranolaMeeting) -> MeetingNotes? {
+        if meeting.restoredSegments != nil { return meeting.restoredNotes }
         var lead: [String] = [], blocks: [Block] = [], owner: String?
         for line in meeting.summary.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)

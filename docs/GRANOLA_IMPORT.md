@@ -1,4 +1,4 @@
-# Importing meetings from Granola and Markdown notes
+# Importing and exporting meetings
 
 VoiceiQ imports every meeting in a Granola account from Granola's own
 account export, and single meetings from Markdown or text files: notes
@@ -8,7 +8,32 @@ go through the same preview, the same updates on a later import, and the
 same protection against duplicates; see
 [Markdown notes](#markdown-notes) for how a file is read.
 
-## Using it
+## Export all meetings
+
+Open **Settings › Privacy & Storage** on Mac or **Settings › Privacy** on iPhone or iPad.
+Choose **Export all meetings as Granola CSV…** and save the file somewhere private.
+In the receiving app, choose **Import from Granola** and select the CSV directly.
+No Granola account or ZIP is needed.
+
+The CSV contains every local meeting, newest first, including imported meetings.
+It uses the eight columns below. VoiceiQ uses the displayed title, the meeting UUID,
+and the start time in UTC. It leaves the owner email blank and sets the workspace to `VoiceiQ`.
+The summary includes sections, decisions, action items, participants and calendar invitees.
+Typed notes stay separate. Speaker names appear in the transcript as text.
+Granola has no fields for folders, audio, chat, duration or speaker timing.
+An unfinished meeting with no text says “No notes or transcript yet.” Export again after it finishes.
+
+VoiceiQ reads its own Markdown layout back into structured notes and keeps speaker labels even for a single turn.
+Importing the CSV into the original library leaves the originals alone.
+Spreadsheet-sensitive cells can have a leading apostrophe, which VoiceiQ removes on import.
+
+[Muesli](https://github.com/Muesli-HQ/muesli/blob/main/native/MuesliNative/Sources/MuesliCore/GranolaImport.swift)
+accepts 50 MB and 10,000 meetings. [Wispr Flow](https://docs.wisprflow.ai/articles/4484290718-import-your-past-meetings-from-granola-or-otter-into-notetaker)
+accepts 50 MB and 5,000 rows, with limits per summary (256 KB), notes (2 MB) and transcript (8 MB).
+For larger exports, split the CSV at **record** boundaries with a CSV reader and keep the header in each part.
+Splitting at line breaks can cut a transcript in half.
+
+## Import from Granola
 
 1. In Granola, open **Settings › Profile** and click **Generate CSV**. Choose
    the workspaces to include. Granola emails a download link within a few
@@ -16,7 +41,7 @@ same protection against duplicates; see
 2. Download the ZIP from the email.
 3. In VoiceiQ, open **Settings › Privacy & Storage** on the Mac, or
    **Settings › Privacy** on the iPhone and iPad, and click **Import from
-   Granola…** under **Import meetings**.
+   Granola…** under **Import and export meetings**.
 4. Choose the ZIP. A single CSV taken out of the ZIP also works.
 5. Check the preview, then click **Import N meetings**.
 
