@@ -6,7 +6,8 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
-| [#440 Stop phrase punctuation](https://github.com/Srini-B/voiceiq-dictation/pull/440) | Pending | 2026-12-17 | Weekly quota below the 3% floor. See PR for Mac checks and bot review. | Pending | Two passes available after 20 Dec 00:38 UTC. |
+| [#440 Stop phrase punctuation](https://github.com/Srini-B/voiceiq-dictation/pull/440) | a93bc574 | 2026-12-17 | Weekly quota below the 3% floor. See PR for Mac checks and bot review. | Pending | Two passes available after 20 Dec 00:38 UTC. |
+| v0.24.0..main for 0.25.0 (#437–#442) | a93bc574 | 2026-12-17 | Weekly quota below the 3% floor. Each PR's Mac mini gates, then the signed Mac release check on the release commit (activities/2026-12-17-release-0.25.0.md). | Pending | Review after 20 Dec 00:38 UTC with the PR rows. |
 | [#441 Keyboard launch](https://github.com/Srini-B/voiceiq-dictation/pull/441) | 3cca2a49 | 2026-12-17 | Weekly quota below the 3% floor. See PR for the launch test, simulator memory check, CI and bot results. | Pending | Review after 20 Dec 00:38 UTC. |
 | [#442 Granola CSV export](https://github.com/Srini-B/voiceiq-dictation/pull/442) | 2103a9e9 | 2026-12-17 | Weekly quota at 2%, below the 3% PR floor. [Round-trip checks](https://github.com/Srini-B/voiceiq-dictation/pull/442#issuecomment-7811488323). See PR for remaining gates. | Pending | Review after 20 Dec 00:38 UTC. |
 | [#439 Mac transcript word fixes](https://github.com/Srini-B/voiceiq-dictation/pull/439) | 57c02ba9 | 2026-12-17 | Weekly quota below the 3% floor. See PR for CI, tests, signed Mac and review threads. | Pending | Review after 20 Dec 00:38 UTC. |
