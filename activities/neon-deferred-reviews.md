@@ -6,7 +6,8 @@ Each row is one skipped review. When it runs, fill in the score and the follow-u
 
 | PR or range | Merge SHA | Skipped on | Gates it passed instead | Review result | Follow-up |
 |---|---|---|---|---|---|
-| [Granola CSV export](https://github.com/Srini-B/voiceiq-dictation/pulls?q=is%3Apr+head%3Afeature%2Fgranola-meeting-export) | Pending | 2026-12-17 | BlueLobster reported 2% weekly quota, below the 3% PR floor. See PR for checks. | Pending | Review after 20 Dec 00:38 UTC. |
+| [#441 Keyboard launch](https://github.com/Srini-B/voiceiq-dictation/pull/441) | 3cca2a49 | 2026-12-17 | Weekly quota below the 3% floor. See PR for the launch test, simulator memory check, CI and bot results. | Pending | Review after 20 Dec 00:38 UTC. |
+| [#442 Granola CSV export](https://github.com/Srini-B/voiceiq-dictation/pull/442) | Pending | 2026-12-17 | Weekly quota at 2%, below the 3% PR floor. [Round-trip checks](https://github.com/Srini-B/voiceiq-dictation/pull/442#issuecomment-7811488323). See PR for remaining gates. | Pending | Review after 20 Dec 00:38 UTC. |
 | [#436 Fuller Neutral voice](https://github.com/Srini-B/voiceiq-dictation/pull/436) | 0ce60385 | 2026-12-15 | Weekly quota below the floor. [Signed Mac and simulator settings checks](2026-12-14-neutral-voice.md) passed on `030313cb`. See PR for subsequent matcher tests, builds and bot review. | Pending | Review after 20 Dec 00:38 UTC. |
 | v0.23.0..main for 0.24.0 (#436) | 0ce60385 | 2026-12-16 | Weekly quota below the 3% floor. #436's Mac mini builds, Core and signed checks (activities/2026-12-16-release-0.24.0.md). | Pending | Review after 20 Dec 00:38 UTC. |
 | [#435 Fix typed text in web fields](https://github.com/Srini-B/voiceiq-dictation/pull/435) | 46fe6d57 | 2026-12-15 | Weekly quota below the 3% floor. [Web field probes](2026-12-14-fix-typed-text.md). See the linked PR for red/green, Core, both builds, signed checks and bot review. | Pending | Review after 20 Dec 00:38 UTC. |
