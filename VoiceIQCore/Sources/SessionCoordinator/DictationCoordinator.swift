@@ -85,8 +85,7 @@ public final class DictationCoordinator: ObservableObject {
     private var detachedTasks: [UUID: Task<Void, Never>] = [:]
     private let insertTurns = InsertTurns()
 
-    /// Below this metered peak the user simply didn't speak (F9b). Scale matches
-    /// `AudioLevelCurve` of AudioCaptureEngine's onRMS; whisper-quiet speech peaks well above it.
+    /// A quiet peak on AudioLevelCurve's scale. Live words can outweigh it.
     nonisolated static let silencePeakThreshold: Float = 0.06
     /// Clips shorter than this can't contain a word — never sent to the API
     /// (dogfood: a 0.19s blip got uploaded, errored, and showed as Failed).
@@ -634,9 +633,9 @@ public final class DictationCoordinator: ObservableObject {
             Log.audio.info("room \(roomFloorDB, format: .fixed(precision: 1))dBFS, speech \(speechPeakDB, format: .fixed(precision: 1))dBFS, separation \(separation, format: .fixed(precision: 1))dB")
         }
 
-        // Micro-clips can't contain a word — classify locally, never upload
-        // (the API errors on them, which used to surface as Failed).
-        let spokeClearly = result.peakIsTrustworthy && result.peakLevel >= Self.shortClipSpeechPeak
+        // Live words outweigh the meter, but the API still rejects clips under 0.2s.
+        let heardSpeech = live?.stream?.heardSpeech == true
+        let spokeClearly = heardSpeech || (result.peakIsTrustworthy && result.peakLevel >= Self.shortClipSpeechPeak)
         guard result.durationSeconds >= Self.shortClipDuration
                 || (result.durationSeconds >= Self.minimumSendableDuration && spokeClearly) else {
             lastSilenceReason = .noSpeech
@@ -645,20 +644,11 @@ public final class DictationCoordinator: ObservableObject {
             self.session = nil
             return
         }
-        // Digital silence (muted mic, zero input volume) can't transcribe either:
-        // the peak gate that already classifies the FAILURE response also decides
-        // BEFORE upload — two pointless API round-trips per muted attempt
-        // (production pass 2 P1 #29). Whisper-quiet speech peaks well above this.
-        //
-        // Two further clauses, both of which can only ever PREVENT a discard:
-        //  - unmeasured loudness ⇒ upload. A wasted round-trip costs a fraction of
-        //    a cent; a discarded session costs the user's words.
-        //  - a quiet absolute peak that still rose clearly above the room is
-        //    someone speaking softly in a quiet place, not a dead mic.
+        // Without a measured room floor, silence is too uncertain to discard.
         let roseAboveRoom = (separation ?? .infinity) >= Self.discardSNRThreshold
         if !result.peakIsTrustworthy {
             Log.audio.info("peak unmeasured — uploading rather than guessing silence")
-        } else if result.peakLevel < Self.silencePeakThreshold, !roseAboveRoom {
+        } else if result.peakLevel < Self.silencePeakThreshold, !roseAboveRoom, !heardSpeech {
             lastSilenceReason = .noSpeech
             apply(.silenceOnly)
             discardSessionArtifacts()

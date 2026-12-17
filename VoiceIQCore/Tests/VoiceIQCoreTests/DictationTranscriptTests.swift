@@ -71,10 +71,30 @@ final class DictationTranscriptTests: XCTestCase {
         catch { XCTAssertTrue(error is CancellationError) }
     }
 
+    func testLiveSpeechEvidenceDoesNotRequireAFinalTranscript() throws {
+        var assembly = FinalTurns()
+        assembly.partial(order: 0, text: " \n")
+        XCTAssertFalse(assembly.heardSpeech)
+        assembly.partial(order: 0, text: "Hello")
+        XCTAssertTrue(assembly.heardSpeech)
+        XCTAssertThrowsError(try assembly.completedTranscript())
+
+        var gemini = GeminiLiveTurns(smart: true)
+        _ = gemini.receive(["interimInputTranscription": ["text": " "]], activity: "ACTIVITY_START", phrase: nil)
+        XCTAssertFalse(gemini.heardSpeech)
+        _ = gemini.receive(["interimInputTranscription": ["text": "Hello"]], phrase: nil)
+        XCTAssertTrue(gemini.heardSpeech)
+        _ = gemini.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+        _ = gemini.receive(["inputTranscription": ["text": ""]], phrase: nil)
+        gemini.flushed()
+        XCTAssertThrowsError(try gemini.draft())
+    }
+
     func testAssemblyAIRejectsUnfinishedSpeech() throws {
         var turns = FinalTurns()
         _ = turns.record(order: 0, text: "Send it.", phrase: nil)
-        turns.partial(order: 1)
+        XCTAssertTrue(turns.heardSpeech)
+        turns.partial(order: 1, text: "Tomorrow")
         XCTAssertThrowsError(try turns.completedTranscript())
         _ = turns.record(order: 1, text: "Tomorrow.", phrase: nil)
         XCTAssertEqual(try turns.completedTranscript(), "Send it. Tomorrow.")
@@ -88,6 +108,7 @@ final class DictationTranscriptTests: XCTestCase {
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         var turns = GeminiLiveTurns(smart: true)
         _ = turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: phrase)
+        XCTAssertTrue(turns.heardSpeech)
         _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: phrase)
         _ = turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: phrase)
         turns.flushed()

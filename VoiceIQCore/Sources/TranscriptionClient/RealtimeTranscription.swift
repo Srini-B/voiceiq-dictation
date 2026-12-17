@@ -4,8 +4,12 @@ struct FinalTurns {
     private var texts: [Int: String] = [:]
     private var latest = Int.min
     private var unfinished = Set<Int>()
+    private(set) var heardSpeech = false
 
-    mutating func partial(order: Int) { unfinished.insert(order) }
+    mutating func partial(order: Int, text: String) {
+        unfinished.insert(order)
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { heardSpeech = true }
+    }
 
     func completedTranscript() throws -> String {
         guard unfinished.isEmpty else { throw TranscriptionError.network("live_incomplete") }
@@ -20,13 +24,15 @@ struct FinalTurns {
 
     mutating func record(order: Int, text: String, phrase: StopPhrase?) -> VoiceStop? {
         unfinished.remove(order)
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasText { heardSpeech = true }
         guard let phrase else {
             texts[order] = text
             return nil
         }
         let isNew = order > latest
         latest = max(order, latest)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard hasText else { return nil }
         defer { texts[order] = text }
         guard isNew, let prefix = phrase.removingSuffix(from: text) else { return nil }
         let body = [transcript, prefix].filter { !$0.isEmpty }.joined(separator: " ")
@@ -60,6 +66,8 @@ public final class RealtimeTranscription: @unchecked Sendable {
     private var finals = FinalTurns()
     private var stopPhrase: StopPhrase?
     private var onStop: (@Sendable (VoiceStop) -> Void)?
+
+    var heardSpeech: Bool { lock.withLock { finals.heardSpeech } }
 
     func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {
         lock.withLock {
@@ -260,7 +268,7 @@ public final class RealtimeTranscription: @unchecked Sendable {
                 lock.unlock()
                 if let stop { observer?(stop) }
             } else if !text.isEmpty {
-                lock.withLock { finals.partial(order: order) }
+                lock.withLock { finals.partial(order: order, text: text) }
             }
             return true
         case "Begin":

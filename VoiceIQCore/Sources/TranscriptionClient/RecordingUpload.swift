@@ -227,6 +227,8 @@ public final class RecordingUpload: @unchecked Sendable {
 }
 
 protocol DictationStream: Sendable {
+    /// Nonblank interim or final text is evidence of speech, not necessarily ready to insert.
+    var heardSpeech: Bool { get }
     func append(_ samples: [Int16])
     func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void)
     func finish(timeout: TimeInterval) async throws -> String
