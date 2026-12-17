@@ -318,6 +318,16 @@ With Gemini, the same holds for your terms with Google: the
 [Gemini API terms](https://ai.google.dev/gemini-api/terms) decide what
 Google keeps and whether it trains on it. Unpaid keys allow training.
 
+## Mac dictation and Universal Clipboard
+
+When VoiceiQ pastes a dictation or leaves it for you to paste with ⌘V,
+it asks macOS to keep the text on this Mac. Apps on this Mac can still
+read the clipboard. VoiceiQ marks the text as transient so clipboard
+managers know to skip it.
+
+After a paste, VoiceiQ restores local clipboard contents unless you copied
+something else. It skips copies marked as coming from another device.
+
 ## Secure input
 
 When a password field is focused, dictation refuses to start, and a transcript
