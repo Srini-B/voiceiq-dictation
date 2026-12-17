@@ -1,6 +1,6 @@
-# Backlog while development is paused
+# Backlog after the 0.24.0 pause
 
-Development has been paused since 0.24.0 (111), at cyron's request on 2026-12-16. Items collect here and wait until he says to start again. Nobody acts on them during the pause.
+Development paused at 0.24.0 (111) on 2026-12-16 and resumed on 2026-12-17, when cyron said "start the work". This file now tracks who owns each item.
 
 ## Needs cyron's devices
 
@@ -18,12 +18,9 @@ Development has been paused since 0.24.0 (111), at cyron's request on 2026-12-16
 
 ## Parked work
 
-- #430, the writer rule for nonsense words. It's closed, and the branch is kept at 95a54e62.
-  - Neon scored it 78.
-  - In the smoke check, the writer invented "AirChrome" and changed Karan → Kiran and Vanya → Vaanya.
-  - It needs a new approach.
-- #423, quote trimming. It's closed, and the branch is kept at bc5b6e35.
-  - Try the simpler rule first: never touch the body's punctuation.
+- #430, the writer rule for nonsense words: dropped. cyron said to remove it. Its branch at 95a54e62 stays only as a record.
+- #423, quote trimming around the stop phrase: restarted in the Hex Labs thread (T-01a2759d-708f-7027-b685-92a1ae40dcaa) from the simpler rule. Strip only the matched command and its own quotes, and never touch the body's punctuation. The old branch at bc5b6e35 and #421's cases are reference only.
+- The pill controls not reopening when the pointer comes straight back: next in the Hex Labs thread, after the quote fix.
 - The release path:
   - GitHub's xcode-27 runners stalled from 15 Dec, so 0.23.0 and 0.24.0 were built on the Mac mini.
   - The Mac mini's App Store Connect key once failed upload-record creation with "credentials missing or invalid". The next try worked.
@@ -35,4 +32,11 @@ The Hex and FluidVoice watch keeps its findings in its own [backlog](https://amp
 
 ## Deferred Neon reviews
 
-The deferred reviews run on 20 Dec. Their High and Medium findings are added below.
+The deferred reviews run on 20 Dec. Their High and Medium findings are fixed, by the owning thread where there is one, and shipped in a follow-up release.
+
+## Upstream watch items in progress
+
+- Generic keyboard showing on iPhone: T-6f22ceb7-deb9-43af-a189-d7ff6e8890d2.
+- Dictation pasting off Universal Clipboard: T-01a28495-4e73-71e2-b69c-8b3ae2c0419a.
+- Right-click word fix in meeting transcripts: T-01a28495-61f9-7795-8799-f88cabfd85e8.
+- Quiet dictations that Live heard: T-01a28495-7b2a-73c6-b687-748383816cab.

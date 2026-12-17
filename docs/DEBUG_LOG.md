@@ -28,9 +28,25 @@ are:
   warm-window choices), as the key and a short value. Text over 80
   characters, lists and data are logged by size only;
 - the iOS keyboard's decisions (`KeyboardLog`);
+- keyboard appearance, spelling warmup, typing model decisions, memory warnings and dismissal (`keyboard-launch`);
 - one line per process launch with the version, build, OS and device model.
 
 New code is covered by logging through `Log` as before; nothing else is needed.
+
+### When iOS shows its own keyboard
+
+Find `keyboard-launch` near the time of the switch. Match controller numbers
+within one keyboard process. `age` starts at controller creation. `+` starts
+at `will appear` on each presentation, or at creation before that. `appeared`
+marks the end of VoiceiQ's appearance work, not a measured screen refresh.
+`footprint` and `available` show memory in use and remaining at each step.
+Zero available can mean iOS didn't report a limit, especially in Simulator.
+
+A `launch` line marks the process's first log entry. It doesn't explain why
+the last process exited. A missing `appeared` line can mean an interrupted
+launch or a lost write. Check the iPhone's Analytics Data for a matching
+`JetsamEvent` or `VoiceIQKeyboard` report before attributing it to memory
+or a timeout. If iOS never invokes VoiceiQ, there's no extension log.
 
 ### Where it is
 
@@ -50,6 +66,11 @@ A cloud dictation with writing rules logs `[transcription] timing: transcript`
 when the writer's input is ready. The model identifies the stream or the
 recording. `Live transcript unavailable or incomplete, using recording`
 means VoiceiQ started a fallback. `key-up to text` includes the writing step.
+If AssemblyAI or Gemini Live has already returned nonblank text when capture
+ends, a low peak alone cannot discard the recording. Even interim words count
+for this check. Only a complete transcript can go to the writer or the field.
+Clips under 0.2 seconds still stop before transcription finishes.
+
 Every dictation that reaches insertion
 gets one `[session] timing` line from key-up to the result; a dictation that
 fails before then has none:

@@ -1,6 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension GranolaCSV: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .commaSeparatedText) { $0.data }
+    }
+}
+
 /// Import from Granola, or from Markdown notes: pick the export's ZIP or the
 /// files, see what they hold and what is already here, import, then read
 /// what happened. Shared by the macOS and iOS settings.
@@ -8,6 +14,7 @@ import UniformTypeIdentifiers
 public struct GranolaImportSection<Header: View>: View {
     private enum Step {
         case idle, reading
+        case exporting, exported(Int)
         case preview(GranolaImportPlan)
         case importing(done: Int, of: Int)
         case finished(GranolaImportReport)
@@ -18,6 +25,8 @@ public struct GranolaImportSection<Header: View>: View {
     private let header: Header
     @State private var step = Step.idle
     @State private var picking = false
+    @State private var saving = false
+    @State private var csv: GranolaCSV?
     @State private var types = Self.granolaTypes
 
     private static var granolaTypes: [UTType] { [.zip, .commaSeparatedText] }
@@ -37,8 +46,18 @@ public struct GranolaImportSection<Header: View>: View {
         } header: {
             header
         } footer: {
-            Text("In Granola, open Settings › Profile and click Generate CSV. Granola emails you a link to a ZIP of every meeting; choose that ZIP here. Notes, summaries and transcripts come across; Granola keeps no audio, attendees or meeting length.\n\nMarkdown notes: choose Markdown or text files of meetings, one meeting a file, such as notes copied from Granola or exported from Otter, Fireflies, Zoom or Google Meet. The title, date, participants, summary, action items and transcript each go to their place.")
+            Text("To import from Granola, choose the ZIP or CSV from Settings › Profile › Generate CSV. For Markdown or text, choose one file per meeting.\n\nExport saves all meetings on this device in one Granola CSV. It includes participant names, notes and transcripts, without audio or folders. Keep the file private.")
                 .foregroundStyle(VQ.Colors.muted)
+        }
+        .fileExporter(isPresented: $saving, item: csv, defaultFilename: "VoiceiQ-meetings.csv") { result in
+            switch result {
+            case .success: step = .exported(csv?.count ?? 0)
+            case .failure(let error): step = .failed(error.localizedDescription)
+            }
+            csv = nil
+        } onCancellation: {
+            csv = nil
+            step = .idle
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: types, allowsMultipleSelection: true) { result in
             switch result {
@@ -54,6 +73,11 @@ public struct GranolaImportSection<Header: View>: View {
         switch step {
         case .idle:
             pickers
+        case .exporting:
+            ProgressView("Preparing meetings…")
+        case .exported(let count):
+            Label("Exported \(meetings(count))", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Button("Done") { step = .idle }
         case .reading:
             HStack { ProgressView().controlSize(.small); Text("Reading…").foregroundStyle(VQ.Colors.muted) }
         case .preview(let plan):
@@ -93,6 +117,18 @@ public struct GranolaImportSection<Header: View>: View {
     private var pickers: some View {
         Button("Import from Granola…") { types = Self.granolaTypes; picking = true }
         Button("Import Markdown notes…") { types = Self.markdownTypes; picking = true }
+        Button("Export all meetings as Granola CSV…") {
+            step = .exporting
+            Task {
+                let store = store
+                do {
+                    csv = try await Task.detached(priority: .userInitiated) { try GranolaCSV.export(store) }.value
+                    saving = true
+                } catch {
+                    step = .failed(error.localizedDescription)
+                }
+            }
+        }
     }
 
     @ViewBuilder

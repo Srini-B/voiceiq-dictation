@@ -343,7 +343,7 @@ struct PrivacyPane: View {
                         .foregroundStyle(VQ.Colors.muted)
                 }
 
-                GranolaImportSection { Text("Import meetings").font(VoiceIQUI.TypeScale.labelSmall()) }
+                GranolaImportSection { Text("Import and export meetings").font(VoiceIQUI.TypeScale.labelSmall()) }
 
                 Section {
                     Button("Delete All History…", role: .destructive) {
