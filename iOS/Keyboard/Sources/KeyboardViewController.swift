@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import VoiceIQBridge
 
-final class KeyboardViewController: UIInputViewController {
+class KeyboardViewController: UIInputViewController {
     private let model = KeyboardModel()
     private let dictionaryOffer = DictionaryOffer()
     private let editor = EditController()
@@ -66,11 +66,7 @@ final class KeyboardViewController: UIInputViewController {
         typing.dictation.onDictateTap = { [weak model] in model?.micTapped() }
         typing.dictation.onOpenURL = { [weak self] url in self?.openURL(url) }
 
-        requestSupplementaryLexicon { @Sendable [weak typing] lexicon in
-            Task { @MainActor in
-                typing?.loadLexicon(lexicon)
-            }
-        }
+        requestLexicon()
 
         let hosting = UIHostingController(
             rootView: KeyboardView(model: model, offer: dictionaryOffer, editor: editor, typing: typing)
@@ -99,6 +95,14 @@ final class KeyboardViewController: UIInputViewController {
 
         registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _: UITraitCollection) in
             self.updateHeight()
+        }
+    }
+
+    func requestLexicon() {
+        requestSupplementaryLexicon { @Sendable [weak typing] lexicon in
+            Task { @MainActor in
+                typing?.loadLexicon(lexicon)
+            }
         }
     }
 
