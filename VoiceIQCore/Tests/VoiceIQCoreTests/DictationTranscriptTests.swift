@@ -164,6 +164,18 @@ final class DictationTranscriptTests: XCTestCase {
         }
     }
 
+    func testGeminiEmptyVerbatimFinalWithoutStartAllowsNextPhrase() throws {
+        var turns = GeminiLiveTurns()
+        XCTAssertNil(try turns.receive(["inputTranscription": [:]], phrase: nil))
+        _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+        XCTAssertFalse(turns.heardSpeech)
+        _ = try turns.receive([:], activity: "ACTIVITY_START", phrase: nil)
+        _ = try turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+        _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil)
+        turns.flushed()
+        XCTAssertEqual(try turns.draft(), "Send it.")
+    }
+
     func testGeminiPauseBeforeStopNeedsNoSecondCompletion() throws {
         var turns = GeminiLiveTurns()
         turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
