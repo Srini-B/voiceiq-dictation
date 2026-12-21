@@ -318,6 +318,81 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertFalse(c.audioFlowing, "the next dictation starts without audio")
     }
 
+    #if os(macOS)
+    func testStalledMicPressTimesOutAndReleasesAfterStart() async throws {
+        let live = QuietLive(text: "")
+        let c = makeCoordinator(transcription: live)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        capture.startGate = gate
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await waitUntil { capture.isStarting }
+        XCTAssertEqual(live.cancellations.value, 0)
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(live.cancellations.value, 1)
+        XCTAssertEqual(capture.stopCount, 0)
+        gate.signal()
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertTrue(c.activeSessionFolders.isEmpty)
+    }
+
+    func testStalledMicPressDoesNotTrapNextPress() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var made: [FakeCapture] = []
+        let c = DictationCoordinator(audioFactory: {
+            let next = FakeCapture()
+            if made.isEmpty { next.startGate = gate }
+            made.append(next)
+            return next
+        }, transcription: FakeTranscription(), insertion: FakeInserter(), passwordFieldFocused: { false })
+        c.handle(.begin)
+        await waitUntil { made.first?.isStarting == true }
+        c.handle(.cancel)
+        XCTAssertTrue(c.handle(.begin))
+        guard made.count == 2 else { return XCTFail("Expected a second capture") }
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertFalse(made[1].started)
+        XCTAssertEqual(made[0].stopCount, 0)
+        gate.signal()
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertFalse(made[1].started)
+        XCTAssertEqual(made[0].stopCount, 1)
+        XCTAssertTrue(c.handle(.begin))
+        await recording(c)
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+    }
+
+    func testStalledMicPressReleasedWhileStartingTimesOut() async throws {
+        let live = QuietLive(text: "")
+        let c = makeCoordinator(transcription: live)
+        var discarded = false
+        c.onSessionDiscard = { _ in discarded = true }
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        capture.startGate = gate
+        capture.result = AudioCaptureResult(framesWritten: 160_000, durationSeconds: 10)
+        c.handle(.begin)
+        await waitUntil { capture.isStarting }
+        c.handle(.finalize)
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(live.cancellations.value, 1)
+        XCTAssertEqual(capture.stopCount, 0)
+        gate.signal()
+        await waitUntil { c.activeSessionFolders.isEmpty }
+        XCTAssertTrue(discarded, "Audio arriving after a failed start must not appear in History")
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(c.state, .failed(.noAudio))
+    }
+    #endif
+
     /// A slow mic start (a cold Bluetooth input) leaves the main actor free, and a
     /// cancel during it stops the engine only once the start has returned.
     func testCancelDuringASlowStartWaitsForIt() async {
@@ -1128,17 +1203,19 @@ extension DictationCoordinatorTests {
 
     private struct QuietStream: DictationStream {
         let text: String
+        let cancellations: CallCount
         var heardSpeech: Bool { !text.isEmpty }
         func append(_ samples: [Int16]) {}
         func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {}
         func finish(timeout: TimeInterval) async throws -> String { text }
-        func cancel() {}
+        func cancel() { cancellations.add() }
     }
 
     private struct QuietLive: TranscriptionServicing {
         let text: String
+        let cancellations = CallCount()
         func listen(context: DictationContext) -> LiveDictation? {
-            LiveDictation(provider: .assemblyAI, stream: QuietStream(text: text))
+            LiveDictation(provider: .assemblyAI, stream: QuietStream(text: text, cancellations: cancellations))
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             XCTFail("Silence should not trigger an upload")

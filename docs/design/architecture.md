@@ -163,6 +163,7 @@ States: `idle → warming → recording → finalizing → transcribing → inse
 | idle | `hotkey.begin` (keyDown) | warming | create session folder; start audio engine + CAF writes immediately; ConnectionPrewarmer HEAD; capture `InsertionTarget` provisionally; arm the Mac start earcon (`toneReady`, no sooner than 40 ms after the press). Built-in and USB inputs qualify on the first buffer. Bluetooth needs a buffer at or above −70 dBFS RMS or 2.5 seconds after engine start and at least one buffer. A cancel or chord before then keeps it silent. Show HUD (`audioFlowing` still tracks the first buffer). |
 | warming | `engineRunning` | recording | HUD waveform live |
 | warming | `engineFailed` | error(.audio) | earcon error; HUD error chip; folder marked failed |
+| warming or finalizing during mic start | Mac mic start exceeds 5 seconds, including any wait for a previous start | error(.noAudio) | Show “Mic didn't start in time — try again”. Close the stream immediately. Stop the graph only after its start returns. A retry has its own deadline and cannot overlap that start. |
 | warming/recording | `hotkey.abortAccidental` (other key <1s) | cancelled | stop engine; mark folder cancelled (kept, retention-purged) |
 | recording | `hotkey.finalize` (keyUp in hold mode, or 2nd press in lock mode, or 30-min cap) | finalizing | stop engine; flush+fsync CAF; encode FLAC; snapshot steering context + final `InsertionTarget`; HUD → processing morph |
 | recording | `⌘esc` | cancelled | stop engine; cancel earcon; HUD dismiss; history row status=cancelled |
