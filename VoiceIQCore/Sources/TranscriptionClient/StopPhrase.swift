@@ -53,8 +53,8 @@ struct StopPhrase: Codable, Equatable, Sendable {
         while let mark = prefix.last {
             if mark == "\"" || mark == "'" {
                 if let match = closing.firstIndex(of: mark) {
-                    if text[prefix.endIndex].isWhitespace,
-                       Self.hasOpenQuote(mark, in: prefix.dropLast()) { break }
+                    let body = prefix.dropLast()
+                    guard Self.canOpen(mark, after: body.last), !Self.hasOpenQuote(mark, in: body) else { break }
                     closing = closing[closing.index(after: match)...]
                 } else {
                     guard prefix.endIndex == first.startIndex, let before = prefix.dropLast().last,
@@ -66,12 +66,16 @@ struct StopPhrase: Codable, Equatable, Sendable {
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // Measurements and possessives don't open a quotation.
+    private static func canOpen(_ mark: Character, after previous: Character?) -> Bool {
+        previous?.isNumber != true && !(mark == "'" && previous?.isLetter == true)
+    }
+
     private static func hasOpenQuote(_ mark: Character, in body: Substring) -> Bool {
         var open = false
         for i in body.indices where body[i] == mark {
             let before = body[..<i].last
-            // Measurements and possessives don't open a quotation.
-            if !open, before?.isNumber == true || (mark == "'" && before?.isLetter == true) { continue }
+            if !open && !canOpen(mark, after: before) { continue }
             if mark == "'", before?.isLetter == true,
                body[body.index(after: i)...].first?.isLetter == true { continue }
             open.toggle()
