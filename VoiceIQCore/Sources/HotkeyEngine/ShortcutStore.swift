@@ -42,7 +42,8 @@ public final class ShortcutStore: @unchecked Sendable {
         }
     }
 
-    func rejectionMessage(_ candidate: KeyShortcut, for action: ShortcutAction) -> String? {
+    func rejectionMessage(_ candidate: KeyShortcut, for action: ShortcutAction,
+                          character: (Int) -> String? = KeyShortcut.layoutCharacter) -> String? {
         if action == .fixTypedText {
             switch candidate.keyCode {
             case 0...9, 11...17, 31, 32, 34, 35, 37, 38, 40, 45, 46:

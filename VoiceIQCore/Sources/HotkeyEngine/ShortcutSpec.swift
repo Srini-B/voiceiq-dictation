@@ -79,12 +79,18 @@ public struct KeyShortcut: Codable, Hashable, Sendable {
     public static let layoutDidChange = Notification.Name.SauceSelectedKeyboardInputSourceChanged
     #endif
 
-    public var displayString: String {
+    static func layoutCharacter(_ code: Int) -> String? {
         #if os(macOS)
         // The event tap also logs this label off the main thread. TIS is main-thread only.
-        if Thread.isMainThread { return displayString { Sauce.shared.character(for: $0) } }
+        guard Thread.isMainThread, TypingInserter.characterKeyCodes.contains(code) else { return nil }
+        return Sauce.shared.character(for: code)
+        #else
+        return keyLabel(for: UInt16(code))
         #endif
-        return displayString { _ in nil }
+    }
+
+    public var displayString: String {
+        displayString(character: Self.layoutCharacter)
     }
 
     func displayString(character: (Int) -> String?) -> String {

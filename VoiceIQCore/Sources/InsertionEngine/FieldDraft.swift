@@ -142,7 +142,7 @@ public final class FieldDraft: TextDraft {
             && !PasswordField.matches(role: role, subrole: subrole)
     }
 
-    static func typedInput(_ text: String) -> TranscriptionResult? {
+    static func typedInput(_ text: String, mayPost: Bool) -> TranscriptionResult? {
         guard text.utf16.count <= maxFieldLength, text.contains(where: { !$0.isWhitespace }) else { return nil }
         return TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "typed")
     }
@@ -272,7 +272,7 @@ public final class FieldDraft: TextDraft {
         } else {
             draft = original.value
         }
-        guard active(), reading() == original, let input = typedInput(draft),
+        guard active(), reading() == original, let input = typedInput(draft, mayPost: KeystrokeAccess.mayPost),
               let result = try? await service.write(input, context: context), active(),
               let replacement = keepingTypedLines(draft, written: result.cleanedTranscript) else { return false }
         if replacement == draft { return true }
