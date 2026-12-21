@@ -52,14 +52,21 @@ struct StopPhrase: Codable, Equatable, Sendable {
         let openers = "(“‘[{«「『（"
         while let mark = prefix.last {
             if mark == "\"" || mark == "'" {
-                // A stray trailing quote must not reach back across a space
-                // and take the closing quote from the preceding sentence.
-                guard let before = prefix.dropLast().last else { break }
-                let canOpen = before.isWhitespace || openers.contains(before)
-                if !canOpen && text[prefix.endIndex].isWhitespace { break }
                 if let match = closing.firstIndex(of: mark) {
+                    // Spaces can fall on either side of a quote. Count only
+                    // delimiters, not apostrophes inside words like "it's".
+                    if text[prefix.endIndex].isWhitespace {
+                        let total = prefix.count(where: { $0 == mark })
+                        let internalMarks = tokens.dropLast(words.count).reduce(0) { count, word in
+                            count + word.count(where: { $0 == mark })
+                        }
+                        if (total - internalMarks).isMultiple(of: 2) { break }
+                    }
                     closing = closing[closing.index(after: match)...]
-                } else if !canOpen || prefix.endIndex != first.startIndex { break }
+                } else {
+                    guard prefix.endIndex == first.startIndex, let before = prefix.dropLast().last,
+                          before.isWhitespace || openers.contains(before) else { break }
+                }
             } else if !mark.isWhitespace && !openers.contains(mark) { break }
             prefix.removeLast()
         }
