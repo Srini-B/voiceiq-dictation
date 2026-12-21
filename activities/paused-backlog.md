@@ -78,3 +78,4 @@ It ships when the four Medium fixes have merged: #434 (Gemini Live), #436, #441 
   - New Medium: a summary ending in `Note\r` before Decisions fuses the CR with the separator, so import loses the structure.
   - Low: a test that crosses UTC midnight checks the wrong row.
   - Decision: if #449 introduced the Medium, cut back to the escaping fix alone. Otherwise fix it with Unicode-scalar matching. Pass 2 is the last one.
+- #444 closed after two Neon passes (82, then 84). Its branch is kept at ae97c741. Pass 2 closed the original #440 case and both pass 1 examples. It still has a Medium, where CJK quotes around the stop phrase hit the possessive heuristic (`她说'好。'停止。'`), and a Low, `She said 'the 90's.' Finish now.'`. A fresh PR can start from ae97c741: exclude ideographs and Kana, and skip apostrophes between a digit and a letter. Known issue in 0.25.2.
