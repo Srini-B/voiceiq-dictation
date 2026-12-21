@@ -29,7 +29,23 @@ Far-side DER can exceed 100% because the other headsets pick up the owner, whom 
 
 The Mac mini built `eval/meetings` twice from `bc35c86c` with FluidAudio 0.18.8 (`7e73ea3`) and speaker model `df2625ac`. Only `config.clustering.warmStartFa` differed. Use `swift build --package-path eval/meetings -c release -Xswiftc -enable-testing --product DiarizeProbe` for each build.
 
-For each [AMI meeting](https://www.openslr.org/16/) (CC BY 4.0), use `prepare.py` with manual annotations 1.6.2. Use `system.caf` for far and `mix` of all four headsets for room. Run both probes on each identical input before moving to the next. Score `segments` with `score.mapping` and `score.der` using the 250 ms collar, excluding the owner only from far references. Run `voices.py` on each subset and both together at distance 0.30 and margin 0.10.
+For each [AMI meeting](https://www.openslr.org/16/) (CC BY 4.0), use `prepare.py` with manual annotations 1.6.2. Use `system.caf` for far and `mix` of all four headsets for room. Run both probes on each identical input before moving to the next.
+
+For DER, load the reference and probe JSON as `reference` and `probe`. Exclude the owner only for far tracks. Copy the probe's speaker label into the field `score.py` expects. Keep the default 250 ms collar.
+
+```python
+import score
+
+ref = [s for s in reference['segments'] if condition == 'room' or s['speaker'] != reference['owner']]
+hyp = [dict(s, speaker_name=s['speaker']) for s in probe['segments']]
+errors, frames = score.der(ref, hyp, score.mapping(ref, hyp, None))
+```
+
+For voice matches, create separate directories for far, room and both together at each setting. In each directory:
+
+1. Place the original probe outputs for that subset in `diarize/` as `ami-<meeting>-far.json` or `ami-<meeting>-room.json`.
+2. Copy each `prepare.py` reference to `references/ami-<meeting>-reference.json`. Build `references/ami-speakers.json` from `corpusResources/meetings.xml` in the annotations archive. Index each meeting by `observation`, then each speaker by `nxt_agent`, retaining all speaker attributes including `role` and `global_name`.
+3. Run `python3 eval/meetings/voices.py DIR` from the repository root with that directory as `DIR`. Read the row at distance 0.30 and margin 0.10.
 
 ## Retirement test isolation
 
