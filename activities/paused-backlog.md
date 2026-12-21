@@ -71,3 +71,4 @@ The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g3.json on BlueLobster.
 ## Next patch (0.25.2)
 
 It ships when the four Medium fixes have merged: #434 (Gemini Live), #436, #441 and #442. Any Lows that are fixed by then go with them. Each fix gets its own Neon review, now that the quota is back.
+- #446 (the #434 Gemini Live fix) passed Neon at 94 on be29bd66, with both #434 findings closed. New Low: a blank Verbatim final before ACTIVITY_END, with no start or interim first, leaves the turn ended (GeminiLiveTranscription.swift:81–85). It goes in a follow-up PR from T-b437f589.
