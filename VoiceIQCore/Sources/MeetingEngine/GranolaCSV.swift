@@ -101,7 +101,8 @@ struct GranolaCSV: Sendable {
                                  notes: typed.map { String($0.dropFirst(2)) })
         var sections: [NoteSection] = []
         // A blank line before a tab continues the summary. Only a heading starts a new block.
-        for block in meeting.summary.split(separator: #/\n\n(?=##)/#) {
+        let separator = #/\n\n(?=##)/#.matchingSemantics(.unicodeScalar)
+        for block in meeting.summary.split(separator: separator) {
             if block.hasPrefix("## Summary\n") {
                 notes.summary = String(block.dropFirst("## Summary\n".count)).replacingOccurrences(of: "\n\t", with: "\n")
                 continue
