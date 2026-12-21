@@ -318,6 +318,74 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertFalse(c.audioFlowing, "the next dictation starts without audio")
     }
 
+    #if os(macOS)
+    func testStalledMicPressTimesOutAndReleasesAfterStart() async throws {
+        let c = makeCoordinator()
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        capture.startGate = gate
+        capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
+        c.handle(.begin)
+        await waitUntil { capture.isStarting }
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(capture.stopCount, 0)
+        if c.state == .warming { c.handle(.cancel) }
+        gate.signal()
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertTrue(c.activeSessionFolders.isEmpty)
+    }
+
+    func testStalledMicPressDoesNotTrapNextPress() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var made: [FakeCapture] = []
+        let c = DictationCoordinator(audioFactory: {
+            let next = FakeCapture()
+            if made.isEmpty { next.startGate = gate }
+            made.append(next)
+            return next
+        }, transcription: FakeTranscription(), insertion: FakeInserter(), passwordFieldFocused: { false })
+        c.handle(.begin)
+        await waitUntil { made.first?.isStarting == true }
+        c.handle(.cancel)
+        XCTAssertTrue(c.handle(.begin))
+        guard made.count == 2 else { return XCTFail("Expected a second capture") }
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertFalse(made[1].started)
+        XCTAssertEqual(made[0].stopCount, 0)
+        if c.state == .warming { c.handle(.cancel) }
+        gate.signal()
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertFalse(made[1].started)
+        XCTAssertEqual(made[0].stopCount, 1)
+        XCTAssertTrue(c.handle(.begin))
+        await recording(c)
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+    }
+
+    func testStalledMicPressReleasedWhileStartingTimesOut() async throws {
+        let c = makeCoordinator()
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        capture.startGate = gate
+        c.handle(.begin)
+        await waitUntil { capture.isStarting }
+        c.handle(.finalize)
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(capture.stopCount, 0)
+        gate.signal()
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(capture.stopCount, 1)
+        XCTAssertEqual(c.state, .failed(.noAudio))
+    }
+    #endif
+
     /// A slow mic start (a cold Bluetooth input) leaves the main actor free, and a
     /// cancel during it stops the engine only once the start has returned.
     func testCancelDuringASlowStartWaitsForIt() async {
