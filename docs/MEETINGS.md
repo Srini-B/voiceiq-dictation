@@ -123,10 +123,11 @@ and Settings shows the failed row with Retry. Nothing the model hears
 leaves the device. The decision is in
 [activities/2026-11-26-meeting-speakers-hybrid.md](../activities/2026-11-26-meeting-speakers-hybrid.md).
 
-`LocalMeetingJob` sets `clustering.warmStartFa` to 0.07 for both automatic
-and fixed speaker counts. FluidAudio 0.18.8 defaults to 0.1. On the
-[12 AMI tracks](../activities/2026-12-21-ami-warm-start.md), 0.1 added
-three error frames with no change in speaker counts or voice matches.
+`LocalMeetingJob` uses FluidAudio's default `clustering.warmStartFa` (0.1 in
+0.18.8) for both automatic and fixed speaker counts. FluidAudio raised it
+because 0.07 merged quiet speakers on real calls. VoiceiQ's
+[12 AMI tracks](../activities/2026-12-21-ami-warm-start.md) showed the same
+speaker counts and voice matches at both settings.
 
 When Core ML fails a prediction ("Unable to compute the asynchronous
 prediction using ML Program"), the model runs again after 2 s, then after
