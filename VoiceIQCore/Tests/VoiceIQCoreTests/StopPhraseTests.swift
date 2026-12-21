@@ -75,6 +75,10 @@ final class StopPhraseTests: XCTestCase {
             XCTAssertEqual(finish.removingSuffix(from: "\(spaced) Finish now.\(quote)"), spaced)
             XCTAssertEqual(finish.removingSuffix(from: "\(body)\n(Finish now.)\(quote)"), body)
             XCTAssertEqual(finish.removingSuffix(from: "\(body) (\(quote) Finish now.\(quote))"), body)
+            let measurement = "Cut the 12\(quote) board."
+            XCTAssertEqual(finish.removingSuffix(from: "\(measurement) \(quote) Finish now.\(quote)"), measurement)
+            let number = "She said \(quote)42\(quote)"
+            XCTAssertEqual(finish.removingSuffix(from: "\(number) Finish now.\(quote)"), number)
         }
         XCTAssertEqual(finish.removingSuffix(from: "It's 'yes.' Finish now.'"), "It's 'yes.'")
         XCTAssertEqual(finish.removingSuffix(from: "Read James' report. ' Finish now.'"), "Read James' report.")
