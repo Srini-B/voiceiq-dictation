@@ -12,7 +12,12 @@ public enum NanoDecoder: Sendable {
     }()
 
     public static func decoder(for machine: String) -> NanoDecoder {
-        .v4
+        // iPhone 12 family, iPad Air 4 and iPad 10. Other iPad13 models use M1.
+        switch machine {
+        case "iPhone13,1", "iPhone13,2", "iPhone13,3", "iPhone13,4",
+             "iPad13,1", "iPad13,2", "iPad13,18", "iPad13,19": .v4
+        default: .v5Int8
+        }
     }
 }
 
@@ -21,7 +26,7 @@ public enum NanoDecoder: Sendable {
 /// builds (`parakeet`, `fluidSpeechPro`, `nemotron`) no longer parse, so they
 /// read as `suggested` for this device.
 public enum LocalSpeechModel: String, CaseIterable, Codable, Sendable {
-    /// Cohere Transcribe 2 Nano: 450M parameters, 528 MB (Q8_0 GGUF on the
+    /// Cohere Transcribe 2 Nano: 450M parameters (Q8_0 GGUF on the
     /// Mac, INT8 Core ML on iPhone and iPad).
     case cohereTranscribe2Nano
     /// Cohere Transcribe 2: 2B parameters, 2.35 GB Q8_0 GGUF, Mac only.

@@ -104,10 +104,14 @@ public enum FileLayout {
     /// writer (LFM3-Omni-2B, 1.1 GB, 0.7.15 and earlier); and Cohere
     /// Transcribe 2's 4.26 GB FP16 Core ML build (0.12) and original Nano
     /// export. Nano now uses GGUF on Mac and the corrected Core ML export on iOS.
-    static let retiredModelFolders = ["parakeet-v3", "fluid-speech-pro", "english-tools", "lfm3-omni-2b",
-                                      "cohere-transcribe-2", "cohere-transcribe-2-nano"]
-    static let retiredSpeechModelFolders: Set<String> = ["parakeet-v3", "fluid-speech-pro",
-                                                         "cohere-transcribe-2", "cohere-transcribe-2-nano"]
+    static let retiredSpeechModelFolders: Set<String> = {
+        var folders: Set<String> = ["parakeet-v3", "fluid-speech-pro", "cohere-transcribe-2", "cohere-transcribe-2-nano"]
+        #if os(iOS)
+        folders.insert(LocalModelManifest.inactiveNanoDirectory)
+        #endif
+        return folders
+    }()
+    static let retiredModelFolders = retiredSpeechModelFolders.union(["english-tools", "lfm3-omni-2b"])
 
     /// Deletes `retiredModelFolders`. True when a downloaded retired speech
     /// model was there (a revision folder with its `.verified` marker), so its
