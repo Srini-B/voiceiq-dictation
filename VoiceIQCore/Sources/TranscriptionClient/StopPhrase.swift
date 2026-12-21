@@ -69,11 +69,11 @@ struct StopPhrase: Codable, Equatable, Sendable {
     private static func hasOpenQuote(_ mark: Character, in body: Substring) -> Bool {
         var open = false
         for i in body.indices where body[i] == mark {
-            // An apostrophe after a letter can close a quote, but can't open
-            // one (James' report). Inside a word (it's) it does neither.
-            if mark == "'", body[..<i].last?.isLetter == true {
-                if !open || body[body.index(after: i)...].first?.isLetter == true { continue }
-            }
+            let before = body[..<i].last
+            // Measurements and possessives don't open a quotation.
+            if !open, before?.isNumber == true || (mark == "'" && before?.isLetter == true) { continue }
+            if mark == "'", before?.isLetter == true,
+               body[body.index(after: i)...].first?.isLetter == true { continue }
             open.toggle()
         }
         return open
