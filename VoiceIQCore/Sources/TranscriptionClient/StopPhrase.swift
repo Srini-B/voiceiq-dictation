@@ -52,14 +52,14 @@ struct StopPhrase: Codable, Equatable, Sendable {
         let openers = "(“‘[{«「『（"
         while let mark = prefix.last {
             if mark == "\"" || mark == "'" {
-                // A straight quote can also close the body. Each trailing quote
-                // accounts for at most one opener around the command.
+                // A stray trailing quote must not reach back across a space
+                // and take the closing quote from the preceding sentence.
+                guard let before = prefix.dropLast().last else { break }
+                let canOpen = before.isWhitespace || openers.contains(before)
+                if !canOpen && text[prefix.endIndex].isWhitespace { break }
                 if let match = closing.firstIndex(of: mark) {
                     closing = closing[closing.index(after: match)...]
-                } else {
-                    guard prefix.endIndex == first.startIndex, let before = prefix.dropLast().last,
-                          before.isWhitespace || openers.contains(before) else { break }
-                }
+                } else if !canOpen || prefix.endIndex != first.startIndex { break }
             } else if !mark.isWhitespace && !openers.contains(mark) { break }
             prefix.removeLast()
         }
