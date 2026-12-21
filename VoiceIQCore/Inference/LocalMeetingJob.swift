@@ -91,8 +91,6 @@ enum LocalMeetingJob {
             var config = OfflineDiarizerConfig.default
             config.exposeChunkEmbeddings = true
             config.clustering.numSpeakers = speakers
-            // FluidAudio 0.18.8's 0.1 added three AMI error frames without finding more speakers.
-            config.clustering.warmStartFa = 0.07
             let manager = OfflineDiarizerManager(config: config)
             manager.initialize(models: models)
             return manager

@@ -1,6 +1,10 @@
 # AMI speaker comparison, 2026-12-21
 
-Keep `warmStartFa` at 0.07. The 0.26.0 review required that 0.1 do no worse on speaker counts, voice matches or diarization error rate (DER). The first two tied. At 0.1, ES2004b far gained one segment (170 to 171) and three 10 ms error frames. Five runs per setting reproduced the same segments on that track. The difference is small and says little about other calls.
+Use FluidAudio 0.18.8's default `warmStartFa` of 0.1. [FluidAudio #1286](https://github.com/FluidInference/FluidAudio/pull/1286) reports that 0.07 merged quiet speakers on real calls. On 33 meetings, the share of words assigned to the right speaker rose from 97.27% to 97.76% at 0.1. The reporter chose and evaluated the setting on the same calls. VoiceiQ has not independently verified that gain.
+
+PR #456 pinned 0.07 because the 0.26.0 review required no increase in diarization error rate (DER). At 0.1, ES2004b far gained one segment (170 to 171) and three 10 ms error frames. Five runs per setting reproduced the same segments on that track. Across 1,132,486 reference frames, we consider this an effective tie. Speaker counts and voice matches were identical.
+
+The AMI headset mixes did not reproduce the quiet remote speaker problem. Missing participants and attributing their words to someone else matter more for VoiceiQ than that small DER difference. Remove only the override and keep #456's retirement test cleanup.
 
 | Tracks | DER at 0.07 | DER at 0.1 | Voice matches at both settings (correct / wrong / missed) |
 |---|---:|---:|---:|
