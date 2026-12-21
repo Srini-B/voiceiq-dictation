@@ -32,6 +32,13 @@ final class NeutralVoiceTests: XCTestCase {
         return result.cleanedTranscript
     }
 
+    func testMultipleExpansionsInBridgedUnicodeText() {
+        let units = Array("🧑🏽‍💻 Zoë: we’re ready. Café ☕️: I've called. 東京: they'll come.".utf16)
+        let bridged = NSString(characters: units, length: units.count) as String
+        XCTAssertEqual(NeutralVoice.apply(to: bridged, protected: []),
+                       "🧑🏽‍💻 Zoë: we are ready. Café ☕️: I have called. 東京: they will come.")
+    }
+
     func testSameRequestAndOnlyWholeWordsChange() async throws {
         let raw = "I'm gonna ask Ada not to send 42 crates."
         let legacy = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,
