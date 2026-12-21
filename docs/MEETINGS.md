@@ -179,7 +179,7 @@ matches. Rules 1 to 3 win over rule 4, whatever order the apps come in:
    Tuple, Element, Lark, Feishu, Pop, Zoho Meeting, Jitsi Meet, Gather, 8x8
    Work, Dialpad, Vonage Business, Wire, Threema, Threema Work, KakaoTalk,
    Zalo, Mattermost, Zoiper, Bria) captures the mic. Apps that also record
-   voice notes (`CallApps.voiceNoteApps`: WhatsApp, Messages, Telegram,
+   voice notes (`CallApps.voiceNoteApps`: Slack, WhatsApp, Messages, Telegram,
    Signal, Viber, LINE, WeChat, Messenger, Lark, Feishu, Wire, Threema,
    KakaoTalk, Zalo, Mattermost) count only while they also play sound, so a
    voice note does not raise the offer. Each bundle ID added on 2026-11-17 was

@@ -35,6 +35,7 @@ enum CallApps {
     /// Known apps that also record voice notes: their mic use is a call only
     /// while they also play sound.
     static let voiceNoteApps: Set<String> = [
+        "com.tinyspeck.slackmacgap",
         "net.whatsapp.WhatsApp", "desktop.WhatsApp", "com.apple.MobileSMS", "ru.keepcoder.Telegram",
         "org.telegram.desktop", "org.whispersystems.signal-desktop", "com.viber.osx", "jp.naver.line.mac",
         "com.tencent.xinWeChat", "com.facebook.archon",
