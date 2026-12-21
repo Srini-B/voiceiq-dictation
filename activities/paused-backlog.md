@@ -58,3 +58,23 @@ The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g2.json on BlueLobster. #443 is cle
 - #435, Low: multiline fields with CRLF skip copy verification or lose line breaks. Normalize newlines first.
 - #435, Low: AZERTY ⌃⌥M and Dvorak letters are rejected as shortcuts. Validate against the active layout.
 - #438, Low (pre-existing): restoring concealed or auto-generated pasteboard items without TransientType can allow sharing. Restore all three marker types as currentHostOnly.
+
+## Neon 21 Dec, group 3 (82/100, blocked)
+
+The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g3.json on BlueLobster.
+
+- #436, Medium: in Neutral voice, several expansions in bridged non-ASCII text can use stale indices. Its Low: '90s or 'til can hide later prose. Sent to the Hex Labs thread.
+- #441, Medium: a dismissal or memory warning during a keyboard warm-up sleep can still start work on wake. Sent to T-6f22ceb7.
+- #442, Medium: a lone leading CR or LF misses CSV formula escaping. Its Low: a summary starting with a newline falls back to the generic import. Sent to T-55d0be4b.
+- #439, Low: switching straight to another word can reuse the previous word's popover state. Sent to T-01a28495-61f9.
+
+## Next patch (0.25.2)
+
+It ships when the four Medium fixes have merged: #434 (Gemini Live), #436, #441 and #442. Any Lows that are fixed by then go with them. Each fix gets its own Neon review, now that the quota is back.
+- #446 (the #434 Gemini Live fix) passed Neon at 94 on be29bd66, with both #434 findings closed. New Low: a blank Verbatim final before ACTIVITY_END, with no start or interim first, leaves the turn ended (GeminiLiveTranscription.swift:81–85). It goes in a follow-up PR from T-b437f589.
+- #444 (the #440 quote fix) scored 82 on pass 1 at 248f7a36 and is blocked. The original case is fixed. New Medium: `Ask the bosses' finish now.'` loses the possessive apostrophe. New Low: a closing quote with no space before the command is lost. Pass 2 comes after the #436 fix and is the last one. If it fails, #444 is closed and the case becomes a known issue. 0.25.2 doesn't wait for #444.
+- #448 (the #436 Neutral voice fix) scored 78 on pass 1 at 20f9896f. Both #436 findings are closed. A new Medium came from the clipping branch added for the Low: Neutral voice edits text that really is quoted (`She said ‘cause we’re friends’ and left.`). The release owner's decision: cut #448 back to the stale-index fix alone before its last pass. The '90s/'til Low stays open for a later PR. If pass 2 fails, #448 closes and 0.25.2 ships without it.
+- #449 (the #442 Granola fix) scored 82 on pass 1 at 0d3553f0. Both #442 findings are closed.
+  - New Medium: a summary ending in `Note\r` before Decisions fuses the CR with the separator, so import loses the structure.
+  - Low: a test that crosses UTC midnight checks the wrong row.
+  - Decision: if #449 introduced the Medium, cut back to the escaping fix alone. Otherwise fix it with Unicode-scalar matching. Pass 2 is the last one.
