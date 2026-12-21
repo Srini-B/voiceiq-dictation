@@ -31,9 +31,10 @@ final class GranolaImportTests: XCTestCase {
     }
 
     func testExportEscapesLeadingLineBreaksAndRestoresTitles() throws {
+        let startedAt = Date(timeIntervalSince1970: 1_792_852_480)
         for prefix in ["\r", "\n", "\r\n"] {
             let title = prefix + "=1+1"
-            _ = try store.create(meta: MeetingMeta(id: planning, startedAt: Date(), status: .done, title: title))
+            _ = try store.create(meta: MeetingMeta(id: planning, startedAt: startedAt, status: .done, title: title))
             let csv = try GranolaCSV.export(store)
             let rows = try GranolaImport.csvRows(String(decoding: csv.data, as: UTF8.self))
             XCTAssertEqual(rows.last?.dropFirst(2).first, "'" + title, prefix.debugDescription)
@@ -55,6 +56,16 @@ final class GranolaImportTests: XCTestCase {
         XCTAssertEqual(report.imported, 1)
         let id = try XCTUnwrap(destination.list().first?.id)
         XCTAssertEqual(try destination.loadNotes(id: id), notes)
+    }
+
+    func testExportKeepsTrailingCarriageReturnSeparateFromDecisions() throws {
+        _ = try store.create(meta: MeetingMeta(id: planning, startedAt: Date(), status: .done))
+        let notes = MeetingNotes(title: "Plan", summary: "Note\r", decisions: ["Ship"], actions: [], notes: [])
+        try store.save(notes: notes, id: planning)
+        let csv = try GranolaCSV.export(store)
+        let export = try GranolaImport.csvExport([("meetings.csv", csv.data)])
+        let meeting = try XCTUnwrap(export.meetings.first)
+        XCTAssertEqual(GranolaImport.notes(meeting), notes)
     }
 
     @MainActor
