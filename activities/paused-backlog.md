@@ -10,6 +10,9 @@ Development paused at 0.24.0 (111) on 2026-12-16 and resumed on 2026-12-17, when
 - Settings sync from Mac to iPhone.
 - Live and Standard on his saved settings, now that Standard is the default.
 - The MacBook's mic key (#408), which hasn't been pressed on real hardware.
+- Dictating into Apple Screen Sharing: check whether VoiceiQ types a bare "v" instead of pasting. The fix (Hex 5c6f2282) is deferred until this reproduces, because the Mac mini has no isolated GUI session. Microsoft's Windows App and Remote Desktop already get paced typing.
+- A Slack huddle compared with a Slack audio clip: only the huddle should be offered as a call. Slack isn't installed on the Mac mini.
+- FluidAudio 0.18.8 Nano INT8 on a real iPhone: model size, speed, and dictation accuracy. A14 phones stay on v4.
 
 ## Known issues (in the 0.23.0 notes)
 
