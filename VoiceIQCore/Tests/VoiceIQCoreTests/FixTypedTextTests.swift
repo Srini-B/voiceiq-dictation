@@ -5,6 +5,10 @@ import XCTest
 
 final class FixTypedTextTests: XCTestCase {
     @MainActor func testCorrectionsKeepParagraphsOrLeaveTheFieldAlone() {
+        let unchanged = "Alpha.\r\n\r\nBeta.\r\n"
+        XCTAssertEqual(FieldDraft.keepingTypedLines(unchanged, written: "Alpha.\nBeta."), unchanged)
+        XCTAssertEqual(FieldDraft.keepingTypedLines("alpha\r\n\r\nbeta\r\n", written: "Alpha.\nBeta."), "Alpha.\n\nBeta.\n")
+        XCTAssertNil(FieldDraft.keepingTypedLines("alpha\r\nbeta", written: "Alpha. Beta."))
         let original = "alpha\n\n📝 beta\n\n\n\ngamma\n"
         XCTAssertEqual(FieldDraft.keepingTypedLines("alpha\n\nbeta", written: "Alpha.\r\nBeta."), "Alpha.\n\nBeta.")
         XCTAssertEqual(FieldDraft.keepingTypedLines(original, written: "Alpha.\n📝 Beta.\nGamma."),
@@ -41,13 +45,25 @@ final class FixTypedTextTests: XCTestCase {
             XCTAssertTrue(FieldDraft.canFixTypedText(role: role, subrole: nil, secureInput: false, webArea: false))
         }
         let copied = "a\n\n📝b"
-        XCTAssertEqual(FieldDraft.typedInput(copied)?.cleanedTranscript, copied)
+        XCTAssertEqual(FieldDraft.typedInput(copied, mayPost: true)?.cleanedTranscript, copied)
+        XCTAssertNil(FieldDraft.typedInput(copied, mayPost: false))
     }
 
     @MainActor func testWholeFieldLimitCountsUTF16() {
         let text = String(repeating: "📝", count: 10_000)
-        XCTAssertEqual(FieldDraft.typedInput(text)?.cleanedTranscript, text)
-        XCTAssertNil(FieldDraft.typedInput(text + "a"))
+        XCTAssertEqual(FieldDraft.typedInput(text, mayPost: true)?.cleanedTranscript, text)
+        XCTAssertNil(FieldDraft.typedInput(text + "a", mayPost: true))
+    }
+
+    func testShortcutUsesLettersOnTheCurrentLayout() {
+        let store = ShortcutStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let azertyM = KeyShortcut(keyCode: 41, modifiers: [.control, .option])
+        let dvorakV = KeyShortcut(keyCode: 47, modifiers: [.control, .option])
+        let dvorakComma = KeyShortcut(keyCode: 13, modifiers: [.control, .option])
+        XCTAssertNil(store.rejectionMessage(azertyM, for: .fixTypedText) { $0 == 41 ? "m" : nil })
+        XCTAssertNil(store.rejectionMessage(dvorakV, for: .fixTypedText) { $0 == 47 ? "v" : nil })
+        XCTAssertNotNil(store.rejectionMessage(dvorakComma, for: .fixTypedText) { _ in "," })
+        XCTAssertNotNil(store.rejectionMessage(dvorakComma, for: .fixTypedText) { _ in nil })
     }
 
     @MainActor func testOverlayOrMissingSystemFocusBlocksReplacement() {

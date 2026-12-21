@@ -42,13 +42,12 @@ public final class ShortcutStore: @unchecked Sendable {
         }
     }
 
-    func rejectionMessage(_ candidate: KeyShortcut, for action: ShortcutAction) -> String? {
+    func rejectionMessage(_ candidate: KeyShortcut, for action: ShortcutAction,
+                          character: (Int) -> String? = KeyShortcut.layoutCharacter) -> String? {
         if action == .fixTypedText {
-            switch candidate.keyCode {
-            case 0...9, 11...17, 31, 32, 34, 35, 37, 38, 40, 45, 46:
-                if candidate.modifiers.count >= 2 && !candidate.modifiers.contains(.command) { break }
-                fallthrough
-            default: return "Choose a letter with at least two of ⌃⌥⇧"
+            guard candidate.modifiers.count >= 2, !candidate.modifiers.contains(.command),
+                  let key = character(Int(candidate.keyCode)), key.count == 1, key.first?.isLetter == true else {
+                return "Choose a letter with at least two of ⌃⌥⇧"
             }
         }
         if let taken = boundAction(for: candidate, excluding: action) {

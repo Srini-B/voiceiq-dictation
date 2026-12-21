@@ -17,9 +17,9 @@ import Foundation
 /// Adapted from Hex, MIT licence, Copyright (c) 2026 Christopher Langton
 /// (github.com/anomalyco/hex `341046f8`, `0744db0d`).
 public enum KeystrokeAccess {
-    /// What the pill says when a paste was refused for want of the grant.
-    public static let refusedNotice =
-        "Copied — allow VoiceiQ in System Settings → Privacy & Security → System & App Protection Override"
+    private static let permission = "VoiceiQ in System Settings → Privacy & Security → System & App Protection Override"
+    public static let refusedNotice = "Copied — allow \(permission)"
+    public static let fixTypedTextNotice = "Allow \(permission)"
 
     /// The Privacy & Security pane the grant lives in. Its anchor keeps the
     /// old name on every version.

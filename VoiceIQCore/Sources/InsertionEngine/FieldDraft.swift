@@ -142,21 +142,25 @@ public final class FieldDraft: TextDraft {
             && !PasswordField.matches(role: role, subrole: subrole)
     }
 
-    static func typedInput(_ text: String) -> TranscriptionResult? {
-        guard text.utf16.count <= maxFieldLength, text.contains(where: { !$0.isWhitespace }) else { return nil }
+    static func typedInput(_ text: String, mayPost: Bool) -> TranscriptionResult? {
+        guard mayPost, text.utf16.count <= maxFieldLength, text.contains(where: { !$0.isWhitespace }) else { return nil }
         return TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "typed")
     }
 
     static func keepingTypedLines(_ original: String, written: String) -> String? {
         guard written.contains(where: { !$0.isWhitespace }) else { return nil }
-        guard original.contains("\n") else { return written }
-        var lines = original.components(separatedBy: "\n")
+        guard original.contains(where: \.isNewline) else { return written }
+        var lines = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         var replacements = written.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.makeIterator()
+        var changed = false
         for index in lines.indices where !lines[index].allSatisfy(\.isWhitespace) {
             guard let replacement = replacements.next() else { return nil }
-            lines[index] = String(replacement)
+            if lines[index] == replacement { continue }
+            changed = true
+            lines[index] = replacement
         }
-        return replacements.next() == nil ? lines.joined(separator: "\n") : nil
+        guard replacements.next() == nil else { return nil }
+        return changed ? lines.joined(separator: "\n") : original
     }
 
     /// Chromium counts <br> but not block boundaries in its selection offsets.
@@ -184,7 +188,7 @@ public final class FieldDraft: TextDraft {
     /// A single paste keeps the original in the host app's undo stack.
     public static func fixTypedText(in app: NSRunningApplication, using service: CloudTranscriptionService,
                                     active: @escaping @MainActor () -> Bool, onDelay: @escaping @MainActor () -> Void) async -> Bool {
-        guard active(), app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+        guard active(), KeystrokeAccess.mayPost, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication == app, !IsSecureEventInputEnabled(), !PasswordField.isFocused else { return false }
         let pid = app.processIdentifier
         let started = Date()
@@ -214,7 +218,7 @@ public final class FieldDraft: TextDraft {
         }
         guard active(), safeFocus(), let original = PasteCheck.reading(of: element),
               original.value.utf16.count <= maxFieldLength, original.value.contains(where: { !$0.isWhitespace }) else { return false }
-        let needsCopy = web && original.value.contains("\n")
+        let needsCopy = web && original.value.contains(where: \.isNewline)
             && (chromium || isChromiumOrElectron(bundleID: app.bundleIdentifier, bundleURL: app.bundleURL))
         let selection: String
         if needsCopy {
@@ -249,7 +253,8 @@ public final class FieldDraft: TextDraft {
         var changedSelection = false
         func selectAll() async -> Bool {
             await paster.finishPendingRestore()
-            guard active(), await typingPaused(), active(), reading() == original, selectRange(0, length) else { return false }
+            guard active(), await typingPaused(), active(), KeystrokeAccess.mayPost,
+                  reading() == original, selectRange(0, length) else { return false }
             changedSelection = true
             return await waitForSelection(0, length, holding: original.value, read: {
                 guard let now = reading(), now == original || wholeField(now) else { return nil }
@@ -272,7 +277,7 @@ public final class FieldDraft: TextDraft {
         } else {
             draft = original.value
         }
-        guard active(), reading() == original, let input = typedInput(draft),
+        guard active(), reading() == original, let input = typedInput(draft, mayPost: KeystrokeAccess.mayPost),
               let result = try? await service.write(input, context: context), active(),
               let replacement = keepingTypedLines(draft, written: result.cleanedTranscript) else { return false }
         if replacement == draft { return true }

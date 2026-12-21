@@ -8,7 +8,7 @@ final class PasteInserterTests: XCTestCase {
     func testWebCorrectionOffersLiteralLinesAndPlainText() async {
         let (inserter, board) = makeInserter(clipboard: "saved")
         defer { board.releaseGlobally() }
-        let text = "<b> & 📝\n\nBeta"
+        let text = "<b> & 📝\r\n\r\nBeta"
         let posted = await inserter.paste(text, waitsForRead: false, webCorrection: true)
         XCTAssertTrue(posted)
         XCTAssertEqual(board.string(forType: .string), text)
