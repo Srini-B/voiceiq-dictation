@@ -3,6 +3,16 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testSlackClipAndHuddle() {
+        let slack = "com.tinyspeck.slackmacgap"
+        XCTAssertEqual(CallApps.known[slack], "Slack")
+        XCTAssertFalse(CallApps.isCallOnMic(slack, playing: false))
+        XCTAssertTrue(CallApps.isCallOnMic(slack, playing: true))
+        XCTAssertTrue(CallApps.isCallOnMic(slack, playing: nil))
+        XCTAssertTrue(CallApps.isCallOnMic("us.zoom.xos", playing: false))
+        XCTAssertFalse(CallApps.isCallOnMic("com.apple.VoiceMemos", playing: false))
+    }
+
     func testHeliumAndItsInstalledMeetingAppsAreRecognized() {
         XCTAssertTrue(CallApps.browsers.contains("net.imput.helium"))
         XCTAssertEqual(ScreenNameSampler.webAppBrowser("net.imput.helium.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"), "net.imput.helium")

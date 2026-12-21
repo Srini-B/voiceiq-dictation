@@ -256,8 +256,9 @@ import os
             guard capturing || playing else { continue }
             if let name = CallApps.known[id] {
                 guard capturing else { continue }
-                if audio == nil || playing || !CallApps.voiceNoteApps.contains(id) { forgetSkip(); return (.app(bundleID: id, name: name), true) }
-                continue
+                guard CallApps.isCallOnMic(id, playing: audio == nil ? nil : playing) else { continue }
+                forgetSkip()
+                return (.app(bundleID: id, name: name), true)
             }
             let name = app.localizedName ?? id
             guard CallApps.browsers.contains(id) || name.localizedCaseInsensitiveContains("Chrome")
