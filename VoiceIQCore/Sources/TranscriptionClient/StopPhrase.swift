@@ -53,15 +53,8 @@ struct StopPhrase: Codable, Equatable, Sendable {
         while let mark = prefix.last {
             if mark == "\"" || mark == "'" {
                 if let match = closing.firstIndex(of: mark) {
-                    // Spaces can fall on either side of a quote. Count only
-                    // delimiters, not apostrophes inside words like "it's".
-                    if text[prefix.endIndex].isWhitespace {
-                        let total = prefix.count(where: { $0 == mark })
-                        let internalMarks = tokens.dropLast(words.count).reduce(0) { count, word in
-                            count + word.count(where: { $0 == mark })
-                        }
-                        if (total - internalMarks).isMultiple(of: 2) { break }
-                    }
+                    if text[prefix.endIndex].isWhitespace,
+                       Self.hasOpenQuote(mark, in: prefix.dropLast()) { break }
                     closing = closing[closing.index(after: match)...]
                 } else {
                     guard prefix.endIndex == first.startIndex, let before = prefix.dropLast().last,
@@ -71,6 +64,19 @@ struct StopPhrase: Codable, Equatable, Sendable {
             prefix.removeLast()
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func hasOpenQuote(_ mark: Character, in body: Substring) -> Bool {
+        var open = false
+        for i in body.indices where body[i] == mark {
+            // An apostrophe after a letter can close a quote, but can't open
+            // one (James' report). Inside a word (it's) it does neither.
+            if mark == "'", body[..<i].last?.isLetter == true {
+                if !open || body[body.index(after: i)...].first?.isLetter == true { continue }
+            }
+            open.toggle()
+        }
+        return open
     }
 }
 
