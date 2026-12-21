@@ -77,6 +77,8 @@ final class StopPhraseTests: XCTestCase {
             XCTAssertEqual(finish.removingSuffix(from: "\(body) (\(quote) Finish now.\(quote))"), body)
         }
         XCTAssertEqual(finish.removingSuffix(from: "It's 'yes.' Finish now.'"), "It's 'yes.'")
+        XCTAssertEqual(finish.removingSuffix(from: "Read James' report. ' Finish now.'"), "Read James' report.")
+        XCTAssertEqual(finish.removingSuffix(from: "James' answer was 'yes.' Finish now.'"), "James' answer was 'yes.'")
     }
 
     func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
