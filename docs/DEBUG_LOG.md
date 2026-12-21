@@ -41,6 +41,8 @@ at `will appear` on each presentation, or at creation before that. `appeared`
 marks the end of VoiceiQ's appearance work, not a measured screen refresh.
 `footprint` and `available` show memory in use and remaining at each step.
 Zero available can mean iOS didn't report a limit, especially in Simulator.
+Dismissal or a memory warning cancels pending `spelling` and `model check`
+steps. A new `appeared` starts its own delays, even on the same controller.
 
 A `launch` line marks the process's first log entry. It doesn't explain why
 the last process exited. A missing `appeared` line can mean an interrupted

@@ -5,7 +5,10 @@ import VoiceIQBridge
 class KeyboardViewController: UIInputViewController {
     private let created = CACurrentMediaTime()
     private var appearing: CFTimeInterval?
-    private var warmUp: Task<Void, Never>?
+    private(set) var warmUp: Task<Void, Never>?
+    var waitForWarmUp: @MainActor (TimeInterval) async throws -> Void = { delay in
+        try await Task.sleep(for: .seconds(delay))
+    }
     private var requestedLexicon = false
     private let model = KeyboardModel()
     private let dictionaryOffer = DictionaryOffer()
@@ -193,13 +196,16 @@ class KeyboardViewController: UIInputViewController {
         // Let the keys draw before UIKit builds the lexicon and checker. Sample
         // the typing model's memory budget on a later turn, after those allocations.
         warmUp?.cancel()
-        warmUp = Task { [weak self] in
+        warmUp = Task { [weak self, waitForWarmUp] in
             do {
-                try await Task.sleep(for: .seconds(KeyboardLaunchWork.afterFirstFrame))
+                try await waitForWarmUp(KeyboardLaunchWork.afterFirstFrame)
+                // A delay can finish before cancellation reaches the main actor.
+                // Every replacement cancels its predecessor before taking its place.
+                guard !Task.isCancelled, self?.warmUp != nil else { return }
                 self?.warmUpSpelling()
-                try await Task.sleep(for: .seconds(KeyboardLaunchWork.optionalWorkDelay - KeyboardLaunchWork.afterFirstFrame))
-                self?.logLaunch("model check")
-                self?.typing.loadTypingModel()
+                try await waitForWarmUp(KeyboardLaunchWork.optionalWorkDelay - KeyboardLaunchWork.afterFirstFrame)
+                guard !Task.isCancelled, self?.warmUp != nil else { return }
+                self?.warmUpModel()
             } catch { return }
         }
         #if DEBUG && targetEnvironment(simulator)
@@ -207,6 +213,11 @@ class KeyboardViewController: UIInputViewController {
                                  backspace: { [weak typing] in typing?.deleteBackward() },
                                  mic: { [weak model] in model?.micTapped() })
         #endif
+    }
+
+    func warmUpModel() {
+        logLaunch("model check")
+        typing.loadTypingModel()
     }
 
     private func warmUpSpelling() {
