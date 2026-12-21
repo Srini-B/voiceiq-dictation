@@ -65,6 +65,16 @@ final class StopPhraseTests: XCTestCase {
         }
     }
 
+    func testStrayQuoteAfterCommandDoesNotClaimTheClosingQuoteBeforeIt() throws {
+        let finish = try XCTUnwrap(StopPhrase("finish now"))
+        for quote in ["\"", "'"] {
+            let body = "She said \(quote)yes.\(quote)"
+            XCTAssertEqual(finish.removingSuffix(from: "\(body) Finish now.\(quote)"), body)
+            XCTAssertEqual(finish.removingSuffix(from: "\(body)\n(Finish now.)\(quote)"), body)
+            XCTAssertEqual(finish.removingSuffix(from: "\(body) (\(quote) Finish now.\(quote))"), body)
+        }
+    }
+
     func testCommandSeparatorsLeaveSentencePunctuationIntact() throws {
         let command = try XCTUnwrap(StopPhrase("finish now"))
         for separator in [" \"", " (", " '", " (\""] {
