@@ -574,9 +574,13 @@ final class OnDeviceDictationTests: XCTestCase {
         let nano = LocalModelManifest.cohereTranscribe2NanoCoreML
         try make(nano.directoryName)
         let kept = (left + [nano.directoryName]).sorted()
-        for downloaded in ["cohere-transcribe-2", "cohere-transcribe-2-nano"] {
+        var retired = ["cohere-transcribe-2", "cohere-transcribe-2-nano"]
+        #if os(iOS)
+        retired.append(LocalModelManifest.inactiveNanoDirectory)
+        #endif
+        for downloaded in retired {
             LocalModelStore.replacementDue = false
-            try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
+            try retired.forEach(make)
             FileManager.default.createFile(atPath: models.appendingPathComponent("\(downloaded)/rev/.verified").path, contents: Data())
             XCTAssertTrue(FileLayout.removeRetiredModels(), downloaded)
             XCTAssertTrue(LocalModelStore.replacementDue, downloaded)
