@@ -67,7 +67,7 @@ enum NeutralVoice {
         for match in spans.matches(in: folded, range: NSRange(folded.startIndex..., in: folded)).reversed() {
             let span = match.range(withName: "word")
             guard let range = Range(span, in: folded), !locked.contains(where: { $0.overlaps(range) }),
-                  let original = Range(span, in: text) else { continue }
+                  let target = Range(span, in: result) else { continue }
             let word = folded[range]
             let token = word.lowercased()
             guard var expansion = expansions[token],
@@ -77,7 +77,7 @@ enum NeutralVoice {
                 if let previous, !previous.isNewline, !".!?".contains(previous) { continue }
                 expansion = expansion.prefix(1).uppercased() + expansion.dropFirst()
             }
-            result.replaceSubrange(original, with: expansion)
+            result.replaceSubrange(target, with: expansion)
         }
         return result
     }
