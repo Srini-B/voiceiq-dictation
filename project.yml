@@ -12,8 +12,8 @@ options:
 # CURRENT_PROJECT_VERSION is the build number: raise it with every release.
 settings:
   base:
-    MARKETING_VERSION: "0.25.2"
-    CURRENT_PROJECT_VERSION: "114"
+    MARKETING_VERSION: "0.26.0"
+    CURRENT_PROJECT_VERSION: "115"
 
 packages:
   VoiceIQCore:
