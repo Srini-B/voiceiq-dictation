@@ -142,6 +142,28 @@ final class DictationTranscriptTests: XCTestCase {
         XCTAssertEqual(stop?.body, "Finish now or wait? Wait.")
     }
 
+    func testGeminiMissingFinalFailsOnNextStart() throws {
+        for smart in [false, true] {
+            var turns = GeminiLiveTurns(smart: smart)
+            _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+            XCTAssertThrowsError(try turns.receive([:], activity: "ACTIVITY_START", phrase: nil))
+        }
+    }
+
+    func testGeminiEmptyVerbatimFinalPreservesEarlierWords() throws {
+        for endFirst in [false, true] {
+            var turns = GeminiLiveTurns()
+            _ = try turns.receive(["inputTranscription": ["text": "Send it."]], phrase: nil)
+            _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+            _ = try turns.receive([:], activity: "ACTIVITY_START", phrase: nil)
+            if endFirst { _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil) }
+            XCTAssertNil(try turns.receive(["inputTranscription": [:]], phrase: nil))
+            if !endFirst { _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil) }
+            turns.flushed()
+            XCTAssertEqual(try turns.draft(), "Send it.")
+        }
+    }
+
     func testGeminiPauseBeforeStopNeedsNoSecondCompletion() throws {
         var turns = GeminiLiveTurns()
         turns.sentAudio(ArraySlice(repeating: 500, count: 1600))
