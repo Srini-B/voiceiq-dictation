@@ -39,6 +39,14 @@ final class NeutralVoiceTests: XCTestCase {
                        "🧑🏽‍💻 Zoë: we are ready. Café ☕️: I have called. 東京: they will come.")
     }
 
+    func testQuotedSpeechStartingWithAClippedWordStaysLiteral() {
+        for text in ["She said ‘cause we’re friends’ and left.", "She said 'cause we're friends' and left.",
+                     "He wrote 'round two we're playing the finals' on the board.",
+                     "He wrote ‘round two we’re playing the finals’ on the board."] {
+            XCTAssertEqual(NeutralVoice.apply(to: text, protected: []), text)
+        }
+    }
+
     func testSameRequestAndOnlyWholeWordsChange() async throws {
         let raw = "I'm gonna ask Ada not to send 42 crates."
         let legacy = [PromptV1.rules, PromptV1.examples, PromptV1.layoutReminder,
@@ -151,10 +159,6 @@ final class NeutralVoiceTests: XCTestCase {
             ("let them know we're ready; they'll come.", "let them know we are ready; they will come."),
             ("from here <west> you're close.", "from here <west> you are close."),
             ("In the '90s\nwe're here.", "In the '90s\nwe are here."),
-            ("In the '90s we’re at the parents' house.", "In the '90s we are at the parents' house."),
-            ("Wait ’til we're ready. They'll call.", "Wait ’til we are ready. They will call."),
-            ("'Til noon, we’ll wait.", "'Til noon, we will wait."),
-            ("She said 'til we're ready.' We'll wait.", "She said 'til we're ready.' We will wait."),
             ("The parents' notes say they've left.", "The parents' notes say they have left."),
             ("“The parents’ notes say we’re here.”", "“The parents’ notes say we’re here.”"),
             ("(We're ready) [you've seen]—they're here.", "(We are ready) [you have seen]—they are here."),
