@@ -113,6 +113,7 @@ public enum FileLayout {
         return folders
     }()
     static let retiredModelFolders = retiredSpeechModelFolders.union(["english-tools", "lfm3-omni-2b"])
+    static let awaitingRemovalKey = "retiredSpeechFoldersAwaitingRemoval"
 
     /// Returns true when cleanup removed a verified speech model. A folder
     /// left by a cancelled download needs no replacement. The owed replacement
@@ -122,8 +123,7 @@ public enum FileLayout {
     static func removeRetiredModels() -> Bool {
         let fileManager = FileManager.default
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
-        let cleanupKey = "retiredSpeechFoldersAwaitingRemoval"
-        var awaitingRemoval = Set(UserDefaults.standard.stringArray(forKey: cleanupKey) ?? [])
+        var awaitingRemoval = Set(UserDefaults.standard.stringArray(forKey: awaitingRemovalKey) ?? [])
         var removedSpeech = false
         var removedAny = false
         for name in retiredModelFolders {
@@ -146,7 +146,7 @@ public enum FileLayout {
             }
             awaitingRemoval.remove(name)
         }
-        UserDefaults.standard.set(Array(awaitingRemoval), forKey: cleanupKey)
+        UserDefaults.standard.set(Array(awaitingRemoval), forKey: awaitingRemovalKey)
         // Core ML's prepared copies of the retired models, up to 1 GB. The
         // cache has no per-model index; a current model is prepared again on
         // its next load. Not in a test copy: the cache is the real app's.
