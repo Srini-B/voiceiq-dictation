@@ -539,10 +539,13 @@ public final class PasteInserter {
             .filter { !$0.isEmpty }
     }
 
-    private static func restore(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
-        // A previous dictation left for manual paste still needs to stay on this Mac.
+    static func restoreOptions(for snapshot: [[NSPasteboard.PasteboardType: Data]]) -> NSPasteboard.ContentsOptions {
         let transient = snapshot.contains { $0[transientType] != nil }
-        pasteboard.prepareForNewContents(with: transient || snapshot.isEmpty ? .currentHostOnly : [])
+        return transient || snapshot.isEmpty ? .currentHostOnly : []
+    }
+
+    private static func restore(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
+        pasteboard.prepareForNewContents(with: restoreOptions(for: snapshot))
         guard !snapshot.isEmpty else { return }
         let items = snapshot.map { entry -> NSPasteboardItem in
             let item = NSPasteboardItem()
