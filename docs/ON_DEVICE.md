@@ -195,6 +195,12 @@ the replacement into `Models/cohere-transcribe-2-nano-coreml` on A14 or
 `Models/cohere-transcribe-2-nano-coreml-v5-int8` elsewhere. Launch also
 retires the other decoder's folder under the same rules. The usual
 cellular confirmation applies. A cancelled download needs no replacement.
+If the old folder cannot be removed, the next launch retries cleanup without
+restarting a replacement the user cancelled.
+
+If you roll back to a v4-only build after installing v5, reconnect to the
+internet and download Cohere Transcribe 2 Nano again in Settings before
+dictating offline. The older build cannot use v5 or restore v4 on launch.
 
 On iPhone and iPad the model loads in the app's own process, which iOS ends
 past its memory limit. As in Hex, a dictation, a Retry or a warm-up loads Nano

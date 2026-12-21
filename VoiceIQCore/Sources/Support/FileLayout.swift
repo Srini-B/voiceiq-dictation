@@ -114,16 +114,16 @@ public enum FileLayout {
     }()
     static let retiredModelFolders = retiredSpeechModelFolders.union(["english-tools", "lfm3-omni-2b"])
 
-    /// Deletes `retiredModelFolders`. True when a downloaded retired speech
-    /// model was there (a revision folder with its `.verified` marker), so its
-    /// replacement should be downloaded; a folder left by a cancelled
-    /// download is deleted without one. The owed replacement
+    /// Returns true when cleanup removed a verified speech model. A folder
+    /// left by a cancelled download needs no replacement. The owed replacement
     /// (`LocalModelStore.replacementDue`) is saved before the folder goes,
     /// so a launch killed in between still downloads it next time.
     @discardableResult
     static func removeRetiredModels() -> Bool {
         let fileManager = FileManager.default
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
+        let cleanupKey = "retiredSpeechFoldersAwaitingRemoval"
+        var awaitingRemoval = Set(UserDefaults.standard.stringArray(forKey: cleanupKey) ?? [])
         var removedSpeech = false
         var removedAny = false
         for name in retiredModelFolders {
@@ -133,11 +133,20 @@ public enum FileLayout {
                     fileManager.fileExists(atPath: folder.appendingPathComponent($0)
                         .appendingPathComponent(LocalModelManifest.markerName).path)
                 }
-            if downloaded { LocalModelStore.replacementDue = true }
-            guard (try? fileManager.removeItem(at: folder)) != nil else { continue }
-            removedAny = true
-            removedSpeech = removedSpeech || downloaded
+            // Retry deletion without restarting a download cancelled since the last launch.
+            if downloaded, awaitingRemoval.insert(name).inserted {
+                LocalModelStore.replacementDue = true
+            }
+            do {
+                try fileManager.removeItem(at: folder)
+                removedAny = true
+                removedSpeech = removedSpeech || downloaded
+            } catch {
+                guard (error as? CocoaError)?.code == .fileNoSuchFile else { continue }
+            }
+            awaitingRemoval.remove(name)
         }
+        UserDefaults.standard.set(Array(awaitingRemoval), forKey: cleanupKey)
         // Core ML's prepared copies of the retired models, up to 1 GB. The
         // cache has no per-model index; a current model is prepared again on
         // its next load. Not in a test copy: the cache is the real app's.

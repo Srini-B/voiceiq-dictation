@@ -6,6 +6,8 @@ I checked the 16 files at `FluidInference/cohere-transcribe-2.0-nano-coreml` rev
 
 The Nano tests failed nine assertions on `bd012f8d` and passed 4/4 on `eaa0b476`. They caught the non-A14 decoder choice, the missing cross-attention files, the old size and the reused folder.
 
+CodeRabbit identified two upgrade cases. A failed cleanup can leave the old verification marker behind. VoiceiQ remembers which folders still need removal so the marker cannot restart a cancelled download. Keeping both models would cost another 530 MB, so a rollback to a v4-only build requires a manual Nano download in Settings.
+
 ## Voice matches stayed the same on two AMI meetings
 
 FluidAudio changed the offline diarizer's `warmStartFa` default from 0.07 to 0.1. The Mac mini ran the release `DiarizeProbe` and `eval/meetings/voices.py` once per version on the same public AMI ES2004a and ES2004b far microphone tracks. Both used the app's automatic speaker count, speech leveling and model `df2625ac79a7ac6b65ad868fee6d80f320da4232`. Both builds, probes and scoring runs exited 0.
