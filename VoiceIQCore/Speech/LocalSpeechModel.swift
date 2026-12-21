@@ -1,6 +1,21 @@
 import Foundation
 import NaturalLanguage
 
+public enum NanoDecoder: Sendable {
+    case v4, v5Int8
+
+    public static let current: NanoDecoder = {
+        var info = utsname()
+        guard uname(&info) == 0 else { return .v4 }
+        let machine = withUnsafeBytes(of: info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return decoder(for: machine)
+    }()
+
+    public static func decoder(for machine: String) -> NanoDecoder {
+        .v4
+    }
+}
+
 /// An on-device speech model the user can download and select. The raw value
 /// is the stored `onDeviceSpeechModel` setting. Values stored by earlier
 /// builds (`parakeet`, `fluidSpeechPro`, `nemotron`) no longer parse, so they

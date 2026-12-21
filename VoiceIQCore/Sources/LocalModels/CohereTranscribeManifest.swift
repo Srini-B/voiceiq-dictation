@@ -15,6 +15,10 @@ import VoiceIQSpeech
 /// (Apache-2.0, converted from CohereLabs' checkpoints by the transcribe.cpp
 /// authors), the files Handy and Hex ship.
 extension LocalModelManifest {
+    static func nanoCoreML(_ decoder: NanoDecoder) -> LocalModelManifest {
+        cohereTranscribe2NanoCoreML
+    }
+
     /// `FluidInference/cohere-transcribe-2.0-nano-coreml`, folder `q8`, for
     /// iPhone and iPad. 11 files, 529,766,194 bytes.
     static let cohereTranscribe2NanoCoreML = LocalModelManifest(
