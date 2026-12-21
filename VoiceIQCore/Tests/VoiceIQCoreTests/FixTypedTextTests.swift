@@ -5,6 +5,8 @@ import XCTest
 
 final class FixTypedTextTests: XCTestCase {
     @MainActor func testCorrectionsKeepParagraphsOrLeaveTheFieldAlone() {
+        let unchanged = "Alpha.\r\n\r\nBeta.\r\n"
+        XCTAssertEqual(FieldDraft.keepingTypedLines(unchanged, written: "Alpha.\nBeta."), unchanged)
         XCTAssertEqual(FieldDraft.keepingTypedLines("alpha\r\n\r\nbeta\r\n", written: "Alpha.\nBeta."), "Alpha.\n\nBeta.\n")
         XCTAssertNil(FieldDraft.keepingTypedLines("alpha\r\nbeta", written: "Alpha. Beta."))
         let original = "alpha\n\n📝 beta\n\n\n\ngamma\n"
