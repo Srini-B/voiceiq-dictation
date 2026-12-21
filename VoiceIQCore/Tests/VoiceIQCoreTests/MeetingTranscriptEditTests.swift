@@ -106,6 +106,16 @@ final class MeetingTranscriptEditTests: XCTestCase {
         return meta.id
     }
 
+    func testWordFixIdentityFollowsTheOccurrence() throws {
+        let line = TranscriptSegment(speaker: "you", text: "Jon and Jon", chunkIndex: 0)
+        let id = try finishedMeeting([line, line])
+        let lines = try store.loadTranscript(id: id)
+        let first = try XCTUnwrap(TranscriptWord(lines[0], utf16Offset: 0))
+        XCTAssertEqual(first.id, try XCTUnwrap(TranscriptWord(lines[0], utf16Offset: 2)).id)
+        XCTAssertNotEqual(first.id, try XCTUnwrap(TranscriptWord(lines[0], utf16Offset: 8)).id)
+        XCTAssertNotEqual(first.id, try XCTUnwrap(TranscriptWord(lines[1], utf16Offset: 0)).id)
+    }
+
     func testFixSecondWordAndUndoWithoutOverwritingLaterEdits() throws {
         let line = TranscriptSegment(speaker: "you", text: "🎙 Revue, revue!", chunkIndex: 0)
         let id = try finishedMeeting([line, line])

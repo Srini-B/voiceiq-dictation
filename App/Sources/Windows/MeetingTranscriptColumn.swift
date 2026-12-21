@@ -92,6 +92,7 @@ struct MeetingTranscriptColumn: View {
                             fixing = nil
                             return true
                         }
+                        .id(word.id)
                     }
                 }
             }

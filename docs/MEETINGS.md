@@ -1087,6 +1087,8 @@ queried.
 A finished meeting's transcript can be corrected one line at a time; a
 turn under one speaker heading can hold several lines, each edited on its
 own. On the Mac, right-click a spoken word and choose **Fix spelling…**.
+Switching to another occurrence clears the draft, selects **Add to Dictionary**
+again and starts a new count for that word.
 Pick one of up to three suggestions from your Dictionary and saved speaker
 names, or type the spelling. Save fixes the clicked occurrence and adds
 the heard form to the Dictionary. If the pair already exists, or you only

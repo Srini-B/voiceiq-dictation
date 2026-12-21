@@ -1,6 +1,12 @@
 import Foundation
 
-public struct TranscriptWord: Sendable {
+public struct TranscriptWord: Sendable, Identifiable {
+    public struct ID: Hashable, Sendable {
+        let segment: TranscriptSegment.ID
+        let range: Range<String.Index>
+    }
+
+    public var id: ID { ID(segment: segment.id, range: range) }
     public let segment: TranscriptSegment
     public let heard: String
     private let range: Range<String.Index>
