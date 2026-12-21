@@ -28,23 +28,21 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
     private var runLoop: CFRunLoop?
     private let timerQueue = DispatchQueue(label: "io.blue.voiceiq.global-shortcuts.timer")
     private var healthTimer: DispatchSourceTimer?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private var startResult: Bool?
 
     public init(store: ShortcutStore = ShortcutStore()) {
         self.store = store
         reloadShortcuts()
-        observer = NotificationCenter.default.addObserver(
-            forName: .voiceIQShortcutDidChange,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            self?.reloadShortcuts()
+        observers = [Notification.Name.voiceIQShortcutDidChange, KeyShortcut.layoutDidChange].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.reloadShortcuts()
+            }
         }
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
         stop()
     }
 

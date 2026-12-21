@@ -764,6 +764,11 @@ final class DictationController {
                 guard let target = typedTextTarget else { return }
                 typedTextTarget = nil
                 guard !isInUse, !Self.screenIsLocked else { return }
+                guard KeystrokeAccess.mayPost else {
+                    hud.show()
+                    showBackgroundNotice(KeystrokeAccess.fixTypedTextNotice, for: 6, sound: .error)
+                    return
+                }
                 engine.setExternalSessionActive(true)
                 fixTypedTextTask = Task { @MainActor in
                     defer {

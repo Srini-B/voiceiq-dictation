@@ -208,12 +208,13 @@ public final class PasteInserter {
         let provider = candidate.flatMap { item.setDataProvider($0, forTypes: [.string]) ? $0 : nil }
         if provider == nil {
             item.setString(text, forType: .string)
-            if webCorrection && text.contains("\n") {
+            if webCorrection && text.contains(where: \.isNewline) {
                 // Inside a <p>, each plain newline starts another paragraph with its own margins.
                 let lines = text.replacingOccurrences(of: "&", with: "&amp;")
                     .replacingOccurrences(of: "<", with: "&lt;")
                     .replacingOccurrences(of: ">", with: "&gt;")
-                    .replacingOccurrences(of: "\n", with: "<br>")
+                    .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                    .joined(separator: "<br>")
                 item.setString("<span style=\"white-space: pre-wrap\">\(lines)</span>", forType: .html)
             }
         }
