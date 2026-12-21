@@ -589,6 +589,21 @@ final class OnDeviceDictationTests: XCTestCase {
         LocalModelStore.replacementDue = false
         XCTAssertFalse(FileLayout.removeRetiredModels())
         XCTAssertFalse(LocalModelStore.replacementDue)
+
+        let old = "cohere-transcribe-2-nano"
+        try make(old)
+        let revision = models.appendingPathComponent("\(old)/rev")
+        let marker = revision.appendingPathComponent(".verified")
+        try Data().write(to: marker)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: revision.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: revision.path) }
+        XCTAssertFalse(FileLayout.removeRetiredModels())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertTrue(LocalModelStore.replacementDue)
+        LocalModelStore.replacementDue = false // The user cancelled the replacement.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: revision.path)
+        XCTAssertTrue(FileLayout.removeRetiredModels())
+        XCTAssertFalse(LocalModelStore.replacementDue, "Retrying cleanup must not restart a cancelled download")
     }
 
     func testNanoKeepsV4OnlyOnA14() {
