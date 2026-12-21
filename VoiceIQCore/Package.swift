@@ -19,7 +19,7 @@ let package = Package(
         // Listing traits turns FluidAudio's defaults off: TTS and NeMo text
         // processing stay out (`SpokenNumbers` writes numbers), and Diarizer
         // gates OfflineDiarizerManager (LocalMeetingJob).
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["Diarizer"]),
     ],
     targets: [
         // WebRTC's AEC3 echo canceller and a small C bridge, built by

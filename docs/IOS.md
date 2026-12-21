@@ -4,7 +4,7 @@ A full QWERTY keyboard with VoiceiQ dictation on one tap and a cursor control
 panel. The keyboard never records or calls a model. It sends
 commands to the VoiceiQ app, which records, transcribes, and hands the text
 back. With no key it transcribes on the device (Cohere Transcribe 2 Nano, a free
-530 MB download); with your own AssemblyAI or Gemini key, that provider does, as on the Mac
+454 MB download, or 530 MB on A14 devices); with your own AssemblyAI or Gemini key, that provider does, as on the Mac
 (Settings › Speech model). Notes need a key. See [ON_DEVICE.md](ON_DEVICE.md#no-key).
 
 **Agree and use** selects the provider once the key is usable. The selection

@@ -114,7 +114,8 @@ This check doesn't reserve blocks against writes by other apps.
 | --- | --- | --- | --- |
 | Cohere Transcribe 2 (2B, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-gguf@c5ee570`) | 2,352.4 MB | 14 | Mac; suggested from 16 GB of RAM |
 | Cohere Transcribe 2 Nano (450M, Q8_0 GGUF, `handy-computer/cohere-transcribe-2.0-nano-gguf@e964315`) | 527.8 MB | 14 | Mac; suggested below 16 GB |
-| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@98f452ae`, `q8/`) | 529.8 MB | 14 | every iPhone and iPad |
+| Cohere Transcribe 2 Nano (450M, INT8 Core ML, `FluidInference/cohere-transcribe-2.0-nano-coreml@e7abe352`, `q8/`) | 454.4 MB | 14 | iPhone and iPad except A14 |
+| Cohere Transcribe 2 Nano (same repository, `98f452ae`, `q8/`) | 529.8 MB | 14 | iPhone 12 family, iPad Air 4 and iPad 10 (A14) |
 | Speaker separation (pyannote community-1) | 21.6 MB | any | Mac and iPhone, for meeting speakers |
 
 Both models transcribe Arabic, Chinese, Dutch, English, French, German, Greek,
@@ -183,13 +184,23 @@ that used Core ML Nano downloads the 2.35 GB full model.
 
 ### Replacing Core ML Nano on iPhone and iPad
 
+FluidAudio [measured slower decoding on A14](https://github.com/FluidInference/FluidAudio/commit/e05cb63), so those devices keep v4. Other devices use the v5 INT8 decoder and its separate cross-attention model. Both the download and `CohereSession` use `NanoDecoder.current`.
+
 The v3 encoder and v4 decoder square inputs with multiplication. The original
 graphs used fp16 `pow`, which can produce repeated apologies or punctuation
 on [some Neural Engines](https://github.com/FluidInference/FluidAudio/issues/1242).
 On launch, VoiceiQ removes `Models/cohere-transcribe-2-nano`. If the old
 download was verified and dictation is set to On device, VoiceiQ downloads
-the replacement into `Models/cohere-transcribe-2-nano-coreml`. The usual
+the replacement into `Models/cohere-transcribe-2-nano-coreml` on A14 or
+`Models/cohere-transcribe-2-nano-coreml-v5-int8` elsewhere. Launch also
+retires the other decoder's folder under the same rules. The usual
 cellular confirmation applies. A cancelled download needs no replacement.
+If the old folder cannot be removed, the next launch retries cleanup without
+restarting a replacement the user cancelled.
+
+If you roll back to a v4-only build after installing v5, reconnect to the
+internet and download Cohere Transcribe 2 Nano again in Settings before
+dictating offline. The older build cannot use v5 or restore v4 on launch.
 
 On iPhone and iPad the model loads in the app's own process, which iOS ends
 past its memory limit. As in Hex, a dictation, a Retry or a warm-up loads Nano

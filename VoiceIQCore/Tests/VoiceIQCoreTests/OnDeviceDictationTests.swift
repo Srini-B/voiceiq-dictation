@@ -574,9 +574,13 @@ final class OnDeviceDictationTests: XCTestCase {
         let nano = LocalModelManifest.cohereTranscribe2NanoCoreML
         try make(nano.directoryName)
         let kept = (left + [nano.directoryName]).sorted()
-        for downloaded in ["cohere-transcribe-2", "cohere-transcribe-2-nano"] {
+        var retired = ["cohere-transcribe-2", "cohere-transcribe-2-nano"]
+        #if os(iOS)
+        retired.append(LocalModelManifest.inactiveNanoDirectory(for: .current))
+        #endif
+        for downloaded in retired {
             LocalModelStore.replacementDue = false
-            try ["cohere-transcribe-2", "cohere-transcribe-2-nano"].forEach(make)
+            try retired.forEach(make)
             FileManager.default.createFile(atPath: models.appendingPathComponent("\(downloaded)/rev/.verified").path, contents: Data())
             XCTAssertTrue(FileLayout.removeRetiredModels(), downloaded)
             XCTAssertTrue(LocalModelStore.replacementDue, downloaded)
@@ -585,10 +589,50 @@ final class OnDeviceDictationTests: XCTestCase {
         LocalModelStore.replacementDue = false
         XCTAssertFalse(FileLayout.removeRetiredModels())
         XCTAssertFalse(LocalModelStore.replacementDue)
+
+        let old = "cohere-transcribe-2-nano"
+        try make(old)
+        let revision = models.appendingPathComponent("\(old)/rev")
+        let marker = revision.appendingPathComponent(".verified")
+        try Data().write(to: marker)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: revision.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: revision.path) }
+        XCTAssertFalse(FileLayout.removeRetiredModels())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertTrue(LocalModelStore.replacementDue)
+        LocalModelStore.replacementDue = false // The user cancelled the replacement.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: revision.path)
+        XCTAssertTrue(FileLayout.removeRetiredModels())
+        XCTAssertFalse(LocalModelStore.replacementDue, "Retrying cleanup must not restart a cancelled download")
+    }
+
+    func testNanoKeepsV4OnlyOnA14() {
+        for machine in ["iPhone13,1", "iPhone13,2", "iPhone13,3", "iPhone13,4", "iPad13,1", "iPad13,2", "iPad13,18", "iPad13,19"] {
+            XCTAssertEqual(NanoDecoder.decoder(for: machine), .v4, machine)
+        }
+        for machine in ["iPhone12,1", "iPhone14,2", "iPhone15,3", "iPad13,10", "iPad13,17", "iPad14,1"] {
+            XCTAssertEqual(NanoDecoder.decoder(for: machine), .v5Int8, machine)
+        }
+    }
+
+    func testNanoRetiresOnlyTheOtherDecoder() {
+        XCTAssertEqual(LocalModelManifest.inactiveNanoDirectory(for: .v4), "cohere-transcribe-2-nano-coreml-v5-int8")
+        XCTAssertEqual(LocalModelManifest.inactiveNanoDirectory(for: .v5Int8), "cohere-transcribe-2-nano-coreml")
+    }
+
+    func testNanoDownloadsINT8AndCrossAttentionTogether() {
+        let nano = LocalModelManifest.nanoCoreML(.v5Int8)
+        let prefix = "/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/"
+        let parts = ["analytics/coremldata.bin", "coremldata.bin", "metadata.json", "model.mil", "weights/weight.bin"]
+        let bundles = ["cohere_encoder_v3.mlmodelc", "cohere_decoder_cache_external_v5_int8.mlmodelc", "cohere_cross_kv.mlmodelc"]
+        let expected = bundles.flatMap { bundle in parts.map { prefix + bundle + "/" + $0 } }
+        XCTAssertEqual(nano.files.map { nano.remoteURL(for: $0).path }.sorted(), (expected + [prefix + "vocab.json"]).sorted())
+        XCTAssertEqual(nano.totalBytes, 454_448_193)
+        XCTAssertNotEqual(nano.directoryName, LocalModelManifest.nanoCoreML(.v4).directoryName)
     }
 
     func testNanoDownloadsNeuralEngineSafeExports() {
-        let nano = LocalModelManifest.cohereTranscribe2NanoCoreML
+        let nano = LocalModelManifest.nanoCoreML(.v4)
         let paths = nano.files.map { nano.remoteURL(for: $0).path }
         let prefix = "/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/98f452ae43451bd13c66d9a9ef697f439c5e8a61/q8/"
         let parts = ["analytics/coremldata.bin", "coremldata.bin", "metadata.json", "model.mil", "weights/weight.bin"]
