@@ -31,12 +31,12 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
     private var observers: [NSObjectProtocol] = []
     private var startResult: Bool?
 
-    public init(store: ShortcutStore = ShortcutStore()) {
+    @MainActor public init(store: ShortcutStore = ShortcutStore()) {
         self.store = store
         reloadShortcuts()
         observers = [Notification.Name.voiceIQShortcutDidChange, KeyShortcut.layoutDidChange].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.reloadShortcuts()
+                MainActor.assumeIsolated { self?.reloadShortcuts() }
             }
         }
     }
@@ -92,7 +92,7 @@ public final class GlobalShortcutEngine: @unchecked Sendable {
         if let tapPort { CGEvent.tapEnable(tap: tapPort, enable: false) }
     }
 
-    public func reloadShortcuts() {
+    @MainActor public func reloadShortcuts() {
         var loaded: [ShortcutAction: KeyShortcut] = [:]
         for action in ShortcutAction.allCases { loaded[action] = store.shortcut(for: action) }
         if let fix = loaded[.fixTypedText], store.rejectionMessage(fix, for: .fixTypedText) != nil {

@@ -152,11 +152,15 @@ public final class FieldDraft: TextDraft {
         guard original.contains(where: \.isNewline) else { return written }
         var lines = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         var replacements = written.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.makeIterator()
+        var changed = false
         for index in lines.indices where !lines[index].allSatisfy(\.isWhitespace) {
             guard let replacement = replacements.next() else { return nil }
+            if lines[index] == replacement { continue }
+            changed = true
             lines[index] = replacement
         }
-        return replacements.next() == nil ? lines.joined(separator: "\n") : nil
+        guard replacements.next() == nil else { return nil }
+        return changed ? lines.joined(separator: "\n") : original
     }
 
     /// Chromium counts <br> but not block boundaries in its selection offsets.
