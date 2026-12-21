@@ -327,6 +327,9 @@ managers know to skip it.
 
 After a paste, VoiceiQ restores local clipboard contents unless you copied
 something else. It skips copies marked as coming from another device.
+If any item is marked as concealed, transient, or auto-generated, VoiceiQ
+keeps the entire restored copy on this Mac. Ordinary copies keep their
+usual Universal Clipboard behavior.
 
 ## Secure input
 
