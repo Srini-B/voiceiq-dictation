@@ -56,13 +56,16 @@ struct GeminiLiveTurns {
     }
 
     mutating func receive(_ content: [String: Any], activity: String? = nil, offset: String? = nil,
-                          phrase: StopPhrase?) -> VoiceStop? {
+                          phrase: StopPhrase?) throws -> VoiceStop? {
         if let interim = content["interimInputTranscription"] as? [String: Any],
            let text = interim["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             hadInterimText = true
         }
         if activity == "ACTIVITY_START" {
-            if turn == .ended { fail() }
+            if turn == .ended {
+                fail()
+                throw TranscriptionError.network("live_incomplete")
+            }
             turn = .speaking
         } else if content["interimInputTranscription"] != nil && turn != .ended {
             turn = .speaking
@@ -75,7 +78,11 @@ struct GeminiLiveTurns {
         guard let final = content["inputTranscription"] as? [String: Any] else { return nil }
         let text = final["text"] as? String ?? ""
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        guard smart || hasText else { return nil }
+        if !smart && !hasText {
+            if turn == .ended { turn = .settled }
+            if turn == .speaking { turn = .finalized }
+            return nil
+        }
         if hasText { hadText = true }
         turn = turn == .ended ? .settled : .finalized
         if smart {
@@ -173,10 +180,10 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                 if message["error"] != nil { throw TranscriptionError.network("live_error") }
                 let content = message["serverContent"] as? [String: Any] ?? [:]
                 let activity = message["voiceActivity"] as? [String: Any]
-                let (stop, observer) = state.lock.withLock {
+                let (stop, observer) = try state.lock.withLock {
                     let observer = state.observer
-                    let stop = state.turns.receive(content, activity: activity?["type"] as? String,
-                                                   offset: activity?["audioOffset"] as? String, phrase: observer?.0)
+                    let stop = try state.turns.receive(content, activity: activity?["type"] as? String,
+                                                       offset: activity?["audioOffset"] as? String, phrase: observer?.0)
                     return (stop, observer)
                 }
                 state.updates.continuation.yield(())

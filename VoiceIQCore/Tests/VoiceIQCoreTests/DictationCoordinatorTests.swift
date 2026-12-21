@@ -1041,15 +1041,15 @@ final class DictationCoordinatorTests: XCTestCase {
 
     func testSmartVoiceDeletionFinishesWithoutInsertingOrFailing() async throws {
         var turns = GeminiLiveTurns(smart: true)
-        _ = turns.receive(["inputTranscription": [:]], phrase: nil)
-        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
+        _ = try turns.receive(["inputTranscription": [:]], phrase: nil)
+        _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "1s", phrase: nil)
         var blank = turns
         blank.flushed()
         XCTAssertThrowsError(try blank.draft(), "A blank first turn is not a deletion")
-        _ = turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: nil)
-        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil)
-        _ = turns.receive(["inputTranscription": [:]], phrase: nil)
-        _ = turns.receive([:], activity: "ACTIVITY_END", offset: "3s", phrase: nil)
+        _ = try turns.receive(["inputTranscription": ["text": "Send it today."]], phrase: nil)
+        _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "2s", phrase: nil)
+        _ = try turns.receive(["inputTranscription": [:]], phrase: nil)
+        _ = try turns.receive([:], activity: "ACTIVITY_END", offset: "3s", phrase: nil)
         turns.flushed()
         let transcript = AssemblyAIClient.Transcript(text: try turns.draft(), words: [],
                                                      model: GeminiLiveTranscription.model, audioSeconds: 3)
