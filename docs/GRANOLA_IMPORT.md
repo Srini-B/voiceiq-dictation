@@ -27,7 +27,9 @@ VoiceiQ reads its own Markdown layout back into structured notes and keeps speak
 VoiceiQ skips a copy when the original is already on this device. If you import before
 the original syncs, the text copy has its own ID. Editing or deleting it won't change the recording.
 If an older VoiceiQ version imported the CSV as Granola, import it again after updating to restore unedited notes and turns.
-Spreadsheet-sensitive cells can have a leading apostrophe, which VoiceiQ removes on import.
+VoiceiQ prefixes spreadsheet-sensitive cells with an apostrophe, including cells that start with a tab,
+carriage return or line feed. VoiceiQ removes that extra apostrophe on import.
+Leading blank lines in a summary stay in the summary, even before text that looks like a heading.
 
 [Muesli](https://github.com/Muesli-HQ/muesli/blob/main/native/MuesliNative/Sources/MuesliCore/GranolaImport.swift)
 accepts 50 MB and 10,000 meetings. [Wispr Flow](https://docs.wisprflow.ai/articles/4484290718-import-your-past-meetings-from-granola-or-otter-into-notetaker)
