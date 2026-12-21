@@ -546,9 +546,11 @@ final class OnDeviceDictationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         FileLayout.overrideRoot = root
         LocalModelStore.replacementDue = false
+        UserDefaults.standard.removeObject(forKey: FileLayout.awaitingRemovalKey)
         defer {
             FileLayout.overrideRoot = nil
             LocalModelStore.replacementDue = false
+            UserDefaults.standard.removeObject(forKey: FileLayout.awaitingRemovalKey)
             try? FileManager.default.removeItem(at: root)
         }
         let models = root.appendingPathComponent("Models", isDirectory: true)
