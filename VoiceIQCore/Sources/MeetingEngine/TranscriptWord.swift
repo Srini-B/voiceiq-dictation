@@ -3,10 +3,11 @@ import Foundation
 public struct TranscriptWord: Sendable, Identifiable {
     public struct ID: Hashable, Sendable {
         let segment: TranscriptSegment.ID
-        let range: Range<String.Index>
+        let text: String
+        let range: NSRange
     }
 
-    public var id: ID { ID(segment: segment.id, range: range) }
+    public let id: ID
     public let segment: TranscriptSegment
     public let heard: String
     private let range: Range<String.Index>
@@ -18,6 +19,7 @@ public struct TranscriptWord: Sendable, Identifiable {
         let all = NSRange(location: 0, length: text.utf16.count)
         guard let match = Self.words.matches(in: text, range: all).first(where: { NSLocationInRange(utf16Offset, $0.range) }),
               let range = Range(match.range, in: text) else { return nil }
+        id = ID(segment: segment.id, text: text, range: match.range)
         self.segment = segment
         self.range = range
         heard = String(text[range])
