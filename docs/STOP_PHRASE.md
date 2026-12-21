@@ -14,4 +14,6 @@ Use the dictation key in Standard, on device, or if the stream disconnects or ex
 
 Gemini Live uses the stream's text only when Google confirms the final words and the end of the last audible speech. VoiceiQ checks the average power of each 10 ms of audio so a brief, quiet key click need not trigger a second transcription. If speech continues past the confirmed point, VoiceiQ transcribes the recording instead.
 
+If you start speaking again before Gemini sends a final transcript for the previous phrase, VoiceiQ closes the stream and keeps recording. Stop manually. VoiceiQ then transcribes the recording. An empty Verbatim result, such as a breath, counts as a completed phrase and leaves earlier words intact.
+
 If you say only the stop phrase, VoiceiQ stops without inserting text or creating a History entry. When the phrase ends a longer dictation, VoiceiQ saves the phrase and the preceding live text with that recording. Retry and crash recovery use the saved phrase even if you later change or clear the setting.
