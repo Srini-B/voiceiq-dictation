@@ -40,3 +40,12 @@ The deferred reviews run on 20 Dec. Their High and Medium findings are fixed, by
 - Dictation pasting off Universal Clipboard: T-01a28495-4e73-71e2-b69c-8b3ae2c0419a.
 - Right-click word fix in meeting transcripts: T-01a28495-61f9-7795-8799-f88cabfd85e8.
 - Quiet dictations that Live heard: T-01a28495-7b2a-73c6-b687-748383816cab.
+
+## Neon 21 Dec, group 1 (86/100)
+
+The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g1.json on BlueLobster.
+
+- #434, Medium: in Gemini Live, an ACTIVITY_END with no transcript followed by ACTIVITY_START keeps the failed stream running. Sent to T-b437f589. Its Low (an empty Verbatim final leaves the turn pending) goes with it.
+- #432, Low: changing the mic exclusion during dictation applies only from the next session.
+- #433, Low: the iOS Keys card goes stale when the source is unset and the provider, key or consent changes.
+- #440, Low: `She said "yes." Finish now."` loses the body's closing quote. Sent to the Hex Labs thread.
