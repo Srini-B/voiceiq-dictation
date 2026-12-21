@@ -7,3 +7,5 @@ If Gemini starts a new phrase without sending a final result for the last one, V
 An empty Verbatim result is different. Gemini answered, but found no words to add. VoiceiQ now accepts that result before or after the end marker without changing earlier words. Smart still treats an empty replacement as a deletion.
 
 `testGeminiMissingFinalFailsOnNextStart` covers both modes. `testGeminiEmptyVerbatimFinalPreservesEarlierWords` covers both event orders. The pull request records the Mac results and review.
+
+Neon scored [#446](https://github.com/Srini-B/voiceiq-dictation/pull/446) 94 and found one more case. Gemini can send a blank final before the end marker without first sending a start marker or interim words. The follow-up uses the same turn transition for every final. `testGeminiEmptyVerbatimFinalWithoutStartAllowsNextPhrase` checks that the blank adds no speech and the next phrase still reaches the draft.

@@ -78,13 +78,9 @@ struct GeminiLiveTurns {
         guard let final = content["inputTranscription"] as? [String: Any] else { return nil }
         let text = final["text"] as? String ?? ""
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !smart && !hasText {
-            if turn == .ended { turn = .settled }
-            if turn == .speaking { turn = .finalized }
-            return nil
-        }
-        if hasText { hadText = true }
         turn = turn == .ended ? .settled : .finalized
+        guard smart || hasText else { return nil }
+        if hasText { hadText = true }
         if smart {
             // Smart replaces the entire session, including edits such as "delete everything".
             let previous = transcript
