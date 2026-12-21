@@ -320,17 +320,19 @@ final class DictationCoordinatorTests: XCTestCase {
 
     #if os(macOS)
     func testStalledMicPressTimesOutAndReleasesAfterStart() async throws {
-        let c = makeCoordinator()
+        let live = QuietLive(text: "")
+        let c = makeCoordinator(transcription: live)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         capture.startGate = gate
         capture.result = AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
         c.handle(.begin)
         await waitUntil { capture.isStarting }
+        XCTAssertEqual(live.cancellations.value, 0)
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(live.cancellations.value, 1)
         XCTAssertEqual(capture.stopCount, 0)
-        if c.state == .warming { c.handle(.cancel) }
         gate.signal()
         await waitUntil { c.capturesInFlight == 0 }
         XCTAssertEqual(capture.stopCount, 1)
@@ -357,7 +359,6 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .failed(.noAudio))
         XCTAssertFalse(made[1].started)
         XCTAssertEqual(made[0].stopCount, 0)
-        if c.state == .warming { c.handle(.cancel) }
         gate.signal()
         await waitUntil { c.capturesInFlight == 0 }
         XCTAssertFalse(made[1].started)
@@ -369,18 +370,24 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     func testStalledMicPressReleasedWhileStartingTimesOut() async throws {
-        let c = makeCoordinator()
+        let live = QuietLive(text: "")
+        let c = makeCoordinator(transcription: live)
+        var discarded = false
+        c.onSessionDiscard = { _ in discarded = true }
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         capture.startGate = gate
+        capture.result = AudioCaptureResult(framesWritten: 160_000, durationSeconds: 10)
         c.handle(.begin)
         await waitUntil { capture.isStarting }
         c.handle(.finalize)
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertEqual(live.cancellations.value, 1)
         XCTAssertEqual(capture.stopCount, 0)
         gate.signal()
-        await waitUntil { c.capturesInFlight == 0 }
+        await waitUntil { c.activeSessionFolders.isEmpty }
+        XCTAssertTrue(discarded, "Audio arriving after a failed start must not appear in History")
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertEqual(c.state, .failed(.noAudio))
     }
@@ -1196,17 +1203,19 @@ extension DictationCoordinatorTests {
 
     private struct QuietStream: DictationStream {
         let text: String
+        let cancellations: CallCount
         var heardSpeech: Bool { !text.isEmpty }
         func append(_ samples: [Int16]) {}
         func observeStopPhrase(_ phrase: StopPhrase, _ body: @escaping @Sendable (VoiceStop) -> Void) {}
         func finish(timeout: TimeInterval) async throws -> String { text }
-        func cancel() {}
+        func cancel() { cancellations.add() }
     }
 
     private struct QuietLive: TranscriptionServicing {
         let text: String
+        let cancellations = CallCount()
         func listen(context: DictationContext) -> LiveDictation? {
-            LiveDictation(provider: .assemblyAI, stream: QuietStream(text: text))
+            LiveDictation(provider: .assemblyAI, stream: QuietStream(text: text, cancellations: cancellations))
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
             XCTFail("Silence should not trigger an upload")
