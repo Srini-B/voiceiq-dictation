@@ -32,6 +32,23 @@ final class KeyboardLaunchTests: XCTestCase {
         XCTAssertEqual(keyboard.modelChecks, 0)
     }
 
+    func testReappearanceOnlyWarmsTheReplacement() async {
+        let keyboard = Keyboard()
+        keyboard.loadViewIfNeeded()
+        keyboard.interrupt(at: 1) {
+            $0.viewWillDisappear(false)
+            $0.viewDidAppear(false)
+        }
+        keyboard.viewDidAppear(false)
+        let first = keyboard.warmUp
+        await first?.value
+        await keyboard.warmUp?.value
+        XCTAssertEqual(keyboard.wakes, 3)
+        XCTAssertEqual(keyboard.requests, 1)
+        XCTAssertEqual(keyboard.modelChecks, 1)
+        keyboard.viewWillDisappear(false)
+    }
+
     func testMemoryWarningAtSecondWakeSkipsModel() async {
         let keyboard = Keyboard()
         keyboard.loadViewIfNeeded()

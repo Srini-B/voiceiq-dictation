@@ -199,8 +199,12 @@ class KeyboardViewController: UIInputViewController {
         warmUp = Task { [weak self, waitForWarmUp] in
             do {
                 try await waitForWarmUp(KeyboardLaunchWork.afterFirstFrame)
+                // A delay can finish before cancellation reaches the main actor.
+                // Every replacement cancels its predecessor before taking its place.
+                guard !Task.isCancelled, self?.warmUp != nil else { return }
                 self?.warmUpSpelling()
                 try await waitForWarmUp(KeyboardLaunchWork.optionalWorkDelay - KeyboardLaunchWork.afterFirstFrame)
+                guard !Task.isCancelled, self?.warmUp != nil else { return }
                 self?.warmUpModel()
             } catch { return }
         }
