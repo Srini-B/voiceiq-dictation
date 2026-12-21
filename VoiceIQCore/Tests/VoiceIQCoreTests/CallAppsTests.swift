@@ -10,6 +10,7 @@ final class CallAppsTests: XCTestCase {
         XCTAssertTrue(CallApps.isCallOnMic(slack, playing: true))
         XCTAssertTrue(CallApps.isCallOnMic(slack, playing: nil))
         XCTAssertTrue(CallApps.isCallOnMic("us.zoom.xos", playing: false))
+        XCTAssertFalse(CallApps.isCallOnMic("com.apple.VoiceMemos", playing: false))
     }
 
     func testHeliumAndItsInstalledMeetingAppsAreRecognized() {
