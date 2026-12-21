@@ -49,3 +49,12 @@ The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g1.json on BlueLobster.
 - #432, Low: changing the mic exclusion during dictation applies only from the next session.
 - #433, Low: the iOS Keys card goes stale when the source is unset and the provider, key or consent changes.
 - #440, Low: `She said "yes." Finish now."` loses the body's closing quote. Sent to the Hex Labs thread.
+
+## Neon 21 Dec, group 2 (93/100, passed)
+
+The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g2.json on BlueLobster. #443 is clean.
+
+- #435, Low: without keystroke permission, a focused field can reach cloud writing before the paste fails. Guard mayPost first and show the refused notice.
+- #435, Low: multiline fields with CRLF skip copy verification or lose line breaks. Normalize newlines first.
+- #435, Low: AZERTY ⌃⌥M and Dvorak letters are rejected as shortcuts. Validate against the active layout.
+- #438, Low (pre-existing): restoring concealed or auto-generated pasteboard items without TransientType can allow sharing. Restore all three marker types as currentHostOnly.
