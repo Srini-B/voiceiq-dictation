@@ -16,10 +16,19 @@ import VoiceIQSpeech
 /// authors), the files Handy and Hex ship.
 extension LocalModelManifest {
     static let cohereTranscribe2NanoCoreML = nanoCoreML(.current)
-    static let inactiveNanoDirectory = nanoCoreML(NanoDecoder.current == .v4 ? .v5Int8 : .v4).directoryName
+
+    static func inactiveNanoDirectory(for active: NanoDecoder) -> String {
+        switch active {
+        case .v4: nanoV5.directoryName
+        case .v5Int8: nanoV4.directoryName
+        }
+    }
 
     static func nanoCoreML(_ decoder: NanoDecoder) -> LocalModelManifest {
-        decoder == .v4 ? nanoV4 : nanoV5
+        switch decoder {
+        case .v4: nanoV4
+        case .v5Int8: nanoV5
+        }
     }
 
     private static let nanoV5 = LocalModelManifest(

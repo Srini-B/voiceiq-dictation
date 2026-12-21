@@ -103,11 +103,12 @@ public enum FileLayout {
     /// pack, whose dictionary correction needed Parakeet; the on-device
     /// writer (LFM3-Omni-2B, 1.1 GB, 0.7.15 and earlier); and Cohere
     /// Transcribe 2's 4.26 GB FP16 Core ML build (0.12) and original Nano
-    /// export. Nano now uses GGUF on Mac and the corrected Core ML export on iOS.
+    /// export. iOS also retires the Nano folder for the other decoder:
+    /// v5 INT8 on A14 devices, v4 elsewhere. The Mac uses GGUF.
     static let retiredSpeechModelFolders: Set<String> = {
         var folders: Set<String> = ["parakeet-v3", "fluid-speech-pro", "cohere-transcribe-2", "cohere-transcribe-2-nano"]
         #if os(iOS)
-        folders.insert(LocalModelManifest.inactiveNanoDirectory)
+        folders.insert(LocalModelManifest.inactiveNanoDirectory(for: .current))
         #endif
         return folders
     }()

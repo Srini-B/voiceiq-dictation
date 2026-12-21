@@ -26,9 +26,13 @@ actor CohereSession: LocalSpeechSession {
         let started = Date()
         let task = Task.detached(priority: .userInitiated) { () throws -> CoherePipeline.LoadedModels in
             try Task.checkCancellation()
+            let variant: CoherePipeline.DecoderVariant = switch NanoDecoder.current {
+            case .v4: .v4
+            case .v5Int8: .v5Int8
+            }
             return try await CoherePipeline.loadModels(
                 encoderDir: directory, decoderDir: directory, vocabDir: directory,
-                model: .transcribe2Nano, decoderVariant: NanoDecoder.current == .v4 ? .v4 : .v5Int8,
+                model: .transcribe2Nano, decoderVariant: variant,
                 encoderComputeUnits: DictationCompute.encoderUnits, wordTimestamps: false
             )
         }

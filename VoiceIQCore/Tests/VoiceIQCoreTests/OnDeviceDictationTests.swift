@@ -576,7 +576,7 @@ final class OnDeviceDictationTests: XCTestCase {
         let kept = (left + [nano.directoryName]).sorted()
         var retired = ["cohere-transcribe-2", "cohere-transcribe-2-nano"]
         #if os(iOS)
-        retired.append(LocalModelManifest.inactiveNanoDirectory)
+        retired.append(LocalModelManifest.inactiveNanoDirectory(for: .current))
         #endif
         for downloaded in retired {
             LocalModelStore.replacementDue = false
@@ -598,6 +598,11 @@ final class OnDeviceDictationTests: XCTestCase {
         for machine in ["iPhone12,1", "iPhone14,2", "iPhone15,3", "iPad13,10", "iPad13,17", "iPad14,1"] {
             XCTAssertEqual(NanoDecoder.decoder(for: machine), .v5Int8, machine)
         }
+    }
+
+    func testNanoRetiresOnlyTheOtherDecoder() {
+        XCTAssertEqual(LocalModelManifest.inactiveNanoDirectory(for: .v4), "cohere-transcribe-2-nano-coreml-v5-int8")
+        XCTAssertEqual(LocalModelManifest.inactiveNanoDirectory(for: .v5Int8), "cohere-transcribe-2-nano-coreml")
     }
 
     func testNanoDownloadsINT8AndCrossAttentionTogether() {
