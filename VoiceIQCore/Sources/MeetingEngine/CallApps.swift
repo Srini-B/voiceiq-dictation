@@ -46,7 +46,7 @@ enum CallApps {
 
     static func isCallOnMic(_ id: String, playing: Bool?) -> Bool {
         // Before macOS 14.2 there is no per-app audio state.
-        playing != false || !voiceNoteApps.contains(id)
+        known[id] != nil && (playing != false || !voiceNoteApps.contains(id))
     }
 
     /// System daemons that carry FaceTime audio and iPhone calls relayed to
