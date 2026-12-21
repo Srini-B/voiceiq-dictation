@@ -1032,7 +1032,7 @@ public final class DictationCoordinator: ObservableObject {
                 let result = await engine.stop()
                 self?.capturesInFlight -= 1
                 engine.onSamples = nil
-                self?.completeCancel(cancelled, result: result)
+                self?.completeCancel(cancelled, result: result, startTimedOut: startTimedOut)
             }
             if start != nil || prior != nil { releasing = (engine, stop) }
             return
@@ -1043,14 +1043,14 @@ public final class DictationCoordinator: ObservableObject {
             pendingStop = nil
             Task { @MainActor [weak self] in
                 let (result, _) = await stop.value
-                self?.completeCancel(cancelled, result: result)
+                self?.completeCancel(cancelled, result: result, startTimedOut: startTimedOut)
             }
             return
         }
-        completeCancel(cancelled, result: nil)
+        completeCancel(cancelled, result: nil, startTimedOut: startTimedOut)
     }
 
-    private func completeCancel(_ cancelled: Session?, result: AudioCaptureResult?) {
+    private func completeCancel(_ cancelled: Session?, result: AudioCaptureResult?, startTimedOut: Bool) {
         guard let cancelled else { return }
         let isCurrent = session?.id == cancelled.id
         guard var target = isCurrent ? session : cancelled else { return }
@@ -1059,7 +1059,9 @@ public final class DictationCoordinator: ObservableObject {
         // and destroys a recording of ANY length (production pass 2, P0).
         let duration = result?.durationSeconds ?? target.meta.audioDurationSeconds ?? 0
         let hasTranscript = target.meta.rawTranscript != nil
-        if target.context.voiceStop?.body.isEmpty != true, hasTranscript || duration >= Self.cancelKeepThreshold {
+        // A delayed start can supply audio after the user saw the mic error.
+        let keepAudio = !startTimedOut && duration >= Self.cancelKeepThreshold
+        if target.context.voiceStop?.body.isEmpty != true, hasTranscript || keepAudio {
             // Long cancels stay recoverable — History shows them with Retry.
             target.meta.status = .cancelled
             target.meta.audioDurationSeconds = target.meta.audioDurationSeconds ?? duration
