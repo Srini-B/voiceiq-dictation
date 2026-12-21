@@ -240,7 +240,7 @@ public final class DictationCoordinator: ObservableObject {
             finalizeSession()
             return true
         case .cancel:
-            cancelSession(hint: nil)
+            cancelSession()
             return true
         case .abortAccidental:
             handleAccidentalChord()
@@ -254,7 +254,7 @@ public final class DictationCoordinator: ObservableObject {
     private func handleAccidentalChord() {
         switch state {
         case .warming, .recording:
-            cancelSession(hint: nil)
+            cancelSession()
         case .finalizing, .transcribing, .inserting:
             Log.session.info("accidental chord ignored — session in flight")
         default:
@@ -358,10 +358,6 @@ public final class DictationCoordinator: ObservableObject {
             }
             // Prewarm-on-keydown: engine starts before grammar classification so
             // t=0 audio is never lost (VoiceInk #687 is the canonical race).
-            // Deferred ONE runloop turn: engine.start() blocks the main thread
-            // (hundreds of ms on a Bluetooth mic renegotiating into headset
-            // mode), and the pill cannot paint until this function returns —
-            // the key press must be acknowledged instantly (dogfood).
             Task { @MainActor [weak self] in
                 await self?.startCaptureIfStillWarming(capture, sessionID: id, folder: folder)
             }
@@ -392,6 +388,18 @@ public final class DictationCoordinator: ObservableObject {
     /// the time this runs (Esc during warming, a blip release) — starting the
     /// mic for a dead session would record with no session to own the audio.
     private func startCaptureIfStillWarming(_ capture: AudioCapturing, sessionID: UUID, folder: URL) async {
+        #if os(macOS)
+        // A press can stall behind the previous start, too. Fail the press,
+        // but never stop a graph mid-build or let a second start race it.
+        let deadline = Task { @MainActor [weak self] in
+            try await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, self.session?.id == sessionID,
+                  self.state == .warming || self.state == .finalizing else { return }
+            Log.audio.error("mic start timed out after 5 seconds")
+            self.cancelSession(startTimedOut: true)
+        }
+        defer { deadline.cancel() }
+        #endif
         if let releasing {
             await releasing.task.value
             // A later stop may have replaced it while this one waited.
@@ -527,7 +535,7 @@ public final class DictationCoordinator: ObservableObject {
                 current.meta.voiceStop = stop
                 current.meta.write(to: current.folder)
             }
-            cancelSession(hint: nil)
+            cancelSession()
             return
         }
         finalizeSession()
@@ -984,11 +992,11 @@ public final class DictationCoordinator: ObservableObject {
         return (failure, code, detail)
     }
 
-    private func cancelSession(hint: String?) {
+    private func cancelSession(startTimedOut: Bool = false) {
         // The machine decides first; side effects only on an ACCEPTED cancel
         // (audit finding #10 — a rejected cancel must not corrupt meta/session).
-        guard apply(.cancel) else {
-            coachingHint = hint
+        guard apply(startTimedOut ? .engineFailed(.noAudio) : .cancel) else {
+            coachingHint = nil
             return
         }
         screenContextCollector?.cancel()
@@ -1006,11 +1014,11 @@ public final class DictationCoordinator: ObservableObject {
         micRMS = 0
         audioFlowing = false
         toneReady = false
-        coachingHint = hint // feedback is immediate; the bookkeeping can wait
+        coachingHint = nil
 
         // Teardown is async (it drains the HAL tail), so the keep-or-discard
         // decision — which needs the real recorded duration — completes after it.
-        // The pill is already showing cancelled, so nothing visible waits.
+        // The pill already shows the cancellation or timeout.
         // A new recording may start while the stop drains, so the decision
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
@@ -1059,7 +1067,7 @@ public final class DictationCoordinator: ObservableObject {
             onSessionUpdate?(target.meta, target.folder)
             // Said once the duration is known, so a cancel that leaves no
             // trace never promises a row that is not there.
-            if isCurrent { coachingHint = "Cancelled. Kept in History with Retry" }
+            if isCurrent, state == .cancelled { coachingHint = "Cancelled. Kept in History with Retry" }
         } else {
             // Blips and short deliberate cancels leave no trace: the pill already
             // gave feedback in the moment; hidden audio is pure liability.
