@@ -49,7 +49,7 @@ struct GranolaCSV: Sendable {
     }
 
     private static func needsEscape(_ text: String) -> Bool {
-        text.first.map { "'=+-@\t\r\n".contains($0) } ?? false
+        text.unicodeScalars.first.map { "'=+-@\t\r\n".unicodeScalars.contains($0) } ?? false
     }
 
     static func unescape(_ text: String) -> String {
@@ -100,12 +100,14 @@ struct GranolaCSV: Sendable {
         var notes = MeetingNotes(title: meeting.title, summary: "", decisions: [], actions: [],
                                  notes: typed.map { String($0.dropFirst(2)) })
         var sections: [NoteSection] = []
-        for block in meeting.summary.components(separatedBy: "\n\n") {
+        // A blank line before a tab continues the summary. Only a heading starts a new block.
+        let separator = #/\n\n(?=##)/#.matchingSemantics(.unicodeScalar)
+        for block in meeting.summary.split(separator: separator) {
             if block.hasPrefix("## Summary\n") {
                 notes.summary = String(block.dropFirst("## Summary\n".count)).replacingOccurrences(of: "\n\t", with: "\n")
                 continue
             }
-            let parts = lines(block)
+            let parts = lines(String(block))
             guard let heading = parts.first else { return }
             let body = parts.dropFirst()
             if heading == "## Action items" {
