@@ -58,3 +58,16 @@ The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g2.json on BlueLobster. #443 is cle
 - #435, Low: multiline fields with CRLF skip copy verification or lose line breaks. Normalize newlines first.
 - #435, Low: AZERTY ⌃⌥M and Dvorak letters are rejected as shortcuts. Validate against the active layout.
 - #438, Low (pre-existing): restoring concealed or auto-generated pasteboard items without TransientType can allow sharing. Restore all three marker types as currentHostOnly.
+
+## Neon 21 Dec, group 3 (82/100, blocked)
+
+The JSON is ~/agy-reviews/voiceiq-c54f-dec21-g3.json on BlueLobster.
+
+- #436, Medium: in Neutral voice, several expansions in bridged non-ASCII text can use stale indices. Its Low: '90s or 'til can hide later prose. Sent to the Hex Labs thread.
+- #441, Medium: a dismissal or memory warning during a keyboard warm-up sleep can still start work on wake. Sent to T-6f22ceb7.
+- #442, Medium: a lone leading CR or LF misses CSV formula escaping. Its Low: a summary starting with a newline falls back to the generic import. Sent to T-55d0be4b.
+- #439, Low: switching straight to another word can reuse the previous word's popover state. Sent to T-01a28495-61f9.
+
+## Next patch (0.25.2)
+
+It ships when the four Medium fixes have merged: #434 (Gemini Live), #436, #441 and #442. Any Lows that are fixed by then go with them. Each fix gets its own Neon review, now that the quota is back.
