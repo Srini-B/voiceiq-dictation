@@ -68,15 +68,20 @@ final class StopPhraseTests: XCTestCase {
 
     func testStrayQuoteAfterCommandDoesNotClaimTheClosingQuoteBeforeIt() throws {
         let finish = try XCTUnwrap(StopPhrase("finish now"))
+        XCTAssertEqual(finish.removingSuffix(from: "Ask the bosses' finish now.'"), "Ask the bosses'")
+        let stop = try XCTUnwrap(StopPhrase("停止"))
+        XCTAssertEqual(stop.removingSuffix(from: "她说\"好。\"停止。\""), "她说\"好。\"")
         for quote in ["\"", "'"] {
             let body = "She said \(quote)yes.\(quote)"
             XCTAssertEqual(finish.removingSuffix(from: "\(body) Finish now.\(quote)"), body)
+            XCTAssertEqual(finish.removingSuffix(from: "\(body)(Finish now.)\(quote)"), body)
             let spaced = "She said \(quote)yes. \(quote)"
             XCTAssertEqual(finish.removingSuffix(from: "\(spaced) Finish now.\(quote)"), spaced)
             XCTAssertEqual(finish.removingSuffix(from: "\(body)\n(Finish now.)\(quote)"), body)
             XCTAssertEqual(finish.removingSuffix(from: "\(body) (\(quote) Finish now.\(quote))"), body)
             let measurement = "Cut the 12\(quote) board."
             XCTAssertEqual(finish.removingSuffix(from: "\(measurement) \(quote) Finish now.\(quote)"), measurement)
+            XCTAssertEqual(finish.removingSuffix(from: "Cut to 12\(quote) Finish now.\(quote)"), "Cut to 12\(quote)")
             let number = "She said \(quote)42\(quote)"
             XCTAssertEqual(finish.removingSuffix(from: "\(number) Finish now.\(quote)"), number)
         }
