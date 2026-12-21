@@ -3,7 +3,7 @@ import Foundation
 
 /// What `CallDetector` treats as a call.
 enum CallApps {
-    /// Apps whose microphone use is a call on its own. No other app counts:
+    /// Apps whose microphone use can be a call. No other app counts:
     /// recorders, dictation, and remote desktop clients capture and play too.
     static let known: [String: String] = [
         "us.zoom.xos": "Zoom",
@@ -42,6 +42,11 @@ enum CallApps {
         "threema-consumer-web", "threema-work-web", "com.kakao.KakaoTalkMac", "com.vng.zalo", "Mattermost.Desktop",
         "com.tencent.WeWorkMac", "com.nextcloud.talk.mac", "inc.wonder.roam",
     ]
+
+    static func isCallOnMic(_ id: String, playing: Bool?) -> Bool {
+        // Before macOS 14.2 there is no per-app audio state.
+        playing != false || !voiceNoteApps.contains(id)
+    }
 
     /// System daemons that carry FaceTime audio and iPhone calls relayed to
     /// the Mac (Continuity). The call itself has no app process using the mic.
