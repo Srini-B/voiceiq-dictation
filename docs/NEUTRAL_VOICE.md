@@ -6,4 +6,6 @@ VoiceiQ makes these edits on your device after the writer finishes and VoiceiQ a
 
 Neutral voice expands common pronoun contractions and negatives in statements, such as “we can’t” to “we cannot.” It leaves “Can’t you call?” alone. It changes informal wording only in familiar phrases, such as “Lemme check” or “Yep, we can.” It leaves “gotta” and “wanna” alone.
 
-VoiceiQ skips matching Dictionary phrases, protected spellings, quoted passages, code spans, URLs and email addresses. **Fix typed text** does not use Neutral voice. Neutral voice does not anonymize your text or remove every trace of your style.
+VoiceiQ skips matching Dictionary phrases, protected spellings, quoted passages, code spans, URLs and email addresses. An abbreviated decade or a clipped word like `’til` doesn’t start a quotation on its own. For example, `Wait ’til we’re ready` becomes `Wait ’til we are ready`.
+
+**Fix typed text** does not use Neutral voice. Neutral voice does not anonymize your text or remove every trace of your style.
