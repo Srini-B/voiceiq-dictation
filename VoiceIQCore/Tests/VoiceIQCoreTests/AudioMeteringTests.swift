@@ -174,6 +174,12 @@ final class AudioMeteringTests: XCTestCase {
             })
             XCTAssertGreaterThan(recorded.int16ChannelData![0][511], 7_800)
         }
+        // A 12% amplitude lead clears the energy margin even before reweighting.
+        mic.floatChannelData![1].update(repeating: -0.28, count: 512)
+        let louder = try XCTUnwrap(input.convert(mic) { mix in
+            XCTAssertLessThan(mix.floatChannelData![0][0], -0.27)
+        })
+        XCTAssertLessThan(louder.int16ChannelData![0][511], -8_800)
     }
 
     func testBadFloatSamplesDoNotPoisonLaterSpeech() throws {
