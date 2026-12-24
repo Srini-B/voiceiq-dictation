@@ -80,19 +80,81 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertEqual(try! XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: quiet)), 0, accuracy: 0.0001)
     }
 
+    private func dictationInput(_ mic: AVAudioPCMBuffer) throws -> DictationInput {
+        let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                                channels: 1, interleaved: true))
+        return try XCTUnwrap(DictationInput(from: mic.format, to: target))
+    }
+
     func testSecondInterfaceInputReachesMeterAndRecording() throws {
         let mic = buffer(format: .pcmFormatFloat32, channels: 6) { buf in
             for frame in 0..<512 {
                 buf.floatChannelData![1][frame] = frame % 32 < 16 ? 0.25 : -0.25
             }
         }
-        let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
-                                                channels: 1, interleaved: true))
-        let input = try XCTUnwrap(DictationInput(from: mic.format, to: target))
+        let input = try dictationInput(mic)
         var rms: Float?
         let recorded = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
         XCTAssertGreaterThan(try XCTUnwrap(rms), 0.12)
         XCTAssertGreaterThan(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.12)
+        let steady = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
+        XCTAssertEqual(try XCTUnwrap(rms), 0.25, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: steady)), 0.25, accuracy: 0.001)
+        XCTAssertGreaterThan(AudioLevelCurve.level(fromRMS: try XCTUnwrap(rms)), DictationCoordinator.silencePeakThreshold)
+    }
+
+    func testMonoAndStereoStillRecordTheFirstChannel() throws {
+        for channels: AVAudioChannelCount in [1, 2] {
+            let mic = buffer(format: .pcmFormatFloat32, channels: channels) { buf in
+                buf.floatChannelData![0].update(repeating: 0.125, count: 512)
+                if channels == 2 { buf.floatChannelData![1].update(repeating: 0.75, count: 512) }
+            }
+            let input = try dictationInput(mic)
+            let recorded = try XCTUnwrap(input.convert(mic) { XCTAssertTrue($0 === mic) })
+            XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.125, accuracy: 0.001)
+        }
+    }
+
+    func testEightChannelInterleavedInputPreservesOneLiveMic() throws {
+        for live in [0, 7] {
+            let mic = buffer(format: .pcmFormatInt16, channels: 8, interleaved: true) { buf in
+                for frame in 0..<512 { buf.int16ChannelData![0][8 * frame + live] = 8_192 }
+            }
+            let input = try dictationInput(mic)
+            _ = input.convert(mic) { _ in }
+            let recorded = try XCTUnwrap(input.convert(mic) { _ in })
+            XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.25, accuracy: 0.001)
+        }
+    }
+
+    func testPowerWeightsGlideAndReleaseBetweenBuffers() throws {
+        let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
+            buf.floatChannelData![0].update(repeating: 0.5, count: 512)
+            buf.floatChannelData![2].update(repeating: 0.25, count: 512)
+        }
+        let input = try dictationInput(mic)
+        _ = input.convert(mic) { mix in
+            // Power ratio 4:1. The equal mix at the start is 0.25.
+            XCTAssertEqual(mix.floatChannelData![0][0], 0.25, accuracy: 0.001)
+            XCTAssertEqual(mix.floatChannelData![0][511], 0.45, accuracy: 0.001)
+        }
+        mic.floatChannelData![0].update(repeating: 0, count: 512)
+        _ = input.convert(mic) { mix in
+            XCTAssertEqual(mix.floatChannelData![0][0], 0.05, accuracy: 0.001)
+            // After 32 ms at a 500 ms time constant: 0.25 / (1 + 4 exp(-0.064)).
+            XCTAssertEqual(mix.floatChannelData![0][511], 0.05261, accuracy: 0.0001)
+        }
+    }
+
+    func testSilentInputsKeepEqualWeightsBelowNoiseFloor() throws {
+        let mic = buffer(format: .pcmFormatFloat32, channels: 4) { buf in
+            buf.floatChannelData![2].update(repeating: 4e-7, count: 512)
+        }
+        let input = try dictationInput(mic)
+        let recorded = try XCTUnwrap(input.convert(mic) { mix in
+            XCTAssertEqual(mix.floatChannelData![0][511], 1e-7, accuracy: 1e-9)
+        })
+        XCTAssertLessThan(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.0001)
     }
 
     func testMultiChannelBufferMeasuresChannelZero() {
