@@ -113,7 +113,8 @@ final class DictationInput {
         guard total > 1e-12, strongestEnergy > 0 else { return }
         var mixedEnergy: Float = 0
         for frame in 0..<frames { mixedEnergy += output[frame] * output[frame] }
-        if mixedEnergy < strongestEnergy * 0.0001 {
+        // A 10 dB loss also catches inverted copies with slightly different gains.
+        if mixedEnergy < strongestEnergy * 0.1 {
             for frame in 0..<frames { output[frame] = sample(strongest, frame) }
         }
     }

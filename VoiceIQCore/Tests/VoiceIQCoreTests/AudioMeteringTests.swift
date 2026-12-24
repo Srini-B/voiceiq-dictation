@@ -128,19 +128,21 @@ final class AudioMeteringTests: XCTestCase {
     }
 
     func testOppositePolarityCopiesDoNotCancelSpeech() throws {
-        let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
-            for frame in 0..<512 {
-                let sample: Float = frame % 32 < 16 ? 0.25 : -0.25
-                buf.floatChannelData![0][frame] = sample
-                buf.floatChannelData![1][frame] = -sample
+        for gain: Float in [1, 0.99] {
+            let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
+                for frame in 0..<512 {
+                    let sample: Float = frame % 32 < 16 ? 0.25 : -0.25
+                    buf.floatChannelData![0][frame] = sample
+                    buf.floatChannelData![1][frame] = -gain * sample
+                }
             }
-        }
-        let input = try dictationInput(mic)
-        for _ in 0..<2 {
-            var rms: Float?
-            let recorded = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
-            XCTAssertEqual(try XCTUnwrap(rms), 0.25, accuracy: 0.001)
-            XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.25, accuracy: 0.001)
+            let input = try dictationInput(mic)
+            for _ in 0..<2 {
+                var rms: Float?
+                let recorded = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
+                XCTAssertEqual(try XCTUnwrap(rms), 0.25, accuracy: 0.001)
+                XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.25, accuracy: 0.001)
+            }
         }
     }
 
