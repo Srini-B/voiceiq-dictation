@@ -86,6 +86,45 @@ final class AudioMeteringTests: XCTestCase {
         return try XCTUnwrap(DictationInput(from: mic.format, to: target))
     }
 
+    #if os(macOS)
+    func testMeetingMicRecordsLaterInterfaceInputs() throws {
+        let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                                channels: 1, interleaved: true))
+        for (channel, interleaved) in [(1, true), (7, false)] {
+            let mic = buffer(format: .pcmFormatFloat32, channels: 8, interleaved: interleaved) { buf in
+                for frame in 0..<512 {
+                    buf.floatChannelData![channel][frame * buf.stride] = frame % 32 < 16 ? 0.25 : -0.25
+                }
+            }
+            let input = try XCTUnwrap(MicTap.Input(from: mic.format, to: target))
+            let first = try XCTUnwrap(input.convert(mic))
+            XCTAssertGreaterThan(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: first)), 0.12)
+            let steady = try XCTUnwrap(input.convert(mic))
+            XCTAssertEqual(steady.frameLength, 512)
+            XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: steady)), 0.25, accuracy: 0.001)
+        }
+    }
+
+    func testMeetingMicKeepsDefaultMonoAndStereoConversion() throws {
+        let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                                channels: 1, interleaved: true))
+        for channels: AVAudioChannelCount in [1, 2] {
+            let mic = buffer(format: .pcmFormatFloat32, channels: channels) { buf in
+                buf.floatChannelData![0].update(repeating: 0.125, count: 512)
+                if channels == 2 { buf.floatChannelData![1].update(repeating: -0.5, count: 512) }
+            }
+            let baseline = try XCTUnwrap(AVAudioConverter(from: mic.format, to: target))
+            let expected = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 512))
+            try baseline.convert(to: expected, from: mic)
+            let input = try XCTUnwrap(MicTap.Input(from: mic.format, to: target))
+            let recorded = try XCTUnwrap(input.convert(mic))
+            XCTAssertEqual(recorded.frameLength, expected.frameLength)
+            XCTAssertEqual(Array(UnsafeBufferPointer(start: recorded.int16ChannelData![0], count: 512)),
+                           Array(UnsafeBufferPointer(start: expected.int16ChannelData![0], count: 512)))
+        }
+    }
+    #endif
+
     func testSecondInterfaceInputReachesMeterAndRecording() throws {
         let mic = buffer(format: .pcmFormatFloat32, channels: 6) { buf in
             for frame in 0..<512 {

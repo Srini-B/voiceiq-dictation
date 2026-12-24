@@ -23,7 +23,7 @@ public final class MicTap: @unchecked Sendable {
     private var deviceID: AudioDeviceID = kAudioObjectUnknown
     private var procID: AudioDeviceIOProcID?
     private var inputFormat: AVAudioFormat?
-    private var converter: AVAudioConverter?
+    private var converter: Input?
     private var writer: CAFWriter?
     private var frames: Int64 = 0
     private var listening = false
@@ -162,8 +162,7 @@ public final class MicTap: @unchecked Sendable {
         let channels = stream.mChannelsPerFrame
         let layout = channels > 2 ? AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels) : nil
         guard let input = layout.map({ AVAudioFormat(streamDescription: &stream, channelLayout: $0) }) ?? AVAudioFormat(streamDescription: &stream),
-              let converter = AVAudioConverter(from: input, to: target) else { throw MicError.format }
-        if channels > 2 { converter.channelMap = [0] }
+              let converter = Input(from: input, to: target) else { throw MicError.format }
         inputFormat = input; self.converter = converter; deviceID = device
         do {
             try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, ioQueue) { [weak self] _, inputData, _, _, _ in
@@ -260,17 +259,32 @@ public final class MicTap: @unchecked Sendable {
         record(own.unsafePointer, format: inputFormat)
     }
 
+    struct Input {
+        private let converter: AVAudioConverter
+
+        init?(from input: AVAudioFormat, to target: AVAudioFormat) {
+            guard let converter = AVAudioConverter(from: input, to: target) else { return nil }
+            if input.channelCount > 2 { converter.channelMap = [0] }
+            self.converter = converter
+        }
+
+        func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+            let target = converter.outputFormat
+            let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / buffer.format.sampleRate))
+            guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+            var supplied = false, error: NSError?
+            let status = converter.convert(to: output, error: &error) { _, outStatus in
+                if supplied { outStatus.pointee = .noDataNow; return nil }
+                supplied = true; outStatus.pointee = .haveData; return buffer
+            }
+            guard status != .error, output.frameLength > 0 else { return nil }
+            return output
+        }
+    }
+
     private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat) {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
-              let converter, let writer else { return }
-        let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / inputFormat.sampleRate))
-        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
-        var supplied = false, error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, outStatus in
-            if supplied { outStatus.pointee = .noDataNow; return nil }
-            supplied = true; outStatus.pointee = .haveData; return buffer
-        }
-        guard status != .error, output.frameLength > 0 else { return }
+              let writer, let output = converter?.convert(buffer) else { return }
         applyMute(to: output)
         let now = ProcessInfo.processInfo.systemUptime
         if let from = padFrom {
