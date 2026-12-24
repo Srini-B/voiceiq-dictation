@@ -15,6 +15,7 @@ Development paused at 0.24.0 (111) on 2026-12-16 and resumed on 2026-12-17, when
 - FluidAudio 0.18.8 Nano INT8 on a real iPhone: model size, speed, and dictation accuracy. A14 phones stay on v4.
 - A mic on input 2 or later of an audio interface with 3 or more channels (#459, #460, #461): keep input 1 quiet and dictate through input 2 or later, checking the meter and the inserted words. Then record a Mac meeting with only input 2 active, and check that your speech is labelled local and the call's speech remote.
 - An inverted mic pair on a real interface (#460): dictation stays steady, with no clicks.
+- An interface that loops remote playback back into its first input (#461, Neon's caveat): in a Mac meeting, check that the call's audio doesn't show up as local speech while you pause.
 
 ## Known issues (in the 0.23.0 notes)
 
