@@ -80,8 +80,21 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertEqual(try! XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: quiet)), 0, accuracy: 0.0001)
     }
 
-    /// A multi-channel buffer — the shape voice processing produces — is measured
-    /// from channel 0 rather than refused.
+    func testSecondInterfaceInputReachesMeterAndRecording() throws {
+        let mic = buffer(format: .pcmFormatFloat32, channels: 6) { buf in
+            for frame in 0..<512 {
+                buf.floatChannelData![1][frame] = frame % 32 < 16 ? 0.25 : -0.25
+            }
+        }
+        let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                                channels: 1, interleaved: true))
+        let input = try XCTUnwrap(DictationInput(from: mic.format, to: target))
+        var rms: Float?
+        let recorded = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
+        XCTAssertGreaterThan(try XCTUnwrap(rms), 0.12)
+        XCTAssertGreaterThan(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.12)
+    }
+
     func testMultiChannelBufferMeasuresChannelZero() {
         let multi = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
             for index in 0..<Int(buf.frameLength) {

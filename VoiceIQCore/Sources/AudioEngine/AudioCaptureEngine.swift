@@ -41,7 +41,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     )!
 
     private var engine: AVAudioEngine?
-    private var converter: AVAudioConverter?
+    private var converter: DictationInput?
     /// A graph built and prepared ahead of the key press, NOT started — no audio
     /// flows and no mic indicator until start(). Building it costs 75–135ms on a
     /// Bluetooth route (measured), which is exactly the window where the first
@@ -449,13 +449,8 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
             throw CaptureError.noInputDevice
         }
-        let converter = AVAudioConverter(from: hwFormat, to: targetFormat)
+        let converter = DictationInput(from: hwFormat, to: targetFormat)
         guard let converter else { throw CaptureError.converterUnavailable }
-        // Record channel 0, the channel the level meter reads. Left to its
-        // default map, the converter writes silence from a device with more
-        // than two discrete channels (an 8-channel Jump Desktop Microphone
-        // recorded all zeros while its meter showed speech, 2026-10-05).
-        converter.channelMap = [0]
         self.converter = converter
 
         // A sink node gets every I/O buffer (512 frames, ~10.7 ms, measured on
@@ -633,8 +628,8 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
         guard !isStopped else { return }
         logFirstBufferIfNeeded(buffer)
-        meterLevel(of: buffer)
         guard let converter, let writer else { return }
+        let converted = converter.convert(buffer, meter: meterLevel)
 
         if let hostTime, let previousEnd {
             let padding = Self.paddingFrames(expected: previousEnd, actual: hostTime, sampleRate: targetFormat.sampleRate)
@@ -648,27 +643,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             }
         }
 
-        let ratio = targetFormat.sampleRate / hwRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
-
-        var fed = false
-        var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
-            if fed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            fed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        if let error {
-            Log.audio.error("AudioCaptureEngine: convert failed: \(error)")
-            return
-        }
-        guard out.frameLength > 0 else { return }
-        write(out, with: writer)
+        if let converted { write(converted, with: writer) }
     }
 
     /// Write queue. Appends converted audio to the file.
