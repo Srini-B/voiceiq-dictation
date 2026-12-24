@@ -13,7 +13,8 @@ Development paused at 0.24.0 (111) on 2026-12-16 and resumed on 2026-12-17, when
 - Dictating into Apple Screen Sharing: check whether VoiceiQ types a bare "v" instead of pasting. The fix (Hex 5c6f2282) is deferred until this reproduces, because the Mac mini has no isolated GUI session. Microsoft's Windows App and Remote Desktop already get paced typing.
 - A Slack huddle compared with a Slack audio clip: only the huddle should be offered as a call. Slack isn't installed on the Mac mini.
 - FluidAudio 0.18.8 Nano INT8 on a real iPhone: model size, speed, and dictation accuracy. A14 phones stay on v4.
-- A mic on input 2 or later of an audio interface with 3 or more channels (#459): keep input 1 quiet, dictate through input 2 or later, and check the meter and the inserted words. This covers dictation only; meeting recording (MicTap) still uses channel 0.
+- A mic on input 2 or later of an audio interface with 3 or more channels (#459, #460, #461): keep input 1 quiet and dictate through input 2 or later, checking the meter and the inserted words. Then record a Mac meeting with only input 2 active, and check that your speech is labelled local and the call's speech remote.
+- An inverted mic pair on a real interface (#460): dictation stays steady, with no clicks.
 
 ## Known issues (in the 0.23.0 notes)
 
