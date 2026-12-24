@@ -5,6 +5,7 @@ final class DictationInput {
     private let converter: AVAudioConverter
     private var levels: [Float]
     private var weights: [Float]
+    private var fallbackChannel: Int?
 
     init?(from input: AVAudioFormat, to target: AVAudioFormat) {
         let channels = Int(input.channelCount)
@@ -92,6 +93,7 @@ final class DictationInput {
         output.update(repeating: 0, count: frames)
         var strongest = 0
         var strongestEnergy: Float = 0
+        var fallbackEnergy: Float = 0
         for channel in weights.indices {
             let target = total > 1e-12 ? levels[channel] / total : 1 / Float(weights.count)
             let start = weights[channel]
@@ -106,6 +108,7 @@ final class DictationInput {
                 strongest = channel
                 strongestEnergy = energy
             }
+            if channel == fallbackChannel { fallbackEnergy = energy }
             weights[channel] = target
         }
         // Inverted copies of one mic can cancel. Compare against a weighted
@@ -114,8 +117,14 @@ final class DictationInput {
         var mixedEnergy: Float = 0
         for frame in 0..<frames { mixedEnergy += output[frame] * output[frame] }
         // A 10 dB loss also catches inverted copies with slightly different gains.
-        if mixedEnergy < strongestEnergy * 0.1 {
-            for frame in 0..<frames { output[frame] = sample(strongest, frame) }
+        guard mixedEnergy < strongestEnergy * 0.1 else { return }
+        // Near-equal inverted copies trade places with small gain changes.
+        if let previous = fallbackChannel, strongestEnergy <= fallbackEnergy * 1.25 {
+            strongest = previous
         }
+        fallbackChannel = strongest
+        // Restore the pair's share, not full gain for a quiet background mic.
+        let gain = min(1, 2 * weights[strongest])
+        for frame in 0..<frames { output[frame] = sample(strongest, frame) * gain }
     }
 }

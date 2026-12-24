@@ -146,6 +146,42 @@ final class AudioMeteringTests: XCTestCase {
         }
     }
 
+    func testCancellationKeepsBackgroundQuietDuringSpeechPause() throws {
+        let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
+            buf.floatChannelData![0].update(repeating: 0.5, count: 512)
+            buf.floatChannelData![1].update(repeating: 0.05, count: 512)
+            buf.floatChannelData![2].update(repeating: -0.05, count: 512)
+        }
+        let input = try dictationInput(mic)
+        _ = input.convert(mic) { _ in }
+        mic.floatChannelData![0].update(repeating: 0, count: 512)
+        var rms: Float?
+        let recorded = try XCTUnwrap(input.convert(mic) { rms = AudioCaptureEngine.meanSquareRoot(of: $0) })
+        // The pair still accounts for only about 2% of recent input power.
+        XCTAssertEqual(try XCTUnwrap(rms), 0.00104, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(AudioCaptureEngine.meanSquareRoot(of: recorded)), 0.00104, accuracy: 0.0001)
+    }
+
+    func testCancellationKeepsPolarityAcrossSmallGainChanges() throws {
+        let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
+            buf.floatChannelData![0].update(repeating: 0.25, count: 512)
+        }
+        let input = try dictationInput(mic)
+        for gain: Float in [0.99, 1.01, 0.99, 1.01] {
+            mic.floatChannelData![1].update(repeating: -0.25 * gain, count: 512)
+            let recorded = try XCTUnwrap(input.convert(mic) { mix in
+                XCTAssertGreaterThan(mix.floatChannelData![0][0], 0.24)
+            })
+            XCTAssertGreaterThan(recorded.int16ChannelData![0][511], 7_800)
+        }
+        // A 12% amplitude lead clears the energy margin even before reweighting.
+        mic.floatChannelData![1].update(repeating: -0.28, count: 512)
+        let louder = try XCTUnwrap(input.convert(mic) { mix in
+            XCTAssertLessThan(mix.floatChannelData![0][0], -0.27)
+        })
+        XCTAssertLessThan(louder.int16ChannelData![0][511], -8_800)
+    }
+
     func testBadFloatSamplesDoNotPoisonLaterSpeech() throws {
         let mic = buffer(format: .pcmFormatFloat32, channels: 3) { buf in
             buf.floatChannelData![1][0] = .greatestFiniteMagnitude
