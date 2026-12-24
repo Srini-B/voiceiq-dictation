@@ -261,14 +261,18 @@ public final class MicTap: @unchecked Sendable {
 
     struct Input {
         private let converter: AVAudioConverter
+        private let mixer: MicDownmix
 
         init?(from input: AVAudioFormat, to target: AVAudioFormat) {
-            guard let converter = AVAudioConverter(from: input, to: target) else { return nil }
+            guard let mixer = MicDownmix(input),
+                  let converter = AVAudioConverter(from: mixer.outputFormat, to: target) else { return nil }
+            self.mixer = mixer
             if input.channelCount > 2 { converter.channelMap = [0] }
             self.converter = converter
         }
 
-        func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        func convert(_ input: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+            guard let buffer = mixer.downmix(input) else { return nil }
             let target = converter.outputFormat
             let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / buffer.format.sampleRate))
             guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
