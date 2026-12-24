@@ -53,7 +53,8 @@ final class DictationInput {
 
     private func downmix(_ input: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         guard !levels.isEmpty else { return input }
-        guard let mono = AVAudioPCMBuffer(pcmFormat: converter.inputFormat, frameCapacity: input.frameLength),
+        guard Int(input.format.channelCount) == levels.count,
+              let mono = AVAudioPCMBuffer(pcmFormat: converter.inputFormat, frameCapacity: input.frameLength),
               let output = mono.floatChannelData?[0] else { return nil }
         mono.frameLength = input.frameLength
         let frames = Int(input.frameLength)
@@ -61,7 +62,7 @@ final class DictationInput {
         if let data = input.floatChannelData {
             mix(frames, into: output) {
                 let value = data[$0][$1 * stride]
-                return value.isFinite ? value : 0
+                return value.isFinite ? min(1, max(-1, value)) : 0
             }
         } else if let data = input.int16ChannelData {
             mix(frames, into: output) { Float(data[$0][$1 * stride]) / 32_768 }
@@ -89,14 +90,31 @@ final class DictationInput {
             total += levels[channel]
         }
         output.update(repeating: 0, count: frames)
+        var strongest = 0
+        var strongestEnergy: Float = 0
         for channel in weights.indices {
             let target = total > 1e-12 ? levels[channel] / total : 1 / Float(weights.count)
             let start = weights[channel]
             let step = (target - start) / Float(frames)
+            var energy: Float = 0
             for frame in 0..<frames {
-                output[frame] += sample(channel, frame) * (start + Float(frame + 1) * step)
+                let contribution = sample(channel, frame) * (start + Float(frame + 1) * step)
+                output[frame] += contribution
+                energy += contribution * contribution
+            }
+            if energy > strongestEnergy {
+                strongest = channel
+                strongestEnergy = energy
             }
             weights[channel] = target
+        }
+        // Inverted copies of one mic can cancel. Compare against a weighted
+        // input so a normal fade between unrelated inputs cannot trigger this.
+        guard total > 1e-12, strongestEnergy > 0 else { return }
+        var mixedEnergy: Float = 0
+        for frame in 0..<frames { mixedEnergy += output[frame] * output[frame] }
+        if mixedEnergy < strongestEnergy * 0.0001 {
+            for frame in 0..<frames { output[frame] = sample(strongest, frame) }
         }
     }
 }
