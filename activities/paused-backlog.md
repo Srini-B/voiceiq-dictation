@@ -13,7 +13,7 @@ Development paused at 0.24.0 (111) on 2026-12-16 and resumed on 2026-12-17, when
 - Dictating into Apple Screen Sharing: check whether VoiceiQ types a bare "v" instead of pasting. The fix (Hex 5c6f2282) is deferred until this reproduces, because the Mac mini has no isolated GUI session. Microsoft's Windows App and Remote Desktop already get paced typing.
 - A Slack huddle compared with a Slack audio clip: only the huddle should be offered as a call. Slack isn't installed on the Mac mini.
 - FluidAudio 0.18.8 Nano INT8 on a real iPhone: model size, speed, and dictation accuracy. A14 phones stay on v4.
-- A mic on the second or a later input of a multi-input audio interface: check that dictation and meetings record it, not silence. VoiceiQ records only channel 0 today. The fix, adapted from Hex 0eb6f16e (MIT), is queued in the Hex Labs thread.
+- A mic on input 2 or later of an audio interface with 3 or more channels (#459): keep input 1 quiet, dictate through input 2 or later, and check the meter and the inserted words. This covers dictation only; meeting recording (MicTap) still uses channel 0.
 
 ## Known issues (in the 0.23.0 notes)
 
@@ -83,3 +83,5 @@ It ships when the four Medium fixes have merged: #434 (Gemini Live), #436, #441 
   - Low: a test that crosses UTC midnight checks the wrong row.
   - Decision: if #449 introduced the Medium, cut back to the escaping fix alone. Otherwise fix it with Unicode-scalar matching. Pass 2 is the last one.
 - #444 closed after two Neon passes (82, then 84). Its branch is kept at ae97c741. Pass 2 closed the original #440 case and both pass 1 examples. It still has a Medium, where CJK quotes around the stop phrase hit the possessive heuristic (`她说'好。'停止。'`), and a Low, `She said 'the 90's.' Finish now.'`. A fresh PR can start from ae97c741: exclude ideographs and Kana, and skip apostrophes between a digit and a letter. Known issue in 0.25.2.
+
+- #459 (multi-input dictation) passed Neon at 93. Two Lows were raised on the second pass: the level-weighted mix may raise background gain, and the inverted-copy fallback may flip polarity. They go to the Hex Labs thread as a follow-up. Meetings still record only channel 0.
