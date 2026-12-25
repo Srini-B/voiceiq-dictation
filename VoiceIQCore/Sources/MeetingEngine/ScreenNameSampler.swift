@@ -318,7 +318,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                         // A joined Meet room: the tree stays open from here on.
                         holding = (pid, tiles); slowWalks = 0
                         Log.meeting.info("screen names: reading Meet's speaking marks, \(tiles.count, privacy: .public) tiles")
-                    } else if Self.switchOff(pid) { forgetPulse(pid) }
+                    } else if await Self.finishPulse(pid) { forgetPulse(pid) }
                     if !Task.isCancelled { record(page, at: readAt) }
                 }
                 // Page text counts only at the time it was read: carried to
@@ -400,6 +400,10 @@ public final class ScreenNameSampler: @unchecked Sendable {
         slowWalks = Date().timeIntervalSince(began) > Self.slowBurst ? slowWalks + 1 : 0
         if slowWalks >= Self.slowLimit { holdingTooSlow = true; return .gone }
         return nil
+    }
+
+    static func finishPulse(_ pid: pid_t, switchOff: @escaping @Sendable (pid_t) -> Bool = ScreenNameSampler.switchOff) async -> Bool {
+        switchOff(pid)
     }
 
     /// Ends the hold, and switches AXEnhancedUserInterface off in the browser
