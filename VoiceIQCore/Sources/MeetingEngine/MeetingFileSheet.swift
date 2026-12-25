@@ -119,13 +119,20 @@ public struct MeetingFileSheet: View {
                 HStack {
                     if !mustStayOpen {
                         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                            .layoutPriority(1)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     if !plan.new.isEmpty || !plan.updated.isEmpty {
-                        Text("\(plan.new.count) new, \(plan.updated.count) to update")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        let counts = [
+                            plan.new.isEmpty ? nil : "\(plan.new.count) new",
+                            plan.updated.isEmpty ? nil : "\(plan.updated.count) to update",
+                        ]
+                        Text(counts.compactMap { $0 }.joined(separator: ", "))
+                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
+                            .multilineTextAlignment(.trailing)
                     }
                     Button(action(plan)) { run(plan) }
+                        .layoutPriority(1)
                         .buttonStyle(.borderedProminent)
                         .tint(VQ.Colors.accentFill)
                         .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
@@ -194,6 +201,7 @@ public struct MeetingFileSheet: View {
                     LabeledContent("Zoom", value: "Markdown or WebVTT (.vtt)")
                     LabeledContent("Google Meet", value: "Markdown (.md)")
                 }
+                .accessibilityElement(children: .contain)
             } header: {
                 Text("Supported apps and files")
             } footer: {
