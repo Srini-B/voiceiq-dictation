@@ -15,6 +15,27 @@ final class CallAppsTests: XCTestCase {
         sampler.claimPulse(202, defaults: defaults)
         XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101, 202])
         XCTAssertEqual(sampler.pendingPulses, [101, 202])
+        sampler.retryPulses(except: 202, defaults: defaults) { pid in
+            XCTAssertEqual(pid, 101)
+            return true
+        }
+        XCTAssertEqual(sampler.pendingPulses, [202])
+        XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [202])
+    }
+
+    func testBrowserRetryLimitIsPerProcessAndPreservesLegacyCleanup() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(303, forKey: "screenNamesPulsedBrowserPID")
+        let sampler = ScreenNameSampler(source: nil)
+        sampler.claimPulse(101, defaults: defaults)
+        for _ in 0..<2 { sampler.retryPulses(except: nil, defaults: defaults) { _ in false } }
+        XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101, 303])
+        sampler.claimPulse(202, defaults: defaults)
+        sampler.retryPulses(except: nil, defaults: defaults) { _ in false }
+        XCTAssertEqual(sampler.pendingPulses, [202])
+        XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [202, 303])
     }
 
     func testSlackClipAndHuddle() {

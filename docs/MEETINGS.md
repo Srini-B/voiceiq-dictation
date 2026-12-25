@@ -670,6 +670,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      tick's reads take over 0.6 s on 3 ticks in a row, or a walk of the
      page takes over 0.6 s 3 times in a row. Holding the tree
      open costs Chrome work the whole call; that cut-off bounds it.
+   - A busy browser may time out when VoiceiQ switches the setting off.
+     After the immediate attempts, the sampler retries on up to three
+     ticks per process, even if the call moves to another browser. It
+     skips the active Meet hold. Stop and restart cleanup cover every
+     outstanding browser, including a single PID saved by older builds.
    - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
      name tag, so no Meet class names are hard-coded. The user's own tile
      ("(You)") is left out. A subtree over half the page is no tile: with one

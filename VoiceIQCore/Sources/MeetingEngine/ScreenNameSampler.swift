@@ -30,11 +30,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
     private var pidHoldsRoom = false
     private var tick = 0
     private var chromium: (pid: pid_t, isChromium: Bool)?
-    /// A browser this sampler switched AXEnhancedUserInterface on in, until
-    /// a read-back shows it off again. Its "on" is ours, not another tool's.
-    private let pulsedPID = OSAllocatedUnfairLock<pid_t?>(initialState: nil)
-    var pendingPulses: Set<pid_t> { pulsedPID.withLock { $0.map { [$0] } ?? [] } }
-    private var switchOffTries = 0
+    /// Stop reads this from outside the sampling task. A busy browser can
+    /// still need retries after a different process takes over the call.
+    private let switchOffTries = OSAllocatedUnfairLock(initialState: [pid_t: Int]())
+    var pendingPulses: Set<pid_t> { switchOffTries.withLock { Set($0.keys) } }
+    private var lastPulse: pid_t?
     /// A Chromium browser's page text is read on every this-many ticks (15 s),
     /// since each read briefly makes the browser animate its window moves.
     static let browserTreeEvery = 5
@@ -122,7 +122,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         if !pidHoldsRoom, accessibility, let found = Self.callPID(bundleID: bundleID, chats: chats) {
             // Another instance (a second Chrome profile) took the call: the
             // first one's tree is switched off before the new one is read.
-            if pid != found.pid { await letGo(); switchOffTries = 0; tick = 0 }
+            if pid != found.pid { await letGo(); tick = 0 }
             pid = found.pid; pidHoldsRoom = found.joined
             AccessibilityWaker.wakeIfNeeded(bundleID: bundleID, pid: found.pid)
         }
@@ -244,12 +244,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
         // every fifth tick would otherwise cap a name at 20 %, under
         // `match`'s 50 % (Codex on #146).
         var looked = image != nil
+        retryPulses(except: holding?.pid)
+        guard !Task.isCancelled else { return }
         if let pid {
             let browser = bundleID.map(CallApps.browsers.contains) ?? false
             if chromium?.pid != pid { chromium = (pid, Self.isChromium(pid)) }
-            // A switch-off that timed out while Chrome built its tree is
-            // retried, not mistaken for another tool's setting; after 3
-            // tries, or under VoiceOver, the "on" is that tool's.
             if holding?.pid == pid {
                 if looked { record(lines, at: time) }
                 tick += 1
@@ -275,14 +274,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     Log.meeting.info("screen names: stopped reading Meet's speaking marks\(self.holdingTooSlow ? " (reads too slow)" : "", privacy: .public)")
                 }
                 return
-            } else if pulsedPID.withLock({ $0 }) == pid {
-                switchOffTries += 1
-                if Self.switchOff(pid) || switchOffTries >= 3 || NSWorkspace.shared.isVoiceOverEnabled {
-                    pulsedPID.withLock { $0 = nil }
-                    UserDefaults.standard.removeObject(forKey: Self.pulsedKey)
-                }
             }
-            let ours = pulsedPID.withLock { $0 } == pid
+            let ours = pendingPulses.contains(pid)
             if browser, chromium?.isChromium == true, ours || Self.webTreeIsOpen(pid) == false {
                 if tick % Self.browserTreeEvery == 0 {
                     // The snapshot first, so samples stay in time order.
@@ -297,12 +290,12 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     // switch-off that can wait 2 s), about 3 s after the
                     // snapshot: `match` pairs by time (agy on #146).
                     let readAt = Date().timeIntervalSince(startedAt)
-                    if pulsedPID.withLock({ $0 }) == pid, !Task.isCancelled, !holdingTooSlow,
+                    if !Task.isCancelled, !holdingTooSlow,
                        let tiles = read?.tiles, !tiles.isEmpty {
                         // A joined Meet room: the tree stays open from here on.
                         holding = (pid, tiles); slowWalks = 0
                         Log.meeting.info("screen names: reading Meet's speaking marks, \(tiles.count, privacy: .public) tiles")
-                    } else if Self.switchOff(pid) { pulsedPID.withLock { $0 = nil } }
+                    } else if Self.switchOff(pid) { forgetPulse(pid) }
                     if !Task.isCancelled { record(page, at: readAt) }
                 }
                 // Page text counts only at the time it was read: carried to
@@ -391,21 +384,54 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// while it builds the tree. A failure leaves it to the pulse retries.
     func letGo(switchOff: (pid_t) -> Bool = ScreenNameSampler.switchOff) async {
         holding = nil
-        guard let held = pulsedPID.withLock({ $0 }) else { return }
+        guard let held = lastPulse else { return }
+        lastPulse = nil
         for attempt in 0..<3 {
-            if switchOff(held) { pulsedPID.withLock { $0 = nil }; return }
+            if switchOff(held) { forgetPulse(held); return }
             if attempt < 2 { try? await Task.sleep(for: .milliseconds(300)) }
         }
     }
 
     func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) {
-        pulsedPID.withLock { $0 = pid }; switchOffTries = 0
-        defaults.set(Int(pid), forKey: Self.pulsedKey)
+        lastPulse = pid
+        switchOffTries.withLock { if $0[pid] == nil { $0[pid] = 0 } }
+        Self.savePulse(pid, active: true, defaults: defaults)
+    }
+
+    private func forgetPulse(_ pid: pid_t) {
+        if lastPulse == pid { lastPulse = nil }
+        switchOffTries.withLock { $0[pid] = nil }
+    }
+
+    func retryPulses(except held: pid_t?, defaults: UserDefaults = .standard,
+                     switchOff: (pid_t) -> Bool = ScreenNameSampler.switchOff) {
+        for pid in pendingPulses where pid != held {
+            let tries = switchOffTries.withLock { counts in
+                counts[pid, default: 0] += 1
+                return counts[pid, default: 0]
+            }
+            if switchOff(pid) || tries >= 3 {
+                forgetPulse(pid)
+                Self.savePulse(pid, active: false, defaults: defaults)
+            }
+        }
     }
 
     static func savedPulses(_ defaults: UserDefaults) -> Set<pid_t> {
-        let pid = pid_t(defaults.integer(forKey: pulsedKey))
-        return pid > 0 ? [pid] : []
+        // Older builds stored one integer.
+        let values = defaults.array(forKey: pulsedKey) as? [Int] ?? [defaults.integer(forKey: pulsedKey)]
+        return Set(values.compactMap { $0 > 0 ? pid_t(exactly: $0) : nil })
+    }
+
+    private static let pulseLock = OSAllocatedUnfairLock(initialState: ())
+    private static func savePulse(_ pid: pid_t, active: Bool, defaults: UserDefaults = .standard) {
+        pulseLock.withLock { _ in
+            var saved = savedPulses(defaults)
+            guard saved.contains(pid) != active else { return }
+            if active { saved.insert(pid) } else { saved.remove(pid) }
+            if saved.isEmpty { defaults.removeObject(forKey: pulsedKey) }
+            else { defaults.set(saved.map { Int($0) }, forKey: pulsedKey) }
+        }
     }
 
     /// Chrome opens its web pages' accessibility tree only while
@@ -424,7 +450,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
-        UserDefaults.standard.set(Int(pid), forKey: pulsedKey)
+        savePulse(pid, active: true)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
         try? await Task.sleep(for: .milliseconds(2500))
         return !Task.isCancelled
@@ -437,7 +463,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// tree it just opened keeps the pulse ours, to retry (agy, Codex on #146).
     static func switchOff(_ pid: pid_t) -> Bool {
         // VoiceOver keeps the tree open for its user, whoever switched it on.
-        if NSWorkspace.shared.isVoiceOverEnabled { UserDefaults.standard.removeObject(forKey: pulsedKey); return true }
+        if NSWorkspace.shared.isVoiceOverEnabled { savePulse(pid, active: false); return true }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1)
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanFalse)
@@ -445,7 +471,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         let read = AXUIElementCopyAttributeValue(app, enhancedUI, &value)
         let off = read == .success ? (value as? Bool) != true
             : read == .attributeUnsupported || read == .noValue || NSRunningApplication(processIdentifier: pid) == nil
-        if off { UserDefaults.standard.removeObject(forKey: pulsedKey) }
+        if off { savePulse(pid, active: false) }
         return off
     }
 
@@ -467,11 +493,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// still runs. Called at launch, off the main thread since Chrome can take
     /// up to the 1 s timeout to answer, and when a sampler starts.
     public static func endLeftoverPulse() {
-        guard let pid = savedPulses(.standard).first else { return }
-        // The pid may now be another app's; under VoiceOver the tree stays open anyway.
-        guard isChromium(pid), !NSWorkspace.shared.isVoiceOverEnabled else { UserDefaults.standard.removeObject(forKey: pulsedKey); return }
-        // The key goes only once a read-back shows it off, so a failure is retried next time.
-        _ = switchOff(pid)
+        for pid in savedPulses(.standard) {
+            // The pid may now be another app's.
+            if isChromium(pid) { _ = switchOff(pid) }
+            else { savePulse(pid, active: false) }
+        }
     }
 
     // Computed: a stored static CFString is not Sendable under Swift 6.
