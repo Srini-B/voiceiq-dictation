@@ -54,12 +54,11 @@ public struct MeetingFileSheet: View {
         }
     }
 
-    @ViewBuilder
-    private var closeButton: some View {
+    private var closeButton: Button<Text>? {
         switch step {
-        case .idle, .failed: Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        case .finished, .exported: Button("Done") { dismiss() }
-        default: EmptyView()
+        case .idle, .failed: return Button("Cancel") { dismiss() }
+        case .finished, .exported: return Button("Done") { dismiss() }
+        default: return nil
         }
     }
 
@@ -71,7 +70,7 @@ public struct MeetingFileSheet: View {
                 HStack {
                     Text(title).font(.headline)
                     Spacer()
-                    closeButton
+                    if let closeButton { closeButton.keyboardShortcut(.cancelAction) }
                 }
                 .padding(.horizontal)
                 .frame(height: 52)
@@ -84,7 +83,11 @@ public struct MeetingFileSheet: View {
                 fileForm
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { closeButton } }
+                    .toolbar {
+                        if let closeButton {
+                            ToolbarItem(placement: .topBarTrailing) { closeButton }
+                        }
+                    }
             }
             #endif
         }
