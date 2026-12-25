@@ -1,8 +1,25 @@
 #if os(macOS)
+import os
 import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testCancelledBrowserEnableRetriesAfterStopAlreadyFinished() async {
+        let attempts = OSAllocatedUnfairLock(initialState: [pid_t]())
+        let closed = await Task {
+            // Stop finished before Chromium applied the in-flight enable.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await ScreenNameSampler.finishPulse(101) { pid in
+                attempts.withLock { calls in
+                    calls.append(pid)
+                    return calls.count == 3
+                }
+            }
+        }.value
+        XCTAssertTrue(closed)
+        XCTAssertEqual(attempts.withLock { $0 }, [101, 101, 101])
+    }
+
     func testStopClosesBrowserClaimsEvenFromAnUncancelledTask() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
