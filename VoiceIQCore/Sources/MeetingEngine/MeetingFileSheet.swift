@@ -63,7 +63,7 @@ public struct MeetingFileSheet: View {
     }
 
     public var body: some View {
-        let title = action == .importFiles ? "Import meetings" : "Export all meetings"
+        let title = action == .importFiles ? "Import" : "Export"
         Group {
             #if os(macOS)
             VStack(spacing: 0) {
@@ -121,6 +121,10 @@ public struct MeetingFileSheet: View {
                         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                     }
                     Spacer()
+                    if !plan.new.isEmpty || !plan.updated.isEmpty {
+                        Text("\(plan.new.count) new, \(plan.updated.count) to update")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button(action(plan)) { run(plan) }
                         .buttonStyle(.borderedProminent)
                         .tint(VQ.Colors.accentFill)
@@ -179,18 +183,25 @@ public struct MeetingFileSheet: View {
         switch action {
         case .importFiles:
             Section {
-                Button("Import Granola CSV or ZIP…") { types = Self.granolaTypes; picking = true }
-            } footer: {
-                Text("In Granola, choose Settings › Profile › Generate CSV.")
+                Button("Choose CSV or ZIP…") { types = Self.granolaTypes; picking = true }
+                Button("Choose Markdown, text or WebVTT…") { types = Self.markdownTypes; picking = true }
             }
             Section {
-                Button("Import Markdown, text or WebVTT…") { types = Self.markdownTypes; picking = true }
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledContent("Granola", value: "CSV, ZIP or Markdown")
+                    LabeledContent("Otter", value: "Plain text (.txt)")
+                    LabeledContent("Fireflies", value: "Markdown (.md)")
+                    LabeledContent("Zoom", value: "Markdown or WebVTT (.vtt)")
+                    LabeledContent("Google Meet", value: "Markdown (.md)")
+                }
+            } header: {
+                Text("Supported apps and files")
             } footer: {
-                Text("Choose one file per meeting, including compatible exports from Otter, Fireflies, Zoom and Google Meet. ZIP files can contain Markdown or WebVTT. No account connection is needed.")
+                Text("VoiceiQ reads files without connecting to your accounts. In Granola, choose Settings › Profile › Generate CSV. For other apps, choose one file per meeting or a ZIP of Markdown or WebVTT files.")
             }
         case .exportCSV:
             Section {
-                Button("Export all meetings as Granola CSV…") {
+                Button("Export") {
                     step = .exporting
                     Task {
                         let store = store
@@ -203,7 +214,7 @@ public struct MeetingFileSheet: View {
                     }
                 }
             } footer: {
-                Text("The file includes participant names, notes and transcripts for all meetings on this device, without audio or folders. Keep it private.")
+                Text("VoiceiQ saves all meetings on this device in one Granola-compatible CSV file. It includes participant names, notes and transcripts, without audio or folders. Keep it private.")
             }
         }
     }
@@ -229,12 +240,8 @@ public struct MeetingFileSheet: View {
     private func meetings(_ count: Int) -> String { count == 1 ? "1 meeting" : "\(count) meetings" }
 
     private func action(_ plan: GranolaImportPlan) -> String {
-        switch (plan.new.count, plan.updated.count) {
-        case (0, 0): return plan.recordsBaselines ? "Done" : "Nothing to import"
-        case (let new, 0): return "Import \(meetings(new))"
-        case (0, let updated): return "Update \(meetings(updated))"
-        case (let new, let updated): return "Import \(new), update \(updated)"
-        }
+        if !plan.new.isEmpty || !plan.updated.isEmpty { return "Import" }
+        return plan.recordsBaselines ? "Done" : "Nothing to import"
     }
 
     private func headline(_ report: GranolaImportReport) -> String {

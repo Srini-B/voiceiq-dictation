@@ -10,9 +10,9 @@ same protection against duplicates; see
 
 ## Export all meetings
 
-Choose **Meetings › Export Granola CSV…** below the list on Mac or
-**Notes › ⋯ › Export Granola CSV…** on iPhone or iPad.
-Choose **Export all meetings as Granola CSV…** and save the file somewhere private.
+Choose **Meetings › Export** below the list on Mac or
+**Notes › ⋯ › Export** on iPhone or iPad.
+Choose **Export** to save all meetings in one Granola-compatible CSV file. Keep it private.
 In the receiving app, choose **Import from Granola** and select the CSV directly.
 No Granola account or ZIP is needed.
 
@@ -45,15 +45,15 @@ Splitting cannot fix a field over its limit. Shorten that field in a copy of the
    the workspaces to include. Granola emails a download link within a few
    hours; it is valid for 24 hours, and Granola allows one export a day.
 2. Download the ZIP from the email.
-3. In VoiceiQ, choose **Meetings › Import…** below the list on Mac or
-   **Notes › ⋯ › Import meetings…** on iPhone or iPad, then **Import Granola CSV or ZIP…**.
+3. In VoiceiQ, choose **Meetings › Import** below the list on Mac or
+   **Notes › ⋯ › Import** on iPhone or iPad, then **Choose CSV or ZIP…**.
 4. Choose the ZIP. A single CSV taken out of the ZIP also works.
-5. Check the preview, then click **Import N meetings**.
+5. Check the preview, then click **Import**.
 
 The preview shows how many meetings the export holds, how many are new (with
 their date range and titles), how many changed in Granola and will be
-updated, and how many will be skipped, with the reasons. The button reads
-**Import N meetings**, **Update N meetings** or **Import N, update M**. With
+updated, and how many will be skipped, with the reasons. The counts for new
+meetings and updates stay beside **Import** as you scroll. With
 nothing to import it reads **Nothing to import**, or **Done** when meetings
 imported by 0.8.0 still need their baseline saved (see below); then it is
 the only button, so the baselines are saved either way. After
@@ -197,7 +197,7 @@ they update like the others.
 
 ## Markdown notes
 
-**Import Markdown, text or WebVTT…**, beside **Import Granola CSV or ZIP…**, takes one or
+**Choose Markdown, text or WebVTT…**, beside **Choose CSV or ZIP…**, takes one or
 more `.md`, `.markdown`, `.mdown`, `.txt`, `.text` or `.vtt` files, or a ZIP of Markdown or
 `.vtt` files (text files in a ZIP, such as a readme, are left out). Each file
 is one meeting. The preview, the import and later imports work as above.
