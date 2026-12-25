@@ -33,6 +33,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// A browser this sampler switched AXEnhancedUserInterface on in, until
     /// a read-back shows it off again. Its "on" is ours, not another tool's.
     private let pulsedPID = OSAllocatedUnfairLock<pid_t?>(initialState: nil)
+    var pendingPulses: Set<pid_t> { pulsedPID.withLock { $0.map { [$0] } ?? [] } }
     private var switchOffTries = 0
     /// A Chromium browser's page text is read on every this-many ticks (15 s),
     /// since each read briefly makes the browser animate its window moves.
@@ -212,7 +213,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         task?.cancel(); task = nil
         // Off the caller's thread: each AX call can wait up to 1 s on a busy
         // Chrome, which can also fail to answer while it builds the tree.
-        if let pid = pulsedPID.withLock({ $0 }) {
+        for pid in pendingPulses {
             Task.detached {
                 for attempt in 0..<3 {
                     if Self.switchOff(pid) { return }
@@ -286,7 +287,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 if tick % Self.browserTreeEvery == 0 {
                     // The snapshot first, so samples stay in time order.
                     if looked { record(lines, at: time); looked = false }
-                    pulsedPID.withLock { $0 = pid }; switchOffTries = 0
+                    claimPulse(pid)
                     // A Meet room's text and tiles come from one walk.
                     let read: CallWindowText.MeetPage? = if await Self.openWebTree(pid) {
                         CallWindowText.meetPage(pid: pid) ?? .init(lines: CallWindowText.lines(pid: pid, browser: true, chats: chats), tiles: [:])
@@ -388,13 +389,23 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// Ends the hold, and switches AXEnhancedUserInterface off in the browser
     /// this sampler switched it on in, with retries: Chrome may not answer
     /// while it builds the tree. A failure leaves it to the pulse retries.
-    private func letGo() async {
+    func letGo(switchOff: (pid_t) -> Bool = ScreenNameSampler.switchOff) async {
         holding = nil
         guard let held = pulsedPID.withLock({ $0 }) else { return }
         for attempt in 0..<3 {
-            if Self.switchOff(held) { pulsedPID.withLock { $0 = nil }; return }
+            if switchOff(held) { pulsedPID.withLock { $0 = nil }; return }
             if attempt < 2 { try? await Task.sleep(for: .milliseconds(300)) }
         }
+    }
+
+    func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) {
+        pulsedPID.withLock { $0 = pid }; switchOffTries = 0
+        defaults.set(Int(pid), forKey: Self.pulsedKey)
+    }
+
+    static func savedPulses(_ defaults: UserDefaults) -> Set<pid_t> {
+        let pid = pid_t(defaults.integer(forKey: pulsedKey))
+        return pid > 0 ? [pid] : []
     }
 
     /// Chrome opens its web pages' accessibility tree only while
@@ -456,8 +467,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// still runs. Called at launch, off the main thread since Chrome can take
     /// up to the 1 s timeout to answer, and when a sampler starts.
     public static func endLeftoverPulse() {
-        let pid = pid_t(UserDefaults.standard.integer(forKey: pulsedKey))
-        guard pid > 0 else { return }
+        guard let pid = savedPulses(.standard).first else { return }
         // The pid may now be another app's; under VoiceOver the tree stays open anyway.
         guard isChromium(pid), !NSWorkspace.shared.isVoiceOverEnabled else { UserDefaults.standard.removeObject(forKey: pulsedKey); return }
         // The key goes only once a read-back shows it off, so a failure is retried next time.

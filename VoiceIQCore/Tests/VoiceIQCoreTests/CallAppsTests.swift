@@ -3,6 +3,20 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testBrowserSwitchKeepsFailedPulseForRetryAndRestart() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sampler = ScreenNameSampler(source: nil)
+        sampler.claimPulse(101, defaults: defaults)
+        var attempts: [pid_t] = []
+        await sampler.letGo { attempts.append($0); return false }
+        XCTAssertEqual(attempts, [101, 101, 101])
+        sampler.claimPulse(202, defaults: defaults)
+        XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101, 202])
+        XCTAssertEqual(sampler.pendingPulses, [101, 202])
+    }
+
     func testSlackClipAndHuddle() {
         let slack = "com.tinyspeck.slackmacgap"
         XCTAssertEqual(CallApps.known[slack], "Slack")
