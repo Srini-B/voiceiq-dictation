@@ -3,6 +3,17 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testStopClosesBrowserClaimsEvenFromAnUncancelledTask() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sampler = ScreenNameSampler(source: nil)
+        _ = sampler.stop()
+        XCTAssertFalse(sampler.claimPulse(101, defaults: defaults))
+        XCTAssertTrue(sampler.pendingPulses.isEmpty)
+        XCTAssertTrue(ScreenNameSampler.savedPulses(defaults).isEmpty)
+    }
+
     func testStopBeforeBrowserClaimLeavesNoPulse() async throws {
         let suite = UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
