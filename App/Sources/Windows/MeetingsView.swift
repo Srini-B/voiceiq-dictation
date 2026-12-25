@@ -212,9 +212,9 @@ struct MeetingsPane: View {
             }
             Divider()
             HStack(spacing: 4) {
-                Button("Import…") { fileAction = .importFiles }
+                Button("Import") { fileAction = .importFiles }
                 Spacer(minLength: 0)
-                Button("Export Granola CSV…") { fileAction = .exportCSV }
+                Button("Export") { fileAction = .exportCSV }
                     .foregroundStyle(meetings.isEmpty ? VQ.Colors.faint : VQ.Colors.accent)
                     .disabled(meetings.isEmpty)
             }

@@ -121,8 +121,8 @@ struct MeetingsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Import meetings…", systemImage: "square.and.arrow.down") { fileAction = .importFiles }
-                        Button("Export Granola CSV…", systemImage: "square.and.arrow.up") { fileAction = .exportCSV }
+                        Button("Import", systemImage: "square.and.arrow.down") { fileAction = .importFiles }
+                        Button("Export", systemImage: "square.and.arrow.up") { fileAction = .exportCSV }
                             .disabled(meetings.isEmpty)
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("Import or export meetings")
