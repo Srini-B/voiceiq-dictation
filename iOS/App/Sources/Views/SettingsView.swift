@@ -305,7 +305,6 @@ struct PrivacyView: View {
                 LabeledContent("Notes", value: "Your iCloud, to sync, with speakers' voice prints; not the audio")
                 LabeledContent("What you type", value: "Never")
             } header: { SettingsSectionHeader("What leaves your \(UIDevice.current.localizedModel)") }
-            GranolaImportSection { SettingsSectionHeader("Import and export meetings") }
         }
         .settingsPage(title: "Privacy")
     }

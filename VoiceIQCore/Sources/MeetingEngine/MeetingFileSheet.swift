@@ -7,11 +7,14 @@ extension GranolaCSV: Transferable {
     }
 }
 
-/// Import from Granola, or from Markdown notes: pick the export's ZIP or the
-/// files, see what they hold and what is already here, import, then read
-/// what happened. Shared by the macOS and iOS settings.
+/// Shared by the Mac meeting list and the iPhone Notes tab.
 @MainActor
-public struct GranolaImportSection<Header: View>: View {
+public struct MeetingFileSheet: View {
+    public enum Action: Identifiable {
+        case importFiles, exportCSV
+        public var id: Self { self }
+    }
+
     private enum Step {
         case idle, reading
         case exporting, exported(Int)
@@ -22,7 +25,9 @@ public struct GranolaImportSection<Header: View>: View {
     }
 
     private let store: MeetingStore
-    private let header: Header
+    private let action: Action
+    private let onImport: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var step = Step.idle
     @State private var picking = false
     @State private var saving = false
@@ -35,20 +40,58 @@ public struct GranolaImportSection<Header: View>: View {
         [.plainText, .zip] + ["md", "markdown", "mdown", "vtt"].compactMap { UTType(filenameExtension: $0) }
     }
 
-    public init(store: MeetingStore = MeetingStore(), @ViewBuilder header: () -> Header) {
+    public init(_ action: Action, store: MeetingStore, onImport: @escaping () -> Void) {
         self.store = store
-        self.header = header()
+        self.action = action
+        self.onImport = onImport
+    }
+
+    private var mustStayOpen: Bool {
+        switch step {
+        case .reading, .importing, .exporting: return true
+        case .preview(let plan): return plan.new.isEmpty && plan.updated.isEmpty && plan.recordsBaselines
+        case .idle, .failed, .finished, .exported: return false
+        }
+    }
+
+    private var closeButton: Button<Text>? {
+        switch step {
+        case .idle, .failed: return Button("Cancel") { dismiss() }
+        case .finished, .exported: return Button("Done") { dismiss() }
+        default: return nil
+        }
     }
 
     public var body: some View {
-        Section {
-            content
-        } header: {
-            header
-        } footer: {
-            Text("To import from Granola, choose the ZIP or CSV from Settings › Profile › Generate CSV. For Markdown or text, choose one file per meeting.\n\nExport saves all meetings on this device in one Granola CSV. It includes participant names, notes and transcripts, without audio or folders. Keep the file private.")
-                .foregroundStyle(VQ.Colors.muted)
+        let title = action == .importFiles ? "Import meetings" : "Export all meetings"
+        Group {
+            #if os(macOS)
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    if let closeButton { closeButton.keyboardShortcut(.cancelAction) }
+                }
+                .padding(.horizontal)
+                .frame(height: 52)
+                Divider()
+                fileForm
+            }
+            .frame(width: 480, height: 400)
+            #else
+            NavigationStack {
+                fileForm
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        if let closeButton {
+                            ToolbarItem(placement: .topBarTrailing) { closeButton }
+                        }
+                    }
+            }
+            #endif
         }
+        .interactiveDismissDisabled(mustStayOpen)
         .fileExporter(isPresented: $saving, item: csv, defaultFilename: "VoiceiQ-meetings.csv") { result in
             switch result {
             case .success: step = .exported(csv?.count ?? 0)
@@ -68,6 +111,26 @@ public struct GranolaImportSection<Header: View>: View {
         }
     }
 
+    private var fileForm: some View {
+        VStack(spacing: 0) {
+            Form { content }.formStyle(.grouped)
+            if case .preview(let plan) = step {
+                Divider()
+                HStack {
+                    if !mustStayOpen {
+                        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    }
+                    Spacer()
+                    Button(action(plan)) { run(plan) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(VQ.Colors.accentFill)
+                        .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
+                }
+                .padding()
+            }
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch step {
@@ -77,7 +140,6 @@ public struct GranolaImportSection<Header: View>: View {
             ProgressView("Preparing meetings…")
         case .exported(let count):
             Label("Exported \(meetings(count))", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            Button("Done") { step = .idle }
         case .reading:
             HStack { ProgressView().controlSize(.small); Text("Reading…").foregroundStyle(VQ.Colors.muted) }
         case .preview(let plan):
@@ -106,7 +168,6 @@ public struct GranolaImportSection<Header: View>: View {
                 }
             }
             if report.updated > 0 { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
-            Button("Done") { step = .idle }
         case .failed(let reason):
             Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             pickers
@@ -115,18 +176,34 @@ public struct GranolaImportSection<Header: View>: View {
 
     @ViewBuilder
     private var pickers: some View {
-        Button("Import from Granola…") { types = Self.granolaTypes; picking = true }
-        Button("Import Markdown notes…") { types = Self.markdownTypes; picking = true }
-        Button("Export all meetings as Granola CSV…") {
-            step = .exporting
-            Task {
-                let store = store
-                do {
-                    csv = try await Task.detached(priority: .userInitiated) { try GranolaCSV.export(store) }.value
-                    saving = true
-                } catch {
-                    step = .failed(error.localizedDescription)
+        switch action {
+        case .importFiles:
+            Section {
+                Button("Import Granola CSV or ZIP…") { types = Self.granolaTypes; picking = true }
+            } footer: {
+                Text("In Granola, choose Settings › Profile › Generate CSV.")
+            }
+            Section {
+                Button("Import Markdown, text or WebVTT…") { types = Self.markdownTypes; picking = true }
+            } footer: {
+                Text("Choose one file per meeting, including compatible exports from Otter, Fireflies, Zoom and Google Meet. ZIP files can contain Markdown or WebVTT. No account connection is needed.")
+            }
+        case .exportCSV:
+            Section {
+                Button("Export all meetings as Granola CSV…") {
+                    step = .exporting
+                    Task {
+                        let store = store
+                        do {
+                            csv = try await Task.detached(priority: .userInitiated) { try GranolaCSV.export(store) }.value
+                            saving = true
+                        } catch {
+                            step = .failed(error.localizedDescription)
+                        }
+                    }
                 }
+            } footer: {
+                Text("The file includes participant names, notes and transcripts for all meetings on this device, without audio or folders. Keep it private.")
             }
         }
     }
@@ -145,17 +222,6 @@ public struct GranolaImportSection<Header: View>: View {
         list("Meetings to update", plan.updated)
         skipped(plan.skipped, unchanged: plan.unchanged.count)
         if !plan.updated.isEmpty { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
-        HStack {
-            // With only baselines to save, the one way out saves them.
-            if !plan.new.isEmpty || !plan.updated.isEmpty || !plan.recordsBaselines {
-                Button("Cancel") { step = .idle }
-            }
-            Spacer()
-            Button(action(plan)) { run(plan) }
-                .buttonStyle(.borderedProminent)
-                .tint(VQ.Colors.accentFill)
-                .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
-        }
     }
 
     private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything removed there since is removed here too." }
@@ -237,6 +303,7 @@ public struct GranolaImportSection<Header: View>: View {
         step = .importing(done: 0, of: total)
         Task {
             let report = await GranolaImport.run(plan, store: store) { step = .importing(done: $0, of: total) }
+            onImport()
             step = .finished(report)
         }
     }
