@@ -1,8 +1,49 @@
 #if os(macOS)
+import os
 import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testCancelledBrowserEnableRetriesAfterStopAlreadyFinished() async {
+        let attempts = OSAllocatedUnfairLock(initialState: [pid_t]())
+        let start = ContinuousClock.now
+        let closed = await Task {
+            // Stop finished before Chromium applied the in-flight enable.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await ScreenNameSampler.finishPulse(101) { pid in
+                attempts.withLock { calls in
+                    calls.append(pid)
+                    return calls.count == 3
+                }
+            }
+        }.value
+        XCTAssertTrue(closed)
+        XCTAssertEqual(attempts.withLock { $0 }, [101, 101, 101])
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(1))
+    }
+
+    func testCancelledBrowserEnableRestoresRestartCleanupAfterTimeout() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        try await Task {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            withUnsafeCurrentTask { $0?.cancel() }
+            let closed = await ScreenNameSampler.finishPulse(101, defaults: defaults) { _ in false }
+            XCTAssertFalse(closed)
+            XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101])
+        }.value
+    }
+
+    func testActiveBrowserPulseLeavesRetriesToSamplingTicks() async {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let closed = await ScreenNameSampler.finishPulse(101) { _ in
+            attempts.withLock { $0 += 1 }
+            return false
+        }
+        XCTAssertFalse(closed)
+        XCTAssertEqual(attempts.withLock { $0 }, 1)
+    }
+
     func testStopClosesBrowserClaimsEvenFromAnUncancelledTask() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

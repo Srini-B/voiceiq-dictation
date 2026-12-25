@@ -237,14 +237,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         }
         // Off the caller's thread: each AX call can wait up to 1 s on a busy
         // Chrome, which can also fail to answer while it builds the tree.
-        for pid in pending {
-            Task.detached {
-                for attempt in 0..<3 {
-                    if Self.switchOff(pid) { return }
-                    if attempt < 2 { try? await Task.sleep(for: .milliseconds(500)) }
-                }
-            }
-        }
+        for pid in pending { _ = Self.shutdownPulse(pid, switchOff: Self.switchOff) }
         let out = samples.withLock { $0 }
         Log.meeting.info("screen names: \(out.count, privacy: .public) snapshots, \(out.filter { !$0.names.isEmpty }.count, privacy: .public) with names")
         return out
@@ -318,7 +311,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                         // A joined Meet room: the tree stays open from here on.
                         holding = (pid, tiles); slowWalks = 0
                         Log.meeting.info("screen names: reading Meet's speaking marks, \(tiles.count, privacy: .public) tiles")
-                    } else if Self.switchOff(pid) { forgetPulse(pid) }
+                    } else if await Self.finishPulse(pid) { forgetPulse(pid) }
                     if !Task.isCancelled { record(page, at: readAt) }
                 }
                 // Page text counts only at the time it was read: carried to
@@ -400,6 +393,27 @@ public final class ScreenNameSampler: @unchecked Sendable {
         slowWalks = Date().timeIntervalSince(began) > Self.slowBurst ? slowWalks + 1 : 0
         if slowWalks >= Self.slowLimit { holdingTooSlow = true; return .gone }
         return nil
+    }
+
+    static func finishPulse(_ pid: pid_t, defaults: UserDefaults = .standard,
+                            switchOff: @escaping @Sendable (pid_t) -> Bool = ScreenNameSampler.switchOff) async -> Bool {
+        guard Task.isCancelled else { return switchOff(pid) }
+        // Stop's cleanup may have finished before Chromium applied the enable.
+        let closed = await shutdownPulse(pid, switchOff: switchOff).value
+        // An earlier read-back from Stop may have cleared the recovery entry.
+        if !closed { savePulse(pid, active: true, defaults: defaults) }
+        return closed
+    }
+
+    private static func shutdownPulse(_ pid: pid_t, switchOff: @escaping @Sendable (pid_t) -> Bool) -> Task<Bool, Never> {
+        // The cancelled sampler must not collapse the pauses between retries.
+        Task.detached {
+            for attempt in 0..<3 {
+                if switchOff(pid) { return true }
+                if attempt < 2 { try? await Task.sleep(for: .milliseconds(500)) }
+            }
+            return false
+        }
     }
 
     /// Ends the hold, and switches AXEnhancedUserInterface off in the browser
