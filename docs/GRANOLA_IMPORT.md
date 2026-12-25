@@ -57,7 +57,7 @@ updated, and how many will be skipped, with the reasons. The button reads
 nothing to import it reads **Nothing to import**, or **Done** when meetings
 imported by 0.8.0 still need their baseline saved (see below); then it is
 the only button, so the baselines are saved either way. After
-the import, the same section shows how many meetings were new, updated and
+the import, the same sheet shows how many meetings were new, updated and
 skipped, and lists any it couldn't write, with the error.
 
 Import the newest export whenever you like. Each import brings the meetings
@@ -249,8 +249,8 @@ shows why instead of a preview.
   of deleted imports, beside the folder list.
 - `VoiceIQCore/Sources/MeetingEngine/ZipArchive.swift` unzips stored and
   deflated entries with Apple's Compression framework, on macOS and iOS.
-- `VoiceIQCore/Sources/MeetingEngine/GranolaImportSection.swift` is the
-  Settings section both apps show.
+- `VoiceIQCore/Sources/MeetingEngine/MeetingFileSheet.swift` presents the file
+  pickers, preview and results from both apps’ meeting lists.
 - `VoiceIQCore/Tests/VoiceIQCoreTests/GranolaImportTests.swift` runs against a
   synthetic export written by `Fixtures/make_granola_export.py`, and
   `MarkdownImportTests.swift` against `Fixtures/markdown`, one made-up

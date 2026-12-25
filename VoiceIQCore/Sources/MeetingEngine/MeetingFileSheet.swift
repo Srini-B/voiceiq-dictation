@@ -46,24 +46,49 @@ public struct MeetingFileSheet: View {
         self.onImport = onImport
     }
 
-    public var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(action == .importFiles ? "Import meetings" : "Export all meetings").font(.headline)
-                Spacer()
-                switch step {
-                case .idle, .failed: Button("Cancel") { dismiss() }
-                case .finished, .exported: Button("Done") { dismiss() }
-                default: EmptyView()
-                }
-            }
-            .padding()
-            Form { content }.formStyle(.grouped)
+    private var mustStayOpen: Bool {
+        switch step {
+        case .reading, .importing, .exporting: return true
+        case .preview(let plan): return plan.new.isEmpty && plan.updated.isEmpty && plan.recordsBaselines
+        case .idle, .failed, .finished, .exported: return false
         }
-        #if os(macOS)
-        .frame(width: 480, height: 400)
-        #endif
-        .interactiveDismissDisabled()
+    }
+
+    @ViewBuilder
+    private var closeButton: some View {
+        switch step {
+        case .idle, .failed: Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        case .finished, .exported: Button("Done") { dismiss() }
+        default: EmptyView()
+        }
+    }
+
+    public var body: some View {
+        let title = action == .importFiles ? "Import meetings" : "Export all meetings"
+        Group {
+            #if os(macOS)
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    closeButton
+                }
+                .padding(.horizontal)
+                .frame(height: 52)
+                Divider()
+                fileForm
+            }
+            .frame(width: 480, height: 400)
+            #else
+            NavigationStack {
+                fileForm
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { closeButton } }
+            }
+            #endif
+        }
+        .interactiveDismissDisabled(mustStayOpen)
         .fileExporter(isPresented: $saving, item: csv, defaultFilename: "VoiceiQ-meetings.csv") { result in
             switch result {
             case .success: step = .exported(csv?.count ?? 0)
@@ -79,6 +104,26 @@ public struct MeetingFileSheet: View {
             case .success(let urls) where !urls.isEmpty: read(urls)
             case .success: break
             case .failure(let error): step = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private var fileForm: some View {
+        VStack(spacing: 0) {
+            Form { content }.formStyle(.grouped)
+            if case .preview(let plan) = step {
+                Divider()
+                HStack {
+                    if !mustStayOpen {
+                        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    }
+                    Spacer()
+                    Button(action(plan)) { run(plan) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(VQ.Colors.accentFill)
+                        .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
+                }
+                .padding()
             }
         }
     }
@@ -174,17 +219,6 @@ public struct MeetingFileSheet: View {
         list("Meetings to update", plan.updated)
         skipped(plan.skipped, unchanged: plan.unchanged.count)
         if !plan.updated.isEmpty { Text(Self.keptNote).foregroundStyle(VQ.Colors.muted) }
-        HStack {
-            // With only baselines to save, the one way out saves them.
-            if !plan.new.isEmpty || !plan.updated.isEmpty || !plan.recordsBaselines {
-                Button("Cancel") { dismiss() }.buttonStyle(.borderless)
-            }
-            Spacer()
-            Button(action(plan)) { run(plan) }
-                .buttonStyle(.borderedProminent)
-                .tint(VQ.Colors.accentFill)
-                .disabled(plan.new.isEmpty && plan.updated.isEmpty && !plan.recordsBaselines)
-        }
     }
 
     private static var keptNote: String { "Updating keeps your titles, folders, speaker names and chats, and any notes or transcript you changed in VoiceiQ. Anything removed there since is removed here too." }

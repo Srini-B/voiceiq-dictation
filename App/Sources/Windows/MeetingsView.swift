@@ -211,9 +211,9 @@ struct MeetingsPane: View {
                 }
             }
             Divider()
-            HStack {
+            HStack(spacing: 4) {
                 Button("Import…") { fileAction = .importFiles }
-                Spacer()
+                Spacer(minLength: 0)
                 Button("Export Granola CSV…") { fileAction = .exportCSV }
                     .foregroundStyle(meetings.isEmpty ? VQ.Colors.faint : VQ.Colors.accent)
                     .disabled(meetings.isEmpty)
@@ -221,7 +221,9 @@ struct MeetingsPane: View {
             .buttonStyle(.plain)
             .foregroundStyle(VQ.Colors.accent)
             .font(VoiceIQUI.TypeScale.labelSmall())
-            .padding(.horizontal, VQ.Spacing.page)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 12)
             .padding(.vertical, VoiceIQUI.Spacing.s)
         }
     }
