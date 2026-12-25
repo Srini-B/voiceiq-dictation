@@ -22,6 +22,18 @@ final class CallAppsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(1))
     }
 
+    func testCancelledBrowserEnableRestoresRestartCleanupAfterTimeout() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        try await Task {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            withUnsafeCurrentTask { $0?.cancel() }
+            let closed = await ScreenNameSampler.finishPulse(101, defaults: defaults) { _ in false }
+            XCTAssertFalse(closed)
+            XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101])
+        }.value
+    }
+
     func testActiveBrowserPulseLeavesRetriesToSamplingTicks() async {
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         let closed = await ScreenNameSampler.finishPulse(101) { _ in

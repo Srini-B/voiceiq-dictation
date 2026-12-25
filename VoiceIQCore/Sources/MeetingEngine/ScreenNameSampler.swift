@@ -395,11 +395,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
         return nil
     }
 
-    static func finishPulse(_ pid: pid_t,
+    static func finishPulse(_ pid: pid_t, defaults: UserDefaults = .standard,
                             switchOff: @escaping @Sendable (pid_t) -> Bool = ScreenNameSampler.switchOff) async -> Bool {
         guard Task.isCancelled else { return switchOff(pid) }
         // Stop's cleanup may have finished before Chromium applied the enable.
-        return await shutdownPulse(pid, switchOff: switchOff).value
+        let closed = await shutdownPulse(pid, switchOff: switchOff).value
+        // An earlier read-back from Stop may have cleared the recovery entry.
+        if !closed { savePulse(pid, active: true, defaults: defaults) }
+        return closed
     }
 
     private static func shutdownPulse(_ pid: pid_t, switchOff: @escaping @Sendable (pid_t) -> Bool) -> Task<Bool, Never> {
