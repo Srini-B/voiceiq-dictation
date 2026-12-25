@@ -32,6 +32,9 @@ final class CallAppsTests: XCTestCase {
         sampler.claimPulse(101, defaults: defaults)
         for _ in 0..<2 { sampler.retryPulses(except: nil, defaults: defaults) { _ in false } }
         XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101, 303])
+        sampler.claimPulse(101, defaults: defaults)
+        for _ in 0..<2 { sampler.retryPulses(except: nil, defaults: defaults) { _ in false } }
+        XCTAssertEqual(sampler.pendingPulses, [101])
         sampler.claimPulse(202, defaults: defaults)
         sampler.retryPulses(except: nil, defaults: defaults) { _ in false }
         XCTAssertEqual(sampler.pendingPulses, [202])

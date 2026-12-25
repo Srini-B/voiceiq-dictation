@@ -98,10 +98,32 @@ public final class ScreenNameSampler: @unchecked Sendable {
             return
         }
         task = Task.detached(priority: .utility) { [weak self] in
+            var cleanup: Task<Void, Never>?
+            defer { cleanup?.cancel() }
             while !Task.isCancelled {
                 // Resolved on each tick until found: Join and Record starts
                 // recording before the call app has opened its window.
-                if let self, await self.resolveCallApp(accessibility: accessibility) { await self.sample() }
+                if let self, await self.resolveCallApp(accessibility: accessibility) {
+                    // A busy old browser must not delay Meet's speaking bursts.
+                    // Join its cleanup before another browser can be claimed.
+                    if let held = self.holding?.pid {
+                        if cleanup == nil, self.pendingPulses.count > 1 {
+                            cleanup = Task.detached(priority: .utility) {
+                                for _ in 0..<3 {
+                                    guard !Task.isCancelled, self.pendingPulses.count > 1 else { return }
+                                    self.retryPulses(except: held)
+                                    if self.pendingPulses.count > 1 { try? await Task.sleep(for: Self.speakingInterval) }
+                                }
+                            }
+                        }
+                    } else {
+                        cleanup?.cancel()
+                        await cleanup?.value
+                        cleanup = nil
+                        self.retryPulses(except: nil)
+                    }
+                    if !Task.isCancelled { await self.sample() }
+                }
                 try? await Task.sleep(for: self?.holding == nil ? Self.interval : Self.speakingInterval)
             }
         }
@@ -244,7 +266,6 @@ public final class ScreenNameSampler: @unchecked Sendable {
         // every fifth tick would otherwise cap a name at 20 %, under
         // `match`'s 50 % (Codex on #146).
         var looked = image != nil
-        retryPulses(except: holding?.pid)
         guard !Task.isCancelled else { return }
         if let pid {
             let browser = bundleID.map(CallApps.browsers.contains) ?? false
@@ -394,7 +415,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) {
         lastPulse = pid
-        switchOffTries.withLock { if $0[pid] == nil { $0[pid] = 0 } }
+        switchOffTries.withLock { $0[pid] = 0 }
         Self.savePulse(pid, active: true, defaults: defaults)
     }
 
@@ -406,12 +427,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
     func retryPulses(except held: pid_t?, defaults: UserDefaults = .standard,
                      switchOff: (pid_t) -> Bool = ScreenNameSampler.switchOff) {
         for pid in pendingPulses where pid != held {
+            guard !Task.isCancelled else { return }
             let tries = switchOffTries.withLock { counts in
                 counts[pid, default: 0] += 1
                 return counts[pid, default: 0]
             }
-            if switchOff(pid) || tries >= 3 {
-                forgetPulse(pid)
+            if switchOff(pid) || (tries >= 3 && !Task.isCancelled) {
+                if held == nil { forgetPulse(pid) }
+                else { switchOffTries.withLock { $0[pid] = nil } }
                 Self.savePulse(pid, active: false, defaults: defaults)
             }
         }
@@ -423,13 +446,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
         return Set(values.compactMap { $0 > 0 ? pid_t(exactly: $0) : nil })
     }
 
-    private static let pulseLock = OSAllocatedUnfairLock(initialState: ())
+    private static let pulseLock = NSLock()
     private static func savePulse(_ pid: pid_t, active: Bool, defaults: UserDefaults = .standard) {
-        pulseLock.withLock { _ in
+        pulseLock.withLock {
             var saved = savedPulses(defaults)
             guard saved.contains(pid) != active else { return }
             if active { saved.insert(pid) } else { saved.remove(pid) }
             if saved.isEmpty { defaults.removeObject(forKey: pulsedKey) }
+            else if saved.count == 1, let only = saved.first { defaults.set(Int(only), forKey: pulsedKey) }
             else { defaults.set(saved.map { Int($0) }, forKey: pulsedKey) }
         }
     }
