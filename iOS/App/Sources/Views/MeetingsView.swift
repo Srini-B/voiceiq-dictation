@@ -1,6 +1,10 @@
 import SwiftUI
 import VoiceIQCore
 
+private extension Notification.Name {
+    static let meetingImportFinished = Notification.Name("io.blue.voiceiq.meeting-import-finished")
+}
+
 struct MeetingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var meetings: [MeetingMeta] = []
@@ -126,7 +130,10 @@ struct MeetingsView: View {
                 }
             }
             .sheet(item: $fileAction) { action in
-                MeetingFileSheet(action, store: model.meetings.store, onImport: reload)
+                MeetingFileSheet(action, store: model.meetings.store) {
+                    reload()
+                    NotificationCenter.default.post(name: .meetingImportFinished, object: nil)
+                }
             }
             // A tab never shown yet is built at launch, but hears no change until
             // it first appears, so a key added before that left the card up.
@@ -665,6 +672,8 @@ private struct MeetingDetail: View {
             }
         }
         .onAppear(perform: load)
+        // The iPad sidebar can update the open note. Rebuild its share files once per batch.
+        .onReceive(NotificationCenter.default.publisher(for: .meetingImportFinished)) { _ in load() }
         .onReceive(model.meetings.$processing) { busy in
             step = busy[meta.id]
             if step == nil { load() }
