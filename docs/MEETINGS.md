@@ -677,6 +677,9 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      outstanding browser, including a single PID saved by older builds.
      If Stop arrives during an accessibility check, the sampler skips
      the new pulse and leaves unfinished retries to Stop cleanup.
+     If Chromium applies an in-flight enable after Stop already cleaned
+     up, the cancelled sampler tries to switch it off again, up to three
+     times 500 ms apart. A timeout on all three leaves the PID for restart.
    - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
      name tag, so no Meet class names are hard-coded. The user's own tile
      ("(You)") is left out. A subtree over half the page is no tile: with one

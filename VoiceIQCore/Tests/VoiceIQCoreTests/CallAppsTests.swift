@@ -6,6 +6,7 @@ import XCTest
 final class CallAppsTests: XCTestCase {
     func testCancelledBrowserEnableRetriesAfterStopAlreadyFinished() async {
         let attempts = OSAllocatedUnfairLock(initialState: [pid_t]())
+        let start = ContinuousClock.now
         let closed = await Task {
             // Stop finished before Chromium applied the in-flight enable.
             withUnsafeCurrentTask { $0?.cancel() }
@@ -18,6 +19,17 @@ final class CallAppsTests: XCTestCase {
         }.value
         XCTAssertTrue(closed)
         XCTAssertEqual(attempts.withLock { $0 }, [101, 101, 101])
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(1))
+    }
+
+    func testActiveBrowserPulseLeavesRetriesToSamplingTicks() async {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let closed = await ScreenNameSampler.finishPulse(101) { _ in
+            attempts.withLock { $0 += 1 }
+            return false
+        }
+        XCTAssertFalse(closed)
+        XCTAssertEqual(attempts.withLock { $0 }, 1)
     }
 
     func testStopClosesBrowserClaimsEvenFromAnUncancelledTask() throws {
