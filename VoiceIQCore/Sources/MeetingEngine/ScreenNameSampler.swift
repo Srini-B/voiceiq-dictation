@@ -32,8 +32,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
     private var chromium: (pid: pid_t, isChromium: Bool)?
     /// Stop reads this from outside the sampling task. A busy browser can
     /// still need retries after a different process takes over the call.
-    private let switchOffTries = OSAllocatedUnfairLock(initialState: [pid_t: Int]())
-    var pendingPulses: Set<pid_t> { switchOffTries.withLock { Set($0.keys) } }
+    private let pulses = OSAllocatedUnfairLock(initialState: (stopped: false, tries: [pid_t: Int]()))
+    var pendingPulses: Set<pid_t> { pulses.withLock { Set($0.tries.keys) } }
     private var lastPulse: pid_t?
     /// A Chromium browser's page text is read on every this-many ticks (15 s),
     /// since each read briefly makes the browser animate its window moves.
@@ -229,9 +229,15 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// Everything read so far, in time order.
     public func stop() -> [ScreenNameSample] {
         task?.cancel(); task = nil
+        // A claim either precedes this snapshot or is refused. Never hold
+        // the lock across an Accessibility call.
+        let pending = pulses.withLock { state in
+            state.stopped = true
+            return Set(state.tries.keys)
+        }
         // Off the caller's thread: each AX call can wait up to 1 s on a busy
         // Chrome, which can also fail to answer while it builds the tree.
-        for pid in pendingPulses {
+        for pid in pending {
             Task.detached {
                 for attempt in 0..<3 {
                     if Self.switchOff(pid) { return }
@@ -406,35 +412,42 @@ public final class ScreenNameSampler: @unchecked Sendable {
         for attempt in 0..<3 {
             guard !Task.isCancelled else { return }
             if switchOff(held) { forgetPulse(held); return }
-            if attempt < 2 { try? await Task.sleep(for: .milliseconds(300)) }
+            if attempt < 2 {
+                do { try await Task.sleep(for: .milliseconds(300)) }
+                catch { return }
+            }
         }
     }
 
     @discardableResult
     func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) -> Bool {
-        guard !Task.isCancelled else { return false }
+        let claimed = pulses.withLock { state in
+            guard !state.stopped, !Task.isCancelled else { return false }
+            state.tries[pid] = 0
+            return true
+        }
+        guard claimed else { return false }
         lastPulse = pid
-        switchOffTries.withLock { $0[pid] = 0 }
         Self.savePulse(pid, active: true, defaults: defaults)
         return true
     }
 
     private func forgetPulse(_ pid: pid_t) {
         if lastPulse == pid { lastPulse = nil }
-        switchOffTries.withLock { $0[pid] = nil }
+        pulses.withLock { $0.tries[pid] = nil }
     }
 
     func retryPulses(except held: pid_t?, defaults: UserDefaults = .standard,
                      switchOff: (pid_t) -> Bool = ScreenNameSampler.switchOff) {
         for pid in pendingPulses where pid != held {
             guard !Task.isCancelled else { return }
-            let tries = switchOffTries.withLock { counts in
-                counts[pid, default: 0] += 1
-                return counts[pid, default: 0]
+            let tries = pulses.withLock { state in
+                state.tries[pid, default: 0] += 1
+                return state.tries[pid, default: 0]
             }
             if switchOff(pid) || (tries >= 3 && !Task.isCancelled) {
                 if held == nil { forgetPulse(pid) }
-                else { switchOffTries.withLock { $0[pid] = nil } }
+                else { pulses.withLock { $0.tries[pid] = nil } }
                 Self.savePulse(pid, active: false, defaults: defaults)
             }
         }
@@ -475,6 +488,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
         savePulse(pid, active: true)
+        guard !Task.isCancelled else { return false }
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
         try? await Task.sleep(for: .milliseconds(2500))
         return !Task.isCancelled
