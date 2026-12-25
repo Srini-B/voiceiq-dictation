@@ -484,12 +484,15 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// it (`webTreeIsOpen`), so their view of Chrome never changes (agy on #146).
     /// The caller switches it off (`switchOff`) and confirms it.
     static func openWebTree(_ pid: pid_t) async -> Bool {
+        guard !Task.isCancelled else { return false }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         // A crash inside the pulse would leave Chrome animating; the next sampler switches it off.
         savePulse(pid, active: true)
         guard !Task.isCancelled else { return false }
         AXUIElementSetAttributeValue(app, enhancedUI, kCFBooleanTrue)
+        // Stop may have cleared the recovery entry while the enable was in flight.
+        if Task.isCancelled { savePulse(pid, active: true); return false }
         try? await Task.sleep(for: .milliseconds(2500))
         return !Task.isCancelled
     }

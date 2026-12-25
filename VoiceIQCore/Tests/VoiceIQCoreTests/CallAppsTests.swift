@@ -22,7 +22,7 @@ final class CallAppsTests: XCTestCase {
             let sampler = ScreenNameSampler(source: nil)
             // Stop arrived during the blocking web tree check.
             withUnsafeCurrentTask { $0?.cancel() }
-            sampler.claimPulse(101, defaults: defaults)
+            XCTAssertFalse(sampler.claimPulse(101, defaults: defaults))
             XCTAssertTrue(sampler.pendingPulses.isEmpty)
             XCTAssertTrue(ScreenNameSampler.savedPulses(defaults).isEmpty)
         }.value
