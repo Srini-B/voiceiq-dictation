@@ -41,6 +41,23 @@ final class CallAppsTests: XCTestCase {
         XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [202, 303])
     }
 
+    func testStopDuringLastFailedRetryKeepsRestartCleanup() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let remaining = try await Task {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let sampler = ScreenNameSampler(source: nil)
+            sampler.claimPulse(101, defaults: defaults)
+            for _ in 0..<2 { sampler.retryPulses(except: 202, defaults: defaults) { _ in false } }
+            sampler.retryPulses(except: 202, defaults: defaults) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return false
+            }
+            return ScreenNameSampler.savedPulses(defaults)
+        }.value
+        XCTAssertEqual(remaining, [101])
+    }
+
     func testSlackClipAndHuddle() {
         let slack = "com.tinyspeck.slackmacgap"
         XCTAssertEqual(CallApps.known[slack], "Slack")

@@ -98,33 +98,29 @@ public final class ScreenNameSampler: @unchecked Sendable {
             return
         }
         task = Task.detached(priority: .utility) { [weak self] in
-            var cleanup: Task<Void, Never>?
-            defer { cleanup?.cancel() }
-            while !Task.isCancelled {
-                // Resolved on each tick until found: Join and Record starts
-                // recording before the call app has opened its window.
-                if let self, await self.resolveCallApp(accessibility: accessibility) {
+            await withTaskGroup(of: Void.self) { cleanup in
+                while !Task.isCancelled, let self {
+                    // Join and Record can start before a call window exists.
+                    let resolved = await self.resolveCallApp(accessibility: accessibility)
                     // A busy old browser must not delay Meet's speaking bursts.
                     // Join its cleanup before another browser can be claimed.
                     if let held = self.holding?.pid {
-                        if cleanup == nil, self.pendingPulses.count > 1 {
-                            cleanup = Task.detached(priority: .utility) {
-                                for _ in 0..<3 {
+                        if cleanup.isEmpty, self.pendingPulses.count > 1 {
+                            cleanup.addTask {
+                                for attempt in 0..<3 {
+                                    if attempt > 0 { try? await Task.sleep(for: Self.speakingInterval) }
                                     guard !Task.isCancelled, self.pendingPulses.count > 1 else { return }
                                     self.retryPulses(except: held)
-                                    if self.pendingPulses.count > 1 { try? await Task.sleep(for: Self.speakingInterval) }
                                 }
                             }
                         }
                     } else {
-                        cleanup?.cancel()
-                        await cleanup?.value
-                        cleanup = nil
+                        await cleanup.waitForAll()
                         self.retryPulses(except: nil)
                     }
-                    if !Task.isCancelled { await self.sample() }
+                    if resolved, !Task.isCancelled { await self.sample() }
+                    try? await Task.sleep(for: self.holding == nil ? Self.interval : Self.speakingInterval)
                 }
-                try? await Task.sleep(for: self?.holding == nil ? Self.interval : Self.speakingInterval)
             }
         }
     }
