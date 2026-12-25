@@ -3,6 +3,50 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testStopClosesBrowserClaimsEvenFromAnUncancelledTask() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sampler = ScreenNameSampler(source: nil)
+        _ = sampler.stop()
+        XCTAssertFalse(sampler.claimPulse(101, defaults: defaults))
+        XCTAssertTrue(sampler.pendingPulses.isEmpty)
+        XCTAssertTrue(ScreenNameSampler.savedPulses(defaults).isEmpty)
+    }
+
+    func testStopBeforeBrowserClaimLeavesNoPulse() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        try await Task {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let sampler = ScreenNameSampler(source: nil)
+            // Stop arrived during the blocking web tree check.
+            withUnsafeCurrentTask { $0?.cancel() }
+            XCTAssertFalse(sampler.claimPulse(101, defaults: defaults))
+            XCTAssertTrue(sampler.pendingPulses.isEmpty)
+            XCTAssertTrue(ScreenNameSampler.savedPulses(defaults).isEmpty)
+        }.value
+    }
+
+    func testStopDuringBrowserReleaseSkipsRemainingAttempts() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        try await Task {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let sampler = ScreenNameSampler(source: nil)
+            sampler.claimPulse(101, defaults: defaults)
+            var attempts: [pid_t] = []
+            await sampler.letGo { pid in
+                attempts.append(pid)
+                withUnsafeCurrentTask { $0?.cancel() }
+                return false
+            }
+            XCTAssertEqual(attempts, [101])
+            XCTAssertEqual(sampler.pendingPulses, [101])
+            XCTAssertEqual(ScreenNameSampler.savedPulses(defaults), [101])
+        }.value
+    }
+
     func testBrowserSwitchKeepsFailedPulseForRetryAndRestart() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
