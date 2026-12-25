@@ -6,6 +6,7 @@ struct MeetingsPane: View {
     @ObservedObject var engine: MeetingEngine
     let store: MeetingStore
     @State private var meetings: [MeetingMeta] = []
+    @State private var fileAction: MeetingFileSheet.Action?
     @State private var selection: MeetingID?
     @FocusState private var listFocused: Bool
     @State private var notes: MeetingNotes?
@@ -63,6 +64,9 @@ struct MeetingsPane: View {
         }
         .animation(.easeOut(duration: 0.2), value: exported)
         .onAppear { reload() }
+        .sheet(item: $fileAction) { action in
+            MeetingFileSheet(action, store: store, onImport: reload)
+        }
         .sheet(isPresented: $reviewingVoices, onDismiss: reload) {
             VoiceReviewView(store: store, engine: engine)
         }
@@ -206,6 +210,19 @@ struct MeetingsPane: View {
                     Text("No meetings in this folder").foregroundStyle(VQ.Colors.muted)
                 }
             }
+            Divider()
+            HStack {
+                Button("Import…") { fileAction = .importFiles }
+                Spacer()
+                Button("Export Granola CSV…") { fileAction = .exportCSV }
+                    .foregroundStyle(meetings.isEmpty ? VQ.Colors.faint : VQ.Colors.accent)
+                    .disabled(meetings.isEmpty)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(VQ.Colors.accent)
+            .font(VoiceIQUI.TypeScale.labelSmall())
+            .padding(.horizontal, VQ.Spacing.page)
+            .padding(.vertical, VoiceIQUI.Spacing.s)
         }
     }
 

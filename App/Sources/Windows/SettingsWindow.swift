@@ -75,7 +75,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
 enum MainSection: String, CaseIterable, Identifiable {
     case history, meetings, dictionary, cost
-    case dictation, privacy, advanced
+    case general, dictation, privacy, advanced
     case about
     var id: String { rawValue }
 
@@ -85,6 +85,7 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .meetings: return "Meetings"
         case .dictionary: return "Dictionary"
         case .cost: return "Cost Analysis"
+        case .general: return "General"
         case .dictation: return "Dictation"
         case .privacy: return "Privacy & Storage"
         case .advanced: return "Advanced"
@@ -98,6 +99,7 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .meetings: return "person.2"
         case .dictionary: return "character.book.closed"
         case .cost: return "chart.bar"
+        case .general: return "gearshape"
         case .dictation: return "waveform"
         case .privacy: return "hand.raised"
         case .advanced: return "slider.horizontal.3"
@@ -106,7 +108,7 @@ enum MainSection: String, CaseIterable, Identifiable {
     }
 
     static let dataSections: [MainSection] = [.history, .meetings, .dictionary, .cost]
-    static let settingsSections: [MainSection] = [.dictation, .privacy, .advanced, .about]
+    static let settingsSections: [MainSection] = [.general, .dictation, .privacy, .advanced, .about]
 }
 
 @MainActor
@@ -195,6 +197,8 @@ private struct MainView: View {
                 } else {
                     ContentUnavailableView("Cost tracking unavailable", systemImage: "dollarsign.circle")
                 }
+            case .general:
+                GeneralPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .dictation:
                 DictationPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .privacy:
@@ -251,21 +255,12 @@ private struct SidebarRow: View {
     }
 }
 
-// MARK: - Privacy & Storage
-
-struct PrivacyPane: View {
-    let onDeleteAllHistory: () -> Void
-    private let settings = SettingsStore()
-    @State private var retentionDays = SettingsStore().audioRetentionDays
-    @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
-    @State private var confirmingDelete = false
+private struct GeneralPane: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @StateObject private var cloud = CloudProviderSelection()
 
     var body: some View {
-        let provider = cloud.provider
         VStack(spacing: 0) {
-            PageHeader(title: "Privacy & Storage", subtitle: "What stays on this Mac, what leaves it, and how long it's kept.")
+            PageHeader(title: "General", subtitle: "Choose whether VoiceiQ opens when you sign in to this Mac.")
             Form {
                 Section {
                     Toggle("Start VoiceiQ at login", isOn: $launchAtLogin)
@@ -286,7 +281,29 @@ struct PrivacyPane: View {
                             }
                         }
                 }
+            }
+            .font(VoiceIQUI.TypeScale.body())
+        }
+        // The user can also change this in System Settings › General › Login Items.
+        .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
+    }
+}
 
+// MARK: - Privacy & Storage
+
+struct PrivacyPane: View {
+    let onDeleteAllHistory: () -> Void
+    private let settings = SettingsStore()
+    @State private var retentionDays = SettingsStore().audioRetentionDays
+    @State private var transcriptRetentionDays = SettingsStore().transcriptRetentionDays
+    @State private var confirmingDelete = false
+    @StateObject private var cloud = CloudProviderSelection()
+
+    var body: some View {
+        let provider = cloud.provider
+        VStack(spacing: 0) {
+            PageHeader(title: "Privacy & Storage", subtitle: "What stays on this Mac, what leaves it, and how long it's kept.")
+            Form {
                 Section {
                     SearchablePicker("Keep audio recordings", selection: $retentionDays, options: [
                         SearchOption(value: -1, name: "Never (disables Retry)"), SearchOption(value: 1, name: "24 hours"),
@@ -343,8 +360,6 @@ struct PrivacyPane: View {
                         .foregroundStyle(VQ.Colors.muted)
                 }
 
-                GranolaImportSection { Text("Import and export meetings").font(VoiceIQUI.TypeScale.labelSmall()) }
-
                 Section {
                     Button("Delete All History…", role: .destructive) {
                         confirmingDelete = true
@@ -358,12 +373,6 @@ struct PrivacyPane: View {
                 }
             }
             .font(VoiceIQUI.TypeScale.body())
-        }
-        // Login-item state lives in macOS, not in our defaults, so it can change
-        // with the app running — System Settings › General › Login Items turns it
-        // off without telling us. Re-reading on appear covers reopening the window.
-        .onAppear {
-            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 

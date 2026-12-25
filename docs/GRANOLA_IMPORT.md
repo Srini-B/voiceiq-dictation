@@ -10,7 +10,8 @@ same protection against duplicates; see
 
 ## Export all meetings
 
-Open **Settings › Privacy & Storage** on Mac or **Settings › Privacy** on iPhone or iPad.
+Choose **Meetings › Export Granola CSV…** below the list on Mac or
+**Notes › ⋯ › Export Granola CSV…** on iPhone or iPad.
 Choose **Export all meetings as Granola CSV…** and save the file somewhere private.
 In the receiving app, choose **Import from Granola** and select the CSV directly.
 No Granola account or ZIP is needed.
@@ -44,9 +45,8 @@ Splitting cannot fix a field over its limit. Shorten that field in a copy of the
    the workspaces to include. Granola emails a download link within a few
    hours; it is valid for 24 hours, and Granola allows one export a day.
 2. Download the ZIP from the email.
-3. In VoiceiQ, open **Settings › Privacy & Storage** on the Mac, or
-   **Settings › Privacy** on the iPhone and iPad, and click **Import from
-   Granola…** under **Import and export meetings**.
+3. In VoiceiQ, choose **Meetings › Import…** below the list on Mac or
+   **Notes › ⋯ › Import meetings…** on iPhone or iPad, then **Import Granola CSV or ZIP…**.
 4. Choose the ZIP. A single CSV taken out of the ZIP also works.
 5. Check the preview, then click **Import N meetings**.
 
@@ -197,8 +197,8 @@ they update like the others.
 
 ## Markdown notes
 
-**Import Markdown notes…**, beside **Import from Granola…**, takes one or
-more `.md`, `.markdown`, `.txt` or `.vtt` files, or a ZIP of Markdown or
+**Import Markdown, text or WebVTT…**, beside **Import Granola CSV or ZIP…**, takes one or
+more `.md`, `.markdown`, `.mdown`, `.txt`, `.text` or `.vtt` files, or a ZIP of Markdown or
 `.vtt` files (text files in a ZIP, such as a readme, are left out). Each file
 is one meeting. The preview, the import and later imports work as above.
 

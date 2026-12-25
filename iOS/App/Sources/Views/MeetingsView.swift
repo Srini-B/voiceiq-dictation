@@ -4,6 +4,7 @@ import VoiceIQCore
 struct MeetingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var meetings: [MeetingMeta] = []
+    @State private var fileAction: MeetingFileSheet.Action?
     @StateObject private var folders = MeetingFolderModel()
     /// The note a swipe is filing, in the folder sheet.
     @State private var filing: MeetingID?
@@ -106,12 +107,26 @@ struct MeetingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Also with no notes, as on the Mac: folders outlive their notes.
-                Menu {
-                    MeetingFolderFilterItems(model: folders, allTitle: "All notes")
-                } label: {
-                    Label("Folders", systemImage: folders.filter == nil ? "folder" : "folder.fill")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        MeetingFolderFilterItems(model: folders, allTitle: "All notes")
+                    } label: {
+                        Label("Folders", systemImage: folders.filter == nil ? "folder" : "folder.fill")
+                    }
+                    .tint(Theme.Colors.inkSecondary)
                 }
-                .tint(Theme.Colors.inkSecondary)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Import meetings…", systemImage: "square.and.arrow.down") { fileAction = .importFiles }
+                        Button("Export Granola CSV…", systemImage: "square.and.arrow.up") { fileAction = .exportCSV }
+                            .disabled(meetings.isEmpty)
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("Import or export meetings")
+                    .tint(Theme.Colors.inkSecondary)
+                }
+            }
+            .sheet(item: $fileAction) { action in
+                MeetingFileSheet(action, store: model.meetings.store, onImport: reload)
             }
             // A tab never shown yet is built at launch, but hears no change until
             // it first appears, so a key added before that left the card up.
