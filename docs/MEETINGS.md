@@ -675,6 +675,8 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
      ticks per process, even if the call moves to another browser. It
      skips the active Meet hold. Stop and restart cleanup cover every
      outstanding browser, including a single PID saved by older builds.
+     If Stop arrives during an accessibility check, the sampler skips
+     the new pulse and leaves unfinished retries to Stop cleanup.
    - `SpeakingTiles.tiles` finds each tile as the largest subtree holding one
      name tag, so no Meet class names are hard-coded. The user's own tile
      ("(You)") is left out. A subtree over half the page is no tile: with one

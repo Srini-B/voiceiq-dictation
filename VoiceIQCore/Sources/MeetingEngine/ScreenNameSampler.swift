@@ -297,7 +297,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                 if tick % Self.browserTreeEvery == 0 {
                     // The snapshot first, so samples stay in time order.
                     if looked { record(lines, at: time); looked = false }
-                    claimPulse(pid)
+                    guard claimPulse(pid) else { return }
                     // A Meet room's text and tiles come from one walk.
                     let read: CallWindowText.MeetPage? = if await Self.openWebTree(pid) {
                         CallWindowText.meetPage(pid: pid) ?? .init(lines: CallWindowText.lines(pid: pid, browser: true, chats: chats), tiles: [:])
@@ -404,15 +404,19 @@ public final class ScreenNameSampler: @unchecked Sendable {
         guard let held = lastPulse else { return }
         lastPulse = nil
         for attempt in 0..<3 {
+            guard !Task.isCancelled else { return }
             if switchOff(held) { forgetPulse(held); return }
             if attempt < 2 { try? await Task.sleep(for: .milliseconds(300)) }
         }
     }
 
-    func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) {
+    @discardableResult
+    func claimPulse(_ pid: pid_t, defaults: UserDefaults = .standard) -> Bool {
+        guard !Task.isCancelled else { return false }
         lastPulse = pid
         switchOffTries.withLock { $0[pid] = 0 }
         Self.savePulse(pid, active: true, defaults: defaults)
+        return true
     }
 
     private func forgetPulse(_ pid: pid_t) {
