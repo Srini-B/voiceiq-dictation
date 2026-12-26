@@ -372,17 +372,20 @@ public struct ActivityRequest: Codable, Equatable, Sendable, Identifiable {
         /// Put the pending result on the clipboard.
         case copyResult
         case endSession
+        case pauseMeeting, resumeMeeting
         case stopMeeting
     }
 
     public let id: UUID
     public let action: Action
     public let issuedAt: Date
+    public let meetingRevision: String?
 
-    public init(id: UUID = UUID(), action: Action, issuedAt: Date = Date()) {
+    public init(id: UUID = UUID(), action: Action, issuedAt: Date = Date(), meetingRevision: String? = nil) {
         self.id = id
         self.action = action
         self.issuedAt = issuedAt
+        self.meetingRevision = meetingRevision
     }
 }
 

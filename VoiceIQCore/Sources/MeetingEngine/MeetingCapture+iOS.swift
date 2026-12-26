@@ -17,6 +17,9 @@ public final class MicTap: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var writer: CAFWriter?
     private var frames: Int64 = 0
+    let clock = MeetingClock()
+    private var track = MeetingClock.Track()
+    var failure: MeetingWriteFailure?
     private var configObserver: NSObjectProtocol?
 
 
@@ -29,6 +32,10 @@ public final class MicTap: @unchecked Sendable {
         try buildEngine()
     }
 
+    /// Once the gate closes, include any write already in flight. The next
+    /// 4096-frame tap buffer can still be waiting for the rest of its audio.
+    var writtenDuration: Double { queue.sync { Double(frames) / target.sampleRate } }
+
     public func stop() -> Double {
         if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
         configObserver = nil
@@ -37,7 +44,7 @@ public final class MicTap: @unchecked Sendable {
         engine = nil
         queue.sync { writer?.close(); writer = nil }
         Log.meeting.notice("mic stopped: frames=\(self.frames)")
-        return Double(frames) / target.sampleRate
+        return writtenDuration
     }
 
     private func buildEngine() throws {
@@ -50,8 +57,9 @@ public final class MicTap: @unchecked Sendable {
         // AVFAudio raises (and would abort the app) when the route changes
         // while the tap goes in; see AudioCaptureEngine.catchingException.
         try VQObjCException.perform {
-            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-                self?.queue.async { self?.write(buffer, rate: format.sampleRate) }
+            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
+                let start = time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : nil
+                self?.queue.async { [weak self] in self?.write(buffer, at: start, rate: format.sampleRate) }
             }
             engine.prepare()
         }
@@ -71,8 +79,14 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    private func write(_ buffer: AVAudioPCMBuffer, rate: Double) {
-        guard let converter, let writer else { return }
+    private func write(_ input: AVAudioPCMBuffer, at start: Double?, rate: Double) {
+        guard failure?.occurred != true, let converter, let writer,
+              let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
+        if let padding = accepted.padding {
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
+            catch { failure?.report(error); return }
+        }
+        let buffer = accepted.audio
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * target.sampleRate / rate) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
         var fed = false
@@ -85,7 +99,7 @@ public final class MicTap: @unchecked Sendable {
             try writer.write(out)
             frames += Int64(out.frameLength)
             sound.hear(out)
-        } catch { Log.meeting.error("mic write failed: \(String(describing: error), privacy: .public)") }
+        } catch { failure?.report(error) }
     }
 }
 

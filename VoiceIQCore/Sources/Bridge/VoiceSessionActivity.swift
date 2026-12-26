@@ -20,10 +20,14 @@ public struct VoiceSessionAttributes: ActivityAttributes {
         public var phase: Phase
         /// Start of the current recording or meeting, for the running timer.
         public var since: Date?
+        public var pausedAt: Date?
+        public var meetingRevision: String?
 
-        public init(phase: Phase, since: Date? = nil) {
+        public init(phase: Phase, since: Date? = nil, pausedAt: Date? = nil, meetingRevision: String? = nil) {
             self.phase = phase
             self.since = since
+            self.pausedAt = pausedAt
+            self.meetingRevision = meetingRevision
         }
     }
 
@@ -155,6 +159,23 @@ extension SharedStore {
 
     public func isDictating(now: Date = Date()) -> Bool {
         snapshot.phase.isDictating && appIsAlive(now: now)
+    }
+}
+
+/// Explicit actions: tapping a stale Pause button must never resume capture.
+public struct SetMeetingPauseIntent: LiveActivityIntent {
+    public static let title: LocalizedStringResource = "Pause or Resume Meeting Recording"
+    public static let isDiscoverable = false
+    @Parameter(title: "Paused") public var paused: Bool
+    @Parameter(title: "Recording revision") public var revision: String
+    public init() {}
+    public init(paused: Bool, revision: String) {
+        self.paused = paused
+        self.revision = revision
+    }
+    public func perform() async throws -> some IntentResult {
+        SharedStore.shared.request(paused ? .pauseMeeting : .resumeMeeting, meetingRevision: revision)
+        return .result()
     }
 }
 

@@ -206,12 +206,14 @@ struct HardwareMuteChip: View {
 /// the pointer, which read as leaving and answered Keep (Neon on #143).
 struct MeetingRecordingContent: View {
     let since: Date
+    let pausedAt: Date?
     let micMute: RecordingMic
     let lowDiskSpace: Bool
     /// The pointer is on the pill: show the time and the buttons.
     let expanded: Bool
     /// Read live, not captured: the waveform keeps the closure it started with.
     let levels: @MainActor () -> (mic: Float?, call: Float)?
+    let togglePause: () -> Void
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -261,13 +263,16 @@ struct MeetingRecordingContent: View {
     private var recording: some View {
         if expanded {
             TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(Self.clock(context.date.timeIntervalSince(since)))
+                Text(Self.clock((pausedAt ?? context.date).timeIntervalSince(since)))
                     .font(VoiceIQUI.TypeScale.numeric())
                     .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     .frame(minWidth: 28)
             }
         }
-        if micMute.isMuted && !expanded && !micMute.hardwareMuted {
+        if pausedAt != nil {
+            Text("Paused").font(VoiceIQUI.TypeScale.label())
+                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant).fixedSize()
+        } else if micMute.isMuted && !expanded && !micMute.hardwareMuted {
             Image(systemName: "mic.slash.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(VQ.Colors.record)
@@ -287,6 +292,15 @@ struct MeetingRecordingContent: View {
 
     @ViewBuilder
     private var controls: some View {
+        Button(action: togglePause) {
+            Image(systemName: pausedAt == nil ? "pause.fill" : "play.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
+                .frame(width: 25, height: 25).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(pausedAt == nil ? "Pause recording" : "Resume recording")
+        .accessibilityLabel(pausedAt == nil ? "Pause recording" : "Resume recording")
         if micMute.hardwareMuted {
             HardwareMuteChip(mic: micMute) { displayed in
                 NotificationCenter.default.post(name: .pillMeetingMuteTapped, object: displayed)

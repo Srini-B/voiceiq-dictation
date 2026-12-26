@@ -26,6 +26,8 @@ public final class MicTap: @unchecked Sendable {
     private var converter: Input?
     private var writer: CAFWriter?
     private var frames: Int64 = 0
+    let clock = MeetingClock()
+    private var track = MeetingClock.Track()
     private var listening = false
     private lazy var defaultInputAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -165,8 +167,8 @@ public final class MicTap: @unchecked Sendable {
               let converter = Input(from: input, to: target) else { throw MicError.format }
         inputFormat = input; self.converter = converter; deviceID = device
         do {
-            try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, ioQueue) { [weak self] _, inputData, _, _, _ in
-                self?.consume(inputData)
+            try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, ioQueue) { [weak self] _, inputData, time, _, _ in
+                self?.consume(inputData, at: MeetingClock.inputTime(time.pointee))
             })
             try check(AudioDeviceStart(device, procID))
         } catch {
@@ -241,7 +243,7 @@ public final class MicTap: @unchecked Sendable {
         moveToWantedDevice(force: true)
     }
 
-    private func consume(_ list: UnsafePointer<AudioBufferList>) {
+    private func consume(_ list: UnsafePointer<AudioBufferList>, at start: Double?) {
         // While another process or engine runs voice processing on this input,
         // each callback carries a second stream (8 ch becomes 8+8), and no
         // format change is announced. The first stream is the input's own; a
@@ -249,14 +251,14 @@ public final class MicTap: @unchecked Sendable {
         // buffers (#208; Mac mini probe, 7 Dec 2026).
         guard let inputFormat else { return }
         let expected = inputFormat.isInterleaved ? 1 : Int(inputFormat.channelCount)
-        guard list.pointee.mNumberBuffers > expected else { return record(list, format: inputFormat) }
+        guard list.pointee.mNumberBuffers > expected else { return record(list, format: inputFormat, at: start) }
         // The buffer reads the list it was made from, so the copy outlives it.
         let own = AudioBufferList.allocate(maximumBuffers: expected)
         defer { free(own.unsafeMutablePointer) }
         for (index, buffer) in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list)).prefix(expected).enumerated() {
             own[index] = buffer
         }
-        record(own.unsafePointer, format: inputFormat)
+        record(own.unsafePointer, format: inputFormat, at: start)
     }
 
     struct Input {
@@ -286,9 +288,16 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat) {
+    private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double?) {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
-              let writer, let output = converter?.convert(buffer) else { return }
+              let writer, let accepted = track.accept(buffer, at: start, clock: clock.snapshot, written: frames) else { return }
+        if let padding = accepted.padding {
+            padFrom = nil
+            lastBufferAt = ProcessInfo.processInfo.systemUptime
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
+            catch { failure.report(error); return }
+        }
+        guard let output = converter?.convert(accepted.audio) else { return }
         applyMute(to: output)
         let now = ProcessInfo.processInfo.systemUptime
         if let from = padFrom {

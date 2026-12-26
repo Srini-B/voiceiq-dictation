@@ -349,7 +349,7 @@ private struct RecorderCard: View {
             switch meetings.phase {
             // On the canvas, not in a card, idle or recording: cards are for
             // Settings (docs/design/redesign-2026-11.md).
-            case let .recording(_, since): recording(since: since).padding(.top, Theme.Spacing.xl).padding(.bottom, Theme.Spacing.l)
+            case .recording: recording(since: meetings.timerStart).padding(.top, Theme.Spacing.xl).padding(.bottom, Theme.Spacing.l)
             default: idle.padding(.vertical, Theme.Spacing.xl)
             }
         }
@@ -383,26 +383,50 @@ private struct RecorderCard: View {
     private func recording(since: Date) -> some View {
         VStack(spacing: Theme.Spacing.l) {
             HStack(spacing: Theme.Spacing.s) {
-                Circle()
-                    .fill(Theme.Colors.recording)
-                    .frame(width: 10, height: 10)
-                    .opacity(pulse ? 0.35 : 1)
-                    .scaleEffect(pulse ? 0.8 : 1)
-                Text("Recording").font(Theme.Fonts.label()).foregroundStyle(Theme.Colors.recording)
+                if meetings.isPaused {
+                    Label("Paused", systemImage: "pause.fill").font(Theme.Fonts.label())
+                } else {
+                    Circle()
+                        .fill(Theme.Colors.recording)
+                        .frame(width: 10, height: 10)
+                        .opacity(pulse ? 0.35 : 1)
+                        .scaleEffect(pulse ? 0.8 : 1)
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+                        }
+                        .onDisappear { pulse = false }
+                    Text("Recording").font(Theme.Fonts.label()).foregroundStyle(Theme.Colors.recording)
+                }
             }
-            Text(timerInterval: since...Date.distantFuture, countsDown: false)
-                .font(Theme.Fonts.numeric(48, weight: 250))
-                .foregroundStyle(Theme.Colors.ink)
+            Group {
+                if let pausedAt = meetings.pausedAt {
+                    Text(MeetingPlaybackBar.clock(pausedAt.timeIntervalSince(since)))
+                } else {
+                    Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                }
+            }
+            .font(Theme.Fonts.numeric(48, weight: 250))
+            .foregroundStyle(Theme.Colors.ink)
             LiveMeetingWaveform(engine: meetings, style: .theme, hearsCall: false)
-            Button(action: model.stopMeeting) {
-                Label("Stop", systemImage: "stop.fill")
-                    .font(Theme.Fonts.label())
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, Theme.Spacing.l)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(VQ.Colors.recordFill))
+            HStack(spacing: Theme.Spacing.l) {
+                Button {
+                    meetings.setPaused(!meetings.isPaused)
+                } label: {
+                    Label(meetings.isPaused ? "Resume" : "Pause", systemImage: meetings.isPaused ? "play.fill" : "pause.fill")
+                        .font(Theme.Fonts.label())
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                Button(action: model.stopMeeting) {
+                    Label("Stop", systemImage: "stop.fill")
+                        .font(Theme.Fonts.label())
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, Theme.Spacing.l)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(VQ.Colors.recordFill))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             // Borderless: in a List row, a default-style button takes every tap on the card.
             Button("Discard", role: .destructive) { confirmingDiscard = true }
                 .buttonStyle(.borderless)
@@ -410,13 +434,11 @@ private struct RecorderCard: View {
                 .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-        }
     }
 }
 
 private struct MeetingRow: View {
+    @EnvironmentObject private var session: VoiceSession
     let meta: MeetingMeta
     let folders: [String]
     /// `.increased` while the row is selected in the iPad split view.
@@ -461,7 +483,8 @@ private struct MeetingRow: View {
         case .done: EmptyView()
         // The note being recorded now, as the Mac's list marks it; not "Processing".
         case .recording:
-            Label("Recording", systemImage: "circle.fill")
+            let paused = session.meetingPausedAt != nil
+            Label(paused ? "Paused" : "Recording", systemImage: paused ? "pause.fill" : "circle.fill")
                 .labelStyle(.titleAndIcon)
                 .font(Theme.Fonts.caption())
                 .foregroundStyle(prominence == .increased ? Theme.Colors.onAccent : Theme.Colors.recording)

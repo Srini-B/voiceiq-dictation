@@ -142,6 +142,15 @@ struct MeetingsPane: View {
                 let micMute = engine.micMute
                 VStack(spacing: VoiceIQUI.Spacing.xs) {
                     Button {
+                        engine.setPaused(!engine.isPaused)
+                    } label: {
+                        Label(engine.isPaused ? "Resume recording" : "Pause recording",
+                              systemImage: engine.isPaused ? "play.fill" : "pause.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.large)
+                    .buttonStyle(.bordered)
+                    Button {
                         micMute.performAction { engine.toggleMicMute(displayed: $0) }
                     } label: {
                         Label(micMute.actionTitle, systemImage: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
@@ -231,12 +240,13 @@ struct MeetingsPane: View {
     private func row(_ meeting: MeetingMeta) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title(meeting)).font(VoiceIQUI.TypeScale.body()).lineLimit(1)
-            if case let .recording(id, since) = engine.phase, id == meeting.id {
+            if case .recording(meeting.id, _) = engine.phase {
                 // The length ticks while it records; the stored one is written at Stop.
-                TimelineView(.periodic(from: since, by: 1)) { context in
+                TimelineView(.periodic(from: engine.timerStart, by: 1)) { context in
                     // Only the dot is red; red text on the selected row read at 3:1 (Fable).
-                    (Text(Image(systemName: "circle.fill")).foregroundColor(VQ.Colors.record)
-                        + Text(" \(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(MeetingRecordingStatus.clock(context.date.timeIntervalSince(since))) · Recording"))
+                    let elapsed = (engine.pausedAt ?? context.date).timeIntervalSince(engine.timerStart)
+                    (Text(Image(systemName: engine.isPaused ? "pause.fill" : "circle.fill")).foregroundColor(VQ.Colors.record)
+                        + Text(" \(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(MeetingRecordingStatus.clock(elapsed)) · \(engine.isPaused ? "Paused" : "Recording")"))
                         .font(VoiceIQUI.TypeScale.labelSmall().monospacedDigit())
                         // Secondary on the selection read at 4.2:1 (Fable, M6).
                         .foregroundStyle(selection == meeting.id ? AnyShapeStyle(.primary) : AnyShapeStyle(VQ.Colors.muted))
@@ -513,7 +523,7 @@ struct MeetingsPane: View {
 
     /// What the meeting is doing in the background, in words; nil when idle.
     private func step(_ meeting: MeetingMeta) -> String? {
-        if case .recording(meeting.id, _) = engine.phase { return "Recording" }
+        if case .recording(meeting.id, _) = engine.phase { return engine.isPaused ? "Paused" : "Recording" }
         switch engine.processing[meeting.id] {
         case .summarizing?: return "Making notes"
         case nil: return nil
@@ -521,9 +531,9 @@ struct MeetingsPane: View {
         }
     }
 
-    /// When this meeting started recording, while it records.
+    /// Timer origin excluding completed pauses, only for the current meeting.
     private func recordingSince(_ meeting: MeetingMeta) -> Date? {
-        if case let .recording(id, since) = engine.phase, id == meeting.id { return since }
+        if case .recording(meeting.id, _) = engine.phase { return engine.timerStart }
         return nil
     }
 

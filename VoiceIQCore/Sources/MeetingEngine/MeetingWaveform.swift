@@ -231,13 +231,14 @@ public struct LiveMeetingWaveform: View {
     }
 
     private func sample() {
-        let levels = engine.liveLevels ?? (0, 0)
+        guard let levels = engine.liveLevels else { return }
         history.append(WaveBar(you: muted ? nil : VQWave.height(rms: levels.mic),
                                call: hearsCall ? VQWave.height(rms: levels.call) : nil))
         if history.count > 400 { history.removeFirst(history.count - 400) }
     }
 
     private var accessibilityValue: String {
+        if engine.isPaused { return "Paused" }
         let recent = history.suffix(10)
         func hearing(_ side: (WaveBar) -> Float?) -> String {
             recent.contains { (side($0) ?? 0) > 0.3 } ? "hearing sound" : "quiet"

@@ -238,8 +238,8 @@ public final class SharedStore: @unchecked Sendable {
         decode(ActivityRequest.self, forKey: Key.activityRequest)
     }
 
-    public func request(_ action: ActivityRequest.Action) {
-        encode(ActivityRequest(action: action), forKey: Key.activityRequest)
+    public func request(_ action: ActivityRequest.Action, meetingRevision: String? = nil) {
+        encode(ActivityRequest(action: action, meetingRevision: meetingRevision), forKey: Key.activityRequest)
         DarwinNotifier.post(.command)
     }
 

@@ -66,7 +66,11 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     private let failure: MeetingWriteFailure
 
-    init(url: URL, processes: [AudioObjectID] = [], failure: MeetingWriteFailure) {
+    private let clock: MeetingClock
+    private var track = MeetingClock.Track()
+
+    init(url: URL, processes: [AudioObjectID] = [], failure: MeetingWriteFailure, clock: MeetingClock) {
+        self.clock = clock
         self.url = url; self.processes = processes; tapped = processes; self.failure = failure
     }
     public let sound = SoundClock()
@@ -119,9 +123,9 @@ public final class SystemAudioTap: @unchecked Sendable {
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
             ]
             try check(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &stream.aggregateID))
-            try check(AudioDeviceCreateIOProcIDWithBlock(&stream.procID, stream.aggregateID, queue) { [weak self, weak stream] _, inputData, _, _, _ in
+            try check(AudioDeviceCreateIOProcIDWithBlock(&stream.procID, stream.aggregateID, queue) { [weak self, weak stream] _, inputData, time, _, _ in
                 guard let stream else { return }
-                self?.consume(inputData, from: stream)
+                self?.consume(inputData, from: stream, at: MeetingClock.inputTime(time.pointee))
             })
             return stream
         } catch {
@@ -233,9 +237,17 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     // MARK: - Writing
 
-    private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream) {
+    private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream, at start: Double?) {
         guard stream === live, let inputFormat = stream.input, let converter = stream.converter, let writer,
-              let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil) else { return }
+              let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
+              let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
+        if let padding = accepted.padding {
+            padFrom = nil
+            lastBufferAt = ProcessInfo.processInfo.systemUptime
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
+            catch { failure.report(error); return }
+        }
+        let buffer = accepted.audio
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * target.sampleRate / inputFormat.sampleRate))
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
         var supplied = false, error: NSError?
