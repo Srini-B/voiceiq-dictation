@@ -1,7 +1,7 @@
-#if os(macOS)
 import Foundation
 import os
 
+#if os(macOS)
 enum RecordingSpace: Equatable {
     case normal, low, critical
 
@@ -34,6 +34,8 @@ enum RecordingSpace: Equatable {
     }
 }
 
+#endif
+
 /// Both I/O queues can fail before the main actor gets to Stop. A manual Stop
 /// also checks this after draining the queues, including the last buffer.
 final class MeetingWriteFailure: Sendable {
@@ -53,4 +55,3 @@ final class MeetingWriteFailure: Sendable {
         Task { @MainActor in stop() }
     }
 }
-#endif

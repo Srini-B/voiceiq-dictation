@@ -240,9 +240,9 @@ struct MeetingsPane: View {
     private func row(_ meeting: MeetingMeta) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title(meeting)).font(VoiceIQUI.TypeScale.body()).lineLimit(1)
-            if case let .recording(id, since) = engine.phase, id == meeting.id {
+            if case .recording(meeting.id, _) = engine.phase {
                 // The length ticks while it records; the stored one is written at Stop.
-                TimelineView(.periodic(from: since, by: 1)) { context in
+                TimelineView(.periodic(from: engine.timerStart, by: 1)) { context in
                     // Only the dot is red; red text on the selected row read at 3:1 (Fable).
                     let elapsed = (engine.pausedAt ?? context.date).timeIntervalSince(engine.timerStart)
                     (Text(Image(systemName: engine.isPaused ? "pause.fill" : "circle.fill")).foregroundColor(VQ.Colors.record)
@@ -531,9 +531,9 @@ struct MeetingsPane: View {
         }
     }
 
-    /// When this meeting started recording, while it records.
+    /// Timer origin excluding completed pauses, only for the current meeting.
     private func recordingSince(_ meeting: MeetingMeta) -> Date? {
-        if case let .recording(id, since) = engine.phase, id == meeting.id { return since }
+        if case .recording(meeting.id, _) = engine.phase { return engine.timerStart }
         return nil
     }
 

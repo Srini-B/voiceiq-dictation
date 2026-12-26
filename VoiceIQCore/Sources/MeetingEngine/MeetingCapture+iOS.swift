@@ -19,6 +19,7 @@ public final class MicTap: @unchecked Sendable {
     private var frames: Int64 = 0
     let clock = MeetingClock()
     private var track = MeetingClock.Track()
+    var failure: MeetingWriteFailure?
     private var configObserver: NSObjectProtocol?
 
 
@@ -75,11 +76,11 @@ public final class MicTap: @unchecked Sendable {
     }
 
     private func write(_ input: AVAudioPCMBuffer, at start: Double?, rate: Double) {
-        guard let converter, let writer,
+        guard failure?.occurred != true, let converter, let writer,
               let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
         if let padding = accepted.padding {
-            do { try writer.padMeeting(frames: padding, format: target); frames += Int64(padding) }
-            catch { Log.meeting.error("mic padding failed: \(String(describing: error), privacy: .public)"); return }
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
+            catch { failure?.report(error); return }
         }
         let buffer = accepted.audio
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * target.sampleRate / rate) + 64
@@ -94,7 +95,7 @@ public final class MicTap: @unchecked Sendable {
             try writer.write(out)
             frames += Int64(out.frameLength)
             sound.hear(out)
-        } catch { Log.meeting.error("mic write failed: \(String(describing: error), privacy: .public)") }
+        } catch { failure?.report(error) }
     }
 }
 

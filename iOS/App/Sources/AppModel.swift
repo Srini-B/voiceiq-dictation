@@ -338,8 +338,7 @@ final class AppModel: ObservableObject {
         case .copyResult:
             copyWaitingResult()
         case .pauseMeeting, .resumeMeeting:
-            guard case let .recording(_, since) = meetings.phase,
-                  request.issuedAt >= (meetings.pausedAt ?? since) else { return }
+            guard request.meetingRevision == session.meetingRevision else { return }
             meetings.setPaused(request.action == .pauseMeeting)
         case .stopMeeting:
             meetings.stopRecording()

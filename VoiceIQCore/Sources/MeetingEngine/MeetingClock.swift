@@ -6,6 +6,11 @@ import os
 final class MeetingClock: Sendable {
     static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
 
+    static func inputTime(_ timestamp: AudioTimeStamp) -> Double? {
+        guard timestamp.mFlags.contains(.hostTimeValid) else { return nil }
+        return AVAudioTime.seconds(forHostTime: timestamp.mHostTime)
+    }
+
     struct State: Sendable {
         var origin: Double
         var pausedAt: Double?
@@ -70,15 +75,16 @@ final class MeetingClock: Sendable {
 }
 
 extension CAFWriter {
-    func padMeeting(frames: Int, format: AVAudioFormat) throws {
-        guard frames > 0,
-              let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000),
-              let samples = silence.int16ChannelData?[0] else { return }
+    func padMeeting(frames: Int, format: AVAudioFormat, written: inout Int64) throws {
+        guard frames > 0 else { return }
+        guard let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000),
+              let samples = silence.int16ChannelData?[0] else { throw CocoaError(.fileWriteUnknown) }
         samples.update(repeating: 0, count: 16_000)
         var remaining = frames
         while remaining > 0 {
             silence.frameLength = AVAudioFrameCount(min(remaining, 16_000))
             try write(silence)
+            written += Int64(silence.frameLength)
             remaining -= Int(silence.frameLength)
         }
     }

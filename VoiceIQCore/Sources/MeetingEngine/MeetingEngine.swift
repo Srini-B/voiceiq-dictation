@@ -51,6 +51,7 @@ import VoiceIQSpeech
     private let localMeeting: LocalMeetingRunner?
     private lazy var detector = CallDetector()
     private var mic: MicTap?, system: SystemAudioTap?
+    private var writeFailure: MeetingWriteFailure?
     private var currentFolder: URL?, currentMeta: MeetingMeta?
     /// Set while a recorded call has ended and the recording counts down to
     /// stopping; nil otherwise. The pill shows Stop now and Keep recording.
@@ -60,7 +61,6 @@ import VoiceIQSpeech
     private var screenNames: ScreenNameSampler?
     private var following: Task<Void, Never>?
     private var spaceWatch: Task<Void, Never>?
-    private var writeFailure: MeetingWriteFailure?
     @Published public private(set) var lowDiskSpace = false
 
     /// A call app can start a helper mid-call (Chrome's audio service after a
@@ -364,12 +364,12 @@ import VoiceIQSpeech
         if SettingsStore().calendarForMeetings { meta.calendarEvent = event ?? CalendarMeetings.event(at: now, source: source) }
         do {
             let folder = try store.create(meta: meta)
-            #if os(macOS)
-            let call = source.flatMap(CallDetector.processes(for:))
             let failure = MeetingWriteFailure { [weak self] in
                 guard let self, currentMeta?.id == id else { return }
                 stopRecording()
             }
+            #if os(macOS)
+            let call = source.flatMap(CallDetector.processes(for:))
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice,
                              failure: failure, source: source) { [weak self] snapshot in
                 guard let self, currentMeta?.id == id else { return }
@@ -379,6 +379,7 @@ import VoiceIQSpeech
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure, clock: mic.clock)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))
+            mic.failure = failure
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"))
             #endif
             // Mic first. MEASURED 2026-09-26 (macOS 26.5, built-in mic): with the
@@ -391,8 +392,8 @@ import VoiceIQSpeech
             do { try system.start() } catch { _ = mic.stop(); throw error }
             self.mic = mic; self.system = system
             currentFolder = folder; currentMeta = meta
-            #if os(macOS)
             writeFailure = failure
+            #if os(macOS)
             spaceWatch = RecordingSpace.watch(folder) { [weak self] space in
                 guard let self, currentMeta?.id == id else { return }
                 switch space {
@@ -440,6 +441,9 @@ import VoiceIQSpeech
         #if os(macOS)
         let samples = screenNames?.stop()
         screenNames = nil
+        #else
+        let samples: [ScreenNameSample]? = nil
+        #endif
         let writeFailed = writeFailure?.occurred == true
         writeFailure = nil
         if diskFull || writeFailed {
@@ -457,7 +461,6 @@ import VoiceIQSpeech
             return
         }
         if let samples { try? store.save(screenSamples: samples, id: id) }
-        #endif
         try? mark(&meta, .transcribing)
         phase = .idle
         Task { await UsageMeter.$scope.withValue(UsageScope(activity: .meeting, sessionID: id.uuid.uuidString)) {
@@ -471,8 +474,9 @@ import VoiceIQSpeech
     /// delete is sent like any other. From Hex (anomalyco/hex `01e5209b`).
     public func discardRecording() {
         guard case let .recording(id, _) = phase, var meta = currentMeta else { return }
+        writeFailure = nil
         #if os(macOS)
-        spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false; writeFailure = nil
+        spaceWatch?.cancel(); spaceWatch = nil; lowDiskSpace = false
         following?.cancel(); following = nil
         endWatch?.cancel(); endWatch = nil
         micMute = .live

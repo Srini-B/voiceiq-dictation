@@ -168,7 +168,7 @@ public final class MicTap: @unchecked Sendable {
         inputFormat = input; self.converter = converter; deviceID = device
         do {
             try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, ioQueue) { [weak self] _, inputData, time, _, _ in
-                self?.consume(inputData, at: AVAudioTime.seconds(forHostTime: time.pointee.mHostTime))
+                self?.consume(inputData, at: MeetingClock.inputTime(time.pointee))
             })
             try check(AudioDeviceStart(device, procID))
         } catch {
@@ -243,7 +243,7 @@ public final class MicTap: @unchecked Sendable {
         moveToWantedDevice(force: true)
     }
 
-    private func consume(_ list: UnsafePointer<AudioBufferList>, at start: Double) {
+    private func consume(_ list: UnsafePointer<AudioBufferList>, at start: Double?) {
         // While another process or engine runs voice processing on this input,
         // each callback carries a second stream (8 ch becomes 8+8), and no
         // format change is announced. The first stream is the input's own; a
@@ -288,12 +288,13 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double) {
+    private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double?) {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
               let writer, let accepted = track.accept(buffer, at: start, clock: clock.snapshot, written: frames) else { return }
         if let padding = accepted.padding {
             padFrom = nil
-            do { try writer.padMeeting(frames: padding, format: target); frames += Int64(padding) }
+            lastBufferAt = ProcessInfo.processInfo.systemUptime
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
             catch { failure.report(error); return }
         }
         guard let output = converter?.convert(accepted.audio) else { return }

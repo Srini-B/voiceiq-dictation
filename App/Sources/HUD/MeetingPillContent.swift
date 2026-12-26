@@ -270,7 +270,8 @@ struct MeetingRecordingContent: View {
             }
         }
         if pausedAt != nil {
-            Text("Paused").font(VoiceIQUI.TypeScale.label()).fixedSize()
+            Text("Paused").font(VoiceIQUI.TypeScale.label())
+                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant).fixedSize()
         } else if micMute.isMuted && !expanded && !micMute.hardwareMuted {
             Image(systemName: "mic.slash.fill")
                 .font(.system(size: 12, weight: .semibold))
@@ -293,6 +294,8 @@ struct MeetingRecordingContent: View {
     private var controls: some View {
         Button(action: togglePause) {
             Image(systemName: pausedAt == nil ? "pause.fill" : "play.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                 .frame(width: 25, height: 25).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

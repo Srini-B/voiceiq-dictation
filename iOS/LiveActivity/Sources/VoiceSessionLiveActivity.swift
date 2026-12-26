@@ -189,7 +189,9 @@ private struct TimerText: View {
             // screen iOS draws that one as minutes with dashed seconds ("8:––"),
             // which read as a broken placeholder; this one says "8 minutes".
             if let pausedAt = state.pausedAt {
-                Text(Duration.seconds(max(0, Int(pausedAt.timeIntervalSince(since)))).formatted(.time(pattern: .minuteSecond)))
+                let seconds = max(0, Int(pausedAt.timeIntervalSince(since)))
+                Text(Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                    .multilineTextAlignment(alignment)
             } else {
                 Text(since, style: .timer)
                     .multilineTextAlignment(alignment)
@@ -242,16 +244,12 @@ private struct ActionButton: View {
                 }
                 .tint(.white.opacity(0.18))
             case .meeting:
-                if state.pausedAt == nil {
-                    Button(intent: PauseMeetingIntent()) {
-                        Label("Pause", systemImage: "pause.fill")
+                if let revision = state.meetingRevision {
+                    let pause = state.pausedAt == nil
+                    Button(intent: SetMeetingPauseIntent(paused: pause, revision: revision)) {
+                        Label(pause ? "Pause" : "Resume", systemImage: pause ? "pause.fill" : "play.fill")
                     }
-                    .tint(.white.opacity(0.18))
-                } else {
-                    Button(intent: ResumeMeetingIntent()) {
-                        Label("Resume", systemImage: "play.fill")
-                    }
-                    .tint(brandBlue)
+                    .tint(pause ? Color.white.opacity(0.18) : brandBlue)
                 }
                 Button(intent: StopMeetingIntent()) {
                     Label("Stop", systemImage: "stop.fill")

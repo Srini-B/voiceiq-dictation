@@ -249,7 +249,13 @@ public final class ScreenNameSampler: @unchecked Sendable {
         return out
     }
 
+    // A snapshot, tree walk or speaking burst that crosses a break is not
+    // evidence about either side of it. Only the serial sampling task uses this.
+    private var sampleStart: Double = 0
+
     private func sample() async {
+        sampleStart = MeetingClock.now
+        guard clock.snapshot.pausedAt == nil else { return }
         let time = Date().timeIntervalSince(startedAt)
         // A snapshot that fails costs this tick its image, never the tick:
         // the tick count drives the page reads and the speaking reader.
@@ -341,7 +347,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
     private func record(_ lines: [String], at time: TimeInterval, speaking: [String]? = nil) {
         let state = clock.snapshot
         let hostTime = hostStart + time
-        guard state.pausedAt == nil, hostTime >= (state.resumedAt ?? 0) else { return }
+        guard state.pausedAt == nil, sampleStart >= (state.resumedAt ?? 0) else { return }
         let names = ScreenSpeakerNames.candidates(in: lines), me = ScreenSpeakerNames.owner(in: lines)
         let single = ScreenSpeakerNames.singleNames(in: lines), count = ScreenSpeakerNames.participantCount(in: lines)
         let marked = speaking.map { ScreenSpeakerNames.candidates(in: $0) + ScreenSpeakerNames.singleNames(in: $0) }

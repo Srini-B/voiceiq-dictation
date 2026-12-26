@@ -40,8 +40,10 @@ final class VoiceSession: ObservableObject {
     /// began first.
     private(set) var orphan: (field: FieldIdentity, lastAlive: Date)?
     @Published var meetingPausedAt: Date?
+    private(set) var meetingRevision = UUID().uuidString
     @Published var meetingStartedAt: Date? {
         didSet {
+            meetingRevision = UUID().uuidString
             publishIfChanged()
             if meetingStartedAt == nil, oldValue != nil { becameIdle() }
             // A meeting keeps the session on: no warm deadline while it runs.
@@ -347,7 +349,7 @@ final class VoiceSession: ObservableObject {
 
     private var activityState: VoiceSessionAttributes.ContentState {
         if let meetingStartedAt {
-            return .init(phase: .meeting, since: meetingStartedAt, pausedAt: meetingPausedAt)
+            return .init(phase: .meeting, since: meetingStartedAt, pausedAt: meetingPausedAt, meetingRevision: meetingRevision)
         }
         switch dictationPhase {
         case .starting: return .init(phase: .starting)

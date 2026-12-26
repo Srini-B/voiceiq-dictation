@@ -125,7 +125,7 @@ public final class SystemAudioTap: @unchecked Sendable {
             try check(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &stream.aggregateID))
             try check(AudioDeviceCreateIOProcIDWithBlock(&stream.procID, stream.aggregateID, queue) { [weak self, weak stream] _, inputData, time, _, _ in
                 guard let stream else { return }
-                self?.consume(inputData, from: stream, at: AVAudioTime.seconds(forHostTime: time.pointee.mHostTime))
+                self?.consume(inputData, from: stream, at: MeetingClock.inputTime(time.pointee))
             })
             return stream
         } catch {
@@ -237,13 +237,14 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     // MARK: - Writing
 
-    private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream, at start: Double) {
+    private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream, at start: Double?) {
         guard stream === live, let inputFormat = stream.input, let converter = stream.converter, let writer,
               let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
               let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
         if let padding = accepted.padding {
             padFrom = nil
-            do { try writer.padMeeting(frames: padding, format: target); frames += Int64(padding) }
+            lastBufferAt = ProcessInfo.processInfo.systemUptime
+            do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
             catch { failure.report(error); return }
         }
         let buffer = accepted.audio

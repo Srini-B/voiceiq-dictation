@@ -23,9 +23,9 @@ final class MeetingCaptureTests: XCTestCase {
             input.int16ChannelData![0].update(repeating: 999, count: privatePrefix)
             guard let chunk = tracks[side].accept(input, at: time, clock: clock.snapshot, written: frames[side]) else { return }
             let pad = chunk.padding ?? 0
-            try writers[side].padMeeting(frames: pad, format: format)
+            try writers[side].padMeeting(frames: pad, format: format, written: &frames[side])
             try writers[side].write(chunk.audio)
-            frames[side] += Int64(pad) + Int64(chunk.audio.frameLength)
+            frames[side] += Int64(chunk.audio.frameLength)
         }
         try feed(0, 10, 11)
         try feed(1, 10, 21, count: 3_000)
@@ -35,7 +35,9 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertEqual(clock.snapshot.elapsed(at: 19), 0.25)
         clock.setPaused(false, at: 20)
         try feed(1, 19.75, 999)
-        try feed(0, nil, 999)
+        var invalid = AudioTimeStamp()
+        invalid.mHostTime = AVAudioTime.hostTime(forSeconds: 21)
+        try feed(0, MeetingClock.inputTime(invalid), 999)
         try feed(0, 19.875, 12, count: 6_000, privatePrefix: 2_000)
         try feed(1, 20, 22)
         clock.setPaused(true, at: 20.25)

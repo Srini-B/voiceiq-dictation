@@ -391,6 +391,10 @@ private struct RecorderCard: View {
                         .frame(width: 10, height: 10)
                         .opacity(pulse ? 0.35 : 1)
                         .scaleEffect(pulse ? 0.8 : 1)
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+                        }
+                        .onDisappear { pulse = false }
                     Text("Recording").font(Theme.Fonts.label()).foregroundStyle(Theme.Colors.recording)
                 }
             }
@@ -424,13 +428,11 @@ private struct RecorderCard: View {
                 .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-        }
     }
 }
 
 private struct MeetingRow: View {
+    @EnvironmentObject private var session: VoiceSession
     let meta: MeetingMeta
     let folders: [String]
     /// `.increased` while the row is selected in the iPad split view.
@@ -475,7 +477,8 @@ private struct MeetingRow: View {
         case .done: EmptyView()
         // The note being recorded now, as the Mac's list marks it; not "Processing".
         case .recording:
-            Label("Recording", systemImage: "circle.fill")
+            let paused = session.meetingPausedAt != nil
+            Label(paused ? "Paused" : "Recording", systemImage: paused ? "pause.fill" : "circle.fill")
                 .labelStyle(.titleAndIcon)
                 .font(Theme.Fonts.caption())
                 .foregroundStyle(prominence == .increased ? Theme.Colors.onAccent : Theme.Colors.recording)
