@@ -599,7 +599,11 @@ meeting never raises a permission prompt (`CGPreflightScreenCaptureAccess`,
 `AXIsProcessTrusted`).
 
 1. `MeetingEngine.startRecording` starts a `ScreenNameSampler` with the
-   detected call source. A recording started by hand with no call detected
+   detected call source. Screen snapshots, page reads and the midpoint of
+   each speaking burst use the audio host clock. `MeetingClock` subtracts
+   pauses so sleep during a break or a wall-clock adjustment cannot shift
+   later names against the transcript. Reads spanning a pause are dropped.
+   A recording started by hand with no call detected
    reads the frontmost known call app (`ScreenNameSampler.frontCallApp`). A
    chat app (Messages, WhatsApp) counts only when no other call app or
    meeting tab is on screen, and is picked again on every tick. Behind a

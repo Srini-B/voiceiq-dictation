@@ -36,3 +36,10 @@ Both regressions passed on the mini with the fix (14 capture tests, both
 app builds green). Neon scored 94 and confirmed both fixes. Keep standalone
 speaker sampling on its own running clock and count from Resume if capture
 starts during a pause, even though the current UI only pauses after startup.
+
+The second release review found that screen-read speaker names used wall
+time to reconstruct host timestamps. The Mac mini reproduced the drift
+without changing the machine clock: advancing synthetic audio time across
+a 12-second pause gave offsets near zero instead of 2 and 8 seconds. Use
+host time throughout sampling, including browser reads and speaking bursts.
+This affects name matching only, not the audio or saved duration.

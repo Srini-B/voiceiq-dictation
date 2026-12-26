@@ -6,7 +6,7 @@ import XCTest
 final class CallAppsTests: XCTestCase {
     func testSpeakerSamplesFollowAudioWhenWallTimeAndHostTimeDiverge() throws {
         let sampler = ScreenNameSampler(source: nil)
-        let start = MeetingClock.now
+        let start = MeetingClock.now.rounded()
         sampler.clock = MeetingClock(start: start)
         // Advance synthetic host time independently of the machine's wall clock.
         let before = try XCTUnwrap(sampler.beginSample(at: start + 2))

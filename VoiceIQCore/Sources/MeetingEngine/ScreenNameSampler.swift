@@ -19,8 +19,6 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// display does not cost four times as much.
     static let maxPixels: CGFloat = 2560
 
-    private let startedAt = Date()
-    private let hostStart = MeetingClock.now
     var clock = MeetingClock(start: MeetingClock.now)
     private var bundleID: String?
     /// `bundleID` is a chat app picked as the frontmost call app, which may
@@ -256,11 +254,12 @@ public final class ScreenNameSampler: @unchecked Sendable {
     func beginSample(at hostTime: Double) -> TimeInterval? {
         sampleStart = hostTime
         guard clock.snapshot.pausedAt == nil else { return nil }
-        return Date().timeIntervalSince(startedAt)
+        return hostTime
     }
 
     private func sample() async {
-        guard let time = beginSample(at: MeetingClock.now) else { return }
+        guard let hostTime = beginSample(at: MeetingClock.now) else { return }
+        let time = clock.snapshot.elapsed(at: hostTime)
         // A snapshot that fails costs this tick its image, never the tick:
         // the tick count drives the page reads and the speaking reader.
         var image: CGImage?
@@ -282,11 +281,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
             let browser = bundleID.map(CallApps.browsers.contains) ?? false
             if chromium?.pid != pid { chromium = (pid, Self.isChromium(pid)) }
             if holding?.pid == pid {
-                if looked { record(lines, at: time) }
+                if looked { record(lines, at: hostTime) }
                 tick += 1
                 let marks: Marks
                 if tick % Self.browserTreeEvery == 0, let ended = refind(pid) { marks = ended } else { marks = await readSpeaking(pid) }
-                let took = Date().timeIntervalSince(startedAt) - time
+                let took = MeetingClock.now - hostTime
                 switch marks {
                 case let .marked(speaking, at):
                     // The tile names are the page's names: no second walk of the tree.
@@ -311,7 +310,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
             if browser, chromium?.isChromium == true, ours || Self.webTreeIsOpen(pid) == false {
                 if tick % Self.browserTreeEvery == 0 {
                     // The snapshot first, so samples stay in time order.
-                    if looked { record(lines, at: time); looked = false }
+                    if looked { record(lines, at: hostTime); looked = false }
                     guard claimPulse(pid) else { return }
                     // A Meet room's text and tiles come from one walk.
                     let read: CallWindowText.MeetPage? = if await Self.openWebTree(pid) {
@@ -321,7 +320,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
                     // Its own sample, stamped when it was read (before a
                     // switch-off that can wait 2 s), about 3 s after the
                     // snapshot: `match` pairs by time (agy on #146).
-                    let readAt = Date().timeIntervalSince(startedAt)
+                    let readAt = MeetingClock.now
                     if !Task.isCancelled, !holdingTooSlow,
                        let tiles = read?.tiles, !tiles.isEmpty {
                         // A joined Meet room: the tree stays open from here on.
@@ -341,16 +340,15 @@ public final class ScreenNameSampler: @unchecked Sendable {
             }
         }
         tick += 1
-        if looked { record(lines, at: time) }
+        if looked { record(lines, at: hostTime) }
         // Each tick's cost, so a slow cadence shows its cause (2026-11-28:
         // 18 samples in 255 s, ticks meant to be 3 s apart).
-        let took = Date().timeIntervalSince(startedAt) - time
+        let took = MeetingClock.now - hostTime
         Log.meeting.notice("screen names tick \(tick) at \(String(format: "%.1f", time), privacy: .public) s took \(String(format: "%.2f", took), privacy: .public) s, \(looked ? "sample" : "nothing", privacy: .public)")
     }
 
-    func record(_ lines: [String], at time: TimeInterval, speaking: [String]? = nil) {
+    func record(_ lines: [String], at hostTime: TimeInterval, speaking: [String]? = nil) {
         let state = clock.snapshot
-        let hostTime = hostStart + time
         guard state.pausedAt == nil, sampleStart >= (state.resumedAt ?? 0) else { return }
         let names = ScreenSpeakerNames.candidates(in: lines), me = ScreenSpeakerNames.owner(in: lines)
         let single = ScreenSpeakerNames.singleNames(in: lines), count = ScreenSpeakerNames.participantCount(in: lines)
@@ -372,10 +370,10 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// reads of their looks.
     private func readSpeaking(_ pid: pid_t) async -> Marks {
         guard let tiles = holding?.tiles else { return .gone }
-        let start = Date()
+        let start = MeetingClock.now
         var reading: TimeInterval = 0
         let read = { () -> [String: String]? in
-            let began = Date(); defer { reading += Date().timeIntervalSince(began) }
+            let began = MeetingClock.now; defer { reading += MeetingClock.now - began }
             return CallWindowText.looks(tiles)
         }
         guard let first = read() else { return moved(pid) }
@@ -388,8 +386,8 @@ public final class ScreenNameSampler: @unchecked Sendable {
         }
         slowBursts = reading > Self.slowBurst ? slowBursts + 1 : 0
         if slowBursts >= Self.slowLimit { holdingTooSlow = true; return .gone }
-        let middle = start.addingTimeInterval(Date().timeIntervalSince(start) / 2)
-        return .marked(SpeakingTiles.speaking(reads), at: middle.timeIntervalSince(startedAt))
+        let middle = start + (MeetingClock.now - start) / 2
+        return .marked(SpeakingTiles.speaking(reads), at: middle)
     }
 
     /// A tag stopped showing its name: the held elements may now be someone
@@ -405,11 +403,11 @@ public final class ScreenNameSampler: @unchecked Sendable {
     /// while the hold goes on. A walk slower than `slowBurst` on `slowLimit`
     /// walks in a row ends the hold, as slow reads do (Neon on #239).
     private func refind(_ pid: pid_t) -> Marks? {
-        let began = Date()
+        let began = MeetingClock.now
         guard let page = CallWindowText.meetPage(pid: pid), !page.tiles.isEmpty else { return .gone }
-        if !Task.isCancelled { record(page.lines, at: Date().timeIntervalSince(startedAt)) }
+        if !Task.isCancelled { record(page.lines, at: MeetingClock.now) }
         holding = (pid, page.tiles)
-        slowWalks = Date().timeIntervalSince(began) > Self.slowBurst ? slowWalks + 1 : 0
+        slowWalks = MeetingClock.now - began > Self.slowBurst ? slowWalks + 1 : 0
         if slowWalks >= Self.slowLimit { holdingTooSlow = true; return .gone }
         return nil
     }
