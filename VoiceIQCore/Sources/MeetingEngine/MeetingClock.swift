@@ -34,7 +34,10 @@ final class MeetingClock: Sendable {
     @discardableResult
     func captureStarted(at time: Double? = nil) -> State {
         state.withLock { clock in
-            if clock.origin == nil { clock.origin = time ?? Self.now }
+            if clock.origin == nil {
+                let start = time ?? Self.now
+                clock.origin = min(start, clock.pausedAt ?? start)
+            }
             return clock
         }
     }

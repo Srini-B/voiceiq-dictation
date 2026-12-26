@@ -46,6 +46,14 @@ final class MeetingCaptureTests: XCTestCase {
     }
     #endif
 
+    func testCaptureStartingDuringPauseCountsFromResume() {
+        let clock = MeetingClock()
+        clock.setPaused(true, at: 10)
+        clock.captureStarted(at: 12)
+        clock.setPaused(false, at: 20)
+        XCTAssertEqual(clock.snapshot.elapsed(at: 21), 1)
+    }
+
     func testRepeatedPausesKeepBothFilesOnActiveTimeAndExcludeQueuedSpeech() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

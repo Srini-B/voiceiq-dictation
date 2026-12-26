@@ -31,3 +31,8 @@ mic setup produced 136,000 instead of 8,000 padding frames, and both taps
 accepted another buffer after ENOSPC. Start the shared clock once at mic
 capture and check the shared write failure before accepting or appending
 audio, including after device-gap padding. Neither change affects dictation.
+
+Both regressions passed on the mini with the fix (14 capture tests, both
+app builds green). Neon scored 94 and confirmed both fixes. Keep standalone
+speaker sampling on its own running clock and count from Resume if capture
+starts during a pause, even though the current UI only pauses after startup.
