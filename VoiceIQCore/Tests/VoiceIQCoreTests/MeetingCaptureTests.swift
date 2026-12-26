@@ -58,6 +58,14 @@ final class MeetingCaptureTests: XCTestCase {
         delayed.setPaused(false, at: 20)
         delayed.captureStarted(at: 19.5)
         XCTAssertEqual(delayed.snapshot.elapsed(at: 21), 1)
+
+        let repeated = MeetingClock()
+        repeated.setPaused(true, at: 10)
+        repeated.setPaused(false, at: 20)
+        repeated.setPaused(true, at: 25)
+        repeated.captureStarted(at: 19.5)
+        repeated.setPaused(false, at: 30)
+        XCTAssertEqual(repeated.snapshot.elapsed(at: 31), 1)
     }
 
     func testRepeatedPausesKeepBothFilesOnActiveTimeAndExcludeQueuedSpeech() throws {

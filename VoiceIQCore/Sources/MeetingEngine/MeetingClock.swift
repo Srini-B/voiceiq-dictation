@@ -35,8 +35,9 @@ final class MeetingClock: Sendable {
     func captureStarted(at time: Double? = nil) -> State {
         state.withLock { clock in
             if clock.origin == nil {
-                let start = max(time ?? Self.now, clock.resumedAt ?? 0)
-                clock.origin = min(start, clock.pausedAt ?? start)
+                // A first buffer delivered while paused is discarded, no
+                // matter when it was sampled. Start at the next Resume.
+                clock.origin = clock.pausedAt ?? max(time ?? Self.now, clock.resumedAt ?? 0)
             }
             return clock
         }
