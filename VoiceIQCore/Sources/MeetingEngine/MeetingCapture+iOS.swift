@@ -30,6 +30,7 @@ public final class MicTap: @unchecked Sendable {
         writer = try CAFWriter(url: url, format: target)
         frames = 0
         try buildEngine()
+        clock.captureStarted()
     }
 
     /// Once the gate closes, include any write already in flight. The next
@@ -81,7 +82,7 @@ public final class MicTap: @unchecked Sendable {
 
     private func write(_ input: AVAudioPCMBuffer, at start: Double?, rate: Double) {
         guard failure?.occurred != true, let converter, let writer,
-              let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
+              let accepted = track.accept(input, at: start, clock: clock.captureStarted(at: start), written: frames) else { return }
         if let padding = accepted.padding {
             do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
             catch { failure?.report(error); return }

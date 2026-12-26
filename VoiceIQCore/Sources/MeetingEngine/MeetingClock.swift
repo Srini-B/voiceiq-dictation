@@ -12,26 +12,43 @@ final class MeetingClock: Sendable {
     }
 
     struct State: Sendable {
-        var origin: Double
+        var origin: Double?
         var pausedAt: Double?
         var resumedAt: Double?
 
-        func elapsed(at time: Double) -> Double { max(0, (pausedAt ?? time) - origin) }
+        func elapsed(at time: Double) -> Double {
+            guard let origin else { return 0 }
+            return max(0, (pausedAt ?? time) - origin)
+        }
     }
 
     private let state: OSAllocatedUnfairLock<State>
-    init(start: Double = MeetingClock.now) {
+    init(start: Double? = nil) {
         state = OSAllocatedUnfairLock(initialState: State(origin: start))
     }
 
     var snapshot: State { state.withLock { $0 } }
+
+    /// A mic callback may beat the return from device startup. Whichever
+    /// arrives first starts the clock, once, even across route changes.
+    @discardableResult
+    func captureStarted(at time: Double? = nil) -> State {
+        state.withLock { clock in
+            if clock.origin == nil {
+                // A first buffer delivered while paused is discarded, no
+                // matter when it was sampled. Start at the next Resume.
+                clock.origin = clock.pausedAt ?? max(time ?? Self.now, clock.resumedAt ?? 0)
+            }
+            return clock
+        }
+    }
 
     func setPaused(_ paused: Bool, at now: Double = MeetingClock.now) {
         state.withLock { clock in
             if paused, clock.pausedAt == nil {
                 clock.pausedAt = now
             } else if !paused, let start = clock.pausedAt {
-                clock.origin += now - start
+                clock.origin? += now - start
                 clock.pausedAt = nil
                 clock.resumedAt = now
             }
