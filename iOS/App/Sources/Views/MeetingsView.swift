@@ -398,9 +398,15 @@ private struct RecorderCard: View {
                     Text("Recording").font(Theme.Fonts.label()).foregroundStyle(Theme.Colors.recording)
                 }
             }
-            Text(timerInterval: since...Date.distantFuture, pauseTime: meetings.pausedAt, countsDown: false)
-                .font(Theme.Fonts.numeric(48, weight: 250))
-                .foregroundStyle(Theme.Colors.ink)
+            Group {
+                if let pausedAt = meetings.pausedAt {
+                    Text(MeetingPlaybackBar.clock(pausedAt.timeIntervalSince(since)))
+                } else {
+                    Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                }
+            }
+            .font(Theme.Fonts.numeric(48, weight: 250))
+            .foregroundStyle(Theme.Colors.ink)
             LiveMeetingWaveform(engine: meetings, style: .theme, hearsCall: false)
             HStack(spacing: Theme.Spacing.l) {
                 Button {

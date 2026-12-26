@@ -32,6 +32,10 @@ public final class MicTap: @unchecked Sendable {
         try buildEngine()
     }
 
+    /// Once the gate closes, include any write already in flight. The next
+    /// 4096-frame tap buffer can still be waiting for the rest of its audio.
+    var writtenDuration: Double { queue.sync { Double(frames) / target.sampleRate } }
+
     public func stop() -> Double {
         if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
         configObserver = nil
@@ -40,7 +44,7 @@ public final class MicTap: @unchecked Sendable {
         engine = nil
         queue.sync { writer?.close(); writer = nil }
         Log.meeting.notice("mic stopped: frames=\(self.frames)")
-        return Double(frames) / target.sampleRate
+        return writtenDuration
     }
 
     private func buildEngine() throws {

@@ -24,7 +24,12 @@ import VoiceIQSpeech
         let now = MeetingClock.now
         mic.clock.setPaused(paused, at: now)
         let date = Date()
-        timerStart = date.addingTimeInterval(-mic.clock.snapshot.elapsed(at: now))
+        var elapsed = mic.clock.snapshot.elapsed(at: now)
+        #if os(iOS)
+        // A paused Stop saves only whole buffers that reached the file.
+        if paused { elapsed = mic.writtenDuration }
+        #endif
+        timerStart = date.addingTimeInterval(-elapsed)
         if paused { endingAt = nil }
         pausedAt = paused ? date : nil
     }

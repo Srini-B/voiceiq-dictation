@@ -18,3 +18,9 @@ Paused. Use the padded status layout, validate host timestamps, reset the
 device gap clock before conversion, and bind Live Activity actions to the
 displayed recording revision. Reject speaker observations spanning a break.
 An iPhone write error stops recording for Retry, counting only written frames.
+
+Neon re-reviewed those fixes at 97. The signed recheck showed 0:02 before
+and after Resume, and mic and system lengths within 7 ms. The iOS 27
+simulator exercised Notes and Home. A paused 0:04 saved 3.9915 s (0:03),
+so the iPhone paused display now uses committed frames and the player’s
+rounding. No hardware iPhone, Live Activity or real pointer hover test.
