@@ -35,7 +35,7 @@ final class MeetingClock: Sendable {
     func captureStarted(at time: Double? = nil) -> State {
         state.withLock { clock in
             if clock.origin == nil {
-                let start = time ?? Self.now
+                let start = max(time ?? Self.now, clock.resumedAt ?? 0)
                 clock.origin = min(start, clock.pausedAt ?? start)
             }
             return clock
