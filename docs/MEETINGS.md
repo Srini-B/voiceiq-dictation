@@ -390,6 +390,12 @@ doesn't count toward the saved duration or speaker offsets. Stop processes
 the resulting files once for one transcript and one set of notes. Pause
 doesn't mute the call itself or pause separate dictations.
 
+The meeting clock starts when the mic starts or delivers its first buffer,
+whichever comes first. Connecting a headset or falling back to another mic
+before capture adds no time or silence. Changing routes during recording
+keeps that clock. If either track reports a write error, both Mac inputs
+reject new buffers while Stop finishes.
+
 ## What a meeting records
 
 A meeting folder holds two tracks: `mic.caf` and `system.caf`. On a detected

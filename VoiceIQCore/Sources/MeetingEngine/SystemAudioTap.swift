@@ -238,7 +238,8 @@ public final class SystemAudioTap: @unchecked Sendable {
     // MARK: - Writing
 
     func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
-        track.accept(input, at: start, clock: clock.snapshot, written: frames)
+        guard !failure.occurred else { return nil }
+        return track.accept(input, at: start, clock: clock.snapshot, written: frames)
     }
 
     private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream, at start: Double?) {
@@ -266,6 +267,7 @@ public final class SystemAudioTap: @unchecked Sendable {
             let gap = SystemTapWatch.gapFrames(lastBufferAt: from, now: now, bufferSeconds: seconds, sampleRate: target.sampleRate)
             if gap > 0 { writeSilence(frames: gap, to: writer) }
         }
+        guard !failure.occurred else { return }
         lastBufferAt = now
         sound.hear(output)
         do { try writer.write(output); frames += Int64(output.frameLength) }

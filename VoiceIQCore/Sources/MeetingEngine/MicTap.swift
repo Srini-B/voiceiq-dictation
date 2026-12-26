@@ -114,13 +114,17 @@ public final class MicTap: @unchecked Sendable {
 
     public func start() throws {
         writer = try CAFWriter(url: url, format: target); frames = 0
-        lastBufferAt = ProcessInfo.processInfo.systemUptime; padFrom = nil
+        padFrom = nil
         do {
             try control.sync {
                 do { try attach(to: wanted) }
                 catch {
                     guard let device = preferred else { throw error }
                     failed = (device, Date()); preferred = nil; try attach(to: wanted)
+                }
+                clock.captureStarted()
+                ioQueue.sync {
+                    if frames == 0 { lastBufferAt = ProcessInfo.processInfo.systemUptime }
                 }
             }
         } catch {
@@ -289,7 +293,8 @@ public final class MicTap: @unchecked Sendable {
     }
 
     func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
-        track.accept(input, at: start, clock: clock.snapshot, written: frames)
+        guard !failure.occurred else { return nil }
+        return track.accept(input, at: start, clock: clock.captureStarted(at: start), written: frames)
     }
 
     private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double?) {
@@ -311,6 +316,7 @@ public final class MicTap: @unchecked Sendable {
                                                sampleRate: target.sampleRate)
             if gap > 0 { writeSilence(frames: gap, to: writer) }
         }
+        guard !failure.occurred else { return }
         lastBufferAt = now
         sound.hear(output)
         do { try writer.write(output); frames += Int64(output.frameLength) }

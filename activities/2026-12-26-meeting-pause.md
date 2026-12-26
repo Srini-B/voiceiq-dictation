@@ -24,3 +24,10 @@ and after Resume, and mic and system lengths within 7 ms. The iOS 27
 simulator exercised Notes and Home. A paused 0:04 saved 3.9915 s (0:03),
 so the iPhone paused display now uses committed frames and the player’s
 rounding. No hardware iPhone, Live Activity or real pointer hover test.
+
+The 0.28.0 release review found two edge cases. On the release candidate,
+five assertions failed in two new Mac tests: eight seconds of simulated
+mic setup produced 136,000 instead of 8,000 padding frames, and both taps
+accepted another buffer after ENOSPC. Start the shared clock once at mic
+capture and check the shared write failure before accepting or appending
+audio, including after device-gap padding. Neither change affects dictation.
