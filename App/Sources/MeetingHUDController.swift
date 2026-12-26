@@ -40,8 +40,9 @@ final class MeetingHUDController {
     /// The pill state that stands in for the idle dot while a meeting records.
     var restingState: PillState? {
         if let until = meetings.endingAt { return .meetingEnding(until: until) }
-        if case let .recording(_, since) = meetings.phase {
-            return .meetingRecording(since: since, micMute: meetings.micMute, lowDiskSpace: meetings.lowDiskSpace)
+        if meetings.isRecording {
+            return .meetingRecording(since: meetings.timerStart, pausedAt: meetings.pausedAt,
+                                     micMute: meetings.micMute, lowDiskSpace: meetings.lowDiskSpace)
         }
         if !meetings.processing.isEmpty { return .meetingNotes }
         return nil
@@ -55,7 +56,7 @@ final class MeetingHUDController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] phase in self?.phaseChanged(phase) }
             .store(in: &cancellables)
-        meetings.$endingAt.combineLatest(meetings.$micMute, meetings.$lowDiskSpace)
+        meetings.$endingAt.combineLatest(meetings.$micMute, meetings.$lowDiskSpace, meetings.$pausedAt)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshRecording() }
             .store(in: &cancellables)

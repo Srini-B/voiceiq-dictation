@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 #if os(macOS)
 import CoreAudio
@@ -5,6 +6,59 @@ import CoreAudio
 @testable import VoiceIQCore
 
 final class MeetingCaptureTests: XCTestCase {
+    func testRepeatedPausesKeepBothFilesOnActiveTimeAndExcludeQueuedSpeech() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
+        let clock = MeetingClock(start: 10)
+        let urls = ["mic.caf", "system.caf"].map { folder.appendingPathComponent($0) }
+        let writers = try urls.map { try CAFWriter(url: $0, format: format) }
+        var tracks = [MeetingClock.Track(), MeetingClock.Track()]
+        var frames: [Int64] = [0, 0]
+        func feed(_ side: Int, _ time: Double?, _ value: Int16, count: Int = 4_000, privatePrefix: Int = 0) throws {
+            let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+            input.frameLength = input.frameCapacity
+            input.int16ChannelData![0].update(repeating: value, count: count)
+            input.int16ChannelData![0].update(repeating: 999, count: privatePrefix)
+            guard let chunk = tracks[side].accept(input, at: time, clock: clock.snapshot, written: frames[side]) else { return }
+            let pad = chunk.padding ?? 0
+            try writers[side].padMeeting(frames: pad, format: format)
+            try writers[side].write(chunk.audio)
+            frames[side] += Int64(pad) + Int64(chunk.audio.frameLength)
+        }
+        try feed(0, 10, 11)
+        try feed(1, 10, 21, count: 3_000)
+        clock.setPaused(true, at: 10.25)
+        clock.setPaused(true, at: 11)
+        for side in 0...1 { try feed(side, 12, 999) }
+        XCTAssertEqual(clock.snapshot.elapsed(at: 19), 0.25)
+        clock.setPaused(false, at: 20)
+        try feed(1, 19.75, 999)
+        try feed(0, nil, 999)
+        try feed(0, 19.875, 12, count: 6_000, privatePrefix: 2_000)
+        try feed(1, 20, 22)
+        clock.setPaused(true, at: 20.25)
+        clock.setPaused(false, at: 32)
+        try feed(0, 32, 13)
+        try feed(1, 31.9375, 23, count: 5_000, privatePrefix: 1_000)
+        clock.setPaused(true, at: 32.25)
+        for side in 0...1 {
+            try feed(side, 40, 999)
+            writers[side].close()
+            let file = try AVAudioFile(forReading: urls[side], commonFormat: .pcmFormatInt16, interleaved: true)
+            XCTAssertEqual(file.length, 12_000)
+            XCTAssertEqual(Double(file.length) / 16_000, clock.snapshot.elapsed(at: 50))
+            let saved = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 12_000)!
+            try file.read(into: saved)
+            let samples = UnsafeBufferPointer(start: saved.int16ChannelData![0], count: Int(saved.frameLength))
+            for (index, sample) in samples.enumerated() {
+                let expected = side == 1 && (3_000..<4_000).contains(index) ? 0 : 11 + side * 10 + index / 4_000
+                if sample != Int16(expected) { XCTFail("side \(side), sample \(index): \(sample) instead of \(expected)"); break }
+            }
+        }
+    }
+
     /// A call never heard from the start is caught after 15 s: m2 and m3 of the live-call probe.
     func testSilenceFiresOnATrackThatWasQuietFromTheStart() {
         var silence = SystemTapWatch.Silence()

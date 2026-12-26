@@ -12,9 +12,10 @@ struct MeetingRecordingStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: VoiceIQUI.Spacing.s) {
             HStack(spacing: VoiceIQUI.Spacing.s) {
-                Circle().fill(VQ.Colors.record).frame(width: 10, height: 10)
+                Image(systemName: engine.isPaused ? "pause.fill" : "circle.fill").foregroundStyle(VQ.Colors.record)
                 TimelineView(.periodic(from: since, by: 1)) { context in
-                    Text("Recording  \(Self.clock(context.date.timeIntervalSince(since)))")
+                    let elapsed = (engine.pausedAt ?? context.date).timeIntervalSince(engine.timerStart)
+                    Text("\(engine.isPaused ? "Paused" : "Recording")  \(Self.clock(elapsed))")
                         .font(VoiceIQUI.TypeScale.body().monospacedDigit())
                 }
                 Spacer(minLength: VoiceIQUI.Spacing.s)

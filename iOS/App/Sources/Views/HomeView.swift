@@ -159,9 +159,17 @@ struct HomeView: View {
 
     private var dock: some View {
         HStack(spacing: Theme.Spacing.m) {
-            DockCapsule(action: { tryingKeyboard = true }) {
-                Image(systemName: "keyboard")
-                Text("Try the VoiceiQ keyboard")
+            if session.meetingStartedAt != nil {
+                let paused = session.meetingPausedAt != nil
+                DockCapsule(action: { model.meetings.setPaused(!paused) }) {
+                    Image(systemName: paused ? "play.fill" : "pause.fill")
+                    Text(paused ? "Paused · Resume" : "Pause recording")
+                }
+            } else {
+                DockCapsule(action: { tryingKeyboard = true }) {
+                    Image(systemName: "keyboard")
+                    Text("Try the VoiceiQ keyboard")
+                }
             }
             // The key does what it shows: record and open Notes, or stop.
             TalkKey(recording: model.meetings.isRecording) {

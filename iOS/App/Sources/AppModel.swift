@@ -195,11 +195,13 @@ final class AppModel: ObservableObject {
             if let insert = stages.insert { parts.append(String(format: "insert %.1fs", insert)) }
             SessionDiagnostics.note(parts.joined(separator: ", "))
         }
-        meetings.$phase
-            .sink { [weak self] phase in
+        meetings.$phase.combineLatest(meetings.$pausedAt)
+            .sink { [weak self] phase, pausedAt in
                 guard let self else { return }
-                if case let .recording(_, since) = phase {
-                    self.session.meetingStartedAt = since
+                self.session.meetingPausedAt = pausedAt
+                if case .recording = phase {
+                    self.session.meetingStartedAt = self.meetings.timerStart
+                    self.session.refreshActivity()
                 } else {
                     self.session.meetingStartedAt = nil
                 }
@@ -335,6 +337,10 @@ final class AppModel: ObservableObject {
             coordinator.handle(.cancel)
         case .copyResult:
             copyWaitingResult()
+        case .pauseMeeting, .resumeMeeting:
+            guard case let .recording(_, since) = meetings.phase,
+                  request.issuedAt >= (meetings.pausedAt ?? since) else { return }
+            meetings.setPaused(request.action == .pauseMeeting)
         case .stopMeeting:
             meetings.stopRecording()
         case .endSession:

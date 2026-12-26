@@ -13,6 +13,21 @@ import VoiceIQSpeech
     /// The recorder: offering, recording, or free. Notes are made apart from
     /// it, so a stopped meeting never holds the recorder while it is written up.
     @Published public private(set) var phase: MeetingPhase = .idle
+    /// Pause keeps the recording phase, ID and devices. Only the display
+    /// clock moves forward on resume, never the meeting's calendar start.
+    @Published public private(set) var pausedAt: Date?
+    public private(set) var timerStart = Date()
+    public var isPaused: Bool { pausedAt != nil }
+
+    public func setPaused(_ paused: Bool) {
+        guard isRecording, let mic, paused != isPaused else { return }
+        let now = MeetingClock.now
+        mic.clock.setPaused(paused, at: now)
+        let date = Date()
+        timerStart = date.addingTimeInterval(-mic.clock.snapshot.elapsed(at: now))
+        if paused { endingAt = nil }
+        pausedAt = paused ? date : nil
+    }
     /// Meetings whose transcript and notes are being made in the background,
     /// with the step each is on (`.transcribing` or `.summarizing`).
     @Published public private(set) var processing: [MeetingID: MeetingStatus] = [:]
@@ -111,6 +126,7 @@ import VoiceIQSpeech
                 // A stop during the query cancelled this watcher and cleared
                 // the countdown; don't set it again.
                 guard !Task.isCancelled else { return }
+                if isPaused { goneSince = nil; continue }
                 let now = Date()
                 if live {
                     goneSince = nil; keepAfterCallEnd = false
@@ -287,7 +303,7 @@ import VoiceIQSpeech
     /// How loud the mic and the call are right now, 0 to 1; nil when not
     /// recording. iPhone's call level is always 0: it hears the room only.
     public var liveLevels: (mic: Float, call: Float)? {
-        guard let mic, let system else { return nil }
+        guard !isPaused, let mic, let system else { return nil }
         return (mic.sound.level, system.sound.level)
     }
 
@@ -360,7 +376,7 @@ import VoiceIQSpeech
                 micMute = snapshot
             }
             mic.excludeDictation(excludingDictation)
-            let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure)
+            let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure, clock: mic.clock)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"))
@@ -384,7 +400,9 @@ import VoiceIQSpeech
                 case .critical: finishRecording(diskFull: true)
                 }
             }
-            screenNames = ScreenNameSampler(source: source, joining: joining?.bundleIDs); screenNames?.start()
+            screenNames = ScreenNameSampler(source: source, joining: joining?.bundleIDs)
+            screenNames?.clock = mic.clock
+            screenNames?.start()
             if let source {
                 // A call that already ended before the offer was accepted has
                 // no processes to follow, but its recording still stops.
@@ -393,6 +411,7 @@ import VoiceIQSpeech
                 endWatch = watchForCallEnd(source, mic: mic, system: system)
             }
             #endif
+            timerStart = Date().addingTimeInterval(-mic.clock.snapshot.elapsed(at: MeetingClock.now))
             phase = .recording(id, since: now)
             if SettingsStore().takeRetiredOnDeviceMeetingChoice() {
                 onNotice?("\(MeetingFailure.listName) now use \(SettingsStore().cloudProvider.displayName) (On device removed). Discard to cancel.")
@@ -416,6 +435,7 @@ import VoiceIQSpeech
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
+        defer { pausedAt = nil }
         meta.endedAt = Date(); meta.durationSeconds = max(micDuration, systemDuration)
         #if os(macOS)
         let samples = screenNames?.stop()
@@ -463,7 +483,7 @@ import VoiceIQSpeech
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
         // Lists reload on the phase change, so the folder goes first: deleted
         // after it, the iPhone list kept a "Processing" row for it.
-        defer { phase = .idle }
+        defer { phase = .idle; pausedAt = nil }
         do {
             try store.delete(id: id)
             Log.meeting.info("meeting \(id.uuid.uuidString, privacy: .public) discarded")

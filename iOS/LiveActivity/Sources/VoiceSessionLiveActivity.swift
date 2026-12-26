@@ -100,7 +100,7 @@ private func title(for state: VoiceSessionAttributes.ContentState) -> String {
     case .recording: return "Listening"
     case .processing: return "Writing"
     case .waiting: return "Text ready"
-    case .meeting: return "Recording notes"
+    case .meeting: return state.pausedAt == nil ? "Recording notes" : "Notes paused"
     }
 }
 
@@ -116,7 +116,7 @@ private struct CompactLeading: View {
         case .starting, .processing, .waiting:
             Image("BrandMark").resizable().scaledToFit().frame(width: 20, height: 20)
         case .meeting:
-            Image(systemName: "record.circle.fill").foregroundStyle(recordingRed)
+            Image(systemName: state.pausedAt == nil ? "record.circle.fill" : "pause.fill").foregroundStyle(recordingRed)
         }
     }
 }
@@ -155,7 +155,7 @@ private struct MinimalView: View {
         case .waiting:
             WaitingMark()
         case .meeting:
-            Image(systemName: "record.circle.fill").foregroundStyle(recordingRed)
+            Image(systemName: state.pausedAt == nil ? "record.circle.fill" : "pause.fill").foregroundStyle(recordingRed)
         }
     }
 }
@@ -188,8 +188,12 @@ private struct TimerText: View {
             // A date timer, not `timerInterval`: on the locked or Always-On
             // screen iOS draws that one as minutes with dashed seconds ("8:––"),
             // which read as a broken placeholder; this one says "8 minutes".
-            Text(since, style: .timer)
-                .multilineTextAlignment(alignment)
+            if let pausedAt = state.pausedAt {
+                Text(Duration.seconds(max(0, Int(pausedAt.timeIntervalSince(since)))).formatted(.time(pattern: .minuteSecond)))
+            } else {
+                Text(since, style: .timer)
+                    .multilineTextAlignment(alignment)
+            }
         }
     }
 }
@@ -238,10 +242,22 @@ private struct ActionButton: View {
                 }
                 .tint(.white.opacity(0.18))
             case .meeting:
+                if state.pausedAt == nil {
+                    Button(intent: PauseMeetingIntent()) {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                    .tint(.white.opacity(0.18))
+                } else {
+                    Button(intent: ResumeMeetingIntent()) {
+                        Label("Resume", systemImage: "play.fill")
+                    }
+                    .tint(brandBlue)
+                }
                 Button(intent: StopMeetingIntent()) {
                     Label("Stop", systemImage: "stop.fill")
                 }
                 .tint(recordingRed)
+                .labelStyle(.iconOnly)
             case .ready, .processing:
                 Button(intent: EndVoiceSessionIntent()) {
                     Label(expanded ? "End session" : "End", systemImage: "xmark")

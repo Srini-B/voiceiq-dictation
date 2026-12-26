@@ -374,6 +374,22 @@ folder before starting a meeting. Replace it with `40000000` to stop at the
 next check. Remove the file to restore real readings for recordings and model
 downloads. Never fill the disk to test this.
 
+## Pause and resume on Mac and iPhone
+
+On Mac, choose **Pause recording** below Stop in Meetings, or hover over
+the recording pill and press Pause. On iPhone, use Pause beside Stop in
+Notes, in the Home dock or in the Live Activity. **Paused** freezes the
+timer and waveform. Resume continues the same meeting with the same mute
+settings. Stop also works while paused, including Option-M on Mac.
+
+The audio devices remain open, so the system microphone indicator can stay
+on. `MeetingClock` drops paused input before conversion and trims buffers
+that cross Resume using the first sample's host time. Each track resumes at
+the same active time, filling missing active frames with silence. Paused time
+doesn't count toward the saved duration or speaker offsets. Stop processes
+the resulting files once for one transcript and one set of notes. Pause
+doesn't mute the call itself or pause separate dictations.
+
 ## What a meeting records
 
 A meeting folder holds two tracks: `mic.caf` and `system.caf`. On a detected

@@ -162,10 +162,11 @@ struct PillView: View {
                 MeetingPromptContent(name: name)
             }
 
-        case let .meetingRecording(since, micMute, lowDiskSpace):
+        case let .meetingRecording(since, pausedAt, micMute, lowDiskSpace):
             beacon(ring: VQ.Colors.record, warning: lowDiskSpace || micMute.isMuted) {
-                MeetingRecordingContent(since: since, micMute: micMute, lowDiskSpace: lowDiskSpace,
-                                        expanded: expanded, levels: model.meetingLevels)
+                MeetingRecordingContent(since: since, pausedAt: pausedAt, micMute: micMute, lowDiskSpace: lowDiskSpace,
+                                        expanded: expanded, levels: model.meetingLevels,
+                                        togglePause: { model.meetings?.setPaused(pausedAt == nil) })
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 meetingFrame = frame
@@ -354,8 +355,8 @@ struct PillView: View {
         case .notice(let message): return message
         case .error(let message): return "Error — \(message)"
         case .meetingPrompt(let name): return "Meeting detected in \(name)"
-        case let .meetingRecording(_, micMute, low):
-            return "Recording meeting" + (micMute.statusText.map { ", \($0)" } ?? "") + (low ? ", low disk space, recording may stop" : "")
+        case let .meetingRecording(_, pausedAt, micMute, low):
+            return (pausedAt == nil ? "Recording meeting" : "Meeting paused") + (micMute.statusText.map { ", \($0)" } ?? "") + (low ? ", low disk space, recording may stop" : "")
         case .meetingEnding: return "Meeting ended — stopping the recording soon"
         case .meetingNotes: return "Making meeting notes"
         }

@@ -39,7 +39,8 @@ final class VoiceSession: ObservableObject {
     /// so the recovered text still reaches its field, unless a new dictation
     /// began first.
     private(set) var orphan: (field: FieldIdentity, lastAlive: Date)?
-    var meetingStartedAt: Date? {
+    @Published var meetingPausedAt: Date?
+    @Published var meetingStartedAt: Date? {
         didSet {
             publishIfChanged()
             if meetingStartedAt == nil, oldValue != nil { becameIdle() }
@@ -346,7 +347,7 @@ final class VoiceSession: ObservableObject {
 
     private var activityState: VoiceSessionAttributes.ContentState {
         if let meetingStartedAt {
-            return .init(phase: .meeting, since: meetingStartedAt)
+            return .init(phase: .meeting, since: meetingStartedAt, pausedAt: meetingPausedAt)
         }
         switch dictationPhase {
         case .starting: return .init(phase: .starting)

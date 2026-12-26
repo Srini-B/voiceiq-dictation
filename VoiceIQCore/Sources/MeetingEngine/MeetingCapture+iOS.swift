@@ -17,6 +17,8 @@ public final class MicTap: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var writer: CAFWriter?
     private var frames: Int64 = 0
+    let clock = MeetingClock()
+    private var track = MeetingClock.Track()
     private var configObserver: NSObjectProtocol?
 
 
@@ -50,8 +52,9 @@ public final class MicTap: @unchecked Sendable {
         // AVFAudio raises (and would abort the app) when the route changes
         // while the tap goes in; see AudioCaptureEngine.catchingException.
         try VQObjCException.perform {
-            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-                self?.queue.async { self?.write(buffer, rate: format.sampleRate) }
+            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
+                let start = time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : nil
+                self?.queue.async { [weak self] in self?.write(buffer, at: start, rate: format.sampleRate) }
             }
             engine.prepare()
         }
@@ -71,8 +74,14 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    private func write(_ buffer: AVAudioPCMBuffer, rate: Double) {
-        guard let converter, let writer else { return }
+    private func write(_ input: AVAudioPCMBuffer, at start: Double?, rate: Double) {
+        guard let converter, let writer,
+              let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
+        if let padding = accepted.padding {
+            do { try writer.padMeeting(frames: padding, format: target); frames += Int64(padding) }
+            catch { Log.meeting.error("mic padding failed: \(String(describing: error), privacy: .public)"); return }
+        }
+        let buffer = accepted.audio
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * target.sampleRate / rate) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
         var fed = false

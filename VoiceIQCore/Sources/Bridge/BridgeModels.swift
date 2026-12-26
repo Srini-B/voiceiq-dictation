@@ -372,6 +372,7 @@ public struct ActivityRequest: Codable, Equatable, Sendable, Identifiable {
         /// Put the pending result on the clipboard.
         case copyResult
         case endSession
+        case pauseMeeting, resumeMeeting
         case stopMeeting
     }
 
