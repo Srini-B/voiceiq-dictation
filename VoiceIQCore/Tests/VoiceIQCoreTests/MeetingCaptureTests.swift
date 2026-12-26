@@ -6,6 +6,46 @@ import CoreAudio
 @testable import VoiceIQCore
 
 final class MeetingCaptureTests: XCTestCase {
+    #if os(macOS)
+    @MainActor func testWriteFailureClosesBothInputsBeforeStopRuns() throws {
+        let failure = MeetingWriteFailure {}
+        let folder = FileManager.default.temporaryDirectory
+        let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), failure: failure, source: nil) { _ in }
+        let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), failure: failure, clock: mic.clock)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        input.frameLength = 480
+        let start = MeetingClock.now
+        XCTAssertNotNil(mic.accept(input, at: start))
+        XCTAssertNotNil(system.accept(input, at: start))
+        // Simulate ENOSPC after only part of a resume gap was written. The
+        // main actor cannot run the scheduled Stop until this test yields.
+        mic.clock.setPaused(true, at: start + 2)
+        mic.clock.setPaused(false, at: start + 7)
+        XCTAssertNotNil(mic.accept(input, at: start + 7)?.padding)
+        failure.report(POSIXError(.ENOSPC))
+        XCTAssertNil(mic.accept(input, at: start + 7.01))
+        XCTAssertNil(system.accept(input, at: start + 7.01))
+    }
+
+    func testSlowMicStartupDoesNotBecomeElapsedTimeOrResumePadding() throws {
+        let mic = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        input.frameLength = 480
+        let first = MeetingClock.now + 8
+        XCTAssertEqual(mic.clock.snapshot.elapsed(at: first), 0)
+        XCTAssertNotNil(mic.accept(input, at: first))
+        XCTAssertNotNil(mic.accept(input, at: first + 0.25))
+        mic.clock.setPaused(true, at: first + 0.5)
+        XCTAssertEqual(mic.clock.snapshot.elapsed(at: first + 3), 0.5, accuracy: 0.0001)
+        mic.clock.setPaused(false, at: first + 4)
+        // No writer in this probe: the active half second alone needs filling.
+        XCTAssertEqual(mic.accept(input, at: first + 4)?.padding, 8_000)
+    }
+    #endif
+
     func testRepeatedPausesKeepBothFilesOnActiveTimeAndExcludeQueuedSpeech() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

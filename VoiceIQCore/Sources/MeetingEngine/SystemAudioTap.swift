@@ -237,10 +237,14 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     // MARK: - Writing
 
+    func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
+        track.accept(input, at: start, clock: clock.snapshot, written: frames)
+    }
+
     private func consume(_ list: UnsafePointer<AudioBufferList>, from stream: Stream, at start: Double?) {
         guard stream === live, let inputFormat = stream.input, let converter = stream.converter, let writer,
               let input = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
-              let accepted = track.accept(input, at: start, clock: clock.snapshot, written: frames) else { return }
+              let accepted = accept(input, at: start) else { return }
         if let padding = accepted.padding {
             padFrom = nil
             lastBufferAt = ProcessInfo.processInfo.systemUptime

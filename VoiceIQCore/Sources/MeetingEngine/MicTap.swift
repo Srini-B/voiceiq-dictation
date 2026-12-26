@@ -288,9 +288,13 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
+    func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
+        track.accept(input, at: start, clock: clock.snapshot, written: frames)
+    }
+
     private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double?) {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
-              let writer, let accepted = track.accept(buffer, at: start, clock: clock.snapshot, written: frames) else { return }
+              let writer, let accepted = accept(buffer, at: start) else { return }
         if let padding = accepted.padding {
             padFrom = nil
             lastBufferAt = ProcessInfo.processInfo.systemUptime
