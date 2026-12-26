@@ -21,7 +21,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
 
     private let startedAt = Date()
     private let hostStart = MeetingClock.now
-    var clock = MeetingClock()
+    var clock = MeetingClock(start: MeetingClock.now)
     private var bundleID: String?
     /// `bundleID` is a chat app picked as the frontmost call app, which may
     /// just be open beside the call: picked again on every tick.
