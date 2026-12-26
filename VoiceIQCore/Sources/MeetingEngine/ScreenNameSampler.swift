@@ -253,10 +253,14 @@ public final class ScreenNameSampler: @unchecked Sendable {
     // evidence about either side of it. Only the serial sampling task uses this.
     private var sampleStart: Double = 0
 
+    func beginSample(at hostTime: Double) -> TimeInterval? {
+        sampleStart = hostTime
+        guard clock.snapshot.pausedAt == nil else { return nil }
+        return Date().timeIntervalSince(startedAt)
+    }
+
     private func sample() async {
-        sampleStart = MeetingClock.now
-        guard clock.snapshot.pausedAt == nil else { return }
-        let time = Date().timeIntervalSince(startedAt)
+        guard let time = beginSample(at: MeetingClock.now) else { return }
         // A snapshot that fails costs this tick its image, never the tick:
         // the tick count drives the page reads and the speaking reader.
         var image: CGImage?
@@ -344,7 +348,7 @@ public final class ScreenNameSampler: @unchecked Sendable {
         Log.meeting.notice("screen names tick \(tick) at \(String(format: "%.1f", time), privacy: .public) s took \(String(format: "%.2f", took), privacy: .public) s, \(looked ? "sample" : "nothing", privacy: .public)")
     }
 
-    private func record(_ lines: [String], at time: TimeInterval, speaking: [String]? = nil) {
+    func record(_ lines: [String], at time: TimeInterval, speaking: [String]? = nil) {
         let state = clock.snapshot
         let hostTime = hostStart + time
         guard state.pausedAt == nil, sampleStart >= (state.resumedAt ?? 0) else { return }

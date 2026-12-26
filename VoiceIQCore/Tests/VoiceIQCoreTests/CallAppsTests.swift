@@ -4,6 +4,22 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    func testSpeakerSamplesFollowAudioWhenWallTimeAndHostTimeDiverge() throws {
+        let sampler = ScreenNameSampler(source: nil)
+        let start = MeetingClock.now
+        sampler.clock = MeetingClock(start: start)
+        // Advance synthetic host time independently of the machine's wall clock.
+        let before = try XCTUnwrap(sampler.beginSample(at: start + 2))
+        sampler.record(["Alex Smith"], at: before)
+        let crossing = try XCTUnwrap(sampler.beginSample(at: start + 4))
+        sampler.clock.setPaused(true, at: start + 5)
+        sampler.clock.setPaused(false, at: start + 17)
+        sampler.record(["Discard Me"], at: crossing)
+        let after = try XCTUnwrap(sampler.beginSample(at: start + 20))
+        sampler.record(["Casey Lee"], at: after)
+        XCTAssertEqual(sampler.stop().map(\.time), [2, 8])
+    }
+
     func testCancelledBrowserEnableRetriesAfterStopAlreadyFinished() async {
         let attempts = OSAllocatedUnfairLock(initialState: [pid_t]())
         let start = ContinuousClock.now
