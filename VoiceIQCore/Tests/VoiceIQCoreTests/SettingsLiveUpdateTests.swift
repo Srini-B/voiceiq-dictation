@@ -55,7 +55,7 @@ final class SettingsLiveUpdateTests: XCTestCase {
         defer { UserDefaults.standard.removeObject(forKey: "cloudProvider") }
         settings.setCloudProvider(.assemblyAI)
         var retries = 0
-        let observer = MeetingEngine.serviceChanges.sink { _ in retries += 1 }
+        let observer = KeychainStore.serviceChanges.sink { _ in retries += 1 }
         defer { observer.cancel() }
         settings.setSoundsEnabled(false)
         XCTAssertEqual(retries, 0)

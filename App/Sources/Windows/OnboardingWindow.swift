@@ -342,6 +342,8 @@ private struct APIKeyScreen: View {
     /// bad key had to UNINSTALL the app to get another chance at this screen.
     @State private var replacing = false
     @State private var storedProvider = APIKeyScreen.activeAccount
+    @State private var savedKeys = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
+    @State private var enteringKey = false
     private static var activeAccount: CloudProvider? {
         let provider = SettingsStore().cloudProvider
         return KeychainStore.loadAPIKey(for: provider) == nil ? nil : provider
@@ -350,7 +352,22 @@ private struct APIKeyScreen: View {
 
     var body: some View {
         Group {
-            if storedProvider == .gemini {
+            if storedProvider == nil, !savedKeys.isEmpty, !enteringKey {
+                ScreenScaffold("Use a saved key?", "Allow the provider you choose to receive dictation and meeting audio, including recordings waiting for retry, and text for writing. This approval applies only to this Mac.") {
+                    ForEach(savedKeys) { provider in
+                        PrimaryButton(title: "Allow uploads to \(provider.displayName)") {
+                            guard KeychainStore.storedAPIKey(for: provider) != nil else { refreshKeys(); return }
+                            KeychainStore.recordConsent(for: provider)
+                            guard KeychainStore.loadAPIKey(for: provider) != nil else { saveFailed = true; return }
+                            SettingsStore().setCloudProvider(provider)
+                            onNext()
+                        }
+                    }
+                    if saveFailed { Text("Couldn't approve the key. Try again in Settings → Advanced.") }
+                    Button("Enter a new AssemblyAI key") { enteringKey = true; saveFailed = false }
+                    SecondaryButton(title: "Set up later", action: onNext)
+                }
+            } else if storedProvider == .gemini {
                 ScreenScaffold("Your Gemini key is in your Keychain.", "To replace your Gemini key, go to Settings → Advanced after setup.") {
                     PrimaryButton(title: "Continue", action: onNext)
                 }
@@ -359,11 +376,16 @@ private struct APIKeyScreen: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if KeychainStore.affectsModelKey(note.object), !validating, key.isEmpty { storedProvider = Self.activeAccount }
+            if KeychainStore.affectsModelKey(note.object), !validating, key.isEmpty { refreshKeys() }
         }
         .onChange(of: key) { _, value in
-            if value.isEmpty, !validating { storedProvider = Self.activeAccount }
+            if value.isEmpty, !validating { refreshKeys() }
         }
+    }
+
+    private func refreshKeys() {
+        storedProvider = Self.activeAccount
+        savedKeys = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
     }
 
     private var assemblyAISetup: some View {

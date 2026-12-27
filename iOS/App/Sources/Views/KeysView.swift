@@ -236,6 +236,8 @@ private struct KeyCard: View {
         defer { checking = false }
         let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
                                         : await AssemblyAIClient(apiKey: { key }).validateKey()
+        // A synced deletion can withdraw consent while validation is in flight.
+        consented = KeychainStore.hasConsent(for: provider)
         if case .rejected = check {
             message = provider == .gemini ? "Google didn't accept that key. Check it in Google AI Studio."
                                           : "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."

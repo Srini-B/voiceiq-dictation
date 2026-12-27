@@ -97,6 +97,25 @@ final class RecoveryClipboardTests: XCTestCase {
         XCTAssertEqual(store.record(id: meta.id.uuidString)?.status, SessionMeta.Status.queuedForRetry.rawValue)
     }
 
+    func testApprovalWhileOnlineRestartsWaitingDictations() async throws {
+        let queue = RetryQueue(store: store, transcription: FolderTranscription())
+        var delivered: [String] = []
+        queue.onDrained = { delivered += $0 }
+        queue.start(hasKey: { true })
+        // After launch, a second change must work without a network transition.
+        for (index, text) in ["Approved.", "Switched."].enumerated() {
+            try queuedSession(text, secondsAgo: 5)
+            if index == 0 {
+                NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+            } else {
+                NotificationCenter.default.post(name: .gtSettingDidChange, object: SettingsStore.cloudProviderKey)
+            }
+            for _ in 0..<100 where delivered.count <= index { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(delivered.last, text)
+        }
+        XCTAssertEqual(delivered, ["Approved.", "Switched."])
+    }
+
     func testRetryAndRecoveryUseTheRecordedVoiceStop() async throws {
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         for interrupted in [false, true] {

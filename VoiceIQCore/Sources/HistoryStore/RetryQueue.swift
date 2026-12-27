@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Network
 
@@ -14,6 +15,8 @@ public final class RetryQueue {
     public private(set) var draining = false
     private var lastPathSatisfied = false
     private var scheduledDrain: Task<Void, Never>?
+    private var serviceObserver: AnyCancellable?
+    private var serviceChangedWhileBusy = false
 
     /// The text of each dictation a drain recovered, oldest first.
     public var onDrained: (([String]) -> Void)?
@@ -27,7 +30,14 @@ public final class RetryQueue {
         self.transcription = transcription
     }
 
-    public func start() {
+    public func start(hasKey: @escaping @Sendable () -> Bool = { KeychainStore.hasModelKey }) {
+        serviceObserver = KeychainStore.serviceChanges.sink { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, hasKey() else { return }
+                if self.draining { self.serviceChangedWhileBusy = true }
+                else { await self.drain() }
+            }
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -56,10 +66,19 @@ public final class RetryQueue {
         }
     }
 
+    // A key can arrive while a previous attempt is returning an auth error.
+    private func finishAttempt() {
+        draining = false
+        if serviceChangedWhileBusy {
+            serviceChangedWhileBusy = false
+            Task { await drain() }
+        }
+    }
+
     public func drain() async {
         guard !draining else { return }
         draining = true
-        defer { draining = false }
+        defer { finishAttempt() }
 
         let retryable = store.retryableRecords()
         guard !retryable.isEmpty else { return }
@@ -105,7 +124,7 @@ public final class RetryQueue {
     public func retrySingle(_ record: DictationRecord) async -> RetryOutcome {
         guard !draining else { return .busy }
         draining = true
-        defer { draining = false }
+        defer { finishAttempt() }
         switch await process(record, again: true) {
         case .recovered(let text):
             return .recovered(text: text)

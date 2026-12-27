@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import os
 import Security
@@ -144,6 +145,14 @@ public enum KeychainStore {
         return key == SettingsStore.cloudProviderKey || CloudProvider.allCases.contains { $0.secret.settingKey == key }
     }
 
+    /// A saved or newly approved key, or a switch to another provider.
+    static var serviceChanges: some Publisher<Notification, Never> {
+        let center = NotificationCenter.default
+        let switches = center.publisher(for: .gtSettingDidChange)
+            .filter { @Sendable in $0.object as? String == SettingsStore.cloudProviderKey }
+        return center.publisher(for: .apiKeySaved).merge(with: switches)
+    }
+
     /// This device's consent marker per provider: a device-only item, so
     /// neither iCloud Keychain nor a backup restored to another phone carries
     /// it. (Defaults are restored from iCloud backup, which would let a
@@ -168,7 +177,7 @@ public enum KeychainStore {
     public static func recordConsent(for provider: CloudProvider) {
         let service = keyService(for: provider.secret)
         let account = consentAccount(provider)
-        _ = SecItemDelete(itemQuery(.device, account: account, service: service) as CFDictionary)
+        withdrawConsent(for: provider)
         var marker = itemQuery(.device, account: account, service: service)
         marker[kSecAttrLabel as String] = "VoiceiQ — \(provider.displayName) consent on this device"
         marker[kSecValueData as String] = Data("1".utf8)
@@ -457,7 +466,8 @@ public enum KeychainStore {
 
     private static func delete(_ secret: Secret, notify: Bool) -> Bool {
         let deleted = delete(account: secret.rawValue, service: keyService(for: secret), from: stores(for: secret))
-        if deleted, notify {
+        // Consent was withdrawn even if the synced key was already gone.
+        if notify {
             NotificationCenter.default.post(name: .gtSettingDidChange, object: secret.settingKey)
         }
         return deleted

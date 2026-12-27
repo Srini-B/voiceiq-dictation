@@ -238,7 +238,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
-        let neutral = !typed && settings.neutralVoice && style != .asSpoken && context.outputScript != .roman
+        let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
             && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {

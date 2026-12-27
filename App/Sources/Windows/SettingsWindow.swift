@@ -459,7 +459,7 @@ private struct ProviderKeySection: View {
             }
             HStack {
                 Button(approved ? "Save & Validate" : "Save & allow uploads") { saveAndValidate() }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(keyStatus == .validating || apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
                 if hasStoredKey {
                     if approved, !inUse {
                         Button("Use \(provider.displayName)") { SettingsStore().setCloudProvider(provider) }
@@ -496,7 +496,7 @@ private struct ProviderKeySection: View {
             approved = KeychainStore.hasConsent(for: provider)
             let stored = KeychainStore.storedAPIKey(for: provider) != nil
             let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
-            if remote || keyStatus == .missing || keyStatus == .stored {
+            if remote || !stored || keyStatus == .missing || keyStatus == .stored {
                 keyStatus = stored ? .stored : .missing
             }
         }
@@ -545,20 +545,23 @@ private struct ProviderKeySection: View {
     private func saveAndValidate() {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        // Only the explicit “Save & allow uploads” button grants permission.
+        let allowUploads = !approved
         keyStatus = .validating
         Task {
             let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
                                             : await AssemblyAIClient(apiKey: { key }).validateKey()
+            approved = KeychainStore.hasConsent(for: provider)
             // Same rule as onboarding: a key the server REJECTED never gets
             // saved, but a check we simply could not perform must not wall the
             // user out.
             switch check {
             case .valid, .unreachable:
                 if KeychainStore.saveAPIKey(key, for: provider) {
-                    if !approved { KeychainStore.recordConsent(for: provider) }
-                    approved = KeychainStore.hasConsent(for: provider)
-                    guard approved else { keyStatus = .saveFailed; return }
+                    if allowUploads { KeychainStore.recordConsent(for: provider) }
                     apiKey = ""
+                    refresh()
+                    guard approved, hasStoredKey else { return }
                     keyStatus = check == .valid ? .valid : .savedOffline
                 } else {
                     // A green check over a lost key is the worst possible lie.
@@ -574,7 +577,7 @@ private struct ProviderKeySection: View {
     private func removeKey() {
         KeychainStore.deleteAPIKey(for: provider, notify: true)
         apiKey = ""
-        keyStatus = .missing
+        refresh()
     }
 }
 

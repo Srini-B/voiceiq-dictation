@@ -11,6 +11,7 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var fallbackNotes = SettingsStore().speechFallbackNotes
     @State private var language = SettingsStore().dictationLanguage
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
+    @State private var tidyStyle = SettingsStore().tidyStyle
     @ObservedObject private var diarizer = LocalModelStore.speakerDiarizer
 
     /// `device` names this device in the footer ("Mac", "iPhone"); `header`
@@ -79,6 +80,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 provider = settings.cloudProvider
                 timing = .selected(for: provider)
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
+            case "tidyStyle": tidyStyle = settings.tidyStyle
             case "dictationLanguage": language = settings.dictationLanguage
             case "outputScript": break
             default: return
@@ -107,6 +109,20 @@ public struct SpeechSourceSection<Header: View>: View {
                 }
                 .foregroundStyle(VQ.Colors.muted)
             }
+        }
+
+        Section {
+            Picker("Tidy style", selection: Binding(get: { tidyStyle }, set: {
+                tidyStyle = $0
+                settings.setTidyStyle($0)
+            })) {
+                ForEach(TidyStyle.allCases) { Text($0.displayName).tag($0) }
+            }
+        } header: {
+            header("If the writer is unavailable")
+        } footer: {
+            Text(tidyStyle.summary)
+                .foregroundStyle(VQ.Colors.muted)
         }
 
         if LocalModelSupport.isAvailable {

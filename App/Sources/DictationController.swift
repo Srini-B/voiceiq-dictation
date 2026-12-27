@@ -553,7 +553,8 @@ final class DictationController {
         queue.onDrainBlocked = { [weak self] error in
             let message: String
             if case .auth = error {
-                message = "Queued dictations are waiting — fix your API key in Settings → Advanced"
+                let action = KeychainStore.hasModelKey ? "Check" : "Add or approve"
+                message = "Queued dictations are waiting. \(action) your \(Self.providerName) key in Settings → Advanced."
             } else {
                 message = "\(Self.providerName) quota or credit used up — queued dictations will retry later"
             }
