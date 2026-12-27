@@ -15,16 +15,22 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuietFirstSpeakerIsNotMistakenForRoomTone() throws {
         // With no long silence the quiet voice fills the bottom decile.
-        for (noise, gap) in [(false, 0), (false, 19_200), (true, 0)] {
+        enum Opening { case voice, broadband, fan }
+        for (opening, gap) in [(Opening.voice, 0), (.voice, 19_200), (.voice, 40_000), (.broadband, 0), (.fan, 0)] {
             let url = root.appendingPathComponent("meeting.caf")
             var seed: UInt32 = 42
+            var wind = [Double](repeating: 0, count: 12)
             try FarSideSpeakers.writeMix(duration: 10 + Double(gap) / 16_000, samples: { range in
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
                 return (first..<last).map { i -> Int16 in
-                    if i < 64_000 && noise {
-                        // Broadband room noise at the same -32 dBFS as the quiet voice.
+                    if i < 64_000 && opening != .voice {
+                        // Both noise controls match the quiet voice at about -32 dBFS.
                         seed = seed &* 1_664_525 &+ 1_013_904_223
-                        return Int16(1_426 * (Double(seed) / Double(UInt32.max) * 2 - 1))
+                        let noise = Double(seed) / Double(UInt32.max) * 2 - 1
+                        if opening == .broadband { return Int16(1_426 * noise) }
+                        wind[i % wind.count] = noise
+                        let hum = 0.3 * sin(2 * .pi * 120 * Double(i) / 16_000)
+                        return Int16(3_050 * (wind.reduce(0, +) / 12 + hum))
                     }
                     let amplitude = i < 64_000 ? 1_164.0 : (i < 64_000 + gap ? 73.0 : 4_634.0)
                     let frequency = i < 64_000 ? 220.0 : 300.0
@@ -32,8 +38,18 @@ final class MeetingTracksTests: XCTestCase {
                 }
             }, to: url)
             XCTAssertTrue(try AudioMixer.speechStats(url: url).hasSpeech)
-            let regions = try TrackAudio(url: url).activeRegions()
-            XCTAssertEqual(regions, [(noise ? 3.6 : 0)...(10 + Double(gap) / 16_000)])
+            let mic = try TrackAudio(url: url)
+            if gap == 40_000 {
+                XCTAssertEqual(mic.activeRegions(), [0...4.4, 6.1...12.5])
+            } else {
+                XCTAssertEqual(mic.activeRegions(), [(opening == .voice ? 0 : 3.6)...(10 + Double(gap) / 16_000)])
+            }
+            if gap == 0 {
+                let system = try track("system.caf", duration: 10, loud: [4...10])
+                let call = CallAudio(mic: mic, system: system, detectedCall: true)
+                XCTAssertTrue(call.isOnline)
+                XCTAssertEqual(call.sources(0...3.9).mic, opening == .voice ? 40 : 0)
+            }
         }
     }
 
