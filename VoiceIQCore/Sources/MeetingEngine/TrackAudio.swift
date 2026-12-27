@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import Foundation
 
 /// One recorded track (mic or system) of a meeting, read for transcription.
@@ -33,6 +34,14 @@ public struct TrackAudio: Sendable {
         self.frames = file.length
         var levels: [Double] = []
         var noisePowers: [Double] = []
+        let size = 1_024
+        let transform = detectQuietSpeech ? vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(size), .FORWARD) : nil
+        defer { if let transform { vDSP_DFT_DestroySetup(transform) } }
+        let taper = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
+        let scale = Double(vDSP.sumOfSquares(taper)) * 32_768 * 32_768 * log(2.0)
+        let zeros = [Float](repeating: 0, count: size)
+        var input = zeros, real = zeros, imaginary = zeros
+        var bins = [Float](repeating: 0, count: size / 2 - 1)
         var pitch: [(strength: Double, hum: Int)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
@@ -47,19 +56,18 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
-                if detectQuietSpeech && level > -120 {
-                    // Second differences suppress slow voice waveforms. Use
-                    // disjoint triples so white noise stays uncorrelated. A
-                    // tone repeats at one lag or its double (cos 2x = 2cos²x − 1).
-                    var power = 0.0, lag1 = 0.0, lag2 = 0.0, a = 0.0, b = 0.0
-                    for i in stride(from: start, to: start + Self.window - 2, by: 3) {
-                        let delta = Double(samples[i]) - 2 * Double(samples[i + 1]) + Double(samples[i + 2])
-                        power += delta * delta
-                        lag1 += delta * b
-                        lag2 += delta * a
-                        a = b; b = delta
+                if let transform, level > -120 {
+                    // A few strong harmonics must neither supply nor hide the
+                    // noise bed. For white noise, median bin power is ln(2)
+                    // times mean power. Omit DC, Nyquist and the mirrored half.
+                    let center = start + (Self.window - size) / 2
+                    for i in input.indices { input[i] = Float(samples[center + i]) * taper[i] }
+                    vDSP_DFT_Execute(transform, input, zeros, &real, &imaginary)
+                    for i in 1..<(size / 2) {
+                        bins[i - 1] = real[i] * real[i] + imaginary[i] * imaginary[i]
                     }
-                    noisePowers.append(max(abs(lag1), abs(lag2)) > 0.4 * power ? 0 : power)
+                    bins.sort()
+                    noisePowers.append(Double(bins[bins.count / 2]) / scale)
                 }
                 pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
                 start += Self.window
@@ -67,11 +75,9 @@ public struct TrackAudio: Sendable {
             carry.removeFirst(start)
         }
         self.levels = levels
-        // Ignore digital mutes and tolerate brief dips. White noise power
-        // grows by 1² + 2² + 1² under the second difference.
+        // Ignore digital mutes and tolerate brief dips.
         noisePowers.sort()
-        let low = noisePowers.isEmpty ? 0 : noisePowers[noisePowers.count / 20]
-        let noisePower = low / (6 * Double(Self.window / 3) * 32_768 * 32_768)
+        let noisePower = noisePowers.isEmpty ? 0 : noisePowers[noisePowers.count / 20]
         broadbandFloor = 10 * log10(max(1e-12, noisePower))
         let sorted = levels.sorted()
         let floor = sorted.isEmpty ? -120 : sorted[sorted.count / 10]
