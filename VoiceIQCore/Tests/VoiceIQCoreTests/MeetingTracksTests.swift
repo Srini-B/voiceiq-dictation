@@ -13,6 +13,57 @@ final class MeetingTracksTests: XCTestCase {
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
+    func testQuietFirstSpeakerIsNotMistakenForRoomTone() throws {
+        // With no long silence the quiet voice fills the bottom decile.
+        enum Opening { case voice, broadband, fan }
+        for (opening, gap) in [(Opening.voice, 0), (.voice, 19_200), (.voice, 40_000), (.broadband, 0), (.fan, 0)] {
+            let url = root.appendingPathComponent("meeting.caf")
+            var seed: UInt32 = 42
+            var wind = [Double](repeating: 0, count: 12)
+            try FarSideSpeakers.writeMix(duration: 10 + Double(gap) / 16_000, samples: { range in
+                let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
+                return (first..<last).map { i -> Int16 in
+                    if i < 64_000 && opening != .voice {
+                        // Both noise controls match the quiet voice at about -32 dBFS.
+                        seed = seed &* 1_664_525 &+ 1_013_904_223
+                        let noise = Double(seed) / Double(UInt32.max) * 2 - 1
+                        if opening == .broadband { return Int16(1_426 * noise) }
+                        wind[i % wind.count] = noise
+                        let hum = 0.3 * sin(2 * .pi * 120 * Double(i) / 16_000)
+                        return Int16(3_050 * (wind.reduce(0, +) / 12 + hum))
+                    }
+                    let amplitude = i < 64_000 ? 1_164.0 : (i < 64_000 + gap ? 73.0 : 4_634.0)
+                    let frequency = i < 64_000 ? 220.0 : 300.0
+                    return Int16(amplitude * sin(2 * .pi * frequency * Double(i) / 16_000))
+                }
+            }, to: url)
+            XCTAssertTrue(try AudioMixer.speechStats(url: url).hasSpeech)
+            let mic = try TrackAudio(url: url)
+            if gap == 40_000 {
+                XCTAssertEqual(mic.activeRegions(), [0...4.4, 6.1...12.5])
+            } else {
+                XCTAssertEqual(mic.activeRegions(), [(opening == .voice ? 0 : 3.6)...(10 + Double(gap) / 16_000)])
+            }
+            if gap == 0 {
+                let system = try track("system.caf", duration: 10, loud: [4...10])
+                let call = CallAudio(mic: mic, system: system, detectedCall: true)
+                XCTAssertTrue(call.isOnline)
+                XCTAssertEqual(call.sources(0...3.9).mic, opening == .voice ? 40 : 0)
+                if opening == .voice {
+                    // Play the same voice remotely with a 6 dB quieter echo on the mic.
+                    let echo = root.appendingPathComponent("echo.caf")
+                    try FarSideSpeakers.writeMix(duration: 10, samples: { range in
+                        try mic.samples(range).map { $0 / 2 }
+                    }, to: echo)
+                    let mixed = CallAudio(mic: try TrackAudio(url: echo), system: mic, detectedCall: true)
+                    XCTAssertTrue(mixed.isOnline)
+                    XCTAssertEqual(mixed.sources(0...3.9).system, 40)
+                    XCTAssertEqual(mixed.sources(0...3.9).mic, 0)
+                }
+            }
+        }
+    }
+
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.
     private func track(_ name: String, duration: Double, loud: [ClosedRange<Double>], amplitude: Double = 9_000) throws -> TrackAudio {
         let url = root.appendingPathComponent(name)

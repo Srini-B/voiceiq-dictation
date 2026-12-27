@@ -333,6 +333,7 @@ private struct APIKeyScreen: View {
     @State private var validating = false
     @State private var failed = false
     @State private var saveFailed = false
+    @State private var approvalFailed = false
     /// Set when the server actively rejected the key, so we can say so instead of
     /// the generic "didn't work".
     @State private var rejection: String?
@@ -356,16 +357,22 @@ private struct APIKeyScreen: View {
                 ScreenScaffold("Use a saved key?", "Allow the provider you choose to receive dictation and meeting audio, including recordings waiting for retry, and text for writing. This approval applies only to this Mac.") {
                     ForEach(savedKeys) { provider in
                         PrimaryButton(title: "Allow uploads to \(provider.displayName)") {
-                            saveFailed = false
+                            approvalFailed = false
                             guard KeychainStore.storedAPIKey(for: provider) != nil else { refreshKeys(); return }
                             KeychainStore.recordConsent(for: provider)
-                            guard KeychainStore.loadAPIKey(for: provider) != nil else { saveFailed = true; return }
+                            guard KeychainStore.loadAPIKey(for: provider) != nil else { approvalFailed = true; return }
                             SettingsStore().setCloudProvider(provider)
                             onNext()
                         }
                     }
-                    if saveFailed { Text("Couldn't approve the key. Try again in Settings → Advanced.") }
-                    Button("Enter a new AssemblyAI key") { enteringKey = true; saveFailed = false }
+                    if approvalFailed {
+                        Text("Your key is saved, but uploads are blocked. Choose Allow uploads to retry approval.")
+                            .font(VoiceIQUI.TypeScale.labelSmall())
+                            .foregroundStyle(VoiceIQUI.Colors.error)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button("Enter a new AssemblyAI key") { enteringKey = true; clearKeyFeedback() }
                     SecondaryButton(title: "Set up later", action: onNext)
                 }
             } else if storedProvider == .gemini {
@@ -386,6 +393,7 @@ private struct APIKeyScreen: View {
 
     private func clearKeyFeedback() {
         saveFailed = false
+        approvalFailed = false
         failed = false
         rejection = nil
         unverified = false
@@ -402,7 +410,13 @@ private struct APIKeyScreen: View {
     private var assemblyAISetup: some View {
         ScreenScaffold("Connect AssemblyAI.", subtitle) {
             VStack(spacing: VoiceIQUI.Spacing.s) {
-                if !showingField {
+                if unverified {
+                    Text("Your key was saved and uploads are allowed. VoiceiQ couldn't reach AssemblyAI to check the key.")
+                        .font(VoiceIQUI.TypeScale.labelSmall())
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 320)
+                } else if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
                         .font(VoiceIQUI.TypeScale.body())
                         .foregroundStyle(VoiceIQUI.Colors.success)
@@ -430,18 +444,16 @@ private struct APIKeyScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: 320)
                     }
-                    if unverified {
-                        Text("Couldn't reach AssemblyAI to check this key — saved it anyway. Your first dictation will tell you for sure.")
-                            .font(VoiceIQUI.TypeScale.labelSmall())
-                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 320)
-                    }
                     if saveFailed {
                         Text("Couldn't save to your Keychain — try again.")
                             .font(VoiceIQUI.TypeScale.labelSmall())
                             .foregroundStyle(VoiceIQUI.Colors.error)
+                    } else if approvalFailed {
+                        Text("Couldn't confirm approval. Uploads are blocked. Try saving your key again.")
+                            .font(VoiceIQUI.TypeScale.labelSmall())
+                            .foregroundStyle(VoiceIQUI.Colors.error)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Link("Sign up at AssemblyAI", destination: URL(string: "https://www.assemblyai.com/dashboard/signup")!)
                         .font(VoiceIQUI.TypeScale.labelSmall())
@@ -504,20 +516,26 @@ private struct APIKeyScreen: View {
                 return
             }
 
-            unverified = (check == .unreachable)
-
             guard KeychainStore.saveAPIKey(candidate, for: .assemblyAI) else {
                 saveFailed = true
                 validating = false
                 return
             }
             KeychainStore.recordConsent(for: .assemblyAI)
-            guard KeychainStore.hasConsent(for: .assemblyAI) else { saveFailed = true; validating = false; return }
+            guard KeychainStore.loadAPIKey(for: .assemblyAI) != nil else {
+                key = ""
+                replacing = false
+                enteringKey = false
+                refreshKeys()
+                approvalFailed = true
+                validating = false
+                return
+            }
             // The key this screen asked for is the one dictation uses.
             SettingsStore().setCloudProvider(.assemblyAI)
             storedProvider = .assemblyAI
             replacing = false
-            validating = false
+            unverified = check == .unreachable
             // An unreachable check still advances — a captive portal must not
             // wall someone out of setup — but the notice above says so plainly
             // rather than implying the key was verified.
@@ -525,6 +543,7 @@ private struct APIKeyScreen: View {
                 // Let them read it before the screen changes.
                 try? await Task.sleep(nanoseconds: 1_600_000_000)
             }
+            validating = false
             onNext()
         }
     }

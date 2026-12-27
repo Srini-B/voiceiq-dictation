@@ -19,12 +19,19 @@ public struct TrackAudio: Sendable {
     public let floor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
+    fileprivate let quietSpeech: [Bool]
+    let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
+        try self.init(url: url, detectQuietSpeech: true)
+    }
+
+    init(url: URL, detectQuietSpeech: Bool) throws {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
+        var pitch: [Double] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
         while file.framePosition < file.length {
@@ -35,7 +42,10 @@ public struct TrackAudio: Sendable {
             carry.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
             var start = 0
             while carry.count - start >= Self.window {
-                levels.append(Self.dBFS(carry[start..<(start + Self.window)]))
+                let samples = carry[start..<(start + Self.window)]
+                let level = Self.dBFS(samples)
+                levels.append(level)
+                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchStrength(samples) : 0)
                 start += Self.window
             }
             carry.removeFirst(start)
@@ -46,10 +56,43 @@ public struct TrackAudio: Sendable {
         let active = sorted.filter { $0 > floor + 10 }
         self.floor = floor
         self.speechLevel = active.isEmpty ? floor : active[active.count * 9 / 10]
+        // A strong tonal fan reached 0.81 near the floor. Require clearer
+        // repetition there, but allow noisier vowels rising 3 dB above it.
+        let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
+        let quietSpeech = levels.indices.map { i in
+            contrast && levels[i] <= floor + 10 && pitch[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        }
+        self.quietSpeech = quietSpeech
+        hasQuietSpeech = quietSpeech.contains(true)
     }
 
     public var duration: Double { Double(frames) / Self.sampleRate }
 
+    /// Look for a repeating waveform in the middle of a 100 ms window.
+    /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
+    /// a dip before the peak so slow rumble isn't mistaken for a repetition.
+    private static func pitchStrength(_ samples: ArraySlice<Int16>) -> Double {
+        let start = samples.startIndex + 400
+        let signal = stride(from: start, to: start + 800, by: 4).map { i in
+            Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
+        }
+        var dipped = false
+        var peak = 0.0
+        for lag in 5...50 {
+            var product = 0.0, energy = 0.0
+            for i in 0..<150 {
+                let a = signal[i], b = signal[i + lag]
+                product += 2 * a * b
+                energy += a * a + b * b
+            }
+            if product < -0.15 * energy { dipped = true }
+            if dipped && lag >= 10 && energy > 0 {
+                peak = max(peak, product / energy)
+                if peak > 0.85 { break }
+            }
+        }
+        return peak
+    }
 
     /// Stretches with sound, padded and merged across short pauses, split so
     /// none is longer than `maxLength`. Seconds from the start of the track.
@@ -57,7 +100,8 @@ public struct TrackAudio: Sendable {
                               maxLength: Double = 60) -> [ClosedRange<Double>] {
         let threshold = max(floor + margin, -70)
         var regions: [ClosedRange<Double>] = []
-        for (index, level) in levels.enumerated() where level > threshold {
+        for (index, level) in levels.enumerated() {
+            guard level > threshold || quietSpeech[index] else { continue }
             let start = max(0, Double(index) / 10 - pad), end = min(duration, Double(index + 1) / 10 + pad)
             if let last = regions.last, start <= last.upperBound + bridge {
                 regions[regions.count - 1] = last.lowerBound...max(last.upperBound, end)
@@ -136,7 +180,7 @@ public struct CallAudio: Sendable {
         self.mic = mic; self.system = system; self.micIsEchoFree = micIsEchoFree; self.detectedCall = detectedCall
         let micSpeech = mic.speechLevel, systemSpeech = system.speechLevel
         let count = max(mic.levels.count, system.levels.count)
-        // Sound on the system track, as `TrackAudio.activeRegions` counts it:
+        // Keep the stricter room-tone test for call detection:
         // its room tone, digital silence, or one stray click above it is no
         // far side (nothing played on the Mac), however quiet its "speech".
         let systemThreshold = max(systemSpeech - 15, system.floor + 10, -70)
@@ -159,7 +203,9 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : held
-        self.micSpeech = mic.levels.map { $0 > micThreshold }
+        // Give a recovered mic word owner evidence without relaxing the
+        // far-side test that determines whether this was a call.
+        self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || mic.quietSpeech[$0] }
     }
 
     /// How far the mic sits above its own room tone while only the far side
@@ -212,8 +258,13 @@ public struct CallAudio: Sendable {
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
         for index in first...last {
-            let far = index < systemSpeech.count && systemSpeech[index]
+            // A recovered remote word can echo on the mic. Count the system
+            // evidence here, not in the stricter call detector or echo meter.
             let near = index < micSpeech.count && micSpeech[index]
+            let far = (index < systemSpeech.count && systemSpeech[index])
+                || (index < system.quietSpeech.count && system.quietSpeech[index]
+                    && (micIsEchoFree || !near || mic.quietSpeech[index]
+                        || system.levels[index] - system.speechLevel >= mic.levels[index] - mic.speechLevel))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }

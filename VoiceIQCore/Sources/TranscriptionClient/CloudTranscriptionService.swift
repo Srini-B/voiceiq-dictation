@@ -36,12 +36,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     /// Only AssemblyAI keeps a connection warm; each Gemini call opens its own.
     public func warmUpWriter() {
-        guard settings.cloudProvider == .assemblyAI, KeychainStore.hasModelKey else { return }
+        guard settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpWriter() }
     }
 
     public func warmUpTranscriber() {
-        guard settings.cloudProvider == .assemblyAI, KeychainStore.hasModelKey else { return }
+        guard settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpTranscriber() }
     }
 
@@ -177,7 +177,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     public func write(_ transcript: TranscriptionResult, context: DictationContext,
                       onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         try await write(transcript, context: context, onHeard: onHeard) { provider in
-            guard KeychainStore.loadAPIKey(for: provider) != nil else { return nil }
+            guard provider == .gemini ? clients.gemini.hasKey : clients.assemblyAI.hasKey else { return nil }
             let client = clients[provider]
             return { prompt, model, deadline in
                 try await client.write(prompt: prompt, model: model, deadline: deadline)

@@ -20,6 +20,21 @@ final class CloudDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testWriterUsesInjectedKeyAvailability() async throws {
+        for provider in CloudProvider.allCases {
+            SettingsStore().setCloudProvider(provider)
+            let checked = expectation(description: provider.displayName)
+            let clients = CloudClients(
+                assemblyAI: AssemblyAIClient(apiKey: { if provider == .assemblyAI { checked.fulfill() }; return nil }),
+                gemini: GeminiClient(apiKey: { if provider == .gemini { checked.fulfill() }; return nil }))
+            let input = TranscriptionResult(rawTranscript: "Send it.", cleanedTranscript: "Send it.", modelID: "live")
+            let result = try await CloudTranscriptionService(clients: clients).write(input, context: DictationContext())
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "Send it.")
+            await fulfillment(of: [checked], timeout: 0.5)
+        }
+    }
+
     func testUpgradeRequiresFreshConsentForEachProvider() {
         let oldApprovals = ["assemblyai-consent", "gemini-consent"]
         let accounts = CloudProvider.allCases.map(KeychainStore.consentAccount)

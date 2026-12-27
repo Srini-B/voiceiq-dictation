@@ -112,8 +112,8 @@ public struct RecordedAudio: Equatable, Sendable {
                 try output.write(from: buffer)
             }
         case .meeting(let folder):
-            let audio = CallAudio(mic: try TrackAudio(url: folder.appendingPathComponent("mic.caf")),
-                                  system: try TrackAudio(url: folder.appendingPathComponent("system.caf")))
+            let audio = CallAudio(mic: try TrackAudio(url: folder.appendingPathComponent("mic.caf"), detectQuietSpeech: false),
+                                  system: try TrackAudio(url: folder.appendingPathComponent("system.caf"), detectQuietSpeech: false))
             guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: TrackAudio.sampleRate,
                                              channels: 1, interleaved: true) else { return }
             let output = try aac(url, like: format)
