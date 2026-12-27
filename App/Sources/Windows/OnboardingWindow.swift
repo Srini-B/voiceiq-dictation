@@ -386,8 +386,9 @@ private struct APIKeyScreen: View {
 
     private func refreshKeys() {
         storedProvider = Self.activeAccount
-        savedKeys = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
-        if savedKeys.isEmpty { saveFailed = false }
+        let available = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
+        if savedKeys != available { saveFailed = false }
+        savedKeys = available
     }
 
     private var assemblyAISetup: some View {
