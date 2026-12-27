@@ -66,7 +66,7 @@ private struct KeyCard: View {
                 } else if stored {
                     StatusChip(text: "Not in use", tone: .pending)
                 } else {
-                    StatusChip(text: "Optional", tone: .off)
+                    StatusChip(text: "No key", tone: .off)
                 }
             }
             Text(description)
@@ -201,7 +201,7 @@ private struct KeyCard: View {
         let sync = "With iCloud Keychain on, it syncs to your Mac and other devices, and removing it here removes it there too."
         if stored {
             let use = inUse ? "Your own \(name) account transcribes and writes your dictations and notes."
-                            : "Saved. Dictation and notes use \(SettingsStore().cloudProvider.displayName) until you switch."
+                            : "You can switch to \(name) for dictation and notes."
             return "\(use) Your key is stored in your Keychain and only ever sent to \(name). \(sync)"
         }
         switch provider {
