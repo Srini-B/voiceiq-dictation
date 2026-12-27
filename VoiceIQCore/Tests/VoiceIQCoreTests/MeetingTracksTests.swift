@@ -49,6 +49,17 @@ final class MeetingTracksTests: XCTestCase {
                 let call = CallAudio(mic: mic, system: system, detectedCall: true)
                 XCTAssertTrue(call.isOnline)
                 XCTAssertEqual(call.sources(0...3.9).mic, opening == .voice ? 40 : 0)
+                if opening == .voice {
+                    // Play the same voice remotely with a 6 dB quieter echo on the mic.
+                    let echo = root.appendingPathComponent("echo.caf")
+                    try FarSideSpeakers.writeMix(duration: 10, samples: { range in
+                        try mic.samples(range).map { $0 / 2 }
+                    }, to: echo)
+                    let mixed = CallAudio(mic: try TrackAudio(url: echo), system: mic, detectedCall: true)
+                    XCTAssertTrue(mixed.isOnline)
+                    XCTAssertEqual(mixed.sources(0...3.9).system, 40)
+                    XCTAssertEqual(mixed.sources(0...3.9).mic, 0)
+                }
             }
         }
     }
