@@ -258,19 +258,23 @@ public struct CallAudio: Sendable {
             }.sorted()
             // A softer owner passage must not boost echo above its source.
             let offset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
-            // In a nearly continuous call the bottom decile can be quiet
-            // echo. A lower, audible minimum gives a conservative estimate
-            // of background power. Allow for its cross-term with the signal
-            // (three standard deviations for uncorrelated noise in 100 ms).
+            // A quiet vowel or a fading remote voice is not a noise sample.
+            // Look for a lower background level while neither side speaks.
+            let background = mic.levels.indices.lazy.filter { i in
+                !mic.hasSound(at: i) && (i >= system.levels.count || !system.hasSound(at: i))
+            }.map { mic.levels[$0] }.min()
             var lift = 0.0
-            if offset != 0, let noise = mic.levels.min(), noise > -70, noise < mic.floor - 3,
-               mic.levels.indices.contains(where: { far[$0] && mic.levels[$0] >= micSpeech - 1 }) {
+            if owner.count >= 5, let noise = background, noise > -70, noise < mic.floor - 3,
+               mic.levels.indices.contains(where: { far[$0] && mic.levels[$0] >= micSpeech - 2 }) {
+                // Allow for the signal/noise cross-term (three standard
+                // deviations for uncorrelated noise in 100 ms).
                 let fraction = pow(10, (noise - mic.floor) / 10)
                 let uncertainty = 6 * sqrt(fraction / Double(TrackAudio.window))
                 lift = min(2, -10 * log10(1 - fraction - uncertainty))
             }
-            // Reserve at least 1 dB on boosts without turning one into a cut.
-            quietMicOffset = offset > 0 ? max(0, offset - max(1, lift)) : offset - lift
+            // Only measured noise, not the fixed 1 dB margin, can turn a
+            // boost into a cut. Never count the two allowances twice.
+            quietMicOffset = min(max(0, offset - 1), offset - lift)
         } else {
             quietMicOffset = 0
         }
