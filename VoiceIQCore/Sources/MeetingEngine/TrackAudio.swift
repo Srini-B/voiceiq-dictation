@@ -19,12 +19,15 @@ public struct TrackAudio: Sendable {
     public let floor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
+    private let voiced: [Bool]
+    let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
+        var voiced: [Bool] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
         while file.framePosition < file.length {
@@ -35,7 +38,10 @@ public struct TrackAudio: Sendable {
             carry.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
             var start = 0
             while carry.count - start >= Self.window {
-                levels.append(Self.dBFS(carry[start..<(start + Self.window)]))
+                let samples = carry[start..<(start + Self.window)]
+                let level = Self.dBFS(samples)
+                levels.append(level)
+                voiced.append(level > -42 && Self.hasPitch(samples))
                 start += Self.window
             }
             carry.removeFirst(start)
@@ -46,10 +52,36 @@ public struct TrackAudio: Sendable {
         let active = sorted.filter { $0 > floor + 10 }
         self.floor = floor
         self.speechLevel = active.isEmpty ? floor : active[active.count * 9 / 10]
+        self.voiced = voiced
+        // The lower decile can be a quieter talker, not room tone. Require
+        // the same contrast as speechStats so a steady hum alone cannot qualify.
+        hasQuietSpeech = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
+            && levels.indices.contains { voiced[$0] && levels[$0] <= floor + 10 }
     }
 
     public var duration: Double { Double(frames) / Self.sampleRate }
 
+    /// Look for a repeating waveform in the middle of a 100 ms window.
+    /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
+    /// a dip before the peak so slow rumble isn't mistaken for a repetition.
+    private static func hasPitch(_ samples: ArraySlice<Int16>) -> Bool {
+        let start = samples.startIndex + 400
+        let signal = stride(from: start, to: start + 800, by: 4).map { i in
+            Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
+        }
+        var dipped = false
+        for lag in 5...50 {
+            var product = 0.0, energy = 0.0
+            for i in 0..<150 {
+                let a = signal[i], b = signal[i + lag]
+                product += 2 * a * b
+                energy += a * a + b * b
+            }
+            if product < -0.15 * energy { dipped = true }
+            if dipped && lag >= 10 && product > 0.65 * energy { return true }
+        }
+        return false
+    }
 
     /// Stretches with sound, padded and merged across short pauses, split so
     /// none is longer than `maxLength`. Seconds from the start of the track.
@@ -57,7 +89,8 @@ public struct TrackAudio: Sendable {
                               maxLength: Double = 60) -> [ClosedRange<Double>] {
         let threshold = max(floor + margin, -70)
         var regions: [ClosedRange<Double>] = []
-        for (index, level) in levels.enumerated() where level > threshold {
+        for (index, level) in levels.enumerated() {
+            guard level > threshold || (hasQuietSpeech && voiced[index]) else { continue }
             let start = max(0, Double(index) / 10 - pad), end = min(duration, Double(index + 1) / 10 + pad)
             if let last = regions.last, start <= last.upperBound + bridge {
                 regions[regions.count - 1] = last.lowerBound...max(last.upperBound, end)
@@ -136,7 +169,7 @@ public struct CallAudio: Sendable {
         self.mic = mic; self.system = system; self.micIsEchoFree = micIsEchoFree; self.detectedCall = detectedCall
         let micSpeech = mic.speechLevel, systemSpeech = system.speechLevel
         let count = max(mic.levels.count, system.levels.count)
-        // Sound on the system track, as `TrackAudio.activeRegions` counts it:
+        // Keep the stricter room-tone test for call detection:
         // its room tone, digital silence, or one stray click above it is no
         // far side (nothing played on the Mac), however quiet its "speech".
         let systemThreshold = max(systemSpeech - 15, system.floor + 10, -70)

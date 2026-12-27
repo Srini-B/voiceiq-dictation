@@ -8,6 +8,8 @@ Add or approve a key in Settings → Advanced on Mac or Settings → Provider ke
 
 If Keychain saves the key but not your approval, uploads to that provider stay blocked. Retry with **Allow uploads** on Mac or **Review and use** on iPhone or iPad. You don’t need to paste the saved key again.
 
+Mac setup distinguishes a failed key save from a blocked approval. If AssemblyAI is unreachable, setup reports an unverified key only after both saves succeed. On iPhone, History points to Settings › Provider keys when a dictation needs approval or the provider rejects the key.
+
 ## No key
 
 Transcription needs an approved key. The iPhone keyboard opens VoiceiQ for setup before recording. Notes and meetings can still be recorded. If a dictation reaches transcription without an approved key, VoiceiQ saves it in History as `queuedForRetry` with reason `approval`. Approval lets pending audio retry automatically with a connection. Recovered text goes to History, not the active text field. A provider rejecting a submitted key is a different failure (`auth`) and does not put a fresh dictation in the automatic queue.

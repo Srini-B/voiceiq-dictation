@@ -41,7 +41,17 @@ of an hour of speech each (AssemblyAI takes files of up to 10 hours and
 tells voices apart better with more of each). Every window
 after the first starts with reference clips of the speakers already found, so
 a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
-are cached beside the audio, so a retry never pays for the same audio twice.
+are cached beside the audio for retries. If a quiet voice changes which
+audio qualifies, the request uses a new cache (v10). Old word times cannot
+be reused across different cuts. A partially transcribed meeting can then
+need a new request after upgrade.
+
+Normally, a 100 ms window must clear the quietest decile by 10 dB and
+exceed −70 dBFS. In a recording with little silence, the quietest decile
+can be the quieter speaker. With at least 6 dB of contrast between deciles,
+VoiceiQ also keeps windows above −42 dBFS with a repeating waveform in the
+voice pitch range. This is a signal check, not speech recognition. Broadband
+noise doesn't normally repeat, but a pitched background sound can qualify.
 
 With Gemini as the provider, `GeminiClient.transcribeSpeakers` sends the
 same windows to Gemini Transcribe 1 in verbatim mode, with
@@ -534,8 +544,8 @@ The owner is everything on the mic when the tracks go separately, and otherwise 
 (`CallAudio.isOnline`): at least 5 s of far-side speech when the recording
 started on a detected call (`MeetingMeta.source`), and 20 s otherwise.
 A system-track window counts as far-side speech only above -70 dBFS and
-10 dB over the track's room tone, as `TrackAudio.activeRegions` counts
-sound, so a silent or hissing track (nothing played on the Mac) has none; before 2026-12-08 its silence counted
+10 dB over the track's room tone. The quieter-voice exception for transcription
+doesn't change call detection. A silent or hissing track (nothing played on the Mac) has none; before 2026-12-08 its silence counted
 as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a

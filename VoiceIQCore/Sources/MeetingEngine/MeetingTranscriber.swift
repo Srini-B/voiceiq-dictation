@@ -47,14 +47,16 @@ public struct MeetingTranscriber: Sendable {
     private var windowSpeech: Double { client.meetingWindowSpeech }
     /// How long a meeting may wait out rate limits in all.
     static let rateLimitBudget: TimeInterval = 15 * 60
-    // Cached words are indexed by window number. Only Gemini's boundaries changed.
-    private var cacheVersion: String { client.provider == .gemini ? "v9" : "v8" }
     /// A turn longer than this ends at its next sentence end: a two-minute
     /// answer reads as paragraphs, each with its own time.
     static let paragraphSeconds: Double = 20
 
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
+        // Cached words are indexed by window number. Don't reuse the old
+        // boundaries when recovering quiet speech, or rebill ordinary retries.
+        let cacheVersion = audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech
+            ? "v10" : (client.provider == .gemini ? "v9" : "v8")
         let cache = folder.appendingPathComponent(
             "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)

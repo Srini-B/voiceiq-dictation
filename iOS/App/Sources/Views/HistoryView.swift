@@ -173,7 +173,18 @@ struct HistoryDetail: View {
         }
     }
 
-    private var errorText: String? { record.errorMessage ?? record.errorCode }
+    private var errorText: String? {
+        switch record.errorCode {
+        case "approval", "auth":
+            let provider = SettingsStore().cloudProvider.displayName
+            if !KeychainStore.hasModelKey {
+                return "Add or approve your \(provider) key in Settings › Provider keys."
+            }
+            return record.errorCode == "approval" ? "Waiting to retry with \(provider)."
+                : "Check your \(provider) key in Settings › Provider keys, then retry."
+        default: return record.errorMessage ?? record.errorCode
+        }
+    }
 
     /// When, app and length are in the meta line above the text, so the
     /// rows start with what it doesn't say.
