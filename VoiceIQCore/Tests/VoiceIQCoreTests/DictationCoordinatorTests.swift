@@ -783,14 +783,80 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertNotNil(discarded)
     }
 
-    func testTranscriptionAuthFailure() async {
+    func testApprovalDrainsForegroundAndDetachedDictationsOnce() async throws {
+        struct Service: TranscriptionServicing {
+            let gate: HeldCall
+            let approved = CallCount()
+            let uploads = CallCount()
+            func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
+                await gate.hold()
+                if approved.value == 0 {
+                    return try await CloudTranscriptionService(clients: .keyless)
+                        .transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
+                }
+                uploads.add()
+                return TranscriptionResult(rawTranscript: "Test", cleanedTranscript: "Test", modelID: "test")
+            }
+        }
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        let previous = SettingsStore().cloudProvider
+        defer { SettingsStore().setCloudProvider(previous) }
+        for provider in CloudProvider.allCases {
+            SettingsStore().setCloudProvider(provider)
+            let store = try HistoryStore(databaseURL: sandbox.appendingPathComponent(provider.rawValue + ".sqlite"))
+            let service = Service(gate: HeldCall())
+            let c = makeCoordinator(transcription: service)
+            c.onSessionUpdate = { meta, folder in store.upsert(meta: meta, folder: folder) }
+            var detached: [DictationCoordinator.DetachedResult] = []
+            c.onDetachedResult = { detached.append($0) }
+            c.handle(.begin)
+            await recording(c)
+            c.handle(.finalize)
+            await waitUntil { service.gate.started }
+            XCTAssertTrue(c.handle(.begin))
+            await recording(c)
+            c.handle(.finalize)
+            service.gate.finish()
+            await settle()
+            await waitUntil { !c.hasBackgroundJobs }
+            XCTAssertEqual(c.state, .done(.queuedForRetry))
+            XCTAssertEqual(detached, [.outcome(.queuedForRetry)])
+            let pending = store.retryableRecords()
+            XCTAssertEqual(pending.count, 2, provider.displayName)
+            for record in pending {
+                XCTAssertEqual(record.errorCode, "approval")
+                try Data([1]).write(to: FileLayout.audioCAF(in: record.folderURL))
+            }
+            let queue = RetryQueue(store: store, transcription: service, hasKey: { service.approved.value > 0 })
+            queue.start()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(service.uploads.value, 0)
+            XCTAssertEqual(store.retryableRecords().count, 2)
+            service.approved.add()
+            NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+            NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+            for _ in 0..<200 where service.uploads.value < 2 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(service.uploads.value, 2)
+            await queue.drain()
+            XCTAssertEqual(service.uploads.value, 2)
+            XCTAssertTrue(store.retryableRecords().isEmpty)
+            for record in pending { XCTAssertEqual(store.record(id: record.id)?.status, "recovered") }
+        }
+    }
+
+    func testTranscriptionAuthFailure() async throws {
         var t = FakeTranscription()
         t.result = .failure(.auth)
         let c = makeCoordinator(transcription: t)
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        let store = try HistoryStore(databaseURL: sandbox.appendingPathComponent("auth.sqlite"))
+        c.onSessionUpdate = { meta, folder in store.upsert(meta: meta, folder: folder) }
         c.handle(.begin)
         c.handle(.finalize)
         await settle()
         XCTAssertEqual(c.state, .failed(.auth))
+        XCTAssertEqual(store.records(limit: 1).first?.errorCode, "auth")
+        XCTAssertTrue(store.retryableRecords().isEmpty)
     }
 
     // Production pass 2 P0: Esc during transcription must honor the keep rule
