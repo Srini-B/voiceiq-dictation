@@ -42,7 +42,7 @@ tells voices apart better with more of each). Every window
 after the first starts with reference clips of the speakers already found, so
 a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
 are cached beside the audio for retries. If a quiet voice changes which
-audio qualifies, the request uses a new cache (v10). Old word times cannot
+audio qualifies, the request uses a new cache (v11). Old word times cannot
 be reused across different cuts. A partially transcribed meeting can then
 need a new request after upgrade.
 
@@ -50,8 +50,12 @@ Normally, a 100 ms window must clear the quietest decile by 10 dB and
 exceed −70 dBFS. In a recording with little silence, the quietest decile
 can be the quieter speaker. With at least 6 dB of contrast between deciles,
 VoiceiQ also keeps windows above −42 dBFS with a repeating waveform in the
-voice pitch range. This is a signal check, not speech recognition. Broadband
-noise doesn't normally repeat, but a pitched background sound can qualify.
+voice pitch range. VoiceiQ subtracts the sample mean for the pitch check only.
+If the same 100 or 120 Hz tone accounts for over 70% of the centered energy
+in five consecutive windows and its second and third harmonics together
+carry less than 10% in each, those windows don't get the quiet-voice exception.
+This targets persistent mains hum, not every steady sound. Other pitched
+backgrounds, sounds above the normal threshold and padding may still be sent.
 
 With Gemini as the provider, `GeminiClient.transcribeSpeakers` sends the
 same windows to Gemini Transcribe 1 in verbatim mode, with
@@ -549,8 +553,12 @@ doesn't change call detection. A silent or hissing track (nothing played on the 
 as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
-mic window at its room tone (headphones) passes. Up to 0.13.0 it had to pass
-too, and room tone measured against a silent mic's "speech level" let only the
+mic window at its room tone (headphones) passes. When both tracks contain a
+recovered quiet voice, mixed-track attribution compares levels relative to
+each track's loud speech. If either track lacks that reference, it compares
+both raw levels instead. An echo-free mic still counts both sides. Up to
+0.13.0 even a silent mic took part in the comparison. Its room tone measured
+against its "speech level" let only the
 far side's loudest windows count: a short Meet call heard on headphones
 counted 3.0 s of its 25.5 s and was read as a room.
 Before 2026-10-27 every recording needed 20 s. A 2.5-minute Meet call had
@@ -1318,15 +1326,18 @@ written with (`MeetingMeta.notesSpeakerNames`). When a name is set, changed
 or cleared after that (`namesChangedSinceNotes`), the header shows **Update
 notes**, which runs `MeetingEngine.regenerateNotes` with the typed names. A
 name typed while the notes are written is kept and shows the button again. Play uses `mic-aec.caf` (else
-`mic.caf`) for "you". Anyone else plays from `system.caf` when it has sound
-(above its room tone by 10 dB, and above -70 dBFS) in most of their timed
-lines, and otherwise from `mic.caf` (`PlaybackTracks`). A turn timed
+`mic.caf`) for "you". For anyone else, `PlaybackTracks` chooses `system.caf`
+when at least half the windows across their timed lines contain system sound.
+It uses the transcription test, including recovered quiet voices but excluding
+padding. Outside calls, a recovered quiet system window counts only when
+the mic has no sound there. Otherwise it plays `mic.caf`. A turn timed
 before the recording's start counts from 0. Each 100 ms window that overlaps
 the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
 on a window boundary skips the next window.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
-from the mic. The view reads the system track once per meeting, off the main
+from the mic. The view reads the system track (and the mic if it finds
+quiet system speech) once per meeting, off the main
 thread, and works out each speaker's track from the transcript it shows, so a
 redo that renumbers speakers never plays a line from tracks worked out for
 other speakers. Picking another meeting closes Assign speakers. If the old
