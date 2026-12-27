@@ -246,8 +246,12 @@ public struct CallAudio: Sendable {
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
         if !micIsEchoFree, system.hasQuietSpeech, systemSpeech > system.floor {
-            let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
             let ownerThreshold = max(micSpeech - 15, micThreshold, -70)
+            // Unvoiced playback can miss the speech gate and still echo.
+            // Include it in the hold if it could reach the owner threshold.
+            let excluded = withEchoTail(system.levels.indices.map {
+                system.hasSound(at: $0) || system.levels[$0] >= ownerThreshold
+            })
             let owner = mic.levels.indices.compactMap { i -> Double? in
                 guard !excluded[i], mic.levels[i] > ownerThreshold else { return nil }
                 return mic.levels[i]

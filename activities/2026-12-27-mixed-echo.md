@@ -6,4 +6,6 @@ The signed Mac check used mock words and real mixing with 10.06 dB residual echo
 
 Across 100 ms, the weak 120 Hz vowel carried 9% of its energy in the next two harmonics, versus at most 1.1% in the half-wind controls. A 116 Hz vowel put at most 52% into the 120 Hz bin. Using 5% for harmonics and keeping 70% for the fundamental separated both from the pure and half-wind hum controls. The v11 cache is still unreleased.
 
-The original playback calculation ended a 0–4.8 s turn at 5.2 s. Timing from the actual seek to the padded end gives 5.0 s. Six arithmetic checks covered starts at 0, 0.1, 0.2 and 2 s, zero padding and the end of the file. This does not guarantee sample-accurate stopping. Revert the patch to restore the previous heuristics and timer; no recording or voiceprint migration is involved.
+The original playback calculation ended a 0–4.8 s turn at 5.2 s. Timing from the actual seek to the padded end gives 5.0 s. Six arithmetic checks passed, but two fresh launches still played 4.394 s for a 4.2 s target. Schedule only the requested frames instead of relying on a timer to stop the file. A completion from a previous sample cannot stop the current one.
+
+The softer-owner and broadband echo tests initially credited all 80 and 35 remote windows respectively to the mic. Bound the adjustment by the whole mic speech level and exclude strong system noise even without pitch. Revert the patch to restore the previous heuristics and timer; no recording or voiceprint migration is involved.

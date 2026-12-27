@@ -301,28 +301,39 @@ private struct SpeakerNamePicker: View {
 /// Plays one turn of a recording.
 @MainActor private final class TurnPlayer: ObservableObject {
     @Published private(set) var playing: String?
-    private var player: AVAudioPlayer?
-    private var stopper: Task<Void, Never>?
+    private var engine: AVAudioEngine?
+    private var playbackID: UUID?
 
     func toggle(_ key: String, url: URL, from start: Double, to end: Double, padding: Double = 0.2) {
         let again = playing == key
         stop()
-        guard !again, let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        let seek = max(0, start - padding)
-        let stopAt = min(player.duration, end + padding)
-        guard start < player.duration, seek < stopAt else { return }
-        player.currentTime = seek
-        guard player.play() else { return }
-        self.player = player; playing = key
-        stopper = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(stopAt - seek))
-            if !Task.isCancelled { self?.stop() }
+        guard !again, let file = try? AVAudioFile(forReading: url) else { return }
+        let rate = file.processingFormat.sampleRate
+        let duration = Double(file.length) / rate
+        guard start < duration, end > start, end + padding > 0 else { return }
+        let first = AVAudioFramePosition((max(0, start - padding) * rate).rounded())
+        let last = AVAudioFramePosition((min(duration, end + padding) * rate).rounded())
+        guard last > first, let count = AVAudioFrameCount(exactly: last - first) else { return }
+
+        // Limit the audio itself: a timer on the main actor can fire late.
+        let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: file.processingFormat)
+        do { try engine.start() } catch { return }
+        let id = UUID()
+        self.engine = engine; playbackID = id; playing = key
+        player.scheduleSegment(file, startingFrame: first, frameCount: count, at: nil,
+                               completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
+            Task { @MainActor in
+                if self?.playbackID == id { self?.stop() }
+            }
         }
+        player.play()
     }
 
     func stop() {
-        stopper?.cancel(); stopper = nil
-        player?.stop(); player = nil
+        playbackID = nil
+        engine?.stop(); engine = nil
         playing = nil
     }
 }
