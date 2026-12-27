@@ -239,6 +239,11 @@ final class MeetingTracksTests: XCTestCase {
                 try check(system: (-28, -12), mic: (-34, -18), owner: nil, noise: -32, tail: -120, mute: mute, pause: pause)
             }
         }
+        for noise in [-29.0, -28, -27] {
+            for mute in [0..<0, 80..<101] {
+                try check(system: (-28, -12), mic: (-34, -18), owner: nil, noise: noise, tail: -120, mute: mute)
+            }
+        }
         // A long noise-only pause should not set the lift for the opening.
         let distant = try recording("system.caf", levels: Array(repeating: -40, count: 50)
             + Array(repeating: -18, count: 100) + Array(repeating: -48, count: 150))
@@ -270,6 +275,21 @@ final class MeetingTracksTests: XCTestCase {
             XCTAssertEqual(mixed.sources(0...7.9).mic, opening == -31 ? 0 : 80)
             let clean = CallAudio(mic: faint, system: source, micIsEchoFree: true, detectedCall: true)
             XCTAssertEqual(clean.sources(0...7.9).mic, 80)
+        }
+        // Move the remote word through the call detector's 15 dB cutoff.
+        // The weaker echo must not win on either side of it.
+        for loud in [-12.0, -13, -14, -16] {
+            let source = try recording("system.caf", levels: Array(repeating: -28, count: 80)
+                + Array(repeating: loud, count: 99) + Array(repeating: -80, count: 21))
+            let echo = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+                + Array(repeating: loud - 6, count: 99) + Array(repeating: -120, count: 21),
+                addedNoise: -32, mute: 80..<101)
+            for clean in [false, true] {
+                let call = CallAudio(mic: echo, system: source, micIsEchoFree: clean, detectedCall: true)
+                XCTAssertTrue(call.isOnline)
+                XCTAssertEqual(call.sources(0...7.9).system, 80, "\(loud), clean \(clean)")
+                XCTAssertEqual(call.sources(0...7.9).mic, clean ? 80 : 0, "\(loud), clean \(clean)")
+            }
         }
         let soft = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
             + Array(repeating: -18, count: 150), addedNoise: -32, mute: 50..<75)

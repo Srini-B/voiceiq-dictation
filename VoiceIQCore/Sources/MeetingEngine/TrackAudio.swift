@@ -278,6 +278,11 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : withEchoTail(far)
+        // Use the same system evidence on either side of the loudness
+        // cutoff. Only labels change, not call detection or ducking.
+        func remoteEvidence(_ i: Int) -> Bool {
+            i < system.levels.count && (system.levels[i] > systemThreshold || system.quietForAttribution[i])
+        }
         let noise = mic.broadbandFloor
         // A digital mute can put the bottom decile below the actual room
         // noise. Keep pitched words even when they are close to that noise.
@@ -286,7 +291,7 @@ public struct CallAudio: Sendable {
             if mic.levels[i] > nearThreshold { return true }
             // A weak pitch under a remote word may itself be echo. Without
             // competing playback, keep that same evidence for the owner.
-            let competing = !micIsEchoFree && i < system.quietForAttribution.count && system.quietForAttribution[i]
+            let competing = !micIsEchoFree && remoteEvidence(i)
             let floor = competing ? max(mic.floor, noise) : mic.floor
             return mic.voiceStrength[i] > (mic.levels[i] > floor + 3 ? 0.65 : 0.85)
         }
@@ -312,11 +317,12 @@ public struct CallAudio: Sendable {
             }
         }
         var attributed = far
-        for i in system.quietForAttribution.indices where system.quietForAttribution[i] && !far[i] {
+        for i in system.levels.indices where !far[i] && remoteEvidence(i) {
             guard !micIsEchoFree, i < near.count, near[i] else {
                 attributed[i] = true
                 continue
             }
+            guard system.quietForAttribution[i] else { continue }
             // A pause elsewhere says nothing about the noise fraction of
             // this word. Cap the estimate at half power before taking logs.
             var lift = 0.0

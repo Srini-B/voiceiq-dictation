@@ -44,7 +44,11 @@ a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
 are cached beside the audio for retries. If a quiet voice changes which
 audio qualifies, the request uses a new cache (v11). Old word times cannot
 be reused across different cuts. A partially transcribed meeting can then
-need a new request after upgrade.
+need a new request after upgrade. When only attribution changes, Retry
+keeps completed windows to avoid resending and rebilling their audio.
+Those windows can retain older speaker labels and supply reference clips
+for later windows. To apply the current rules throughout a meeting, use
+**Redo transcript and notes**. This sends the whole meeting again.
 
 Normally, a 100 ms window must clear the quietest decile by 10 dB and
 exceed −70 dBFS. In a recording with little silence, the quietest decile
@@ -576,8 +580,9 @@ in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
 across windows keeps a short echo tail from setting room tone.
 For speaker attribution, mic activity must clear the estimated noise by
-3 dB unless the quiet-voice detector found pitch. Under a competing quiet
-remote word, the mic needs stronger pitch evidence near that noise level.
+3 dB unless the quiet-voice detector found pitch. Under a competing remote
+word on either side of the 15 dB cutoff, the mic needs stronger pitch
+evidence near that noise level.
 Without playback or with an echo-free mic, weaker pitch can still count.
 This keeps a digital mute from making steady room noise count as the owner.
 When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
