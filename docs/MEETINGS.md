@@ -563,6 +563,9 @@ be within 15 dB of loud mic speech. System noise at least as loud as the
 mic window also excludes it within the same echo hold, even
 if it lacks pitch. The reference uses the louder of the
 mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
+For attribution only, VoiceiQ reduces a positive mic correction by 1 dB,
+down to zero. This leaves room for background noise that raises a quiet
+echo more than a loud one. It doesn't change the recorded or uploaded audio.
 If either track lacks a reference, VoiceiQ compares
 both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured

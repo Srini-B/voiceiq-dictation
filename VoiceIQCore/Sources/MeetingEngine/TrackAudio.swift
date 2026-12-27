@@ -257,7 +257,10 @@ public struct CallAudio: Sendable {
                 return mic.levels[i]
             }.sorted()
             // A softer owner passage must not boost echo above its source.
-            quietMicOffset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
+            let offset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
+            // Noise raises quiet echo more than loud echo. Leave 1 dB of
+            // headroom when boosting the mic, without turning a boost into a cut.
+            quietMicOffset = offset > 0 ? max(0, offset - 1) : offset
         } else {
             quietMicOffset = 0
         }
