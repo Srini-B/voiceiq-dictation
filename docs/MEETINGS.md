@@ -588,6 +588,9 @@ This keeps a digital mute from making steady room noise count as the owner.
 When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
 window separately, limiting the fraction to half and the allowance to 2 dB.
 A quiet pause elsewhere no longer sets the allowance for a louder word.
+Above the call cutoff, reconsider a rejected remote label only with noisy
+pickup during loud remote speech. Without a separate owner reference, a
+mic word more than 10 dB above the noise keeps a relative lead over 1 dB.
 The measured allowance assumes steady, uncorrelated noise and can turn a boost into a cut or
 increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting

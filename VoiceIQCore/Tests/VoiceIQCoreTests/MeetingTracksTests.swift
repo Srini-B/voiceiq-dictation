@@ -281,15 +281,27 @@ final class MeetingTracksTests: XCTestCase {
         for loud in [-12.0, -13, -14, -16] {
             let source = try recording("system.caf", levels: Array(repeating: -28, count: 80)
                 + Array(repeating: loud, count: 99) + Array(repeating: -80, count: 21))
-            let echo = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
-                + Array(repeating: loud - 6, count: 99) + Array(repeating: -120, count: 21),
-                addedNoise: -32, mute: 80..<101)
-            for clean in [false, true] {
-                let call = CallAudio(mic: echo, system: source, micIsEchoFree: clean, detectedCall: true)
-                XCTAssertTrue(call.isOnline)
-                XCTAssertEqual(call.sources(0...7.9).system, 80, "\(loud), clean \(clean)")
-                XCTAssertEqual(call.sources(0...7.9).mic, clean ? 80 : 0, "\(loud), clean \(clean)")
+            for noise in [-45.0, -36, -32] {
+                for mute in [0..<0, 80..<101] {
+                    let echo = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+                        + Array(repeating: loud - 6, count: 99) + Array(repeating: -120, count: 21),
+                        addedNoise: noise, mute: mute)
+                    let call = CallAudio(mic: echo, system: source, detectedCall: true)
+                    let label = "\(loud), noise \(noise), mute \(mute)"
+                    XCTAssertTrue(call.isOnline, label)
+                    XCTAssertEqual(call.sources(0...7.9).system, 80, label)
+                    XCTAssertEqual(call.sources(0...7.9).mic, 0, label)
+                    if !mute.isEmpty {
+                        let clean = CallAudio(mic: echo, system: source, micIsEchoFree: true, detectedCall: true)
+                        XCTAssertEqual(clean.sources(0...7.9).system, 80, label)
+                        XCTAssertEqual(clean.sources(0...7.9).mic, 80, label)
+                    }
+                }
             }
+            try check(system: (-28, loud), mic: (-28.5, loud - 0.5), owner: loud - 0.5,
+                      noise: -36, mute: 80..<101, pause: 25)
+            try check(system: (-28, loud), mic: (-25, loud - 0.5), owner: loud - 0.5,
+                      noise: -36, mute: 80..<101, pause: 25, remote: false)
         }
         let soft = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
             + Array(repeating: -18, count: 150), addedNoise: -32, mute: 50..<75)

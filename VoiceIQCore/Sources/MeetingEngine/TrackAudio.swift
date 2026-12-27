@@ -296,10 +296,13 @@ public struct CallAudio: Sendable {
             return mic.voiceStrength[i] > (mic.levels[i] > floor + 3 ? 0.65 : 0.85)
         }
         self.micSpeech = near
+        let noisyPickup = !micIsEchoFree && noise > -70 && mic.levels.indices.contains {
+            far[$0] && mic.levels[$0] >= micSpeech - 2
+        }
         var offset = 0.0, measureNoise = false
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
-        if !micIsEchoFree, systemSpeech > system.floor, system.quietForAttribution.contains(true) {
+        if !micIsEchoFree, systemSpeech > system.floor, noisyPickup || system.quietForAttribution.contains(true) {
             let ownerThreshold = max(micSpeech - 15, micThreshold, noise + 10, -70)
             let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
             let owner = mic.levels.indices.compactMap { i -> Double? in
@@ -313,7 +316,7 @@ public struct CallAudio: Sendable {
             // A softer owner passage must not boost echo above its source.
             if owner.count >= 5 {
                 offset = systemSpeech - max(micSpeech, owner[owner.count * 9 / 10])
-                measureNoise = noise > -70 && mic.levels.indices.contains { far[$0] && mic.levels[$0] >= micSpeech - 2 }
+                measureNoise = noisyPickup
             }
         }
         var attributed = far
@@ -322,7 +325,16 @@ public struct CallAudio: Sendable {
                 attributed[i] = true
                 continue
             }
-            guard system.quietForAttribution[i] else { continue }
+            // Above the cutoff the strict comparison may already have
+            // rejected a true remote word because of noise on its echo.
+            // Reconsider it only with loud pickup during far-side speech.
+            if !system.quietForAttribution[i] {
+                guard noisyPickup else { continue }
+                // Without an owner reference the raw comparison must not
+                // erase a clear mic lead relative to the loud echo.
+                if !measureNoise, mic.levels[i] > noise + 10,
+                   mic.levels[i] - micSpeech > system.levels[i] - systemSpeech + 1 { continue }
+            }
             // A pause elsewhere says nothing about the noise fraction of
             // this word. Cap the estimate at half power before taking logs.
             var lift = 0.0
