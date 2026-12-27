@@ -89,10 +89,12 @@ public final class RetryQueue {
         let retryable = store.retryableRecords()
         guard !retryable.isEmpty else { return }
         var recovered: [String] = []
+        var blocker: TranscriptionError?
         defer {
             // A user may delete an earlier result while the next one is uploading.
             let texts = recovered.compactMap { store.record(id: $0)?.displayText }
             if !texts.isEmpty { onDrained?(texts) }
+            if let blocker { onDrainBlocked?(blocker) }
         }
 
         for record in retryable {
@@ -111,7 +113,7 @@ public final class RetryQueue {
                 // their queued status, tell the user ONCE — never silently convert
                 // "will retry automatically" into permanent failures.
                 Log.history.warning("RetryQueue: drain blocked (\(String(describing: error)))")
-                onDrainBlocked?(error)
+                blocker = error
                 return
             case .failed, .skipped:
                 continue

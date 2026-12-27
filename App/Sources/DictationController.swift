@@ -1183,7 +1183,11 @@ final class DictationController {
         case .outcome(.awaitingChip): showBackgroundNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
         case .outcome(.heldForSecureField): showBackgroundNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .outcome(.queuedForRetry): showBackgroundNotice("You're offline — saved to History", for: 4.0, sound: nil)
-        case .outcome(.waitingForApproval): showBackgroundNotice(Self.approvalNotice, for: 5.0, sound: nil)
+        case .outcome(.waitingForApproval):
+            if coordinator.state == .idle || coordinator.state.isTerminal, !KeychainStore.hasModelKey {
+                onStatusItemState?(.attention)
+            }
+            showBackgroundNotice(Self.approvalNotice, for: 5.0, sound: nil)
         case .failure(let failure):
             // Same timed drain as a foreground throttle: nothing else retries it.
             if failure == .rateLimited { retryQueue?.scheduleDrain(after: TimeoutPolicy.rateLimitWait) }

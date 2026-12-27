@@ -51,8 +51,7 @@ public final class RecoveryScanner {
             // as a dead-end "no_audio_file" failure (production pass 2, P0).
             if meta.rawTranscript != nil {
                 meta.status = .recovered
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                guard store.save(meta: meta, folder: folder, retry: true) else { continue }
                 if mostRecent {
                     onRecovered?(meta.cleanedTranscript ?? meta.rawTranscript ?? "")
                 }
@@ -63,8 +62,7 @@ public final class RecoveryScanner {
             guard FileManager.default.fileExists(atPath: cafURL.path) else {
                 meta.status = .failed
                 meta.errorCode = "no_audio_file"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                _ = store.save(meta: meta, folder: folder, retry: true)
                 continue
             }
 
@@ -101,8 +99,7 @@ public final class RecoveryScanner {
                 // Older interruptions: keep audio, mark for manual retry.
                 meta.status = .queuedForRetry
                 meta.errorCode = meta.errorCode ?? "recovered"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                _ = store.save(meta: meta, folder: folder, retry: true)
             }
         }
     }

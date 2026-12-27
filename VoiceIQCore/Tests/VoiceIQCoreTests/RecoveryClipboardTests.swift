@@ -146,6 +146,33 @@ final class RecoveryClipboardTests: XCTestCase {
         XCTAssertTrue(store.retryableRecords().isEmpty)
     }
 
+    func testDrainReportsBlockerAfterRecoveredText() async throws {
+        try queuedSession("Earlier", secondsAgo: 10, rawTranscript: "Earlier")
+        try queuedSession("Waiting", secondsAgo: 1)
+        var service = DictationCoordinatorTests.FakeTranscription()
+        service.result = .failure(.approvalRequired)
+        let queue = RetryQueue(store: store, transcription: service)
+        var notices: [String] = []
+        queue.onDrained = { notices += $0 }
+        queue.onDrainBlocked = { _ in notices.append("Blocked") }
+        await queue.drain()
+        XCTAssertEqual(notices, ["Earlier", "Blocked"])
+    }
+
+    func testRecoveryOfExistingWordsHonorsNeverKeepAudio() async throws {
+        let old = UserDefaults.standard.object(forKey: "audioRetentionDays")
+        defer { UserDefaults.standard.set(old, forKey: "audioRetentionDays") }
+        SettingsStore().setAudioRetentionDays(-1)
+        var meta = try queuedSession("Unused", secondsAgo: 5, rawTranscript: "Earlier")
+        let folder = root.appendingPathComponent(meta.id.uuidString, isDirectory: true)
+        meta.status = .transcribing
+        meta.write(to: folder)
+        store.upsert(meta: meta, folder: folder)
+        await RecoveryScanner(store: store, transcription: OfflineTranscription(), recordingsRoot: root).scanAndRecover()
+        XCTAssertEqual(store.record(id: meta.id.uuidString)?.displayText, "Earlier")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: folder).path))
+    }
+
     func testDeletedDictationCannotReturnFromAnInFlightRetry() async throws {
         let meta = try queuedSession("Deleted.", secondsAgo: 1)
         var service = DictationCoordinatorTests.FakeTranscription()
