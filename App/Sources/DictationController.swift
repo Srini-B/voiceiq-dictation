@@ -1119,8 +1119,8 @@ final class DictationController {
         return false
     }
 
-    private static var queuedNotice: String {
-        KeychainStore.hasModelKey ? "You're offline — saved to History"
+    private static var approvalNotice: String {
+        KeychainStore.hasModelKey ? "Saved to History. Queued for transcription."
             : "Saved to History. Add or approve your key in Settings → Advanced to transcribe."
     }
 
@@ -1144,7 +1144,10 @@ final class DictationController {
         case .heldForSecureField:
             showNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .queuedForRetry:
-            showNotice(Self.queuedNotice, for: 5.0, sound: nil)
+            showNotice("You're offline — saved to History", for: 4.0, sound: nil)
+        case .waitingForApproval:
+            if !KeychainStore.hasModelKey { onStatusItemState?(.attention) }
+            showNotice(Self.approvalNotice, for: 5.0, sound: nil)
         case .silent:
             consecutiveSilentSessions += 1
             if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
@@ -1179,7 +1182,8 @@ final class DictationController {
         case .outcome(.copiedToClipboard): showBackgroundNotice("Copied — press ⌘V to paste", for: 4.0, sound: .success)
         case .outcome(.awaitingChip): showBackgroundNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
         case .outcome(.heldForSecureField): showBackgroundNotice("Password field — saved to History", for: 4.0, sound: nil)
-        case .outcome(.queuedForRetry): showBackgroundNotice(Self.queuedNotice, for: 5.0, sound: nil)
+        case .outcome(.queuedForRetry): showBackgroundNotice("You're offline — saved to History", for: 4.0, sound: nil)
+        case .outcome(.waitingForApproval): showBackgroundNotice(Self.approvalNotice, for: 5.0, sound: nil)
         case .failure(let failure):
             // Same timed drain as a foreground throttle: nothing else retries it.
             if failure == .rateLimited { retryQueue?.scheduleDrain(after: TimeoutPolicy.rateLimitWait) }

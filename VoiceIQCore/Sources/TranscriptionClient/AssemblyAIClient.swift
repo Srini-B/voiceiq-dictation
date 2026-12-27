@@ -497,7 +497,7 @@ public actor AssemblyAIClient {
             request.httpBody = body
         }
         request.timeoutInterval = deadline
-        guard applyAuth(&request) else { throw TranscriptionError.missingKey(for: stage) }
+        guard applyAuth(&request) else { throw TranscriptionError.missingKey(for: stage, submitting: body != nil) }
 
         let data: Data
         let response: URLResponse

@@ -43,6 +43,7 @@ public enum DictationOutcome: Equatable, Sendable {
     case heldForSecureField
     /// Offline or transient failure; recording queued for auto-retry (F1).
     case queuedForRetry
+    case waitingForApproval
     /// Silence-only audio (F9b) — kept in History, no error theatrics.
     case silent
 }
@@ -91,6 +92,7 @@ public enum DictationEvent: Equatable, Sendable {
     case transcriptReady
     case transcriptFailed(DictationFailure)
     case queuedForRetry
+    case waitingForApproval
 
     // Insertion
     case inserted
@@ -156,6 +158,8 @@ public enum DictationStateMachine {
             return .failed(failure)
         case (.transcribing, .queuedForRetry):
             return .done(.queuedForRetry)
+        case (.transcribing, .waitingForApproval):
+            return .done(.waitingForApproval)
         case (.transcribing, .cancel):
             return .cancelled
 

@@ -859,10 +859,10 @@ public final class DictationCoordinator: ObservableObject {
                 NotificationCenter.default.post(name: RetryQueue.waitingForApproval, object: nil)
             }
             if session?.id == sessionID {
-                apply(.queuedForRetry)
+                apply(reason == .approvalRequired ? .waitingForApproval : .queuedForRetry)
                 session = nil
             } else {
-                onDetachedResult?(.outcome(.queuedForRetry))
+                onDetachedResult?(.outcome(reason == .approvalRequired ? .waitingForApproval : .queuedForRetry))
                 endDetached(sessionID)
             }
             return

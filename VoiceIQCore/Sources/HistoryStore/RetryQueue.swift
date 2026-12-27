@@ -22,8 +22,7 @@ public final class RetryQueue {
     /// The text of each dictation a drain recovered, oldest first.
     public var onDrained: (([String]) -> Void)?
     /// Fired once per blocked drain: the queue hit an account-level wall
-    /// (auth/daily quota) — rows KEEP their queued promise and retry on the
-    /// next external signal (launch, network flap, key change).
+    /// (auth/daily quota). Unattempted rows stay queued for the next signal.
     public var onDrainBlocked: ((TranscriptionError) -> Void)?
 
     public init(store: HistoryStore, transcription: TranscriptionServicing,
@@ -90,34 +89,33 @@ public final class RetryQueue {
         let retryable = store.retryableRecords()
         guard !retryable.isEmpty else { return }
         var recovered: [String] = []
+        defer {
+            // A user may delete an earlier result while the next one is uploading.
+            let texts = recovered.compactMap { store.record(id: $0)?.displayText }
+            if !texts.isEmpty { onDrained?(texts) }
+        }
 
         for record in retryable {
             switch await process(record) {
-            case .recovered(let text):
-                recovered.append(text)
+            case .recovered:
+                recovered.append(record.id)
             case .stillOffline:
                 Log.history.info("RetryQueue: still offline — pausing drain")
-                if !recovered.isEmpty { onDrained?(recovered) }
                 return
             case .rateLimited(let wait):
                 Log.history.info("RetryQueue: rate limited — draining again in \(Int(wait))s")
-                if !recovered.isEmpty { onDrained?(recovered) }
                 scheduleDrain(after: wait)
                 return
             case .blocked(let error):
                 // Auth/daily-quota walls apply to every remaining row: stop, keep
                 // their queued status, tell the user ONCE — never silently convert
                 // "will retry automatically" into permanent failures.
-                Log.history.warning("RetryQueue: drain blocked (\(String(describing: error))) — keeping queue intact")
-                if !recovered.isEmpty { onDrained?(recovered) }
+                Log.history.warning("RetryQueue: drain blocked (\(String(describing: error)))")
                 onDrainBlocked?(error)
                 return
             case .failed, .skipped:
                 continue
             }
-        }
-        if !recovered.isEmpty {
-            onDrained?(recovered)
         }
     }
 
@@ -191,6 +189,7 @@ public final class RetryQueue {
     private func process(_ record: DictationRecord, again: Bool = false) async -> ProcessResult {
         let folder = record.folderURL
         guard var meta = SessionMeta.read(from: folder) else { return .skipped }
+        func persist() -> Bool { store.save(meta: meta, folder: folder, retry: true) }
         let finished = Self.finishedStatuses.contains(meta.status)
         // Re-read status from disk: a concurrent path may have finished it already.
         if finished, !again {
@@ -205,15 +204,13 @@ public final class RetryQueue {
         if meta.rawTranscript != nil, !finished {
             meta.status = .recovered
             meta.errorCode = nil
-            meta.write(to: folder)
-            store.upsert(meta: meta, folder: folder)
+            guard persist() else { return .skipped }
             return .recovered(meta.cleanedTranscript ?? meta.rawTranscript ?? "")
         }
         guard FileManager.default.fileExists(atPath: cafURL.path) else {
             meta.status = .failed
             meta.errorCode = "audio_purged"
-            meta.write(to: folder)
-            store.upsert(meta: meta, folder: folder)
+            _ = persist()
             return .failed
         }
         do {
@@ -238,8 +235,7 @@ public final class RetryQueue {
             // clipboard, so no chip may promise "Ready to paste". A finished
             // dictation keeps its status: it was delivered, just differently.
             if !finished { meta.status = .recovered }
-            meta.write(to: folder)
-            store.upsert(meta: meta, folder: folder)
+            guard persist() else { return .skipped }
             return .recovered(result.cleanedTranscript)
         } catch let error as TranscriptionError {
             // A finished dictation keeps its text; only report the failure.
@@ -251,38 +247,44 @@ public final class RetryQueue {
                 default: return .failed
                 }
             }
+            func waiting(_ code: String, _ result: ProcessResult) -> ProcessResult {
+                // A manual retry of a failed or cancelled row must not opt it into automatic retry.
+                if meta.status == .queuedForRetry, meta.errorCode != code {
+                    meta.errorCode = code
+                    meta.errorMessage = nil
+                    guard persist() else { return .skipped }
+                }
+                return result
+            }
             switch error {
             case .offline, .network, .timeout:
-                return .stillOffline
+                return waiting("offline", .stillOffline)
             case .rateLimitedTransient(let retryAfter):
-                return .rateLimited(Self.rateLimitWait(retryAfter))
-            case .approvalRequired, .auth, .rateLimitedDaily, .noBalance:
-                // Account-level wall: NOT this row's fault. Keep its queued
-                // status untouched so the promise survives to the next drain.
+                return waiting("rate_limit", .rateLimited(Self.rateLimitWait(retryAfter)))
+            case .approvalRequired: return waiting("approval", .blocked(error))
+            case .rateLimitedDaily, .noBalance: return waiting("quota", .blocked(error))
+            case .auth:
+                meta.status = .failed
+                meta.errorCode = "auth"
+                meta.errorMessage = nil
+                guard persist() else { return .skipped }
                 return .blocked(error)
             case .modelUnavailable(let model, let detail):
                 meta.status = .failed
                 meta.errorCode = "model"
                 meta.errorMessage = detail ?? "model \(model) not accessible"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
-                return .failed
             case .badRequest(let message):
                 // Permanent (audit #3): mark failed so the queue never spins on it.
                 meta.status = .failed
                 meta.errorCode = "bad_request"
                 meta.errorMessage = message
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
                 Log.history.warning("RetryQueue: permanent failure for \(meta.id, privacy: .public): \(message, privacy: .private)")
-                return .failed
             default:
                 meta.status = .failed
                 meta.errorCode = "retry_\(String(describing: error))"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
-                return .failed
             }
+            _ = persist()
+            return .failed
         } catch {
             // Non-TranscriptionError (e.g. FLAC encode on a corrupt CAF): mark it
             // failed so the queue never spins on it (audit L3).
@@ -290,8 +292,7 @@ public final class RetryQueue {
             if finished { return .failed }
             meta.status = .failed
             meta.errorCode = "retry_unexpected"
-            meta.write(to: folder)
-            store.upsert(meta: meta, folder: folder)
+            _ = persist()
             return .failed
         }
     }

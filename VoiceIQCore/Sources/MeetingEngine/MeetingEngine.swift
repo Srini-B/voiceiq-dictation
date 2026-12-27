@@ -594,6 +594,7 @@ import VoiceIQSpeech
             }
             try mark(&meta, .summarizing)
             try Task.checkCancellation()
+            guard hasKey() else { throw MeetingFailure.noKey }
             let notes = try await writeNotes(transcript: transcript, meta: &meta)
             try finish(id: id, meta: &meta, transcript: transcript, notes: notes)
         } catch { saveFailure(id: id, meta: &meta, error: error) }
@@ -671,7 +672,8 @@ import VoiceIQSpeech
         try? store.save(meta: meta)
         processing[id] = nil
         if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry(online: online) }
-        switch error as? MeetingFailure {
+        let failure = (error as? TranscriptionError) == .approvalRequired ? MeetingFailure.noKey : error as? MeetingFailure
+        switch failure {
         case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
         case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")
         case nil where step == .notes: onNotice?("\(MeetingFailure.noun) notes failed — see \(MeetingFailure.listName)")

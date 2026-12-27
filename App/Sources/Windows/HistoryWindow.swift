@@ -297,7 +297,15 @@ struct HistoryPane: View {
 
     private func attentionTitle(_ record: DictationRecord) -> String {
         switch SessionMeta.Status(rawValue: record.status) {
-        case .queuedForRetry: return record.errorCode == "approval" ? "Waiting for an approved key" : "Waiting for network"
+        case .queuedForRetry:
+            switch record.errorCode {
+            case "approval": return "Waiting for an approved key"
+            case "rate_limit": return "Rate limited. Will retry automatically."
+            case "quota": return "Check your provider quota or balance"
+            case "offline": return "Waiting for network"
+            default: return "Waiting to transcribe"
+            }
+        case .failed where record.errorCode == "auth": return "Check your key in Settings → Advanced, then retry"
         case .cancelled:
             // Only claim "audio kept" when it actually is (retention truth).
             return audioExists(record)

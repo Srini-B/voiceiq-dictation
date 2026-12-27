@@ -158,9 +158,10 @@ private struct KeyCard: View {
         // Keychain. Never swap out a field the user is typing in…
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             if KeychainStore.affectsModelKey(note.object), text.isEmpty, !checking {
-                let awaitingApproval = stored && !consented
+                let wasStored = stored
+                let wasApproved = consented
                 refresh()
-                if awaitingApproval && (!stored || consented) { message = nil }
+                if wasStored && (!stored || (!wasApproved && consented)) { message = nil }
             }
         }
         // …and catch up on a change skipped while it held text.

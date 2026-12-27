@@ -78,8 +78,13 @@ public enum TranscriptionError: Error, Equatable, Sendable {
     case badRequest(String)
     /// A missing approved key blocked the next transcription request locally.
     case approvalRequired
-    static func missingKey(for stage: UsageStage) -> Self {
-        stage == .transcribe || stage == .meetingTranscribe ? .approvalRequired : .auth
+    static func missingKey(for stage: UsageStage, submitting: Bool) -> Self {
+        // A poll follows an accepted, potentially billed job. Never resubmit it automatically.
+        guard submitting else { return .auth }
+        switch stage {
+        case .transcribe, .meetingTranscribe, .meetingSummary: return .approvalRequired
+        default: return .auth
+        }
     }
     /// 401 — the key itself was rejected.
     case auth

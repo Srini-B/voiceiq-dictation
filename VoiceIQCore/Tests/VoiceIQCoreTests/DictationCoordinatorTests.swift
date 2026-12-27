@@ -819,8 +819,8 @@ final class DictationCoordinatorTests: XCTestCase {
             service.gate.finish()
             await settle()
             await waitUntil { !c.hasBackgroundJobs }
-            XCTAssertEqual(c.state, .done(.queuedForRetry))
-            XCTAssertEqual(detached, [.outcome(.queuedForRetry)])
+            XCTAssertEqual(c.state, .done(.waitingForApproval))
+            XCTAssertEqual(detached, [.outcome(.waitingForApproval)])
             let pending = store.retryableRecords()
             XCTAssertEqual(pending.count, 2, provider.displayName)
             for record in pending {

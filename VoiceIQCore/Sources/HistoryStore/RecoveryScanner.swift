@@ -84,22 +84,18 @@ public final class RecoveryScanner {
                     meta.modelID = result.modelID
                     meta.errorMessage = nil
                     meta.status = .recovered // text ready in History; the app copies it only when the user turned that on
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
+                    guard store.save(meta: meta, folder: folder, retry: true) else { continue }
                     onRecovered?(result.cleanedTranscript)
                     Log.history.info("RecoveryScanner: recovered \(record.id, privacy: .public)")
-                } catch TranscriptionError.emptyTranscript {
-                    // No words heard. Only retry by hand to avoid another charge.
-                    meta.status = .failed
-                    meta.errorCode = "empty"
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
-                    Log.history.info("RecoveryScanner: \(record.id, privacy: .public) has no words — not queued")
                 } catch {
-                    meta.status = .queuedForRetry
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
-                    Log.history.warning("RecoveryScanner: recovery transcription failed — queued (\(error))")
+                    switch error as? TranscriptionError {
+                    case .auth: meta.status = .failed; meta.errorCode = "auth"
+                    case .emptyTranscript: meta.status = .failed; meta.errorCode = "empty"
+                    case .approvalRequired: meta.status = .queuedForRetry; meta.errorCode = "approval"
+                    default: meta.status = .queuedForRetry
+                    }
+                    _ = store.save(meta: meta, folder: folder, retry: true)
+                    Log.history.warning("RecoveryScanner: recovery transcription failed (\(error))")
                 }
             } else {
                 // Older interruptions: keep audio, mark for manual retry.
