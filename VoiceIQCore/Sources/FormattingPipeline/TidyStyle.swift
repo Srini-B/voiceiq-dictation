@@ -2,9 +2,7 @@
 // 012bdbbe). MIT licence, Copyright (c) 2026 Christopher Langton; see THIRD_PARTY_NOTICES.md.
 import Foundation
 
-/// How an on-device dictation is tidied when Writing rules is
-/// Off: punctuation, capitals and word lists only, with no model, so the
-/// words never leave the device and nothing waits on a network.
+/// Rule-based cleanup when the provider’s writer is unavailable.
 public enum TidyStyle: String, CaseIterable, Sendable, Identifiable {
     /// Full sentences: hesitations dropped, each sentence capitalized and
     /// ended, English "gonna" and "wanna" written out.
@@ -38,7 +36,7 @@ public enum TidyStyle: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-/// The writing-Off path for an on-device dictation. `spoken` runs first, on
+/// The fallback for a transcribed dictation. `spoken` runs first, on
 /// the transcript as heard; the Dictionary's replacements come next; then
 /// `styled` writes the result in the chosen style. `language` is the
 /// dictation's BCP 47 tag ("en-US"); the English-only rules ("I", "gonna",

@@ -188,7 +188,6 @@ final class DictationCoordinatorTests: XCTestCase {
 
     private func makeCoordinator(
         transcription: TranscriptionServicing = FakeTranscription(),
-        localFactory: @escaping @MainActor (URL) -> LocalTranscriber.Start = { _ in .unavailable },
         passwordFieldFocused: @escaping @MainActor () -> Bool = { false }
     ) -> DictationCoordinator {
         capture = FakeCapture()
@@ -198,7 +197,6 @@ final class DictationCoordinatorTests: XCTestCase {
             audioFactory: { [capture] in capture! },
             transcription: transcription,
             insertion: inserter,
-            localFactory: localFactory,
             now: { [weak self] in self?.fakeNow ?? Date() },
             // Never read the host's focused field.
             passwordFieldFocused: passwordFieldFocused
@@ -515,28 +513,6 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.lastResult, "clean")
     }
 
-    /// Dictation set to On device with the model missing or busy (no local
-    /// session): the recording falls back to AssemblyAI whatever the writing
-    /// choice, Off included.
-    func testOnDeviceDictationWithoutItsModelFallsBackToAssemblyAI() async {
-        let settings = SettingsStore()
-        settings.setDictationSource(.onDevice)
-        defer {
-            UserDefaults.standard.removeObject(forKey: "transcriptionSource")
-            UserDefaults.standard.removeObject(forKey: "cleanupSource")
-        }
-        for writing in CleanupSource.allCases {
-            settings.setCleanupSource(writing)
-            let cloud = FakeTranscription()
-            let c = makeCoordinator(transcription: cloud)
-            c.handle(.begin)
-            await recording(c)
-            c.handle(.finalize)
-            await settle()
-            XCTAssertEqual(c.state, .done(.inserted), "writing \(writing)")
-            XCTAssertEqual(cloud.audioCalls.value, 1, "writing \(writing)")
-        }
-    }
 
     /// History shows each step of a dictation; the one model call that hears
     /// and writes it is the transcription step.
@@ -815,57 +791,6 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.finalize)
         await settle()
         XCTAssertEqual(c.state, .failed(.auth))
-    }
-
-    /// A transcriber whose session loads and returns `output` from its decode.
-    @MainActor static func decoding(_ output: LocalSpeechOutput?) -> LocalTranscriber {
-        LocalTranscriber(id: UUID(), model: .cohereTranscribe2Nano, worker: DecodingSession(output),
-                         directory: FileManager.default.temporaryDirectory, cloudOnColdLoad: false)
-    }
-
-    /// Mac and iPhone: a decode that heard no words (noise, silence) is an
-    /// empty dictation. Its audio never goes to AssemblyAI and nothing is typed.
-    func testEmptyOnDeviceDecodeNeverUploadsTheAudio() async {
-        let t = FakeTranscription()
-        let c = makeCoordinator(transcription: t, localFactory: { _ in
-            .started(Self.decoding(EnglishText.output("  ", options: LocalSpeechOptions())))
-        })
-        c.handle(.begin)
-        c.handle(.finalize)
-        await waitUntil { c.state.isTerminal }
-        XCTAssertEqual(t.audioCalls.value, 0, "an empty decode must not upload the recording")
-        XCTAssertNil(inserter.insertedText)
-    }
-
-    /// The model failed to decode (no output at all): AssemblyAI still takes
-    /// the recording.
-    func testFailedOnDeviceDecodeFallsBackToAssemblyAI() async {
-        let t = FakeTranscription()
-        let c = makeCoordinator(transcription: t, localFactory: { _ in .started(Self.decoding(nil)) })
-        c.handle(.begin)
-        c.handle(.finalize)
-        await waitUntil { c.state.isTerminal }
-        XCTAssertEqual(t.audioCalls.value, 1)
-        XCTAssertEqual(c.state, .done(.inserted))
-    }
-
-    /// iPhone: the on-device model was skipped for lack of memory and no key
-    /// let AssemblyAI take the recording. History records a memory failure,
-    /// which a Retry with memory free fixes, not a key failure.
-    func testLowMemorySkipWithoutKeyIsSavedAsMemory() async {
-        var t = FakeTranscription()
-        t.result = .failure(.auth)
-        let c = makeCoordinator(transcription: t, localFactory: { _ in .notEnoughMemory })
-        var updates: [SessionMeta] = []
-        c.onSessionUpdate = { meta, _ in updates.append(meta) }
-        c.handle(.begin)
-        c.handle(.finalize)
-        await settle()
-        XCTAssertEqual(c.state, .failed(.notEnoughMemory))
-        XCTAssertEqual(updates.last?.status, .failed)
-        XCTAssertEqual(updates.last?.errorCode, "memory")
-        XCTAssertEqual(updates.last?.errorMessage, "Not enough free memory for the on-device model. Close some apps, then Retry.",
-                       "History shows the message, not the bare code")
     }
 
     // Production pass 2 P0: Esc during transcription must honor the keep rule
@@ -1324,14 +1249,4 @@ extension DictationCoordinatorTests {
         XCTAssertEqual(meta.status, .failed, ".silent rows are invisible in History and get purged")
         XCTAssertEqual(meta.errorCode, "tooNoisy")
     }
-}
-
-/// A loaded on-device session whose decode returns `output`; nil stands for
-/// a decode that failed.
-actor DecodingSession: LocalSpeechSession {
-    let output: LocalSpeechOutput?
-    init(_ output: LocalSpeechOutput?) { self.output = output }
-    func load(from directory: URL) async -> Bool { true }
-    func transcribe(framesWritten: Int64) async -> LocalSpeechOutput? { output }
-    func stop() async {}
 }

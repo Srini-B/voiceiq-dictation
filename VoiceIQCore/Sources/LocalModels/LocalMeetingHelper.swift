@@ -5,10 +5,7 @@ import Foundation
 import os
 import VoiceIQSpeech
 
-/// Runs one meeting through its own copy of the local speech helper, apart
-/// from the dictation helper, so a meeting being written up never holds up a
-/// dictation and a stuck meeting is ended by killing a process that owns
-/// nothing else.
+/// Isolates each speaker analysis in a process that can be cancelled safely.
 public enum LocalMeetingHelper {
     enum Failure: LocalizedError {
         case helper(String)
@@ -18,21 +15,20 @@ public enum LocalMeetingHelper {
         var errorDescription: String? {
             switch self {
             case .helper(let reason): return reason
-            case .timedOut: return "On-device transcription took too long."
-            case .disconnected: return "The on-device transcription helper stopped."
+            case .timedOut: return "Speaker analysis took too long."
+            case .disconnected: return "The speaker analysis helper stopped."
             }
         }
     }
 
-    public static let run: LocalMeetingRunner = { request in try await transcribe(request) }
+    public static let run: LocalMeetingRunner = { request in try await identify(request) }
 
-    static func transcribe(_ request: LocalMeetingRequest) async throws -> LocalMeetingResult {
+    static func identify(_ request: LocalMeetingRequest) async throws -> LocalMeetingResult {
         let duration = (try? AVAudioFile(forReading: request.audio)).map { Double($0.length) / $0.fileFormat.sampleRate } ?? 0
         let reply = try await oneShot(.meeting(request), timeout: TimeoutPolicy.localMeeting(audioSeconds: duration))
         switch reply {
         case .meeting(let result): return result
         case .meetingFailed(let reason): throw Failure.helper(reason)
-        case .ready, .loadFailed, .transcript: throw Failure.disconnected
         }
     }
 

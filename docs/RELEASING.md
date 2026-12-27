@@ -46,14 +46,13 @@ preflight (tools, identity, credentials)
 No model weights ship in either app bundle; downloaded on-device models live
 in Application Support. The Mac UI links `VoiceIQCore`; the keyboard
 and Live Activity link only `VoiceIQBridge`. The Mac helper,
-`VoiceiQLocalSpeech`, links `VoiceIQInference` so downloaded speech, speaker
-separation, and writing models run outside the UI process.
+`VoiceiQLocalSpeech`, links `VoiceIQInference` for speaker identification only.
 
 Both release scripts run `scripts/check-app-bundle.py` to reject bundled model
 weights and accidental runtime dependencies. It fails if the app bundles a
 Core ML, ONNX, GGUF or safetensors model or FluidAudio TTS bundles, if the
 Mac UI links FluidAudio, if any binary links the retired NeMo normalizer, or
-if the helper links app or database code. To check
+if the helper or iOS app links transcribe.cpp or the helper links app or database code. To check
 an existing build, pass the Mac app path or the app inside an iOS device
 archive:
 
@@ -395,9 +394,7 @@ version, and often at once for later builds of an approved version.
 
 Every release from `main` goes to the group, the same as "VoiceiQ Internal"
 (`TESTFLIGHT_PUBLIC` defaults to `1` on `main` and `0` on other branches or
-a detached HEAD). It was turned on once `main` had the free on-device default (AssemblyAI key optional, with its consent screen)
-and onboarding that no longer asks for a key, so the first build Beta App
-Review saw had both. Only releases from `main` go public: in CI the step is
+a detached HEAD). Only releases from `main` go public: in CI the step is
 skipped for a release dispatched from any other branch, and for a dispatch
 with the `testflight_public` input off. On a Mac, a run from another branch
 or a detached HEAD stays internal unless `TESTFLIGHT_PUBLIC=1`, and `TESTFLIGHT_PUBLIC=0` skips
@@ -420,7 +417,7 @@ missing field with the asc command that sets it:
 | --- | --- |
 | Beta app description and feedback email | TestFlight → Test Information, or `asc testflight app-localizations update` |
 | Review contact first and last name, phone and email | TestFlight → Test Information, or `asc testflight review edit` |
-| Review notes | Test Information → Beta App Review Information. They say the app dictates on device with no key or sign-in, and describe the optional AssemblyAI account and its consent screen |
+| Review notes | Test Information → Beta App Review Information. Before submission, describe the required AssemblyAI or Gemini key and per-device consent, including queued audio. |
 | Export compliance | `ITSAppUsesNonExemptEncryption` is `false` in the iOS Info.plist, so builds never wait on the compliance question |
 | What to Test | Set per build from `TEST_NOTES_FILE` (step 6) |
 

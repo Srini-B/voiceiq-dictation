@@ -17,11 +17,6 @@ enum KeyboardBridge {
     static let appGroup = SharedStore.appGroupID
 }
 
-/// `TypingLMBudget.requiredLimit` reads it; the keyboard's own value is in its glue.
-nonisolated enum KeyboardParakeetBudget {
-    static var requiredLimit: Int { (91 + 16 + 24) * 1_048_576 }
-}
-
 nonisolated enum TypingLMInstaller {
     enum InstallError: Error, Equatable {
         case badStatus(Int)

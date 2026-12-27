@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import os
 import Security
@@ -120,7 +121,7 @@ public enum KeychainStore {
     // MARK: - Provider keys
 
     /// The key of the provider this device uses (`SettingsStore.cloudProvider`),
-    /// when it may be used here. Nil means no cloud: dictation runs on device.
+    /// when it may be used here.
     public static func loadAPIKey() -> String? { loadAPIKey(for: SettingsStore().cloudProvider) }
 
     /// `provider`'s key when VoiceiQ may use it on this device: stored, and
@@ -144,37 +145,43 @@ public enum KeychainStore {
         return key == SettingsStore.cloudProviderKey || CloudProvider.allCases.contains { $0.secret.settingKey == key }
     }
 
+    /// A saved or newly approved key, or a switch to another provider.
+    static var serviceChanges: some Publisher<Notification, Never> {
+        let center = NotificationCenter.default
+        let switches = center.publisher(for: .gtSettingDidChange)
+            .filter { @Sendable in $0.object as? String == SettingsStore.cloudProviderKey }
+        // Saving, approving and selecting a key are one user action. Wait for
+        // the final choice before retrying a recording with either provider.
+        return center.publisher(for: .apiKeySaved).merge(with: switches)
+            .debounce(for: .milliseconds(150), scheduler: DispatchQueue.main)
+    }
+
     /// This device's consent marker per provider: a device-only item, so
     /// neither iCloud Keychain nor a backup restored to another phone carries
     /// it. (Defaults are restored from iCloud backup, which would let a
     /// restored phone use a synced key without the sheet.)
     static func consentAccount(_ provider: CloudProvider) -> String {
         switch provider {
-        case .assemblyAI: return "assemblyai-consent"
-        case .gemini: return "gemini-consent"
+        case .assemblyAI: return "assemblyai-cloud-audio-v2"
+        case .gemini: return "gemini-cloud-audio-v2"
         }
     }
 
-    /// Whether the user agreed on this device to what `provider` receives
-    /// (the consent sheet on the iPhone and iPad). A key can reach the device
-    /// through iCloud Keychain without anyone agreeing here. The Mac, which
-    /// ships outside App Review and has no consent sheet, needs only the key.
+    /// Legacy choices, keys and old consent markers predate cloud-only retries.
+    /// Require fresh device-only approval for each provider, even after sync.
     public static func hasConsent(for provider: CloudProvider) -> Bool {
-        #if os(macOS)
-        return true
-        #else
         if case .found = read(account: consentAccount(provider), service: keyService(for: provider.secret),
                               from: [.device, .login]) { return true }
         return false
-        #endif
     }
 
-    /// Records consent, before the key is saved or for a key already stored.
+    /// A synced key may have disappeared since the approval UI opened.
     /// Posts the key's change, since the usable key changes with it.
     public static func recordConsent(for provider: CloudProvider) {
+        guard storedAPIKey(for: provider) != nil else { return }
         let service = keyService(for: provider.secret)
         let account = consentAccount(provider)
-        _ = SecItemDelete(itemQuery(.device, account: account, service: service) as CFDictionary)
+        withdrawConsent(for: provider)
         var marker = itemQuery(.device, account: account, service: service)
         marker[kSecAttrLabel as String] = "VoiceiQ — \(provider.displayName) consent on this device"
         marker[kSecValueData as String] = Data("1".utf8)
@@ -187,30 +194,16 @@ public enum KeychainStore {
             status = SecItemAdd(marker as CFDictionary, nil)
         }
         if status != errSecSuccess { Log.permissions.error("KeychainStore: couldn't record \(provider.displayName, privacy: .public) consent (\(status))") }
+        let usable = status == errSecSuccess && storedAPIKey(for: provider) != nil
+        if !usable { withdrawConsent(for: provider) }
         NotificationCenter.default.post(name: .gtSettingDidChange, object: provider.secret.settingKey)
-        // A stored key just became usable: meetings waiting for one go.
-        if storedAPIKey(for: provider) != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
-    }
-
-    /// An AssemblyAI key that only this device holds was saved here by a
-    /// build from before the consent sheet, when typing it in was the
-    /// agreement. It keeps working. A key from iCloud Keychain is
-    /// synchronizable and still asks. Runs before `followSyncedKey` moves that
-    /// key to iCloud Keychain.
-    public static func keepConsentForDeviceOnlyKey() {
-        guard !hasConsent(for: .assemblyAI),
-              case .found = read(account: Secret.assemblyAI.rawValue, service: keyService(for: .assemblyAI), from: [.device, .login])
-        else { return }
-        recordConsent(for: .assemblyAI)
-        Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
+        if usable { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
     /// Removing the key, here or on another device, withdraws this device's
     /// consent: a key added later asks again.
     private static func withdrawConsent(for provider: CloudProvider) {
-        #if !os(macOS)
         delete(account: consentAccount(provider), service: keyService(for: provider.secret), from: [.device, .login])
-        #endif
     }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for a key go.
@@ -478,7 +471,8 @@ public enum KeychainStore {
 
     private static func delete(_ secret: Secret, notify: Bool) -> Bool {
         let deleted = delete(account: secret.rawValue, service: keyService(for: secret), from: stores(for: secret))
-        if deleted, notify {
+        // Consent was withdrawn even if the synced key was already gone.
+        if notify {
             NotificationCenter.default.post(name: .gtSettingDidChange, object: secret.settingKey)
         }
         return deleted

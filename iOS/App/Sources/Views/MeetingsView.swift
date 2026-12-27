@@ -950,11 +950,11 @@ private struct NoKeyCard: View {
             Text("Notes use your own \(name) account")
                 .font(Theme.Fonts.headline())
                 .foregroundStyle(Theme.Colors.ink)
-            Text("\(name) transcribes and summarizes notes, with your own \(name) key. Dictation doesn't need one. You can record now; a note is transcribed once you add a key.")
+            Text("Dictation and notes need an approved \(name) key. You can record now. Saved notes will be sent for transcription after approval.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Add your \(name) key", action: addKey).buttonStyle(.compactPrimary)
+            Button("Add or approve your \(name) key", action: addKey).buttonStyle(.compactPrimary)
         }
     }
 }

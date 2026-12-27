@@ -2,19 +2,9 @@
 
 ## The promise
 
-VoiceiQ sends cloud dictations and meetings directly to the provider you
-choose on each device, AssemblyAI or Google (Gemini), with your own API key.
-On iPhone and iPad, VoiceiQ lists what the provider receives and asks before
-it saves a key. Without a key, dictation runs on the device.
+VoiceiQ sends audio directly to AssemblyAI or Gemini using your key. Dictation and meeting transcription require internet access and explicit approval on each device. Approval includes queued and interrupted recordings, which can retry automatically. A synced key, an old provider choice or an earlier approval does not authorize uploads after this upgrade.
 
-For [on-device dictation](ON_DEVICE.md), **Writing rules** decides whether
-your provider receives the transcript and any enabled screen context. Choose
-**Off** to keep the writing step on the device. Even with writing off, if the
-local model is missing, busy or fails, VoiceiQ sends the recording to your
-provider when it has a usable key. Finished text still syncs to your own iCloud like any dictation
-(see iCloud below). Models download from Hugging Face only when you ask for
-them, except the 21.6 MB meeting speaker model, which downloads for the first
-meeting; it runs on the device and sends nothing. On the iPhone, the keyboard's
+The 21.6 MB [speaker model](ON_DEVICE.md) downloads from Hugging Face when first needed. It runs locally. The keyboard’s
 typing model downloads from GitHub by itself on Wi-Fi (below).
 There is no VoiceiQ server, no account, no analytics, no telemetry.
 Everything else stays on your Mac. The code is open — verify all of this.
@@ -29,7 +19,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    and uses the stream's final text. Only if the stream fails or is incomplete does
    VoiceiQ send the recording for a second transcription. Both can then incur charges.
    Cancelling closes the connection but can't recall audio already sent.
-   Neither choice changes meetings or Cohere.
+   Neither choice changes meetings.
 
    With AssemblyAI, Live streams to STT-3.7 Realtime. In Live,
    Detect and Universal-2 only upload the WAV as you speak. They don't open
@@ -213,7 +203,7 @@ provider's terms. It is off by default; details in
   and iPhone apps share it. Your custom writing rules are kept there too, for the
   same reason, and so are your settings (the dictation language and which options are on, including the meeting owner name and the apps Press
   Return works in), so your devices match and a reinstall gets them back.
-  The cloud provider, cloud or on-device choice, and each provider's Live
+  The cloud provider and each provider's Live
   or Standard setting sync too. Each device needs your consent before it can
   use a provider. API keys sync separately through iCloud Keychain. The final text of each finished dictation, with
   its time, length, app name and device name, is kept in your own iCloud
@@ -285,11 +275,7 @@ provider's terms. It is off by default; details in
   Permissions deletes it.
 - Local files are protected by FileVault if enabled; they are not separately
   encrypted (stated honestly).
-- On-device models you download live in
-  `~/Library/Application Support/VoiceiQ/Models` until you delete them in
-  Settings. Core ML's prepared copies of them (on the Mac,
-  `~/Library/Caches/io.blue.voiceiq.localspeech`) are deleted with any model,
-  and at launch when no model is downloaded. See [ON_DEVICE.md](ON_DEVICE.md).
+- The speaker model stays in `~/Library/Application Support/VoiceiQ/Models` until deleted in Settings. Launch cleanup removes only known retired speech download folders, never shared Core ML caches.
 - The first launch of 0.8.0 deletes the Gemini key that earlier versions
   stored in the Keychain and the Gemini endpoint and model overrides
   (`SettingsStore.removeRetiredSettingsOnce`). Nothing is sent to Google.

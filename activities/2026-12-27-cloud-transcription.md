@@ -1,0 +1,15 @@
+# 2026-12-27: Retire local speech transcription
+
+Cyron chose to remove offline transcription on Mac and iPhone, keeping speaker identification. Meetings already used provider transcripts; the isolated Mac helper and iOS still need FluidAudio to identify voices. Removed the unused meeting recognizer along with the dictation engines, manifests, warm-up job and transcribe.cpp dependency.
+
+The old no-key default and synced choices make a saved provider or key insufficient evidence of permission. Both apps require fresh per-provider approval on this device, including pending audio. No automatic grandfathering. Launch removes only known transcription downloads. Shared prepared caches cannot be split safely and are left alone.
+
+Regression coverage includes upgrade consent, both providers without keys, retired settings, cache boundaries and speaker download retries. Before release check both apps with synthetic data and update Beta Review instructions. Do not roll back to a build that can retry with the legacy consent policy without first addressing that risk.
+
+Neon scored #472 at 47473241 74/100 (1 High, 3 Medium, 2 Low). Queued dictations now listen for the same approval and provider changes as meetings. Mac setup offers both stored keys. Both platforms check for withdrawal during validation, and repeated approvals replace either Keychain marker. The retry notice distinguishes missing approval from rejected credentials. Kept the synced Tidy style visible for writer failures and separated it from Neutral voice on successful writes. Review usage: 384,287 input, 43,384 output (37,500 thinking), 4,092,755 cache reads; remaining weekly 85% to 82%, five-hour 96% to 88%.
+
+Neon scored b704d8ac 93/100 and closed the six findings. Three new Lows prompted rechecking key presence when approving and resuming a busy queue, and clearing stale setup errors. Usage: 176,613 input, 34,791 output (31,280 thinking), 865,598 cache reads; weekly 82% to 82%, five-hour 88% to 84%. Simulator mocks returned 401 twice per approval for a single queued recording on both providers, with no requests before approval. Grouped the save, approval and selection notifications into one retry signal for dictations and meetings.
+
+The iPhone simulator then made zero requests before approval and one per approved provider. A mocked 401 kept the audio queued, and removing and restoring a key did not restart uploads. The signed Mac in test mode kept queued audio blocked without approval. Both platforms preserved the synthetic recording and voiceprint hashes and displayed the saved speaker. Speaker matching tests passed. No paid prompts, live cloud sync or fresh biometric measurements.
+
+Neon scored 9b697e0a 95/100 and 895ce577 94/100. Each found a Low in Mac setup: key sync or a change in which account is approved could carry an earlier error into a different screen. Reset feedback on either change. Usage in order: 66,810 and 35,145 input, 24,813 and 12,545 output (23,473 and 11,572 thinking), 192,907 and 43,861 cache reads; weekly 82% to 81% to 81%, five-hour 84% to 82% to 81%.

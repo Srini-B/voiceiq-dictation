@@ -65,6 +65,6 @@ for path in args[3...] {
     try JSONSerialization.data(withJSONObject: ["file": path, "segments": segments, "chunks": chunks])
         .write(to: out.appendingPathComponent("\(name).json"))
     // What the app gets: the same clustering after split-off pieces joined their speaker.
-    let app = try await LocalMeetingJob.run(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: models, audio: audio))
+    let app = try await LocalMeetingJob.run(LocalMeetingRequest(diarizerDirectory: models, audio: audio))
     print("\(name): \(Set(segments.compactMap { $0["speaker"] as? String }).count) speakers clustered, \(Set(app.segments.map(\.speaker)).count) in the app, \(segments.count) segments, \(chunks.count) chunks")
 }

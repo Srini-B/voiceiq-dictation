@@ -66,29 +66,24 @@ final class RecordingSpaceTests: XCTestCase {
 
     func testDiskErrorsDuringDownloadIncludeRecordingSpaceOnRetry() {
         let failures: [Error] = [POSIXError(.ENOSPC), CocoaError(.fileWriteOutOfSpace), URLError(.cannotWriteToFile)]
-        for (model, reserve) in [(LocalModelManifest.cohereTranscribe2NanoGGUF, Int64(1 << 30)),
-                                 (LocalModelManifest.cohereTranscribe2GGUF, Int64(2 << 30))] {
-            for failure in failures {
-                let error = LocalModelInstallError.normalize(failure, for: model)
-                guard case LocalModelInstallError.insufficientSpace(let required) = error else { return XCTFail("\(error)") }
-                XCTAssertEqual(required, model.totalBytes + reserve)
-            }
+        let model = LocalModelManifest.speakerDiarizer
+        let reserve = Int64(1 << 30)
+        for failure in failures {
+            let error = LocalModelInstallError.normalize(failure, for: model)
+            guard case LocalModelInstallError.insufficientSpace(let required) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(required, model.totalBytes + reserve)
         }
     }
 
     func testMacDownloadsLeaveRoomForRecording() throws {
-        let nano = LocalModelManifest.cohereTranscribe2NanoGGUF
-        let full = LocalModelManifest.cohereTranscribe2GGUF
-        for (models, minimum) in [([nano], nano.totalBytes + (1 << 30)),
-                                  ([full], full.totalBytes + (2 << 30)),
-                                  ([full, nano], full.totalBytes + nano.totalBytes + (2 << 30))] {
-            let folder = URL(fileURLWithPath: "/synthetic/models")
-            XCTAssertThrowsError(try LocalModelInstaller.checkFreeSpace(at: folder, for: models) { _ in minimum - 1 }) { error in
-                guard case LocalModelInstallError.insufficientSpace(let required) = error else { return XCTFail("\(error)") }
-                XCTAssertEqual(required, minimum)
-            }
-            try LocalModelInstaller.checkFreeSpace(at: folder, for: models) { _ in minimum }
+        let models = [LocalModelManifest.speakerDiarizer]
+        let minimum = models[0].totalBytes + (1 << 30)
+        let folder = URL(fileURLWithPath: "/synthetic/models")
+        XCTAssertThrowsError(try LocalModelInstaller.checkFreeSpace(at: folder, for: models) { _ in minimum - 1 }) { error in
+            guard case LocalModelInstallError.insufficientSpace(let required) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(required, minimum)
         }
+        try LocalModelInstaller.checkFreeSpace(at: folder, for: models) { _ in minimum }
     }
 }
 #endif

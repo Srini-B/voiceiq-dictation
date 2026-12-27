@@ -6,8 +6,6 @@ import VoiceIQBridge
 import VoiceIQCore
 
 struct SetupStatus: Equatable {
-    /// Dictation can run: an AssemblyAI key, or the on-device model the
-    /// settings pick, downloaded (`DictationRoute`).
     var hasKey: Bool
     var micGranted: Bool
     var micDenied: Bool
@@ -29,7 +27,7 @@ struct SetupStatus: Equatable {
         }
         let record = AVAudioApplication.shared.recordPermission
         return SetupStatus(
-            hasKey: DictationRoute.isAvailable,
+            hasKey: KeychainStore.hasModelKey,
             micGranted: record == .granted,
             micDenied: record == .denied,
             keyboardAdded: MobileSettings.keyboardAdded,

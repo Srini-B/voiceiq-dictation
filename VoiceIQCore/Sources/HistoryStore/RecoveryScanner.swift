@@ -89,9 +89,7 @@ public final class RecoveryScanner {
                     onRecovered?(result.cleanedTranscript)
                     Log.history.info("RecoveryScanner: recovered \(record.id, privacy: .public)")
                 } catch TranscriptionError.emptyTranscript {
-                    // The model ran and heard no words. Queuing it would let a
-                    // later drain, finding the model busy, upload the audio;
-                    // it stays a failure the user can still Retry by hand.
+                    // No words heard. Only retry by hand to avoid another charge.
                     meta.status = .failed
                     meta.errorCode = "empty"
                     meta.write(to: folder)

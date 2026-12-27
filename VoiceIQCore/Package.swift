@@ -17,7 +17,7 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0"),
         .package(url: "https://github.com/Clipy/Sauce.git", from: "2.5.1"),
         // Listing traits turns FluidAudio's defaults off: TTS and NeMo text
-        // processing stay out (`SpokenNumbers` writes numbers), and Diarizer
+        // processing stay out, and Diarizer
         // gates OfflineDiarizerManager (LocalMeetingJob).
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["Diarizer"]),
     ],
@@ -27,15 +27,6 @@ let package = Package(
         .binaryTarget(
             name: "CVoiceIQAEC",
             path: "Vendor/WebRTCAEC/CVoiceIQAEC.xcframework"
-        ),
-        // transcribe.cpp v0.6.0 (MIT; ggml, miniz and Silero VAD inside, MIT):
-        // the release's static library with Metal embedded, module
-        // `CTranscribe`. It runs Cohere Transcribe 2 and 2 Nano from Handy's
-        // GGUFs on the Mac (`TranscribeSession`).
-        .binaryTarget(
-            name: "CTranscribe",
-            url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
-            checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
         ),
         // Catches Objective-C exceptions that Swift cannot (AVFAudio raises
         // them while the input device is changing).
@@ -62,27 +53,16 @@ let package = Package(
                 .linkedFramework("CoreFoundation"),
             ]
         ),
-        // On-device speech (Cohere Transcribe 2 and 2 Nano, and the meeting
-        // diarizer). The Mac runs it in the VoiceiQLocalSpeech helper,
-        // iOS in-process; the Mac UI never links it. The Mac transcribes with
-        // transcribe.cpp, iOS with FluidAudio's Core ML Nano.
+        // Speaker separation and voice embeddings, isolated in a helper on Mac.
         .target(
             name: "VoiceIQInference",
             dependencies: [
                 "VoiceIQSpeech",
                 .product(name: "FluidAudio", package: "FluidAudio"),
-                .target(name: "CTranscribe", condition: .when(platforms: [.macOS])),
             ],
-            path: "Inference",
-            linkerSettings: [
-                .linkedLibrary("c++", .when(platforms: [.macOS])),
-                .linkedLibrary("z", .when(platforms: [.macOS])),
-                .linkedFramework("Accelerate", .when(platforms: [.macOS])),
-                .linkedFramework("Metal", .when(platforms: [.macOS])),
-                .linkedFramework("MetalKit", .when(platforms: [.macOS])),
-            ]
+            path: "Inference"
         ),
-        // Shared wire types and spoken-number formatting used by VoiceIQCore
+        // Shared wire types used by VoiceIQCore
         // and VoiceIQInference.
         .target(name: "VoiceIQSpeech", path: "Speech"),
         // VoiceIQObjC rides along for the keyboard's guarded private reads

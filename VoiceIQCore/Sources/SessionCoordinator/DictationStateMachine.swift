@@ -29,9 +29,6 @@ public enum DictationFailure: Equatable, Sendable {
     case safetyBlocked
     /// Disk write failure (F22).
     case storage
-    /// iPhone and iPad: too little free memory to load the on-device model,
-    /// and no AssemblyAI key to take the recording instead.
-    case notEnoughMemory
 }
 
 /// Terminal outcome of a successful-enough session.

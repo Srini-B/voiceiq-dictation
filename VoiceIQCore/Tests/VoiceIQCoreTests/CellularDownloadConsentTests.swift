@@ -4,38 +4,38 @@ import XCTest
 final class CellularDownloadConsentTests: XCTestCase {
     func testWiFiStartsWithoutAskingAndCarriesOnOverCellular() {
         var consent = CellularDownloadConsent()
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .wifi), .start)
+        XCTAssertEqual(consent.tap("speakers", on: .wifi), .start)
         // Retry after the download moved to cellular and dropped.
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .cellular), .start)
+        XCTAssertEqual(consent.tap("speakers", on: .cellular), .start)
     }
 
     func testCellularAsksOnceForADownload() {
         var consent = CellularDownloadConsent()
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .cellular), .ask)
-        consent.confirm("cohere-transcribe-2")
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .cellular), .start)
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .offline), .start)
+        XCTAssertEqual(consent.tap("speakers", on: .cellular), .ask)
+        consent.confirm("speakers")
+        XCTAssertEqual(consent.tap("speakers", on: .cellular), .start)
+        XCTAssertEqual(consent.tap("speakers", on: .offline), .start)
         // Another model's download is its own decision.
-        XCTAssertEqual(consent.tap("cohere-transcribe-2-nano", on: .cellular), .ask)
+        XCTAssertEqual(consent.tap("typing", on: .cellular), .ask)
     }
 
     func testAnOfflineTapStartsNothingAndLaterCellularStillAsks() {
         var consent = CellularDownloadConsent()
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .offline), .offline)
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .cellular), .ask)
+        XCTAssertEqual(consent.tap("speakers", on: .offline), .offline)
+        XCTAssertEqual(consent.tap("speakers", on: .cellular), .ask)
     }
 
     /// Before the network monitor's first update, a tap asks rather than refusing as offline.
     func testAnUnknownNetworkAsks() {
         var consent = CellularDownloadConsent()
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .unknown), .ask)
+        XCTAssertEqual(consent.tap("speakers", on: .unknown), .ask)
     }
 
     func testANewDownloadAsksAgain() {
         var consent = CellularDownloadConsent()
-        _ = consent.tap("cohere-transcribe-2", on: .wifi)
-        consent.end("cohere-transcribe-2")
-        XCTAssertEqual(consent.tap("cohere-transcribe-2", on: .cellular), .ask)
+        _ = consent.tap("speakers", on: .wifi)
+        consent.end("speakers")
+        XCTAssertEqual(consent.tap("speakers", on: .cellular), .ask)
     }
 
     func testCellularMeansACellularOrExpensivePath() {

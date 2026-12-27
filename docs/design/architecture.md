@@ -335,7 +335,7 @@ Modules that shipped after this plan was written. The code is authoritative.
 
 In **Settings → Dictation → Speech**, choose **Output script** on each device. **Native script** keeps the original writer prompt. **Roman letters** asks the writer to spell non-Latin words as people text them, keep English words and translate nothing. For example, `நாளை meeting` could become `naalai meeting`.
 
-The picker appears only for a selected non-Latin language with writing on. AssemblyAI and Gemini use **Language**. Cohere uses the language under the selected on-device model. Detect, Latin-script languages, writing off and Gemini's Transcription alone hide the picker and use Native without clearing the saved choice.
+The picker appears only for a selected non-Latin language with writing on. AssemblyAI and Gemini use **Language**. Detect, Latin-script languages, and Gemini's Transcription alone hide the picker and use Native without clearing the saved choice.
 
 `DictationContext` captures the effective script when dictation starts. Both writer providers use the same `PromptV1` rule, including a retry without field text. Transcripts, local tidy-up, writer failure fallbacks and meetings do not use the rule.
 
@@ -343,11 +343,11 @@ The picker appears only for a selected non-Latin language with writing on. Assem
 
 If the name rules reject a clause-end note, `PromptV1` applies it before writing only when the note changes more than capitalization and the screen shows the result as a whole word. “Book it with Web with two Bs.” becomes “Book it with Webb.” with “Webb” on screen. “Webbing” does not count. Notes the name rules already accept still go to the writer.
 
-Both pre-recorded STT-3.7 and Cohere Transcribe 2 feed the same writing path. Neither gets Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.
+Pre-recorded STT-3.7 does not get Dictionary keyterms. `PromptV1` treats consecutive spelling notes as one instruction about the preceding name, even without commas. When a second note drops the H in a name such as Hannah, VoiceiQ keeps the initial H and removes the silent final h before writing. An isolated “without the H” still goes to the writer.
 
 For “wmirweb with 2 Bs docwest” and “WMIR Web with two B's Doc West”, `withShownSpellings` uses one continuous screen phrase. The initialism and corrected word must match, even when the engine puts a comma between them. The ending can run together or keep both word boundaries. “Doc”, “dot” and a detached period can stand for “Dock” only when the final word also matches. Competing matches leave the ending alone. A separate “Web” can still become “Webb” if the screen shows that word.
 
-Tidy dictation uses the same spelling evidence when the writer fails or is off. **As spoken** keeps the notes only when writing is off. If the writer fails or VoiceiQ rejects its answer, even **As spoken** keeps the resolved name and protects it from Dictionary replacements. Cohere's “with two ends” also reads as “with 2 ends” after number formatting. Both require a name with “nn” and a second note about a letter in that name. A Dictionary entry alone cannot double a vowel in a name such as Vanya. An explicit replacement still takes precedence over sound-alike matching.
+Tidy dictation uses the same spelling evidence when the writer fails. **As spoken** keeps the notes only when writing is off. If the writer fails or VoiceiQ rejects its answer, even **As spoken** keeps the resolved name and protects it from Dictionary replacements.
 
 When a missing field name would trigger a retry, `ValidationGate` checks for one spoken correction. For “Please ask Priya, I mean Laxmi to call Maya today.” it accepts “Please ask Laxmi to call Maya today.” An explicit Laxmi → Lakshmi Dictionary rule also permits “Please ask Lakshmi to call Maya today.” Both writer attempts use the same rules. The writer must keep the rest of the sentence exactly as spoken. The exception covers a single pair of distinct title-case names after ask, tell, invite, remind or to. Repeated names, multiple cues and ambiguous mappings get no exception. Neither the field nor the screen supplies a spelling for this check.
 

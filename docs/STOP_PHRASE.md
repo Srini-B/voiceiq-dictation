@@ -10,7 +10,7 @@ In Chinese and Japanese, pause before the phrase so it starts a new utterance, o
 
 On Mac, choose **Settings › Dictation › Cloud › Transcription › Live**. With AssemblyAI, select an STT-3.7 language such as English. Detect and Universal-2 upload audio as you speak in Live but can't detect a stop phrase. With Gemini, both writing options support the phrase, including with Detect. Google limits live sessions to 10 minutes.
 
-Use the dictation key in Standard, on device, or if the stream disconnects or expires. Recording continues even when the live connection ends. The phrase never starts another stream. On iPhone, stop manually in both modes.
+Use the dictation key in Standard or if the stream disconnects or expires. Recording continues even when the live connection ends. The phrase never starts another stream. On iPhone, stop manually in both modes.
 
 Gemini Live uses the stream's text only when Google confirms the final words and the end of the last audible speech. VoiceiQ checks the average power of each 10 ms of audio so a brief, quiet key click need not trigger a second transcription. If speech continues past the confirmed point, VoiceiQ transcribes the recording instead.
 

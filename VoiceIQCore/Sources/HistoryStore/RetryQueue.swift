@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Network
 
@@ -9,11 +10,14 @@ import Network
 public final class RetryQueue {
     private let store: HistoryStore
     private let transcription: TranscriptionServicing
+    private let hasKey: @Sendable () -> Bool
     private let monitor = NWPathMonitor()
     /// A drain or a manual retry is sending a recording.
     public private(set) var draining = false
     private var lastPathSatisfied = false
     private var scheduledDrain: Task<Void, Never>?
+    private var serviceObserver: AnyCancellable?
+    private var serviceChangedWhileBusy = false
 
     /// The text of each dictation a drain recovered, oldest first.
     public var onDrained: (([String]) -> Void)?
@@ -22,12 +26,21 @@ public final class RetryQueue {
     /// next external signal (launch, network flap, key change).
     public var onDrainBlocked: ((TranscriptionError) -> Void)?
 
-    public init(store: HistoryStore, transcription: TranscriptionServicing) {
+    public init(store: HistoryStore, transcription: TranscriptionServicing,
+                hasKey: @escaping @Sendable () -> Bool = { KeychainStore.hasModelKey }) {
         self.store = store
         self.transcription = transcription
+        self.hasKey = hasKey
     }
 
     public func start() {
+        serviceObserver = KeychainStore.serviceChanges.sink { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.hasKey() else { return }
+                if self.draining { self.serviceChangedWhileBusy = true }
+                else { await self.drain() }
+            }
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -56,10 +69,19 @@ public final class RetryQueue {
         }
     }
 
+    // A key can arrive while a previous attempt is returning an auth error.
+    private func finishAttempt() {
+        draining = false
+        if serviceChangedWhileBusy {
+            serviceChangedWhileBusy = false
+            Task { if hasKey() { await drain() } }
+        }
+    }
+
     public func drain() async {
         guard !draining else { return }
         draining = true
-        defer { draining = false }
+        defer { finishAttempt() }
 
         let retryable = store.retryableRecords()
         guard !retryable.isEmpty else { return }
@@ -105,7 +127,7 @@ public final class RetryQueue {
     public func retrySingle(_ record: DictationRecord) async -> RetryOutcome {
         guard !draining else { return .busy }
         draining = true
-        defer { draining = false }
+        defer { finishAttempt() }
         switch await process(record, again: true) {
         case .recovered(let text):
             return .recovered(text: text)
@@ -127,7 +149,7 @@ public final class RetryQueue {
     /// User-facing outcome of a manual Retry — a silent no-op reads as broken.
     public enum RetryOutcome {
         case stillOffline, failed, alreadyDone, busy
-        /// No key, a used-up quota, or (iPhone) too little memory for the model.
+        /// No approved key, quota or balance.
         case blocked(TranscriptionError)
         /// The new text, also written to the History row.
         case recovered(text: String)
@@ -221,7 +243,7 @@ public final class RetryQueue {
                 switch error {
                 case .offline, .network, .timeout: return .stillOffline
                 case .rateLimitedTransient(let retryAfter): return .rateLimited(Self.rateLimitWait(retryAfter))
-                case .auth, .rateLimitedDaily, .noBalance, .notEnoughMemory: return .blocked(error)
+                case .auth, .rateLimitedDaily, .noBalance: return .blocked(error)
                 default: return .failed
                 }
             }
@@ -230,7 +252,7 @@ public final class RetryQueue {
                 return .stillOffline
             case .rateLimitedTransient(let retryAfter):
                 return .rateLimited(Self.rateLimitWait(retryAfter))
-            case .auth, .rateLimitedDaily, .noBalance, .notEnoughMemory:
+            case .auth, .rateLimitedDaily, .noBalance:
                 // Account-level wall: NOT this row's fault. Keep its queued
                 // status untouched so the promise survives to the next drain.
                 return .blocked(error)

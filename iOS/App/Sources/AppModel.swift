@@ -57,7 +57,7 @@ final class AppModel: ObservableObject {
         UsageMeter.store = try? UsageStore.standard()
         meetings = MeetingEngine(
             clients: clients,
-            localMeeting: LocalSpeechInference.transcribeMeeting
+            localMeeting: LocalSpeechInference.identifySpeakers
         )
         let inserter = self.inserter
         let session = self.session
@@ -83,10 +83,6 @@ final class AppModel: ObservableObject {
                     targetAppName: target.host.map(AppNames.displayName(for:)),
                     focusedField: target.fields.text
                 )
-            },
-            localFactory: {
-                LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                  makeSession: LocalSpeechInference.makeSession)
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
@@ -94,30 +90,6 @@ final class AppModel: ObservableObject {
         inserter.onDraft = { [weak self] draft in self?.session.showDraft(draft) }
         inserter.onWriting = { [weak self] id, writing in self?.session.setWriting(id, writing) }
         inserter.destination = { [target] in target.destination }
-        // The load overlaps the recording; a load longer than the recording
-        // is what the user waits for in "processing".
-        LocalTranscriber.onLoadEvent = { event in
-            let age = SessionDiagnostics.processAge
-            switch event {
-            case .loaded(let model, let seconds):
-                Task {
-                    SessionDiagnostics.note(String(format: "%@ loaded in %.1fs (%@, %@)", model.displayName, seconds,
-                                                  age, await PreparedModelCache.describe()))
-                }
-            case .failed(let model, let seconds):
-                Task {
-                    SessionDiagnostics.note(String(format: "%@ failed to load after %.1fs (%@, %@)", model.displayName, seconds,
-                                                  age, await PreparedModelCache.describe()))
-                }
-            case .stillLoading(let model, let waited):
-                SessionDiagnostics.note(String(format: "%@ still loading %.0fs after the recording; sent to the cloud provider, load goes on",
-                                              model.displayName, waited))
-            case .notEnoughMemory(let model, let available):
-                SessionDiagnostics.note(String(format: "%@ not loaded: %llu MiB free, under 1,000 MiB",
-                                              model.displayName, available >> 20))
-            }
-        }
-
         // Commands already in the App Group belong to an earlier process. Only
         // a command named in a launch URL may still be acted on.
         store.handledCommandID = store.commands.last?.id
@@ -221,14 +193,13 @@ final class AppModel: ObservableObject {
 
     private func startHistoryServices() {
         guard let historyStore else { return }
-        let retry = OnDeviceFirstTranscription(cloud: transcription, makeSession: LocalSpeechInference.makeSession)
-        let scanner = RecoveryScanner(store: historyStore, transcription: retry)
+        let scanner = RecoveryScanner(store: historyStore, transcription: transcription)
         scanner.onRecovered = { [weak self] text in
             self?.banner = RecoveryNotice.message(for: .relaunch, copied: false)
             self?.deliverRecovered(text)
         }
         recoveryScanner = scanner
-        let queue = RetryQueue(store: historyStore, transcription: retry)
+        let queue = RetryQueue(store: historyStore, transcription: transcription)
         queue.onDrained = { [weak self] texts in
             let count = texts.count
             self?.banner = count == 1 ? "A queued dictation is ready in History" : "\(count) queued dictations are ready in History"
@@ -251,8 +222,7 @@ final class AppModel: ObservableObject {
         case .alreadyDone: return "Couldn't find this recording"
         case .stillOffline: return "Still offline. It will retry when you're back online."
         case .rateLimited(let wait): return "Rate limited. Retrying in \(Int(wait.rounded()))s."
-        case .blocked(.notEnoughMemory): return "Not enough free memory. Close some apps and try again."
-        case .blocked: return KeychainStore.hasModelKey ? "Check your \(SettingsStore().cloudProvider.displayName) key in Settings › Speech model" : "Set up the speech model in Settings › Speech model"
+        case .blocked: return KeychainStore.hasModelKey ? "Check your \(SettingsStore().cloudProvider.displayName) key in Settings › Provider keys" : "Add or approve your provider key in Settings › Provider keys"
         case .failed: return record.rawTranscript != nil ? "Couldn't transcribe it again. The earlier text is kept." : "Retry failed"
         case .busy: return "Already retrying"
         }
@@ -402,22 +372,17 @@ final class AppModel: ObservableObject {
     /// (iOS then ends the app, so this is read fresh on the next launch).
     private func setupBlocker() -> String? {
         #if DEBUG && targetEnvironment(simulator)
-        let hasSpeechModel = DictationRoute.isAvailable || SimulatedTranscription.make() != nil
+        let hasProviderKey = KeychainStore.hasModelKey || SimulatedTranscription.make() != nil
         #else
-        let hasSpeechModel = DictationRoute.isAvailable
+        let hasProviderKey = KeychainStore.hasModelKey
         #endif
-        if !hasSpeechModel { return Self.speechModelMissing(in: "VoiceiQ") }
+        if !hasProviderKey { return Self.providerKeyMissing(in: "VoiceiQ") }
         if AVAudioApplication.shared.recordPermission != .granted { return "Allow the microphone in VoiceiQ" }
         return nil
     }
 
-    /// No key and the on-device model not ready: dictation waits for the
-    /// free model, which `place` offers.
-    private static func speechModelMissing(in place: String) -> String {
-        if case .downloading = LocalModelStore.store(for: SettingsStore().localSpeechModel).state {
-            return "The speech model is still downloading"
-        }
-        return "Set up the speech model in \(place) to dictate"
+    private static func providerKeyMissing(in place: String) -> String {
+        return "Add or approve your \(SettingsStore().cloudProvider.displayName) key in \(place) to dictate"
     }
 
     /// Keeps the user in the app, on the screen that fixes the problem,
@@ -425,7 +390,7 @@ final class AppModel: ObservableObject {
     private func showSetupProblem() {
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
-            banner = Self.speechModelMissing(in: "Settings › Speech model")
+            banner = Self.providerKeyMissing(in: "Settings › Provider keys")
         case .undetermined:
             banner = "VoiceiQ needs the microphone to dictate"
             setup.requestMicrophone()
@@ -582,16 +547,6 @@ final class AppModel: ObservableObject {
             SessionDiagnostics.note(String(format: "app opened %.0fs into processing", Date().timeIntervalSince(since)))
         }
         needsForeground = false
-        // Again here: at launch the Keychain may not have been readable yet.
-        #if DEBUG
-        // Where the build lacks the keychain group, the seeded key is device-only,
-        // and keeping consent for it would undo the seed.
-        if !ProcessInfo.processInfo.arguments.contains("-seedUnconsentedAssemblyAIKey") {
-            KeychainStore.keepConsentForDeviceOnlyKey()
-        }
-        #else
-        KeychainStore.keepConsentForDeviceOnlyKey()
-        #endif
         setup.refresh()
         session.refreshActivity()
         drainCommands()
@@ -601,12 +556,10 @@ final class AppModel: ObservableObject {
         Task { await HistorySync.shared.refresh() }
         Task { await MeetingSync.shared.refresh() }
         MeetingFolderSync.shared.refresh()
-        ModelWarmer.warmIfSystemUpdated()
     }
 
     func appEnteredBackground() {
         showSwipeBack = false
-        ModelWarmer.schedule()
         SettingsSync.shared.flush()
     }
 
@@ -780,8 +733,7 @@ final class AppModel: ObservableObject {
         switch state {
         case .failed(let failure):
             switch failure {
-            case .auth: return KeychainStore.hasModelKey ? "\(SettingsStore().cloudProvider.displayName) key rejected. Check it in VoiceiQ." : "The speech model couldn't run. It's saved in History."
-            case .notEnoughMemory: return "Not enough free memory. Close some apps and Retry from History."
+            case .auth: return KeychainStore.hasModelKey ? "\(SettingsStore().cloudProvider.displayName) key rejected. Check it in VoiceiQ." : "Approve your provider key in VoiceiQ. It's saved in History."
             case .modelAccess: return "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."

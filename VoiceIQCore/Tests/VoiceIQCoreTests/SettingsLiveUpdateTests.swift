@@ -45,25 +45,32 @@ final class SettingsLiveUpdateTests: XCTestCase {
     }
 
     @MainActor func testDictationRechecksBothKeysAndProviderChanges() {
-        for key in ["apiKey", "geminiApiKey", "cloudProvider", "transcriptionSource", "onDeviceSpeechModel", "localModelReady"] {
-            XCTAssertTrue(DictationRoute.affectsAvailability(key), key)
+        for key in ["apiKey", "geminiApiKey", "cloudProvider"] {
+            XCTAssertTrue(KeychainStore.affectsModelKey(key), key)
         }
-        XCTAssertFalse(DictationRoute.affectsAvailability("soundsEnabled"))
+        XCTAssertFalse(KeychainStore.affectsModelKey("soundsEnabled"))
     }
 
-    @MainActor func testSwitchingProviderWakesWaitingMeetingsWithoutSavingAnotherKey() {
+    @MainActor func testSwitchingProviderWakesWaitingMeetingsWithoutSavingAnotherKey() async throws {
         defer { UserDefaults.standard.removeObject(forKey: "cloudProvider") }
         settings.setCloudProvider(.assemblyAI)
         var retries = 0
-        let observer = MeetingEngine.serviceChanges.sink { _ in retries += 1 }
+        let observer = KeychainStore.serviceChanges.sink { _ in retries += 1 }
         defer { observer.cancel() }
         settings.setSoundsEnabled(false)
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(retries, 0)
         settings.setCloudProvider(.gemini)
+        for _ in 0..<100 where retries == 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(retries, 1)
+        // A single approval saves a key, records consent and sets the provider.
+        NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+        NotificationCenter.default.post(name: .apiKeySaved, object: nil)
         settings.setCloudProvider(.assemblyAI)
+        for _ in 0..<100 where retries == 1 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(retries, 2)
         NotificationCenter.default.post(name: .apiKeySaved, object: nil)
+        for _ in 0..<100 where retries == 2 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(retries, 3)
     }
 

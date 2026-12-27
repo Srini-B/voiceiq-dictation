@@ -79,7 +79,6 @@ public final class CellularModelDownloads: ObservableObject {
     /// `.unknown` until the monitor's first update: `currentPath` before then reads
     /// as unsatisfied, which would refuse a download as offline.
     private var network: CellularDownloadConsent.Network = .unknown
-    private var firstPathWaiters: [CheckedContinuation<Void, Never>] = []
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
@@ -97,8 +96,6 @@ public final class CellularModelDownloads: ObservableObject {
 
     private func update(_ network: CellularDownloadConsent.Network) {
         self.network = network
-        firstPathWaiters.forEach { $0.resume() }
-        firstPathWaiters = []
         // Wi-Fi needs no answer: a download still waiting for one starts.
         if network == .wifi, let store = pending {
             pending = nil
@@ -106,17 +103,6 @@ public final class CellularModelDownloads: ObservableObject {
         }
     }
 
-    /// Returns once the monitor has reported a network, or after 3 s, so a
-    /// download asked for at launch is not taken for one on cellular data.
-    func firstPath() async {
-        guard network == .unknown else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3))
-            self.firstPathWaiters.forEach { $0.resume() }
-            self.firstPathWaiters = []
-        }
-        await withCheckedContinuation { firstPathWaiters.append($0) }
-    }
 
     /// Called as `store` is asked to download. `.ask` leaves `store` pending
     /// for the alert.

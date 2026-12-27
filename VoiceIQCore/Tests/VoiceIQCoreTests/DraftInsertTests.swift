@@ -285,63 +285,6 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertFalse(c.writingDraft, "no writing animation for a draft nobody confirmed")
     }
 
-    // MARK: On-device transcripts
-
-    /// Writes an on-device transcript as "Written words.", offering it as
-    /// heard first only when `writes` (writing on, with a key).
-    struct OnDeviceWriting: TranscriptionServicing {
-        var writes: Bool
-        func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext) async throws -> TranscriptionResult {
-            throw TranscriptionError.network("the on-device transcript must not go to the cloud")
-        }
-        func write(_ transcript: TranscriptionResult, context: DictationContext,
-                   onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
-            if writes { onHeard?(transcript.cleanedTranscript) }
-            try? await Task.sleep(nanoseconds: 30_000_000)
-            return TranscriptionResult(rawTranscript: transcript.rawTranscript, cleanedTranscript: "Written words.",
-                                       modelID: transcript.modelID + "+writer")
-        }
-    }
-
-    private func dictateOnDevice(writes: Bool, into inserter: DraftingInserter) async -> DictationCoordinator {
-        let capture = DictationCoordinatorTests.FakeCapture()
-        let c = DictationCoordinator(
-            audioFactory: { capture }, transcription: OnDeviceWriting(writes: writes), insertion: inserter,
-            localFactory: { _ in
-                .started(DictationCoordinatorTests.decoding(EnglishText.output("raw words", options: LocalSpeechOptions())))
-            },
-            passwordFieldFocused: { false }
-        )
-        c.handle(.begin)
-        for _ in 0..<8 { await Task.yield() }
-        c.handle(.finalize)
-        for _ in 0..<1000 where !c.state.isTerminal { try? await Task.sleep(nanoseconds: 2_000_000) }
-        return c
-    }
-
-    /// The on-device transcript shows as a draft while the writer runs, then
-    /// is swapped for the written text, as with AssemblyAI's.
-    func testAnOnDeviceTranscriptIsDraftedThenSwapped() async {
-        let draft = FakeDraft(shows: .shown)
-        let inserter = DraftingInserter(draft: draft)
-        let c = await dictateOnDevice(writes: true, into: inserter)
-        XCTAssertEqual(c.state, .done(.inserted))
-        XCTAssertEqual(draft.events.count, 3, "\(draft.events)")
-        XCTAssertTrue(draft.events.first?.lowercased().hasPrefix("show raw words") == true, "\(draft.events)")
-        XCTAssertEqual(draft.events.dropFirst(), ["replace Written words.", "end"])
-        XCTAssertEqual(inserter.inserted, [])
-    }
-
-    /// With no writer to wait for (writing Off, no key), the text goes in once.
-    func testAnOnDeviceTranscriptWithNoWriterGoesInOnce() async {
-        let draft = FakeDraft(shows: .shown)
-        let inserter = DraftingInserter(draft: draft)
-        let c = await dictateOnDevice(writes: false, into: inserter)
-        XCTAssertEqual(c.state, .done(.inserted))
-        XCTAssertFalse(draft.events.contains { $0.hasPrefix("show") || $0.hasPrefix("replace") }, "\(draft.events)")
-        XCTAssertEqual(inserter.inserted, ["Written words."])
-    }
-
     // MARK: Back-to-back dictations into one field
 
     /// One dictation per call, in order: what it hears and, after `delay`,

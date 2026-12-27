@@ -71,8 +71,8 @@ final class NeutralVoiceTests: XCTestCase {
         let plain = try await write(contractions, answer: contractions)
         XCTAssertEqual(plain, "We are ready. I have checked, you are sure it is not late. We did not leave. We gotta cancel. I wanna coffee.")
         settings.setTidyStyle(.asSpoken)
-        let unchanged = try await write(raw, answer: raw)
-        XCTAssertEqual(unchanged, raw)
+        let withFallbackStyle = try await write(raw, answer: raw)
+        XCTAssertEqual(withFallbackStyle, "I am going to ask Ada not to send 42 crates.")
         settings.setTidyStyle(.sentences)
         settings.setNeutralVoice(false)
         let off = try await service.write(input, context: context, onHeard: nil) { _ in nil }
@@ -84,7 +84,6 @@ final class NeutralVoiceTests: XCTestCase {
 
     func testTypedTextUsesTheOrdinaryWriter() async throws {
         settings.setNeutralVoice(true)
-        settings.setDictationSource(.cloud)
         settings.setCloudProvider(.assemblyAI)
         let raw = "I'm gonna call Ada."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")

@@ -36,7 +36,6 @@ struct SharedSetting: Sendable {
         .init(key: "neutralVoice", kind: .bool),
         .init(key: "dictationLanguage", kind: .string),
         .init(key: SettingsStore.cloudProviderKey, kind: .string, previouslyLocal: true),
-        .init(key: "transcriptionSource", kind: .string, previouslyLocal: true),
     ] + CloudProvider.allCases.map {
         SharedSetting(key: CloudDictationMode.key(for: $0), kind: .string, previouslyLocal: true)
     }
@@ -69,10 +68,10 @@ struct SharedSetting: Sendable {
         .map { SharedSetting(key: $0, kind: .bool, inAppGroup: true) }
 
     /// The ones this app reads and syncs; another platform's are left alone.
-    /// Everything else stays on each device: model downloads, local language,
-    /// cleanup, retention, microphone, dictation key and shortcuts, pill position,
+    /// Everything else stays on each device: speaker downloads,
+    /// retention, microphone, dictation key and shortcuts, pill position,
     /// anything that needs a permission here (calendar, screen text, pausing
-    /// media), the Markdown folder, agent access, onboarding, AssemblyAI
+    /// media), the Markdown folder, agent access, onboarding, provider
     /// consent (in the Keychain) and debug switches.
     static var here: [SharedSetting] {
         #if os(macOS)

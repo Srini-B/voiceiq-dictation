@@ -335,7 +335,7 @@ final class SettingsSyncTests: XCTestCase {
         let settings = SettingsStore()
         let assembly = CloudDictationMode.key(for: .assemblyAI)
         let gemini = CloudDictationMode.key(for: .gemini)
-        let keys = ["cloudProvider", "transcriptionSource", assembly, gemini]
+        let keys = ["cloudProvider", assembly, gemini]
         let shared = SharedSetting.both.filter { keys.contains($0.key) }
         let migrated = Set(shared.filter(\.previouslyLocal).map(\.key))
         XCTAssertEqual(migrated, Set(keys))
@@ -347,7 +347,6 @@ final class SettingsSyncTests: XCTestCase {
         sync(&mac, at: 1)
         sync(&phone, at: 1)
         mac.settings["cloudProvider"] = .string("gemini")
-        mac.settings["transcriptionSource"] = .string("onDevice")
         mac.settings[gemini] = .string("live")
         phone.settings[assembly] = .string("standard")
         sync(&mac, at: 2)
@@ -356,7 +355,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(mac.value(assembly), .string("standard"))
         for setting in shared { setting.apply(phone.value(setting.key)) }
         XCTAssertEqual(settings.cloudProvider, .gemini)
-        XCTAssertEqual(settings.localTranscriptionEnabled, LocalModelSupport.isAvailable)
         XCTAssertEqual(CloudDictationMode.selected(for: .gemini), .live)
         XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI), .standard)
 
@@ -368,16 +366,7 @@ final class SettingsSyncTests: XCTestCase {
         provider.apply(.string("futureProvider"))
         XCTAssertTrue(settings.speechFallbackNotes.contains { $0.contains("saved provider") })
         XCTAssertEqual(provider.value, .string("futureProvider"))
-        let source = try XCTUnwrap(shared.first { $0.key == "transcriptionSource" })
-        XCTAssertEqual(source.value, .string("onDevice"))
-        source.apply(.string("futureSource"))
-        let notes = settings.speechFallbackNotes.joined(separator: " ")
-        XCTAssertTrue(notes.contains("saved dictation source"))
-        if LocalModelSupport.isAvailable && !KeychainStore.hasModelKey {
-            XCTAssertTrue(notes.contains("on-device model"))
-            XCTAssertFalse(notes.contains("needs a usable key"))
-        }
-        XCTAssertEqual(source.value, .string("futureSource"))
+        XCTAssertFalse(SharedSetting.both.contains { $0.key == "transcriptionSource" })
     }
 
     /// A setting this device does not share is never stored here from iCloud.

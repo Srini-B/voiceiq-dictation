@@ -15,7 +15,7 @@ owners correctly; they take about 40 s, in the background, and allow up to
 fails the notes, with its own message, instead of being asked again. Each
 notes request has 15 minutes, rate-limit waits included. There is
 no on-device meeting transcription; a meeting that cannot reach AssemblyAI waits
-with its audio and is sent when AssemblyAI can be reached ([ON_DEVICE.md](ON_DEVICE.md#meetings)). What is sent,
+with its audio and is sent when the approved provider can be reached ([ON_DEVICE.md](ON_DEVICE.md#meetings)). What is sent,
 and the notes prompt, are covered in
 [PRIVACY.md](PRIVACY.md) and [design/meeting-prompt-rulebook.md](design/meeting-prompt-rulebook.md).
 

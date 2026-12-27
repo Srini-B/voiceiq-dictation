@@ -100,10 +100,6 @@ final class DictationController {
                     targetPID: app?.processIdentifier,
                     focusedField: field
                 )
-            },
-            localFactory: {
-                LocalTranscriber.makeFromSettings(audioURL: $0, cloudOnColdLoad: KeychainStore.hasModelKey,
-                                                  makeSession: LocalSpeechHelper.makeSession)
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
@@ -115,7 +111,7 @@ final class DictationController {
         // grant) is reported through the menu bar, not by re-running the
         // wizard on every launch.
         guard !SettingsStore().hasCompletedOnboarding else { return false }
-        return !DictationRoute.isAvailable
+        return !KeychainStore.hasModelKey
             || !KeystrokeAccess.isReady
             || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
     }
@@ -258,7 +254,6 @@ final class DictationController {
             self?.showBackgroundNotice("Learned \(terms) — see Dictionary", for: 4.0, sound: nil)
         }
         meetings.onNotice = { [weak self] message in
-            // Long enough to read: the On device notice is twice the usual length.
             self?.showBackgroundNotice(message, for: max(4.0, Double(message.count) / 8), sound: nil)
         }
         meetings.onMicrophoneOff = { [weak self] notice in
@@ -371,9 +366,9 @@ final class DictationController {
         if engine.start() {
             _ = globalShortcutEngine.start()
             engineActive = true
-            if !DictationRoute.isAvailable {
+            if !KeychainStore.hasModelKey {
                 // New-user path: dictation can't work yet — say exactly where to go.
-                onStatusChange?(Self.noSpeechModelStatus)
+                onStatusChange?(Self.noProviderKeyStatus)
                 onStatusItemState?(.attention)
             } else if !KeystrokeAccess.mayPost {
                 // The key and AX insertion work; ⌘V, Return and typing don't.
@@ -451,15 +446,13 @@ final class DictationController {
         } else if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             onStatusChange?("Allow microphone access in System Settings to dictate")
         } else {
-            onStatusChange?(Self.noSpeechModelStatus)
+            onStatusChange?(Self.noProviderKeyStatus)
         }
         onStatusItemState?(.attention)
     }
 
-    /// No key and no on-device model: the free model where the Mac can run it.
-    private static var noSpeechModelStatus: String {
-        LocalModelSupport.isAvailable ? "Download the free speech model in Settings → Dictation"
-                                      : "Add your \(SettingsStore().cloudProvider.displayName) key in Settings → Advanced"
+    private static var noProviderKeyStatus: String {
+        "Add or approve your \(SettingsStore().cloudProvider.displayName) key in Settings → Advanced"
     }
 
     func applyHotkeySettings() {
@@ -482,7 +475,7 @@ final class DictationController {
             applyHotkeySettings()
             // The menu-bar status line names the key — keep it truthful, but
             // never overwrite an attention message ("Grant Accessibility…").
-            if engineActive, DictationRoute.isAvailable, KeystrokeAccess.mayPost {
+            if engineActive, KeychainStore.hasModelKey, KeystrokeAccess.mayPost {
                 onStatusChange?("Ready — press \(SettingsStore().dictationTrigger.displayName) to dictate")
             }
         case "meetingDetection":
@@ -494,8 +487,8 @@ final class DictationController {
             if !engineActive {
                 activateEngine()
             }
-        case let key where DictationRoute.affectsAvailability(key):
-            if DictationRoute.isAvailable {
+        case let key where KeychainStore.affectsModelKey(key):
+            if KeychainStore.hasModelKey {
                 // Covers the "I'll add it later" onboarding path, where the
                 // engine was never started: a key arriving in Settings must
                 // bring the whole app to life, not just flip a badge.
@@ -544,15 +537,14 @@ final class DictationController {
             }
         }
 
-        let retry = OnDeviceFirstTranscription(cloud: transcriptionService, makeSession: LocalSpeechHelper.makeSession)
-        let scanner = RecoveryScanner(store: historyStore, transcription: retry)
+        let scanner = RecoveryScanner(store: historyStore, transcription: transcriptionService)
         scanner.onRecovered = { [weak self] text in
             let copied = Self.copyRecovered([text])
             self?.showBackgroundNotice(RecoveryNotice.message(for: .relaunch, copied: copied), for: 4.0, sound: .success)
         }
         recoveryScanner = scanner
 
-        let queue = RetryQueue(store: historyStore, transcription: retry)
+        let queue = RetryQueue(store: historyStore, transcription: transcriptionService)
         queue.onDrained = { [weak self] texts in
             let copied = Self.copyRecovered(texts)
             let message = RecoveryNotice.message(for: .queue(count: texts.count), copied: copied)
@@ -561,7 +553,8 @@ final class DictationController {
         queue.onDrainBlocked = { [weak self] error in
             let message: String
             if case .auth = error {
-                message = "Queued dictations are waiting — fix your API key in Settings → Advanced"
+                let action = KeychainStore.hasModelKey ? "Check" : "Add or approve"
+                message = "Queued dictations are waiting. \(action) your \(Self.providerName) key in Settings → Advanced."
             } else {
                 message = "\(Self.providerName) quota or credit used up — queued dictations will retry later"
             }
@@ -1373,7 +1366,7 @@ final class DictationController {
         switch failure {
         case .network: return "Couldn't reach \(providerName) — saved to History"
         case .auth:
-            if !KeychainStore.hasModelKey { return "Download the speech model or add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key in Settings — recording saved to History" }
+            if !KeychainStore.hasModelKey { return "Add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key in Settings — recording saved to History" }
             return "\(providerName) key isn't working — saved to History"
         case .modelAccess:
             return (SettingsStore().cloudProvider == .assemblyAI ? SettingsStore().writingModelOverride != nil
@@ -1391,7 +1384,6 @@ final class DictationController {
         case .noAudio: return "Mic didn't start in time — try again"
         case .audio: return "Mic didn't start — try again"
         case .storage: return "Disk problem — couldn't save the audio"
-        case .notEnoughMemory: return "Not enough free memory for the speech model — saved to History"
         }
     }
 }

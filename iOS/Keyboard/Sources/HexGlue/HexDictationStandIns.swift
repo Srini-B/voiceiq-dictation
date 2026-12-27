@@ -210,26 +210,6 @@ final class LiveDictationPreviewHost {
     func layout() {}
 }
 
-nonisolated struct KeyboardParakeetPlan: Sendable {
-    var awaitsV2Download: Bool { false }
-    static func current() -> KeyboardParakeetPlan { KeyboardParakeetPlan() }
-}
-
-/// Hex's in-keyboard speech model budget, which VoiceiQ doesn't ship; Labs › Smart context
-/// autocorrect (`TypingLMBudget`, off, with no model in VoiceiQ) reads only its keyboard limit.
-/// Hex's value: a 91 MB recording, 16 MB transcription rise and 24 MB margin.
-nonisolated enum KeyboardParakeetBudget {
-    static var requiredLimit: Int { (91 + 16 + 24) * 1_048_576 }
-}
-
-nonisolated struct KeyboardParakeetNotice: Sendable {
-    static let opensHex = BridgeURL.app
-    func mayShow(now: Date = Date(), calendar: Calendar = .current) -> Bool { false }
-    func recordShown(now: Date = Date(), calendar: Calendar = .current) {}
-    func recordOpened() {}
-    func recordDismissed() {}
-}
-
 /// Maps Hex's custom vocabulary list to VoiceiQ's Dictionary in the App Group so
 /// dictionary terms are never autocorrected away and holding a strip suggestion
 /// adds the word to VoiceiQ's Dictionary.

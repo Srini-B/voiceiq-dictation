@@ -64,9 +64,8 @@ nonisolated enum TypingLMModelStore {
         return nil
     }
 
-    /// `Library/Application Support/models` in the App Group, beside the speech models
-    /// (`SpeechModelStore.root`); the process's own Application Support where there is no
-    /// App Group (an unsigned simulator build).
+    /// `Library/Application Support/models` in the App Group, or the process's
+    /// own Application Support without a group (an unsigned simulator build).
     static var modelsRoot: URL {
         let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.appGroup)?
             .appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -145,7 +144,7 @@ nonisolated enum TypingLMModelStore {
 }
 
 /// The iPhones the typing model runs on: 6 GB of memory or more (they report about 5.5 GB),
-/// the same line as the keyboard's speech model (`KeyboardParakeetSettings.fits`). A 4 GB
+/// a 131 MiB limit. A 4 GB
 /// iPhone's keyboard gets 60 to 70 MB in all, and keeps the typing models it has.
 nonisolated enum TypingLMHardwareGate {
     static let minimumPhysicalMemory: UInt64 = 5_000_000_000
@@ -166,10 +165,10 @@ nonisolated enum TypingLMHardwareGate {
 /// ends anyway is not tried again (`KeyboardNeuralLM.interruptedFor`).
 nonisolated enum TypingLMBudget {
     static let megabyte = 1_048_576
-    /// The keyboard limit below which it never loads, as the speech model's.
-    static var requiredLimit: Int { KeyboardParakeetBudget.requiredLimit }
+    /// The keyboard limit below which it never loads.
+    static let requiredLimit = 131 * megabyte
     /// Room left (`os_proc_available_memory`) before a load Core ML has compiled here before:
-    /// its 13 MB, the keyboard's own growth, and the 24 MB a transcription keeps.
+    /// its 13 MB, the keyboard's own growth, and 24 MB of reserve.
     static let loadHeadroom = 48 * megabyte
     /// Room that must stay once it is loaded; with less, it is let go again.
     static let loadedHeadroom = 24 * megabyte

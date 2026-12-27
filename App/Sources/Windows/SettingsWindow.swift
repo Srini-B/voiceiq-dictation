@@ -337,9 +337,7 @@ struct PrivacyPane: View {
                 }
 
                 Section {
-                    LocalAudioPrivacyRow(provider: provider.displayName, cloudDescription: "Sent to \(provider.displayName) with your key, transcribed every time") {
-                        leaves($0, $1)
-                    }
+                    leaves("Audio", "Sent to \(provider.displayName) with your approved key")
                     leaves("Text around the cursor", "Sent with each dictation, so it fits the text already there")
                     leaves("Where you are typing", "App name, window title and browser page address, with each dictation")
                     leaves("Meeting audio", "Only if call recording is on; transcribed and turned into notes by \(provider.displayName)")
@@ -418,6 +416,7 @@ private struct ProviderKeySection: View {
     @State private var confirmingRemove = false
     /// What the provider said when it refused the key.
     @State private var reason: String?
+    @State private var approved = false
 
     enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
 
@@ -449,11 +448,20 @@ private struct ProviderKeySection: View {
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VQ.Colors.muted)
             }
-            HStack {
-                Button("Save & Validate") { saveAndValidate() }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+            if !approved {
+                Text("Allow \(provider.displayName) to receive dictation and meeting audio, including recordings waiting for retry, and text for writing on this Mac.")
                 if hasStoredKey {
-                    if !inUse {
+                    Button("Allow uploads to \(provider.displayName)") {
+                        KeychainStore.recordConsent(for: provider)
+                        refresh()
+                    }
+                }
+            }
+            HStack {
+                Button(approved ? "Save & Validate" : "Save & allow uploads") { saveAndValidate() }
+                    .disabled(keyStatus == .validating || apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                if hasStoredKey {
+                    if approved, !inUse {
                         Button("Use \(provider.displayName)") { SettingsStore().setCloudProvider(provider) }
                     }
                     Button("Remove Key…", role: .destructive) { confirmingRemove = true }
@@ -470,7 +478,7 @@ private struct ProviderKeySection: View {
                     .tint(VQ.Colors.accent)
             }
         } header: {
-            Text("\(provider.displayName) key (optional)\(inUse && hasStoredKey ? " · in use" : "")")
+            Text("\(provider.displayName) key\(inUse && approved && hasStoredKey ? " · in use" : "")")
                 .font(VoiceIQUI.TypeScale.labelSmall())
         } footer: {
             Text(footer)
@@ -485,9 +493,10 @@ private struct ProviderKeySection: View {
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             guard KeychainStore.affectsModelKey(note.object), keyStatus != .validating else { return }
             inUse = SettingsStore().cloudProvider == provider
-            let stored = KeychainStore.loadAPIKey(for: provider) != nil
+            approved = KeychainStore.hasConsent(for: provider)
+            let stored = KeychainStore.storedAPIKey(for: provider) != nil
             let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
-            if remote || keyStatus == .missing || keyStatus == .stored {
+            if remote || !stored || keyStatus == .missing || keyStatus == .stored {
                 keyStatus = stored ? .stored : .missing
             }
         }
@@ -497,7 +506,7 @@ private struct ProviderKeySection: View {
     private var rejection: String {
         let who = provider == .gemini ? "Google" : "AssemblyAI"
         let said = reason.map { " \(who) said: \($0)" } ?? ""
-        let saved = KeychainStore.loadAPIKey(for: provider) != nil ? " Your saved key is unchanged." : " Nothing was saved."
+        let saved = KeychainStore.storedAPIKey(for: provider) != nil ? " Your saved key is unchanged." : " Nothing was saved."
         return "\(who) didn't accept that key.\(said)\(saved)"
     }
 
@@ -505,14 +514,15 @@ private struct ProviderKeySection: View {
         let sync = "Stored in your Keychain and only ever sent to \(provider == .gemini ? "Google" : "AssemblyAI"). With iCloud Keychain on, it syncs to your iPhone and iPad, and removing it here removes it there too."
         switch provider {
         case .assemblyAI:
-            return "Use your own AssemblyAI account for cloud transcription, the writing step and meetings. Without an AssemblyAI or Gemini key, dictation runs on this Mac with the free on-device model (Apple silicon; Settings → Dictation). \(sync)"
+            return "Use your own AssemblyAI account for cloud transcription, the writing step and meetings. \(sync)"
         case .gemini:
             return "Or use a Gemini API key from Google AI Studio: Gemini Transcribe 1 transcribes and Gemini 3.8 Flash writes. Pick the provider in Settings → Dictation. A free-tier key lets Google use what it receives to improve its products. \(sync)"
         }
     }
 
     private func refresh() {
-        keyStatus = KeychainStore.loadAPIKey(for: provider) == nil ? .missing : .stored
+        approved = KeychainStore.hasConsent(for: provider)
+        keyStatus = KeychainStore.storedAPIKey(for: provider) == nil ? .missing : .stored
         inUse = SettingsStore().cloudProvider == provider
     }
 
@@ -535,17 +545,23 @@ private struct ProviderKeySection: View {
     private func saveAndValidate() {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        // Only the explicit “Save & allow uploads” button grants permission.
+        let allowUploads = !approved
         keyStatus = .validating
         Task {
             let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
                                             : await AssemblyAIClient(apiKey: { key }).validateKey()
+            approved = KeychainStore.hasConsent(for: provider)
             // Same rule as onboarding: a key the server REJECTED never gets
             // saved, but a check we simply could not perform must not wall the
             // user out.
             switch check {
             case .valid, .unreachable:
                 if KeychainStore.saveAPIKey(key, for: provider) {
+                    if allowUploads { KeychainStore.recordConsent(for: provider) }
                     apiKey = ""
+                    refresh()
+                    guard approved, hasStoredKey else { return }
                     keyStatus = check == .valid ? .valid : .savedOffline
                 } else {
                     // A green check over a lost key is the worst possible lie.
@@ -561,7 +577,7 @@ private struct ProviderKeySection: View {
     private func removeKey() {
         KeychainStore.deleteAPIKey(for: provider, notify: true)
         apiKey = ""
-        keyStatus = .missing
+        refresh()
     }
 }
 

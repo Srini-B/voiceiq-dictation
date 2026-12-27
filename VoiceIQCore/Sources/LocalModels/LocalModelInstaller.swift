@@ -93,8 +93,6 @@ enum LocalModelInstaller {
         try FileManager.default.removeItem(at: root)
     }
 
-    /// Every model the app can download.
-    static let allManifests: [LocalModelManifest] = LocalSpeechModel.allCases.map(\.manifest) + [.speakerDiarizer]
 
     /// Where the process that loads the models keeps its caches: Core ML's
     /// prepared copies (`com.apple.e5rt.e5bundlecache`, written on a model's
@@ -121,12 +119,6 @@ enum LocalModelInstaller {
         }
     }
 
-    /// At launch: the prepared copies outlive their models when a model was
-    /// deleted by a build that left them (0.7.13 and earlier) or by hand.
-    static func removeUnusedPreparedModels() {
-        guard !allManifests.contains(where: isInstalled) else { return }
-        try? removePreparedModels()
-    }
 
     /// Downloads every file into a staging folder, verifies each one, then
     /// renames the folder into place. `progress` receives total bytes received.
@@ -183,8 +175,7 @@ enum LocalModelInstaller {
     }
 
     private static func requiredSpace(for models: [LocalModelManifest]) -> Int64 {
-        let full = models.contains { $0.directoryName == LocalModelManifest.cohereTranscribe2GGUF.directoryName }
-        let reserve: Int64 = full ? 2_147_483_648 : 1_073_741_824
+        let reserve: Int64 = 1_073_741_824
         return models.reduce(reserve) { $0 + $1.totalBytes }
     }
 

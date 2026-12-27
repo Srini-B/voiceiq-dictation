@@ -10,22 +10,7 @@ public enum TimeoutPolicy {
     /// the row back to History.
     public static let rateLimitWait: TimeInterval = 65
 
-    /// On-device session load, including the first-use Core ML compile of a
-    /// model.
-    public static let localLoad: TimeInterval = 120
-    /// How long a stopped dictation waits for a model that is still loading
-    /// before it goes to AssemblyAI, when a key is saved. A cold Core ML load
-    /// takes about a minute on iPhone and 15 s on an M2 Mac; a warm one
-    /// finishes during the recording. The load goes on as a warm-up for the
-    /// next dictation.
-    public static let localColdLoad: TimeInterval = 5
-    /// On-device final decode: twice the audio length, at least two minutes.
-    public static func localTranscribe(frames: Int64) -> TimeInterval {
-        max(120, Double(frames) / 8_000)
-    }
-    /// On-device meeting: model loading plus a decode and a diarizer pass.
-    /// Both run faster than real time on Apple silicon, so three times the
-    /// audio covers a slow machine with the fans already on.
+    /// Loading and running the speaker model on a long meeting.
     public static func localMeeting(audioSeconds: Double) -> TimeInterval {
         max(600, 3 * audioSeconds)
     }
