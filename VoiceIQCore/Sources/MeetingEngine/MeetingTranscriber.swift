@@ -56,7 +56,7 @@ public struct MeetingTranscriber: Sendable {
         // Cached words are indexed by window number. Don't reuse the old
         // boundaries when recovering quiet speech, or rebill ordinary retries.
         let cacheVersion = audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech
-            ? "v10" : (client.provider == .gemini ? "v9" : "v8")
+            ? "v11" : (client.provider == .gemini ? "v9" : "v8")
         let cache = folder.appendingPathComponent(
             "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -545,9 +545,8 @@ public struct PlaybackTracks: Sendable {
         let mic = folder.appendingPathComponent("mic.caf")
         self.mic = fm.fileExists(atPath: mic.path) ? mic : nil
         ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { fm.fileExists(atPath: $0.path) }
-        systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"), detectQuietSpeech: false)).map { system in
-            let threshold = max(system.floor + 10, -70)
-            return system.levels.map { $0 > threshold }
+        systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"))).map { system in
+            system.levels.indices.map { system.hasSound(at: $0) }
         }
     }
 

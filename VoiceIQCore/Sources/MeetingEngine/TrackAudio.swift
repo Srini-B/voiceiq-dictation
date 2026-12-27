@@ -31,7 +31,7 @@ public struct TrackAudio: Sendable {
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
-        var pitch: [Double] = []
+        var pitch: [(strength: Double, hum: Int)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
         while file.framePosition < file.length {
@@ -45,7 +45,7 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
-                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchStrength(samples) : 0)
+                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
                 start += Self.window
             }
             carry.removeFirst(start)
@@ -59,8 +59,20 @@ public struct TrackAudio: Sendable {
         // A strong tonal fan reached 0.81 near the floor. Require clearer
         // repetition there, but allow noisier vowels rising 3 dB above it.
         let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
-        let quietSpeech = levels.indices.map { i in
-            contrast && levels[i] <= floor + 10 && pitch[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        var quietSpeech = levels.indices.map { i in
+            contrast && levels[i] <= floor + 10 && pitch[i].strength > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        }
+        // A vowel can briefly have the same pitch as mains hum. Only veto
+        // the quiet exception after half a second dominated by the same tone.
+        var start = 0
+        while start < pitch.count {
+            let hum = pitch[start].hum
+            var end = start + 1
+            while end < pitch.count && pitch[end].hum == hum { end += 1 }
+            if hum != 0 && end - start >= 5 {
+                for i in start..<end { quietSpeech[i] = false }
+            }
+            start = end
         }
         self.quietSpeech = quietSpeech
         hasQuietSpeech = quietSpeech.contains(true)
@@ -71,10 +83,24 @@ public struct TrackAudio: Sendable {
     /// Look for a repeating waveform in the middle of a 100 ms window.
     /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
     /// a dip before the peak so slow rumble isn't mistaken for a repetition.
-    private static func pitchStrength(_ samples: ArraySlice<Int16>) -> Double {
+    private static func pitchEvidence(_ samples: ArraySlice<Int16>) -> (strength: Double, hum: Int) {
         let start = samples.startIndex + 400
-        let signal = stride(from: start, to: start + 800, by: 4).map { i in
+        var signal = stride(from: start, to: start + 800, by: 4).map { i in
             Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
+        }
+        let mean = signal.reduce(0, +) / Double(signal.count)
+        for i in signal.indices { signal[i] -= mean }
+        // Goertzel power at twice the mains frequency. The 50 ms sample
+        // contains exactly five or six cycles, independent of starting phase.
+        let energy = signal.reduce(0.0) { $0 + $1 * $1 }
+        guard energy > 0 else { return (0, 0) }
+        var hum = 0
+        for hz in [100, 120] {
+            let coefficient = 2 * cos(2 * .pi * Double(hz) / 4_000)
+            var p = 0.0, q = 0.0
+            for sample in signal { (p, q) = (sample + coefficient * p - q, p) }
+            let power = p * p + q * q - coefficient * p * q
+            if 2 * power > 0.7 * Double(signal.count) * energy { hum = hz; break }
         }
         var dipped = false
         var peak = 0.0
@@ -91,17 +117,19 @@ public struct TrackAudio: Sendable {
                 if peak > 0.85 { break }
             }
         }
-        return peak
+        return (peak, hum)
+    }
+
+    func hasSound(at index: Int, margin: Double = 10) -> Bool {
+        levels[index] > max(floor + margin, -70) || quietSpeech[index]
     }
 
     /// Stretches with sound, padded and merged across short pauses, split so
     /// none is longer than `maxLength`. Seconds from the start of the track.
     public func activeRegions(margin: Double = 10, pad: Double = 0.4, bridge: Double = 1.0,
                               maxLength: Double = 60) -> [ClosedRange<Double>] {
-        let threshold = max(floor + margin, -70)
         var regions: [ClosedRange<Double>] = []
-        for (index, level) in levels.enumerated() {
-            guard level > threshold || quietSpeech[index] else { continue }
+        for index in levels.indices where hasSound(at: index, margin: margin) {
             let start = max(0, Double(index) / 10 - pad), end = min(duration, Double(index + 1) / 10 + pad)
             if let last = regions.last, start <= last.upperBound + bridge {
                 regions[regions.count - 1] = last.lowerBound...max(last.upperBound, end)
@@ -263,7 +291,7 @@ public struct CallAudio: Sendable {
             let near = index < micSpeech.count && micSpeech[index]
             let far = (index < systemSpeech.count && systemSpeech[index])
                 || (index < system.quietSpeech.count && system.quietSpeech[index]
-                    && (micIsEchoFree || !near || mic.quietSpeech[index]
+                    && (micIsEchoFree || !near
                         || system.levels[index] - system.speechLevel >= mic.levels[index] - mic.speechLevel))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }

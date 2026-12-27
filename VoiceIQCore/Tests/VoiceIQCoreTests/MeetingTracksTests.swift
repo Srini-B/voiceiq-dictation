@@ -68,13 +68,14 @@ final class MeetingTracksTests: XCTestCase {
     }
 
     func testQuietPlaybackAndMixedTrackLeaks() throws {
-        func voice(_ name: String, quiet: Double, bias: Double = 0) throws -> TrackAudio {
+        func voice(_ name: String, quiet: Double, bias: Double = 0, openingPitch: Double = 220) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             try FarSideSpeakers.writeMix(duration: 10, samples: { range in
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
                 return (first..<last).map { i -> Int16 in
                     let amplitude = i < 64_000 ? quiet : 4_634
-                    return Int16(bias + amplitude * sin(2 * .pi * 220 * Double(i) / 16_000))
+                    let pitch = i < 4_800 ? openingPitch : 220
+                    return Int16(bias + amplitude * sin(2 * .pi * pitch * Double(i) / 16_000))
                 }
             }, to: url)
             return try TrackAudio(url: url)
@@ -99,6 +100,9 @@ final class MeetingTracksTests: XCTestCase {
             let biased = try voice("biased.caf", quiet: 1_164, bias: bias)
             XCTAssertEqual(biased.activeRegions(), [0...10])
         }
+        // A short 120 Hz vowel is not persistent hum.
+        let short = try voice("short.caf", quiet: 1_164, openingPitch: 120)
+        XCTAssertEqual(short.activeRegions(pad: 0), [0...10])
     }
 
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.
