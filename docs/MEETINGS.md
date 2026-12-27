@@ -559,8 +559,8 @@ mic window at its room tone (headphones) passes. When both tracks contain a
 recovered quiet voice, mixed-track attribution compares levels relative to
 each track's loud speech. The mic reference needs at least five loud windows
 outside system sound and its echo hold, including quiet bursts. They must
-be within 15 dB of loud mic speech. System noise that reaches the mic's
-eligibility threshold also excludes that interval and its echo tail, even
+be within 15 dB of loud mic speech. System noise at least as loud as the
+mic window also excludes it within the same echo hold, even
 if it lacks pitch. The reference uses the louder of the
 mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
 If either track lacks a reference, VoiceiQ compares
@@ -1343,7 +1343,8 @@ before the recording's start counts from 0. Each 100 ms window that overlaps
 the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
 on a window boundary skips the next window. Playback adds 0.2 seconds on
 each side, then schedules only those audio frames within the recording. Review voices
-plays its saved clip without that padding.
+plays its saved clip without that padding. A change of audio route stops
+the current sample. Turns entirely before the recording don't play.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
 from the mic. The view reads the system track (and the mic if it finds

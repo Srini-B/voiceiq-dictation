@@ -168,6 +168,7 @@ final class MeetingTracksTests: XCTestCase {
         func recording(_ name: String, levels: [Double], noise: Range<Int> = 0..<0) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             let amplitudes = levels.map { 32_768 * sqrt(2.0) * pow(10, $0 / 20) }
+            let openingFrames = levels.prefix(while: { $0 == levels[0] }).count * 1_600
             var seed: UInt32 = 42
             try FarSideSpeakers.writeMix(duration: Double(levels.count) / 10, samples: { range in
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
@@ -177,7 +178,7 @@ final class MeetingTracksTests: XCTestCase {
                         let sample = Double(seed) / Double(UInt32.max) * 2 - 1
                         return Int16(amplitudes[i / 1_600] * sqrt(1.5) * sample)
                     }
-                    let frequency = i < 128_000 ? 220.0 : 300.0
+                    let frequency = i < openingFrames ? 220.0 : 300.0
                     return Int16(amplitudes[i / 1_600] * sin(2 * .pi * frequency * Double(i) / 16_000))
                 }
             }, to: url)
@@ -203,6 +204,16 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertTrue(noisy.isOnline)
         XCTAssertEqual(noisy.sources(0...3.4).system, 35)
         XCTAssertEqual(noisy.sources(0...3.4).mic, 0)
+
+        // The opposite: room tone below the mic must not hide owner speech.
+        let room = try recording("room.caf", levels: Array(repeating: -28, count: 40)
+            + Array(repeating: -10, count: 50) + Array(repeating: -36, count: 30), noise: 90..<120)
+        let owner = try recording("owner.caf", levels: Array(repeating: -31, count: 40)
+            + Array(repeating: -24, count: 65) + Array(repeating: -60, count: 15))
+        let mixed = CallAudio(mic: owner, system: room, detectedCall: true)
+        XCTAssertTrue(mixed.isOnline)
+        XCTAssertEqual(mixed.sources(0...3.9).mic, 40)
+        XCTAssertEqual(mixed.sources(0...3.9).system, 0)
     }
 
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.
