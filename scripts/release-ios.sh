@@ -29,8 +29,6 @@ TEAM_ID=G8K3545FJ2
 GROUP="VoiceiQ Internal"
 PUBLIC_GROUP="VoiceiQ Public"
 # Every release from main goes to PUBLIC_GROUP and Beta App Review, like GROUP.
-# This was turned on once main had the free on-device default and onboarding
-# without a required key, so the first build Beta App Review saw had both.
 # Other branches stay internal unless TESTFLIGHT_PUBLIC=1 is set.
 if [[ -z "${TESTFLIGHT_PUBLIC:-}" ]]; then
   [[ "$(git branch --show-current)" == main ]] && TESTFLIGHT_PUBLIC=1 || TESTFLIGHT_PUBLIC=0

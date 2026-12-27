@@ -1,20 +1,4 @@
 import Foundation
-import VoiceIQSpeech
-
-public extension LocalSpeechModel {
-    var manifest: LocalModelManifest {
-        switch self {
-        #if os(macOS)
-        case .cohereTranscribe2Nano: return .cohereTranscribe2NanoGGUF
-        #else
-        case .cohereTranscribe2Nano: return .cohereTranscribe2NanoCoreML
-        #endif
-        // iPhone and iPad never offer it (`LocalSpeechModel.available`).
-        case .cohereTranscribe2: return .cohereTranscribe2GGUF
-        }
-    }
-}
-
 /// One model's files, pinned to one Hugging Face commit.
 public struct LocalModelManifest: Sendable {
     public struct File: Sendable, Hashable {

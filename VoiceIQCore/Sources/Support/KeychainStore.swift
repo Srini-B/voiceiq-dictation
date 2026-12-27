@@ -120,7 +120,7 @@ public enum KeychainStore {
     // MARK: - Provider keys
 
     /// The key of the provider this device uses (`SettingsStore.cloudProvider`),
-    /// when it may be used here. Nil means no cloud: dictation runs on device.
+    /// when it may be used here.
     public static func loadAPIKey() -> String? { loadAPIKey(for: SettingsStore().cloudProvider) }
 
     /// `provider`'s key when VoiceiQ may use it on this device: stored, and
@@ -150,23 +150,17 @@ public enum KeychainStore {
     /// restored phone use a synced key without the sheet.)
     static func consentAccount(_ provider: CloudProvider) -> String {
         switch provider {
-        case .assemblyAI: return "assemblyai-consent"
-        case .gemini: return "gemini-consent"
+        case .assemblyAI: return "assemblyai-cloud-audio-v2"
+        case .gemini: return "gemini-cloud-audio-v2"
         }
     }
 
-    /// Whether the user agreed on this device to what `provider` receives
-    /// (the consent sheet on the iPhone and iPad). A key can reach the device
-    /// through iCloud Keychain without anyone agreeing here. The Mac, which
-    /// ships outside App Review and has no consent sheet, needs only the key.
+    /// Legacy choices, keys and old consent markers predate cloud-only retries.
+    /// Require fresh device-only approval for each provider, even after sync.
     public static func hasConsent(for provider: CloudProvider) -> Bool {
-        #if os(macOS)
-        return true
-        #else
         if case .found = read(account: consentAccount(provider), service: keyService(for: provider.secret),
                               from: [.device, .login]) { return true }
         return false
-        #endif
     }
 
     /// Records consent, before the key is saved or for a key already stored.
@@ -192,25 +186,10 @@ public enum KeychainStore {
         if storedAPIKey(for: provider) != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
-    /// An AssemblyAI key that only this device holds was saved here by a
-    /// build from before the consent sheet, when typing it in was the
-    /// agreement. It keeps working. A key from iCloud Keychain is
-    /// synchronizable and still asks. Runs before `followSyncedKey` moves that
-    /// key to iCloud Keychain.
-    public static func keepConsentForDeviceOnlyKey() {
-        guard !hasConsent(for: .assemblyAI),
-              case .found = read(account: Secret.assemblyAI.rawValue, service: keyService(for: .assemblyAI), from: [.device, .login])
-        else { return }
-        recordConsent(for: .assemblyAI)
-        Log.permissions.info("KeychainStore: kept AssemblyAI consent for this device's own key")
-    }
-
     /// Removing the key, here or on another device, withdraws this device's
     /// consent: a key added later asks again.
     private static func withdrawConsent(for provider: CloudProvider) {
-        #if !os(macOS)
         delete(account: consentAccount(provider), service: keyService(for: provider.secret), from: [.device, .login])
-        #endif
     }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for a key go.

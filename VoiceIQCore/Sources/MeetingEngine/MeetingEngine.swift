@@ -420,9 +420,6 @@ import VoiceIQSpeech
             #endif
             timerStart = Date().addingTimeInterval(-mic.clock.snapshot.elapsed(at: MeetingClock.now))
             phase = .recording(id, since: now)
-            if SettingsStore().takeRetiredOnDeviceMeetingChoice() {
-                onNotice?("\(MeetingFailure.listName) now use \(SettingsStore().cloudProvider.displayName) (On device removed). Discard to cancel.")
-            }
         } catch { fail(id, error) }
         return true
     }
@@ -664,7 +661,7 @@ import VoiceIQSpeech
             defer { Task { @MainActor in LocalModelStore.speakerDiarizer.releaseSession(id: id) } }
             return try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
                 try await job.run {
-                    try await runner(LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly))
+                    try await runner(LocalMeetingRequest(diarizerDirectory: directory, audio: audio, cpuOnly: cpuOnly))
                 }
             }
         }
@@ -684,7 +681,7 @@ import VoiceIQSpeech
         processing[id] = nil
         if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry(online: online) }
         switch error as? MeetingFailure {
-        case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
+        case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
         case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")
         case nil where step == .notes: onNotice?("\(MeetingFailure.noun) notes failed — see \(MeetingFailure.listName)")
         case nil: onNotice?("\(MeetingFailure.noun) transcript failed — see \(MeetingFailure.listName)")
@@ -798,7 +795,7 @@ public enum MeetingFailure: Error, Equatable {
     static let keysPlace = "Settings → Advanced"
     static let listName = "Meetings", noun = "Meeting"
     #else
-    static let keysPlace = "Settings › Speech model"
+    static let keysPlace = "Settings › Provider keys"
     static let listName = "Notes", noun = "Note"
     #endif
 
@@ -828,7 +825,7 @@ public enum MeetingFailure: Error, Equatable {
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
         case MeetingFailure.noKey:
-            return "\(listName) use your own \(name) account. Add your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is added."
+            return "\(listName) use your own \(name) account. Add or approve your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is approved."
         case let error as TranscriptionError:
             switch error {
             case .auth:
@@ -853,7 +850,7 @@ public enum MeetingFailure: Error, Equatable {
                 return "\(failed). \(fixHint)"
             case .safetyBlocked:
                 return "The model declined to write notes for this meeting. \(fixHint)"
-            case .badRequest, .emptyTranscript, .notEnoughMemory:
+            case .badRequest, .emptyTranscript:
                 return "\(failed). \(fixHint)"
             }
         default:

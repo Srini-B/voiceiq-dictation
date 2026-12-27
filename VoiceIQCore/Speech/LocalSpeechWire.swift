@@ -2,18 +2,12 @@
 import Foundation
 
 public enum LocalSpeechCommand: Codable, Sendable {
-    case load(model: LocalSpeechModel, directory: URL, audio: URL, options: LocalSpeechOptions)
-    case transcribe(frames: Int64)
     /// A whole saved meeting, sent once to a helper the client spawns for it
     /// and kills after the reply.
     case meeting(LocalMeetingRequest)
 }
 
 public enum LocalSpeechReply: Codable, Sendable {
-    case ready
-    /// The session reported a failed load; the helper has released it.
-    case loadFailed
-    case transcript(LocalSpeechOutput?)
     case meeting(LocalMeetingResult)
     case meetingFailed(String)
 }

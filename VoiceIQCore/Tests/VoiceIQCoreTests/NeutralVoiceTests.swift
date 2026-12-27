@@ -84,7 +84,6 @@ final class NeutralVoiceTests: XCTestCase {
 
     func testTypedTextUsesTheOrdinaryWriter() async throws {
         settings.setNeutralVoice(true)
-        settings.setDictationSource(.cloud)
         settings.setCloudProvider(.assemblyAI)
         let raw = "I'm gonna call Ada."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")

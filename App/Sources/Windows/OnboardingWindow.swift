@@ -367,7 +367,7 @@ private struct APIKeyScreen: View {
     }
 
     private var assemblyAISetup: some View {
-        ScreenScaffold(localModel == nil ? "Use your own AssemblyAI account." : "Use your own AssemblyAI account (optional).", subtitle) {
+        ScreenScaffold("Connect AssemblyAI.", subtitle) {
             VStack(spacing: VoiceIQUI.Spacing.s) {
                 if !showingField {
                     Label("Key already in your Keychain", systemImage: "checkmark.circle.fill")
@@ -423,17 +423,9 @@ private struct APIKeyScreen: View {
                 if validating {
                     ProgressView().controlSize(.small)
                 } else {
-                    // Skipping is a real choice beside saving, not fine print:
-                    // it starts the free model, so Try it can dictate without
-                    // a key. Side by side when they fit, stacked otherwise.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: VoiceIQUI.Spacing.s) { skipButton; mainButton }
                         VStack(spacing: VoiceIQUI.Spacing.s) { mainButton; skipButton }
-                    }
-                    if showingField, storedProvider == nil, let downloadNote {
-                        Text(downloadNote)
-                            .font(VoiceIQUI.TypeScale.labelSmall())
-                            .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)
                     }
                 }
             }
@@ -442,53 +434,19 @@ private struct APIKeyScreen: View {
 
     @ViewBuilder private var skipButton: some View {
         if showingField {
-            SecondaryButton(title: skipTitle, action: skip)
+            SecondaryButton(title: storedProvider == nil ? "Set up later" : "Keep the current key", action: onNext)
         }
     }
 
     private var mainButton: some View {
-        PrimaryButton(title: showingField ? "Save & continue" : "Continue",
+        PrimaryButton(title: showingField ? "Save & allow uploads" : "Continue",
                       disabled: showingField && key.trimmingCharacters(in: .whitespaces).isEmpty) {
             showingField ? validate() : onNext()
         }
     }
 
-    /// The free on-device model this Mac would use without a key, if it can run one.
-    private var localModel: LocalModelStore? {
-        LocalModelSupport.isAvailable ? .store(for: SettingsStore().localSpeechModel) : nil
-    }
-
     private var subtitle: String {
-        let key = "With your own AssemblyAI key, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes meetings. The key is stored in your Keychain, syncs to your iPhone with iCloud Keychain, and is only ever sent to AssemblyAI."
-        guard localModel != nil else { return "VoiceiQ dictates with AssemblyAI on this Mac. \(key)" }
-        return "Without a key, VoiceiQ dictates on this Mac with a free on-device model, and your voice never leaves it. \(key)"
-    }
-
-    private var skipTitle: String {
-        // Replacing a stored key: skipping keeps it, and nothing downloads.
-        if storedProvider != nil { return "Keep the current key" }
-        guard let localModel else { return "I'll add it later" }
-        return "Skip, dictate on device"
-    }
-
-    /// Under the buttons, so the skip button stays short enough to sit beside
-    /// Save & continue.
-    private var downloadNote: String? {
-        guard let localModel, localModel.state != .ready else { return nil }
-        return "Skipping downloads the free model (\(ByteCountFormatter.string(fromByteCount: localModel.downloadBytes, countStyle: .file)))."
-    }
-
-    /// Without a key, dictation runs on device: fetch the model now, so it is
-    /// ready by the Try it screen. Settings → Dictation shows its progress.
-    private func skip() {
-        if let localModel, !KeychainStore.hasModelKey {
-            let settings = SettingsStore()
-            // Over an earlier AssemblyAI choice, as the iPhone's card does.
-            if settings.dictationSource == .cloud { settings.setDictationSource(.onDevice) }
-            if case .notDownloaded = localModel.state { localModel.download() }
-            if case .failed = localModel.state { localModel.download() }
-        }
-        onNext()
+        "Allow AssemblyAI to receive dictation and meeting audio, including recordings waiting for retry, and text for writing. Your key syncs through iCloud Keychain. You can also set up Gemini in Settings → Advanced."
     }
 
     private func validate() {
@@ -523,6 +481,8 @@ private struct APIKeyScreen: View {
                 validating = false
                 return
             }
+            KeychainStore.recordConsent(for: .assemblyAI)
+            guard KeychainStore.hasConsent(for: .assemblyAI) else { saveFailed = true; validating = false; return }
             // The key this screen asked for is the one dictation uses.
             SettingsStore().setCloudProvider(.assemblyAI)
             storedProvider = .assemblyAI

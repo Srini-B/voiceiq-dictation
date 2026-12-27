@@ -45,10 +45,10 @@ final class SettingsLiveUpdateTests: XCTestCase {
     }
 
     @MainActor func testDictationRechecksBothKeysAndProviderChanges() {
-        for key in ["apiKey", "geminiApiKey", "cloudProvider", "transcriptionSource", "onDeviceSpeechModel", "localModelReady"] {
-            XCTAssertTrue(DictationRoute.affectsAvailability(key), key)
+        for key in ["apiKey", "geminiApiKey", "cloudProvider"] {
+            XCTAssertTrue(KeychainStore.affectsModelKey(key), key)
         }
-        XCTAssertFalse(DictationRoute.affectsAvailability("soundsEnabled"))
+        XCTAssertFalse(KeychainStore.affectsModelKey("soundsEnabled"))
     }
 
     @MainActor func testSwitchingProviderWakesWaitingMeetingsWithoutSavingAnotherKey() {

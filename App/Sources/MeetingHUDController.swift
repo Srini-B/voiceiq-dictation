@@ -161,7 +161,7 @@ final class MeetingHUDController {
             // Recording from the Meetings window or a calendar card never
             // showed the pill without Accessibility; it needs its Stop.
             hud.show()
-            // A notice posted as recording starts (the On device one) keeps its
+            // A notice posted as recording starts keeps its
             // seconds; its dismissal lands on the recording pill.
             refreshRecording()
         case .idle, .failed:

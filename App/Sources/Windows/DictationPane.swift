@@ -70,7 +70,7 @@ struct DictationPane: View {
                 Section {
                     TextField("Stop phrase", text: $stopPhrase, prompt: Text("Off"))
                 } footer: {
-                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Standard and on-device dictation need the key. Clear to turn off.")
+                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Standard requires the hotkey. Clear to turn off.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }

@@ -1,20 +1,13 @@
 import Foundation
 
-/// One saved meeting mix to transcribe on device: the selected Fluid Speech
-/// model for the words, pyannote community-1 for who spoke when. Without a
-/// diarizer the words come back unlabelled (one speaker): a call's mic track,
-/// which is all the owner's. Without a speech model only the speaker
-/// stretches come back, for words heard in the cloud.
 public struct LocalMeetingRequest: Codable, Sendable {
-    public var speechDirectory: URL?
-    public var diarizerDirectory: URL?
+    public var diarizerDirectory: URL
     /// 16 kHz mono, the whole meeting on one timeline.
     public var audio: URL
     /// Run the speaker model on the CPU alone: the retry after Core ML failed
     /// a prediction on the Neural Engine or GPU (`FarSideSpeakers.retrying`).
     public var cpuOnly: Bool?
-    public init(speechDirectory: URL?, diarizerDirectory: URL?, audio: URL, cpuOnly: Bool? = nil) {
-        self.speechDirectory = speechDirectory
+    public init(diarizerDirectory: URL, audio: URL, cpuOnly: Bool? = nil) {
         self.diarizerDirectory = diarizerDirectory
         self.audio = audio
         self.cpuOnly = cpuOnly

@@ -6,10 +6,7 @@ import VoiceIQCore
 
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    /// Consent for a key this device saved itself is settled before anything
-    /// reads the key.
     let model: AppModel = {
-        KeychainStore.keepConsentForDeviceOnlyKey()
         #if DEBUG && targetEnvironment(simulator)
         // Simulator checks: a key no one agreed to here, as one synced from
         // another device arrives. Simulator only: on a device signed into
@@ -24,12 +21,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return AppModel()
     }()
 
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        ModelWarmer.register()
-        ModelWarmer.schedule()
-        return true
-    }
 
     func applicationWillTerminate(_ application: UIApplication) {
         // The recording is finalized to disk; the next launch transcribes it.

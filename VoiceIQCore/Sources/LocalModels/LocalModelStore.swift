@@ -11,13 +11,6 @@ public enum LocalModelSupport {
         #endif
     }
 
-    public static var requirement: String {
-        #if os(macOS)
-        return "Requires a Mac with Apple silicon and macOS 14 or later."
-        #else
-        return "Requires iOS 17 or later."
-        #endif
-    }
 }
 
 public enum LocalModelState: Equatable, Sendable {
@@ -36,19 +29,9 @@ public enum LocalModelState: Equatable, Sendable {
 /// state, so one download or delete never affects another.
 @MainActor
 public final class LocalModelStore: ObservableObject {
-    private static let cohereTranscribe2Nano = LocalModelStore(model: .cohereTranscribe2Nano)
-    private static let cohereTranscribe2 = LocalModelStore(model: .cohereTranscribe2)
-
     /// Who spoke when, for meetings: it tells the far side's speakers apart
     /// in AssemblyAI's transcript.
     public static let speakerDiarizer = LocalModelStore(manifest: .speakerDiarizer, displayName: "Speaker Separation (pyannote community-1)")
-
-    public static func store(for model: LocalSpeechModel) -> LocalModelStore {
-        switch model {
-        case .cohereTranscribe2Nano: return cohereTranscribe2Nano
-        case .cohereTranscribe2: return cohereTranscribe2
-        }
-    }
 
     public let displayName: String
     @Published public private(set) var state: LocalModelState
@@ -61,10 +44,6 @@ public final class LocalModelStore: ObservableObject {
     private var deleteTask: Task<Void, Never>?
     private var cleanupTask: Task<Void, Never>?
     private var sessions: [UUID: @Sendable () async -> Void] = [:]
-
-    private convenience init(model: LocalSpeechModel) {
-        self.init(manifest: model.manifest, displayName: model.displayName)
-    }
 
     private init(manifest: LocalModelManifest, displayName: String) {
         self.displayName = displayName
@@ -80,27 +59,22 @@ public final class LocalModelStore: ObservableObject {
     /// The verified model folder, or nil when the model is absent, damaged, or
     /// being deleted. `cancel` is called if the model is deleted mid-session;
     /// it must stop all use of the folder before returning.
-    ///
-    /// The store holds one session at a time. Sessions in `replacing` (a
-    /// warm-up the new session takes over) do not count as busy and are
-    /// removed only when this claim succeeds.
-    public func acquireSession(id: UUID, replacing: Set<UUID> = [],
+    public func acquireSession(id: UUID,
                                cancel: @escaping @Sendable () async -> Void) -> URL? {
-        guard canAcquire(replacing: replacing) else { return nil }
-        for old in replacing { sessions[old] = nil }
+        guard canAcquire() else { return nil }
         sessions[id] = cancel
         return manifest.installDirectory
     }
 
     /// `acquireSession` would succeed now. A ready model whose files have gone reads as not downloaded again, so
     /// the user can download it anew.
-    func canAcquire(replacing: Set<UUID> = []) -> Bool {
+    func canAcquire() -> Bool {
         guard state == .ready, deleteTask == nil else { return false }
         guard LocalModelInstaller.isInstalled(manifest) else {
             state = .notDownloaded
             return false
         }
-        return sessions.keys.allSatisfy(replacing.contains)
+        return sessions.isEmpty
     }
 
     public func releaseSession(id: UUID) {
@@ -175,65 +149,16 @@ public final class LocalModelStore: ObservableObject {
             #endif
             // A delete in progress owns the state until it finishes.
             if self.deleteTask == nil { self.state = outcome }
-            // Without a key, a model arriving is what makes dictation possible.
-            if outcome == .ready, self.isSpeechModel { Self.replacementDue = false }
-            if outcome == .ready { NotificationCenter.default.post(name: .gtSettingDidChange, object: LocalModelStore.readyKey) }
         }
     }
-
-    /// A retired speech model was deleted and its Cohere replacement is not
-    /// ready yet. Kept across launches, so a download that waited for the
-    /// network, the user's cellular yes, or a relaunch is tried again.
-    nonisolated static var replacementDue: Bool {
-        get { UserDefaults.standard.bool(forKey: "cohereReplacementDue") }
-        set { UserDefaults.standard.set(newValue, forKey: "cohereReplacementDue") }
-    }
-
-    /// A Cohere speech model, not the meeting diarizer: only these settle
-    /// `replacementDue`.
-    private var isSpeechModel: Bool {
-        LocalSpeechModel.allCases.contains { $0.manifest.directoryName == manifest.directoryName }
-    }
-
-    /// At launch: downloads the suggested model in place of a retired one,
-    /// for an install that dictates on device. Ends once the model is ready,
-    /// or once the user cancels or deletes a speech model's download.
-    static func downloadReplacementIfDue() async {
-        guard replacementStore() != nil else { return }
-        #if os(iOS)
-        // On cellular data this waits for the user's yes, like any download.
-        await CellularModelDownloads.shared.firstPath()
-        #endif
-        // Read again: Settings may have changed while the network was awaited.
-        replacementStore()?.download()
-    }
-
-    /// The store the replacement should download into, or nil once it is no
-    /// longer due: dictation is not On device (choosing it later downloads
-    /// from Settings), or the selected model is ready or unsupported.
-    private static func replacementStore() -> LocalModelStore? {
-        guard replacementDue else { return nil }
-        let settings = SettingsStore()
-        let store = Self.store(for: settings.localSpeechModel)
-        guard settings.localTranscriptionEnabled, store.state != .ready, store.state != .unsupported else {
-            replacementDue = false
-            return nil
-        }
-        return store
-    }
-
-    /// `object` of `.gtSettingDidChange` when a model finishes downloading.
-    public static let readyKey = "localModelReady"
 
     public func cancelDownload() {
-        if isSpeechModel { Self.replacementDue = false }
         downloadTask?.cancel()
     }
 
     /// Stops any download, waits for every active session to cancel, then
-    /// removes the model. The local transcription setting is left as it is.
+    /// removes the model.
     public func deleteModel() async {
-        if isSpeechModel { Self.replacementDue = false }
         if let deleteTask {
             await deleteTask.value
             return

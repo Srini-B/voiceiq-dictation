@@ -1,7 +1,7 @@
 import SwiftUI
 import VoiceIQCore
 
-/// Settings › Speech model.
+/// Settings › Provider keys.
 struct KeysView: View {
     var body: some View {
         ScrollView {
@@ -12,97 +12,23 @@ struct KeysView: View {
         }
         .keyboardDismissable()
         .groupedBackground()
-        .navigationTitle("Speech model")
+        .navigationTitle("Provider keys")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// What dictation runs on. Without a key for the chosen cloud provider that
-/// is the free on-device model, so its card comes first; the cloud accounts
-/// are optional. The chosen provider's card comes before the other's.
 struct ModelKeysForm: View {
-    @State private var hasKey = KeychainStore.hasModelKey
     @State private var provider = SettingsStore().cloudProvider
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            if !hasKey, LocalModelSupport.isAvailable {
-                OnDeviceCard()
-            }
             ForEach([provider] + CloudProvider.allCases.filter { $0 != provider }) { KeyCard(provider: $0) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             guard KeychainStore.affectsModelKey(note.object) else { return }
-            hasKey = KeychainStore.hasModelKey
             provider = SettingsStore().cloudProvider
         }
     }
-}
-
-/// The on-device model the settings pick: download it, follow its progress,
-/// or see that it is ready. Onboarding shows it too.
-struct OnDeviceCard: View {
-    private let settings = SettingsStore()
-    @ObservedObject private var store = LocalModelStore.store(for: SettingsStore().localSpeechModel)
-    @State private var onDevice = SettingsStore().dictationSource == .onDevice
-
-    var body: some View {
-        Card {
-            HStack(spacing: Theme.Spacing.m) {
-                BrandTile(systemImage: UIDevice.isPad ? "ipad" : "iphone", size: 32)
-                Text("On this \(UIDevice.current.localizedModel)").font(Theme.Fonts.headline()).foregroundStyle(Theme.Colors.ink)
-                Spacer(minLength: 0)
-                if store.state == .ready, onDevice {
-                    StatusChip(text: "Ready", tone: .done)
-                } else {
-                    StatusChip(text: "Free", tone: .live)
-                }
-            }
-            Text("\(store.displayName) turns your voice into text on this \(UIDevice.current.localizedModel), so it never leaves it. Free, with no account. A one-time download of \(size).")
-                .font(Theme.Fonts.footnote())
-                .foregroundStyle(Theme.Colors.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            action
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if note.object as? String == "transcriptionSource" { onDevice = settings.dictationSource == .onDevice }
-        }
-    }
-
-    @ViewBuilder private var action: some View {
-        switch store.state {
-        case .notDownloaded, .failed:
-            if case .failed(let message) = store.state {
-                Text(message).font(Theme.Fonts.footnote()).foregroundStyle(Theme.Colors.recording)
-            }
-            Button("Download (\(size))", action: use).buttonStyle(.primaryPill)
-        case .downloading(let progress):
-            HStack(spacing: Theme.Spacing.m) {
-                ProgressView(value: progress).accessibilityLabel("Downloading \(store.displayName)")
-                Text(progress.formatted(.percent.precision(.fractionLength(0))))
-                    .font(Theme.Fonts.footnote())
-                    .foregroundStyle(Theme.Colors.muted)
-                    .monospacedDigit()
-                Button("Cancel") { store.cancelDownload() }.buttonStyle(.compactSecondary)
-            }
-        case .ready:
-            if !onDevice { Button("Choose on-device dictation", action: use).buttonStyle(.primaryPill) }
-        case .deleting, .unsupported:
-            EmptyView()
-        }
-    }
-
-    /// Picks on-device dictation over an earlier cloud choice, and
-    /// fetches the model if it is missing.
-    private func use() {
-        // Only over a cloud choice: left unchosen, the source goes back to
-        // the cloud when a key is added later.
-        if settings.dictationSource == .cloud { settings.setDictationSource(.onDevice) }
-        onDevice = true
-        if store.state != .ready { store.download() }
-    }
-
-    private var size: String { ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file) }
 }
 
 /// One provider's saved-or-not key, with its purpose, a field and its
@@ -270,7 +196,7 @@ private struct KeyCard: View {
     private var description: String {
         let name = provider.displayName
         if stored && !consented {
-            return "A key from your other devices is in your iCloud Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to \(name)."
+            return "A key is saved in Keychain. VoiceiQ doesn't use it on this \(UIDevice.current.localizedModel) until you agree to what it sends to \(name)."
         }
         let sync = "With iCloud Keychain on, it syncs to your Mac and other devices, and removing it here removes it there too."
         if stored {
@@ -280,9 +206,9 @@ private struct KeyCard: View {
         }
         switch provider {
         case .assemblyAI:
-            return "Use your own AssemblyAI account (optional). With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI."
+            return "Use your own AssemblyAI account. With it, AssemblyAI transcribes in the cloud, applies your writing rules and transcribes Notes. VoiceiQ sells nothing: the account, and its terms, are between you and AssemblyAI. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to AssemblyAI."
         case .gemini:
-            return "Or use your own Gemini API key from Google AI Studio (optional). Gemini Transcribe 1 transcribes the recording. Live also sends audio to Gemini Transcribe Live 1 as you speak. Gemini 3.8 Flash applies your writing rules and writes Notes. The account, and its terms, are between you and Google. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to Google."
+            return "Or use your own Gemini API key from Google AI Studio. Gemini Transcribe 1 transcribes the recording. Live also sends audio to Gemini Transcribe Live 1 as you speak. Gemini 3.8 Flash applies your writing rules and writes Notes. The account, and its terms, are between you and Google. Your key stays in your Keychain, syncs to your Mac with iCloud Keychain, and is only ever sent to Google."
         }
     }
 
@@ -356,9 +282,9 @@ struct ProviderConsentSheet: View {
                         .foregroundStyle(Theme.Colors.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text, with your Dictionary terms. With dictation set to On device, the audio is sent only when the on-device model can't transcribe it.", done: true)
+                        CheckLine(title: "Your dictations' audio", detail: "To turn it into text, with your Dictionary terms. This includes saved recordings waiting for retry.", done: true)
                         CheckLine(title: "Dictation text and its context", detail: "To write it by your writing rules: the text, your custom rules and Dictionary terms, the app's name and the text around the cursor.", done: true)
-                        CheckLine(title: "Notes", detail: "A note's audio, your Dictionary terms and, with Calendar on, the event's title and invitees, for its transcript and summary; and the questions you ask about it.", done: true)
+                        CheckLine(title: "Notes", detail: "A note’s audio (including pending retries), your Dictionary terms and, with Calendar on, the event's title and invitees, for its transcript and summary; and the questions you ask about it.", done: true)
                     }
                     Text(footnote)
                         .font(Theme.Fonts.footnote())
@@ -386,7 +312,7 @@ struct ProviderConsentSheet: View {
         let terms = provider == .gemini
             ? "Google handles this data under the Gemini API terms. On a free-tier key Google may use it to improve its products; on a project with billing it doesn't."
             : "AssemblyAI handles this data under its own terms and privacy policy."
-        return "\(terms) VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Speech model at any time to stop. Without a key, or until you agree here, nothing is sent to \(name)."
+        return "\(terms) VoiceiQ has no server of its own and sees none of it. Remove the key in Settings › Provider keys at any time to stop. Without a key, or until you agree here, nothing is sent to \(name)."
     }
 }
 

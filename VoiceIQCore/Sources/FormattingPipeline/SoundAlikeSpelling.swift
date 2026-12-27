@@ -1,7 +1,6 @@
 // Ported from Hex (github.com/anomalyco/hex, ios/HEXShared/Spelling/SoundAlikeSpelling.swift at
 // db515bda; added in 165fa676). MIT licence, Copyright (c) 2026 Christopher Langton; see
-// THIRD_PARTY_NOTICES.md. In VoiceiQ it runs on the on-device transcript inserted as
-// transcribed, after the Dictionary's replacement rules (`ReplacementEngine`).
+// THIRD_PARTY_NOTICES.md. Applies after Dictionary replacements when the writer fails.
 import Foundation
 
 /// Custom vocabulary's sound-alike spellings, English only: a transcribed name that sounds

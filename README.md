@@ -6,7 +6,7 @@
 
 **Press a key. Speak. It types.**
 
-Smart dictation and meeting notes for macOS and iPhone, on AssemblyAI with your own key.
+Smart dictation and meeting notes for macOS and iPhone, using AssemblyAI or Gemini with your own key.
 
 </div>
 
@@ -47,7 +47,7 @@ Every failure is retryable from History, and Retry transcribes any dictation aga
 listening until you actually stop.
 
 **It is private by architecture.** Your voice goes from your Mac straight to
-AssemblyAI with *your* key. No middleman server, no account, no
+AssemblyAI or Gemini with *your* key. No middleman server, no account, no
 analytics, no keystroke logging — one provider, and you can read every
 line of the code that talks to it. Each dictation also sends the app, window
 and page you are in and the text around the cursor, so the dictation fits
@@ -108,9 +108,7 @@ Build the app (see Development below), move `VoiceiQ.app` into
 **Applications**, and launch it. Setup takes about two minutes and the app walks
 you through it:
 
-1. **Paste an AssemblyAI API key (optional)** — without one, dictation runs on
-   your Mac with a free on-device model (Apple silicon; "Skip, dictate on
-   device" starts its download), and meetings wait for a key. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
+1. **Add and approve a provider key.** Dictation and meeting transcription require internet access. On upgrade, approve uploads on each device, including pending recordings. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your Keychain, syncs to your iPhone and iPad with iCloud Keychain, and is
@@ -150,10 +148,7 @@ VoiceiQ itself is free and has no account.
 
 The writing model never hears the audio: it gets the transcript, with any
 screen text, and writes the text.
-Dictation can also be transcribed on device with Cohere
-Transcribe 2 or Transcribe 2 Nano (open weights, Apache 2.0). Their transcripts are then written by AssemblyAI, or,
-with writing Off, tidied on the device by rules with no model; see
-[docs/ON_DEVICE.md](docs/ON_DEVICE.md).
+Only [speaker identification](docs/ON_DEVICE.md) runs on device during meeting transcription.
 Settings → Advanced can pin another writing model ("Writing model").
 
 ## How it works
@@ -214,11 +209,7 @@ where you were typing.
 - **One trip to the app, once.** The first tap starts a background session and
   sends you back to the app you were in. After that the mic starts in place,
   and the session shows in the Dynamic Island until you end it.
-- **Same settings as the Mac.** AssemblyAI with your own key (stored in the
-  Keychain, under Settings › Speech model; optional, since without one the
-  iPhone dictates on device; a key saved on the Mac arrives through iCloud
-  Keychain and is used once you agree on the iPhone), dictionary, writing rules, History and
-  Cost.
+- **Same settings as the Mac.** Add or approve an AssemblyAI or Gemini key in Settings › Provider keys. Keys can sync through iCloud Keychain. Approval stays on each device.
 - **Meetings are a recorder (Notes on iPhone).** Record in the app, stop, and the notes are
   written with the same pipeline as on the Mac. The iPhone records the room
   mic only, because iOS does not let an app capture call audio.
@@ -234,9 +225,7 @@ generated from `project.yml`, not checked in. One project holds both apps:
 `VoiceIQ` (macOS) and `VoiceIQiOS` with its `VoiceIQKeyboard` and
 `VoiceIQLiveActivity` extensions. All of them build on the `VoiceIQCore`
 package; the extensions link only its small `VoiceIQBridge` library.
-The Mac's `VoiceiQLocalSpeech` helper links `VoiceIQInference` so downloaded
-on-device speech, speaker separation, and writing models run outside the UI
-process.
+The Mac’s `VoiceiQLocalSpeech` helper links `VoiceIQInference` to run speaker identification outside the UI process.
 
 ```bash
 brew install xcodegen

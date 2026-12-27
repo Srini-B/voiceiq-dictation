@@ -13,7 +13,7 @@ final class SpeechSourceSectionTests: XCTestCase {
             }
         }
         settings.setCloudProvider(.assemblyAI)
-        settings.setDictationSource(.onDevice)
+        UserDefaults.standard.set("onDevice", forKey: "transcriptionSource")
         _ = NSApplication.shared
         let host = NSHostingView(rootView: VStack {
             SpeechSourceSection(device: "Mac") { Text($0) }
@@ -28,8 +28,8 @@ final class SpeechSourceSectionTests: XCTestCase {
         func labels() -> [String] {
             host.layoutSubtreeIfNeeded()
             return pickers(in: host).compactMap { picker in
-                guard picker.segmentCount == 2, picker.label(forSegment: 1) == "On device" else { return nil }
-                return picker.label(forSegment: 0)
+                guard picker.segmentCount == 2, picker.label(forSegment: 0) == "AssemblyAI" else { return nil }
+                return picker.label(forSegment: picker.selectedSegment)
             }
         }
 
@@ -41,7 +41,9 @@ final class SpeechSourceSectionTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             }
             XCTAssertEqual(labels(), [provider.displayName])
-            XCTAssertEqual(settings.dictationSource, .onDevice)
+            XCTAssertFalse(pickers(in: host).contains { picker in
+                (0..<picker.segmentCount).contains { picker.label(forSegment: $0) == "On device" }
+            })
         }
     }
 }

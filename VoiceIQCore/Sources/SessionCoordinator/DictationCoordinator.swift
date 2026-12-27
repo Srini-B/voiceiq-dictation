@@ -60,8 +60,6 @@ public final class DictationCoordinator: ObservableObject {
         public var peakLevel: Float = 1.0
         /// Its place in the insert order, taken once its audio is final.
         var turn: InsertTurns.Ticket?
-        /// The on-device model was skipped for lack of free memory.
-        var skippedModelForMemory = false
     }
 
     /// How a job that no longer owns the pill ended. The pill belongs to the
@@ -122,11 +120,6 @@ public final class DictationCoordinator: ObservableObject {
     private var session: Session? {
         didSet {
             guard oldValue?.id != session?.id else { return }
-            if let local = localTranscriber {
-                localTranscriber = nil
-                let scope = oldValue.map { UsageScope(activity: .dictation, sessionID: $0.id.uuidString) }
-                Task { await UsageMeter.$scope.withValue(scope) { await local.abort() } }
-            }
             if oldValue != nil, let collector = screenContextCollector {
                 screenContextCollector = nil
                 collector.cancel()
@@ -150,8 +143,6 @@ public final class DictationCoordinator: ObservableObject {
     /// The first audio arrived before the start returned; `audioFlowing`
     /// follows `.recording`, which the start tone and pill rely on.
     private var firstAudioWhileWarming = false
-    /// The on-device model loading for this dictation while the user speaks.
-    private var localTranscriber: LocalTranscriber?
     /// When the user let go; the gap to the audio's end is the finalize stage.
     private var finalizeRequestedAt: Date?
     /// The engine stop a finalize started, until its result is used.
@@ -189,9 +180,6 @@ public final class DictationCoordinator: ObservableObject {
     private let transcription: TranscriptionServicing
     private let insertion: TextInserting
     private let contextProvider: @MainActor () -> DictationContext
-    /// The on-device transcriber for a recording, or why there is none and
-    /// AssemblyAI transcribes it.
-    private let localFactory: @MainActor (URL) -> LocalTranscriber.Start
     /// Injectable clock, so hold-duration classification and each
     /// dictation's step times are testable.
     private let now: () -> Date
@@ -204,7 +192,6 @@ public final class DictationCoordinator: ObservableObject {
         transcription: TranscriptionServicing,
         insertion: TextInserting,
         contextProvider: @escaping @MainActor () -> DictationContext = { DictationContext() },
-        localFactory: @escaping @MainActor (URL) -> LocalTranscriber.Start = { _ in .unavailable },
         now: @escaping () -> Date = Date.init,
         passwordFieldFocused: @escaping @MainActor () -> Bool = { PasswordField.isFocused }
     ) {
@@ -212,7 +199,6 @@ public final class DictationCoordinator: ObservableObject {
         self.transcription = transcription
         self.insertion = insertion
         self.contextProvider = contextProvider
-        self.localFactory = localFactory
         self.now = now
         self.passwordFieldFocused = passwordFieldFocused
     }
@@ -309,12 +295,6 @@ public final class DictationCoordinator: ObservableObject {
             let capture = audioFactory()
             self.capture = capture
             capturesInFlight += 1
-            // The model loads while the user speaks. Its usage is booked against this dictation.
-            let start = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: id.uuidString)) {
-                localFactory(FileLayout.audioCAF(in: folder))
-            }
-            localTranscriber = start.transcriber
-            if case .notEnoughMemory = start { session?.skippedModelForMemory = true }
             capture.onRMS = { [weak self] rms in
                 Task { @MainActor [weak self] in
                     self?.ingest(rms: rms)
@@ -412,7 +392,7 @@ public final class DictationCoordinator: ObservableObject {
         transcription.warmUpWriter()
         // The stream is connected before the mic starts, so a warm engine's
         // first buffers reach it too.
-        if localTranscriber == nil, let session {
+        if let session {
             transcription.warmUpTranscriber()
             let stream = UsageMeter.$scope.withValue(UsageScope(activity: .dictation, sessionID: sessionID.uuidString)) {
                 transcription.listen(context: session.context)
@@ -673,11 +653,9 @@ public final class DictationCoordinator: ObservableObject {
         let requestedAt = finalizeRequestedAt ?? finalizeStartedAt
         let finalizeSeconds = finalizeStartedAt.timeIntervalSince(requestedAt)
         let usageScope = UsageScope(activity: .dictation, sessionID: sessionID.uuidString)
-        let local = localTranscriber
-        localTranscriber = nil
         let stream = live
         live = nil
-        // Every dictation may draft, on the device or in the cloud, also while
+        // Every dictation may draft also while
         // an earlier one's writer still runs: each swaps only its own text.
         // The transcript shows only when the writing model rewrites it
         // (`onHeard`); otherwise the text goes in once.
@@ -702,31 +680,13 @@ public final class DictationCoordinator: ObservableObject {
                 let audioURL = FileLayout.audioCAF(in: session.folder)
                 let outcome: TranscriptionResult
                 var stages: DictationSteps
-                if let local, let decoded = try await local.finish(framesWritten: result.framesWritten) {
-                    try Task.checkCancellation()
-                    let decodedAt = self.now()
-                    outcome = try await self.transcription.write(decoded, context: session.context, onHeard: heard)
-                    stages = DictationSteps(finishRecording: finalizeSeconds,
-                                            transcription: decodedAt.timeIntervalSince(finalizeStartedAt))
-                    if outcome.modelID != decoded.modelID { stages.writing = self.now().timeIntervalSince(decodedAt) }
-                } else {
-                    // The streamed transcript (or the recording, when the stream
-                    // failed) and the writing step, counted from the
-                    // recording's end, so a slow on-device load shows too.
-                    // With On device chosen and the model busy, missing or
-                    // failed, the audio goes to AssemblyAI whatever the writing choice.
-                    try Task.checkCancellation()
-                    do {
-                        outcome = try await self.transcription.transcribe(
-                            audioURL: audioURL, durationSeconds: result.durationSeconds, context: session.context,
-                            live: stream, onHeard: heard
-                        )
-                    } catch {
-                        throw LocalTranscriber.fallbackError(error, skippedForMemory: session.skippedModelForMemory)
-                    }
-                    stages = DictationSteps(finishRecording: finalizeSeconds,
-                                            transcription: self.now().timeIntervalSince(finalizeStartedAt))
-                }
+                try Task.checkCancellation()
+                outcome = try await self.transcription.transcribe(
+                    audioURL: audioURL, durationSeconds: result.durationSeconds, context: session.context,
+                    live: stream, onHeard: heard
+                )
+                stages = DictationSteps(finishRecording: finalizeSeconds,
+                                        transcription: self.now().timeIntervalSince(finalizeStartedAt))
                 let readyAt = self.now()
                 guard !Task.isCancelled else {
                     await stage?.withdraw()
@@ -984,9 +944,6 @@ public final class DictationCoordinator: ObservableObject {
         case .timeout: failure = .timeout; code = "timeout"
         case .emptyTranscript: failure = .validation; code = "empty"
         case .safetyBlocked: failure = .safetyBlocked; code = "safety"
-        case .notEnoughMemory:
-            failure = .notEnoughMemory; code = "memory"
-            detail = "Not enough free memory for the on-device model. Close some apps, then Retry."
         case nil: failure = .network; code = "unknown"
         }
         return (failure, code, detail)
@@ -1001,11 +958,6 @@ public final class DictationCoordinator: ObservableObject {
         }
         screenContextCollector?.cancel()
         screenContextCollector = nil
-        if let local = localTranscriber {
-            let scope = session.map { UsageScope(activity: .dictation, sessionID: $0.id.uuidString) }
-            localTranscriber = nil
-            Task { await UsageMeter.$scope.withValue(scope) { await local.abort() } }
-        }
         inFlightTask?.cancel() // stop the network work too (audit L8)
         inFlightTask = nil
         // The stream closes now, not after the engine drains: it bills while open.

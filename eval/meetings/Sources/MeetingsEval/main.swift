@@ -111,8 +111,8 @@ if let diarizer {
     // Retried as the app retries it (MeetingEngine.farSideDiarizer).
     diarizeFarSide = { audio in
         try await MeetingTranscriber.retryingSpeakerModel { cpuOnly in
-            try await LocalSpeechInference.transcribeMeeting(
-                LocalMeetingRequest(speechDirectory: nil, diarizerDirectory: diarizer, audio: audio, cpuOnly: cpuOnly))
+            try await LocalSpeechInference.identifySpeakers(
+                LocalMeetingRequest(diarizerDirectory: diarizer, audio: audio, cpuOnly: cpuOnly))
         }
     }
 }

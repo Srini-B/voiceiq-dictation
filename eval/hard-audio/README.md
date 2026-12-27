@@ -62,15 +62,6 @@ python3 eval/hard-audio/judge.py eval/hard-audio/results/LABEL.json --misses
 python3 eval/hard-audio/wer.py eval/hard-audio/results/LABEL.json   # free: WER against the references
 ```
 
-On a Mac, the on-device transcripts (Fluid Speech Pro or Mini, loaded the way
-`ParakeetSession` loads them, without the English tools' rescoring):
-
-```sh
-(cd eval/hard-audio/ondevice && swift build -c release && mkdir -p out &&
-  .build/release/OnDeviceEval <model dir> <clips dir> <ids file> out/ondevice_pro.json)
-python3 eval/hard-audio/wer.py --ondevice eval/hard-audio/ondevice/out/ondevice_pro.json
-```
-
 Judge calls are cached in the data folder per prompt, so judging the same
 draft again costs nothing. **Every `run.py` and `judge.py` call is a paid
 API call.** One Gemini pass over the set costs about ₹210; GPT-6 Astra judging

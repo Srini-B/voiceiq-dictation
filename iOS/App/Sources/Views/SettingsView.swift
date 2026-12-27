@@ -12,7 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .keys: return "Speech model"
+        case .keys: return "Provider keys"
         case .keyboard: return "Keyboard & Permissions"
         case .dictation: return "Dictation"
         case .dictionary: return "Dictionary"
@@ -120,7 +120,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func chip(for section: SettingsSection) -> some View {
         switch section {
-        case .keys where !DictationRoute.isAvailable:
+        case .keys where !KeychainStore.hasModelKey:
             StatusChip(text: "Set up", tone: .pending)
         case .keyboard where !setup.status.keyboardReady || !setup.status.micGranted:
             StatusChip(text: "Set up", tone: .pending)
@@ -297,7 +297,7 @@ struct PrivacyView: View {
                 }
             }
             Section {
-                LocalAudioPrivacyRow(provider: provider.displayName, cloudDescription: "\(provider.displayName), with your key")
+                LabeledContent("Audio", value: "Sent to \(provider.displayName) with your approved key")
                 LabeledContent("Notes audio", value: "\(provider.displayName), with your key, for the transcript and notes")
                 LabeledContent("Dictionary terms", value: "To \(provider.displayName), with your key, with each dictation and notes")
                 LabeledContent("Dictionary", value: "Your iCloud, to sync")
@@ -348,7 +348,7 @@ extension View {
 }
 
 /// Session log and the writing model, as in the Mac's Advanced pane. The
-/// key is under Speech model.
+/// key is under Provider keys.
 struct AdvancedView: View {
     private let settings = SettingsStore()
     @State private var writingModel = SettingsStore().writingModelOverride ?? ""

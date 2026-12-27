@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import VoiceIQBridge
-import VoiceIQSpeech
+import NaturalLanguage
 
 /// When the writing model fails, including an account without a balance,
 /// the transcript goes in tidied on the device, with a note on the pill: a
@@ -34,16 +34,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
     }
 
-    /// Not when the writer won't run: On device dictation with writing Off.
     /// Only AssemblyAI keeps a connection warm; each Gemini call opens its own.
     public func warmUpWriter() {
-        guard settings.cloudProvider == .assemblyAI,
-              !(settings.localTranscriptionEnabled && settings.cleanupSource == .none) else { return }
+        guard settings.cloudProvider == .assemblyAI, KeychainStore.hasModelKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpWriter() }
     }
 
     public func warmUpTranscriber() {
-        guard settings.cloudProvider == .assemblyAI else { return }
+        guard settings.cloudProvider == .assemblyAI, KeychainStore.hasModelKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpTranscriber() }
     }
 
@@ -167,15 +165,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         return result
     }
 
-    /// Writes a transcript, from the cloud provider or the on-device model. With writing
-    /// Off it is tidied on the device in the chosen style (`Tidy`), and one
-    /// left with no words (only "um" and "uh") is an empty dictation. With a
-    /// key stored, the writing model writes it by the writing rules; when that
-    /// fails (no gateway balance, offline, a refusal) it is tidied on the
-    /// device instead and the result carries a note for the pill. The
-    /// dictionary's replacement rules and sound-alike spellings apply on every
-    /// path; the writing model gets the transcript as heard and the
-    /// replacements apply after.
+    /// Apply writing rules, keeping a tidied transcript if the writer fails.
     public func write(_ transcript: TranscriptionResult, context: DictationContext) async throws -> TranscriptionResult {
         try await write(transcript, context: context, onHeard: nil)
     }
@@ -198,20 +188,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let rules = DictionaryStore().replacementRules()
         let original = transcript.cleanedTranscript
         guard !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
-        let heardInCloud = ["assemblyai", "universal", GeminiConfig.transcribeModel, GeminiLiveTranscription.model]
-            .contains { transcript.modelID.hasPrefix($0) }
         let style = settings.tidyStyle
         let provider = settings.cloudProvider
         let typed = transcript.modelID == "typed"
         // Typed text has no audio to transcribe. A missing key must not turn
         // the selected cloud writer into a local edit of the user's draft.
-        let cloudText = typed && settings.dictationSource == .cloud
-        let usesWriter: Bool
-        if cloudText {
-            usesWriter = provider != .gemini || settings.geminiConfig.dictation != .smart
-        } else {
-            usesWriter = heardInCloud || settings.cleanupSource != .none
-        }
+        let usesWriter = !typed || provider != .gemini || settings.geminiConfig.dictation != .smart
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
         let writing = writer != nil
@@ -228,13 +210,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
         var heardLanguage: String? {
-            // The language the transcript was heard in: as the provider
-            // detected it, else its setting, or the on-device model's ("um" is
-            // a word in Portuguese).
-            let local = settings.localSpeechLanguage
-            return cloudText ? settings.dictationLanguage.code ?? LocalSpeechLanguage.detected(in: raw)
-                : heardInCloud ? transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-                : local == .detect ? LocalSpeechLanguage.detected(in: raw) : local.code
+            transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+                ?? (typed ? Self.detectedLanguage(raw) : nil)
         }
         func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
@@ -258,7 +235,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
         let neutral = !typed && settings.neutralVoice && style != .asSpoken && context.outputScript != .roman
-            && Tidy.isEnglish(heardLanguage ?? LocalSpeechLanguage.detected(in: raw))
+            && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -361,6 +338,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     static let changedNotice = "Inserted as heard: the writer changed what you said"
 
     /// "en" of "en-US": the tidying rules go by language, not region.
+    private static func detectedLanguage(_ text: String) -> String? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let best = recognizer.languageHypotheses(withMaximum: 1).first, best.value >= 0.5 else { return nil }
+        return String(best.key.rawValue.prefix(2))
+    }
+
     static func baseLanguage(_ code: String) -> String {
         String(code.split(separator: "-").first ?? Substring(code)).lowercased()
     }

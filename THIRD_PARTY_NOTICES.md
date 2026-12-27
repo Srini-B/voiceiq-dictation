@@ -35,138 +35,6 @@ repository's Apache 2.0 license. See `App/Resources/Sounds/ATTRIBUTION.md`.
 
 ## Vendored libraries
 
-### Optional Cohere Transcribe 2 and Transcribe 2 Nano models
-
-- Original models: Cohere Transcribe 2 (https://huggingface.co/CohereLabs/cohere-transcribe-2.0)
-  and Cohere Transcribe 2 Nano (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
-  by Cohere and Cohere Labs, released 2026-12-07.
-- Mac: GGUF conversions by Handy (https://github.com/cjpais/Handy, the
-  `handy-computer` organisation, also the authors of transcribe.cpp), Q8_0,
-  the files Handy and Hex ship:
-  https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf, revision
-  `c5ee570b152bafdede71a08da15a10526d889209`, `cohere-transcribe-2.0-Q8_0.gguf`,
-  and https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf,
-  revision `e964315c3683c5c767418452ccce0819f455ac11`,
-  `cohere-transcribe-2.0-nano-Q8_0.gguf`. Converted from the CohereLabs
-  checkpoints; weights unchanged except for precision.
-- iPhone and iPad: Nano's Core ML conversion by Fluid Inference (INT8
-  encoder): https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml,
-  folder `q8/`, revision `e7abe35295a4d6e7cea3d8c81655f7223f10b31f`
-  (v5 INT8 decoder and cross-attention model) or, on A14 devices,
-  `98f452ae43451bd13c66d9a9ef697f439c5e8a61` (v4 decoder). Both use
-  the v3 encoder and the same vocabulary.
-- License: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), for the
-  original models and both conversions. No model card adds terms beyond it.
-- VoiceiQ downloads the files unmodified, on explicit request or to replace a
-  retired model the user had downloaded. Weights are not bundled with the
-  app. File hashes are in `CohereTranscribeManifest.swift`.
-
-### transcribe.cpp (Mac speech runtime)
-
-- File: `TranscribeCpp.xcframework` from https://github.com/handy-computer/transcribe.cpp
-  release `v0.6.0` (`fcdf11ce393741db1bf7a84c9d3b6d74c6684866`), a static
-  library with Metal, fetched by SwiftPM by its checksum (`VoiceIQCore/Package.swift`)
-  and linked unmodified into the Mac's speech helper only.
-- Licenses: transcribe.cpp MIT; it bundles ggml (MIT), miniz (MIT) and Silero
-  VAD (MIT). Full texts:
-
-```
-MIT License
-
-Copyright (c) 2026 The transcribe.cpp authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-```
-MIT License
-
-Copyright (c) 2023-2026 The ggml authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-```
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-
-All Rights Reserved.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-```
-MIT License
-
-Copyright (c) 2020-present Silero Team
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ### Optional speaker separation model (pyannote community-1)
 
 - Original pipeline: https://huggingface.co/pyannote/speaker-diarization-community-1
@@ -340,16 +208,12 @@ SOFTWARE.
   `VoiceIQCore/Sources/MeetingEngine/CallDetector.swift`, from
   `src/accessibility.rs`, `src/microphone_activity.rs` and
   `src/meeting/detection.rs`)
-- From Hex `9872f26a`, adapted for explicit weight phrases only:
-  `SpokenNumbers` corrects pound signs without a region-wide rewrite.
-- Also, from Hex at `db515bda`: `VoiceIQCore/Speech/SpokenNumbers.swift`
-  (numbers as digits, from `ios/HEXShared/Formatting/SpokenNumbers.swift`,
-  added in `06ac30af` and `339a5caa`) and
+- Also, from Hex at `db515bda`:
   `VoiceIQCore/Sources/FormattingPipeline/SoundAlikeSpelling.swift`
   (Dictionary sound-alike spellings, from
   `ios/HEXShared/Spelling/SoundAlikeSpelling.swift`, added in `165fa676`),
   adapted with their test cases in
-  `VoiceIQCore/Tests/VoiceIQCoreTests/OnDeviceTextTests.swift`
+  `VoiceIQCore/Tests/VoiceIQCoreTests/SoundAlikeSpellingTests.swift`
 - Also, from Hex at `012bdbbe`, rewritten in Swift: the macOS 27.3 posting
   grant in `VoiceIQCore/Sources/InsertionEngine/KeystrokeAccess.swift` and the
   checks that use it (`341046f8`: `src/paste.rs`, `src/paste/macos.rs`,
@@ -527,10 +391,7 @@ SOFTWARE.
 
 ### FluidVoice (on-device meetings design)
 
-- The on-device meeting path (`LocalMeetingJob`, and `LocalMeetingTranscriber`
-  until 0.7.18, when meetings moved to the cloud only) follows FluidMeet's design: the meeting is transcribed after it ends by a
-  Fluid Speech model, speakers are separated by a diarization model, and the
-  two are joined by time.
+- Speaker identification follows FluidMeet’s design: join the speaker segments and cloud words by time.
 - Source: [altic-dev/FluidVoice](https://github.com/altic-dev/FluidVoice)
   (`Sources/Fluid/Services/Meeting/`), GPLv3. VoiceiQ includes no FluidVoice
   source code; the design was reimplemented on FluidAudio.
