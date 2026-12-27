@@ -22,6 +22,7 @@ public struct TrackAudio: Sendable {
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
     let quietSpeech: [Bool]
+    fileprivate let quietForAttribution: [Bool]
     let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
@@ -87,8 +88,11 @@ public struct TrackAudio: Sendable {
         // A strong tonal fan reached 0.81 near the floor. Require clearer
         // repetition there, but allow noisier vowels rising 3 dB above it.
         let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
-        var quietSpeech = levels.indices.map { i in
-            contrast && levels[i] <= floor + 10 && pitch[i].strength > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        // After a long pause, a pitched word can clear the room floor but
+        // still be too quiet for the call detector's speech-relative gate.
+        let attributionLimit = max(floor + 10, speechLevel - 15)
+        var voiced = levels.indices.map { i in
+            contrast && levels[i] <= attributionLimit && pitch[i].strength > (levels[i] > floor + 3 ? 0.65 : 0.85)
         }
         // A vowel can briefly have the same pitch as mains hum. Only veto
         // the quiet exception after half a second dominated by the same tone.
@@ -98,11 +102,12 @@ public struct TrackAudio: Sendable {
             var end = start + 1
             while end < pitch.count && pitch[end].hum == hum { end += 1 }
             if hum != 0 && end - start >= 5 {
-                for i in start..<end { quietSpeech[i] = false }
+                for i in start..<end { voiced[i] = false }
             }
             start = end
         }
-        self.quietSpeech = quietSpeech
+        quietForAttribution = voiced
+        quietSpeech = levels.indices.map { voiced[$0] && levels[$0] <= floor + 10 }
         hasQuietSpeech = quietSpeech.contains(true)
     }
 
@@ -271,7 +276,7 @@ public struct CallAudio: Sendable {
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : withEchoTail(far)
         let noise = mic.broadbandFloor
-        let mixed = !micIsEchoFree && system.hasQuietSpeech && systemSpeech > system.floor
+        let mixed = !micIsEchoFree && systemSpeech > system.floor && system.quietForAttribution.contains(true)
         // A digital mute can put the bottom decile below the actual room
         // noise. Keep pitched words even when they are close to that noise.
         let nearThreshold = mixed ? max(micThreshold, noise + 3) : micThreshold
@@ -298,7 +303,8 @@ public struct CallAudio: Sendable {
             }
         }
         var attributed = far
-        for i in system.quietSpeech.indices where system.quietSpeech[i] && !far[i] {
+        for i in system.quietForAttribution.indices where !far[i] {
+            guard system.quietSpeech[i] || (mixed && system.quietForAttribution[i]) else { continue }
             guard !micIsEchoFree, i < near.count, near[i] else {
                 attributed[i] = true
                 continue

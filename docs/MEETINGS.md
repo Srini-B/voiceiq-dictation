@@ -555,7 +555,11 @@ doesn't change call detection. A silent or hissing track (nothing played on the 
 as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
-mic window at its room tone (headphones) passes. When both tracks contain a
+mic window at its room tone (headphones) passes. For mixed-track labels,
+the pitch check also covers words above room tone but at least 15 dB below
+loud system speech. A long pause can put a word in that gap. This does not
+change call detection, transcription boundaries or the retry cache.
+When both tracks contain a
 recovered quiet voice, mixed-track attribution compares levels relative to
 each track's loud speech. The mic reference needs at least five loud windows
 outside system sound and its echo hold, including quiet bursts. They must
@@ -577,8 +581,7 @@ This keeps a digital mute from making steady room noise count as the owner.
 When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
 window separately, limiting the fraction to half and the allowance to 2 dB.
 A quiet pause elsewhere no longer sets the allowance for a louder word.
-The measured allowance
-assumes steady, uncorrelated noise and can turn a boost into a cut or
+The measured allowance assumes steady, uncorrelated noise and can turn a boost into a cut or
 increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting
 go to the approved provider in later requests, including retries.
