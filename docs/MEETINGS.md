@@ -566,8 +566,10 @@ mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
 For attribution only, VoiceiQ reduces a positive mic correction by 1 dB,
 down to zero. Background noise raises a quiet echo more than a loud one.
 If the mic comes within 2 dB of its loud reference during far-side speech,
-VoiceiQ checks the quietest mic window where neither track has detected
-speech. If audible and more than 3 dB below the bottom decile, its power
+VoiceiQ estimates steady broadband noise from the lowest second-difference
+power across all mic windows. This suppresses low pitches and avoids using
+a short echo tail as room tone when there is no longer pause.
+If audible and more than 3 dB below the bottom decile, its power
 relative to that decile estimates the noise contribution. That estimate
 can replace the fixed margin with up to 2 dB, even across zero. This assumes
 steady, uncorrelated noise. It doesn't change recorded or uploaded audio.

@@ -17,6 +17,7 @@ public struct TrackAudio: Sendable {
     public let levels: [Double]
     /// The quietest tenth of the track: its room tone.
     public let floor: Double
+    fileprivate let broadbandFloor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
     let quietSpeech: [Bool]
@@ -31,6 +32,7 @@ public struct TrackAudio: Sendable {
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
+        var minimumPower = Double.infinity
         var pitch: [(strength: Double, hum: Int)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
@@ -45,12 +47,27 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
+                // Second differences suppress slow voice waveforms. For white
+                // noise their power is (1² + 2² + 1²) times the input power.
+                // A brief echo cannot raise the minimum across the recording.
+                if detectQuietSpeech && minimumPower > 0 {
+                    var a = Double(samples[start]), b = Double(samples[start + 1]), power = 0.0
+                    for sample in samples.dropFirst(2) {
+                        let c = Double(sample)
+                        let delta = c - 2 * b + a
+                        power += delta * delta
+                        a = b; b = c
+                    }
+                    minimumPower = min(minimumPower, power)
+                }
                 pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
                 start += Self.window
             }
             carry.removeFirst(start)
         }
         self.levels = levels
+        let noisePower = minimumPower / (6 * Double(Self.window - 2) * 32_768 * 32_768)
+        broadbandFloor = noisePower.isFinite ? 10 * log10(max(1e-12, noisePower)) : -120
         let sorted = levels.sorted()
         let floor = sorted.isEmpty ? -120 : sorted[sorted.count / 10]
         let active = sorted.filter { $0 > floor + 10 }
@@ -258,13 +275,11 @@ public struct CallAudio: Sendable {
             }.sorted()
             // A softer owner passage must not boost echo above its source.
             let offset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
-            // A quiet vowel or a fading remote voice is not a noise sample.
-            // Look for a lower background level while neither side speaks.
-            let background = mic.levels.indices.lazy.filter { i in
-                !mic.hasSound(at: i) && (i >= system.levels.count || !system.hasSound(at: i))
-            }.map { mic.levels[$0] }.min()
+            // The only pause may lie entirely within the echo hold. Require
+            // persistent broadband energy instead of treating it as room tone.
+            let noise = mic.broadbandFloor
             var lift = 0.0
-            if owner.count >= 5, let noise = background, noise > -70, noise < mic.floor - 3,
+            if owner.count >= 5, noise > -70, noise < mic.floor - 3,
                mic.levels.indices.contains(where: { far[$0] && mic.levels[$0] >= micSpeech - 2 }) {
                 // Allow for the signal/noise cross-term (three standard
                 // deviations for uncorrelated noise in 100 ms).

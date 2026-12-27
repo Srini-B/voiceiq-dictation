@@ -191,12 +191,13 @@ final class MeetingTracksTests: XCTestCase {
             return try TrackAudio(url: url)
         }
         func check(system: (Double, Double), mic: (Double, Double), owner: Double,
-                   noise: Double? = nil, tail: Double = -80, remote: Bool = true, line: UInt = #line) throws {
+                   noise: Double? = nil, tail: Double = -80, broadbandTail: Bool = false,
+                   remote: Bool = true, line: UInt = #line) throws {
             let far = try recording("system.caf", levels: Array(repeating: system.0, count: 80)
                 + Array(repeating: system.1, count: 102) + Array(repeating: -80, count: 18))
             let near = try recording("mic.caf", levels: Array(repeating: mic.0, count: 80)
                 + Array(repeating: mic.1, count: 102) + Array(repeating: tail, count: 3)
-                + Array(repeating: owner, count: 15), addedNoise: noise)
+                + Array(repeating: owner, count: 15), noise: broadbandTail ? 182..<185 : 0..<0, addedNoise: noise)
             let call = CallAudio(mic: near, system: far, detectedCall: true)
             let label = "owner \(owner), noise \(String(describing: noise))"
             XCTAssertTrue(call.isOnline, label, line: line)
@@ -216,6 +217,8 @@ final class MeetingTracksTests: XCTestCase {
         // A lower pitched tail isn't a noise bed. Broadband noise, however,
         // can exceed a small boost or coexist with a louder owner.
         try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -30, remote: false)
+        try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -31, broadbandTail: true, remote: false)
+        try check(system: (-41, -18), mic: (-34.5, -12), owner: -12, tail: -43, remote: false)
         try check(system: (-28, -12), mic: (-28.5, -12.5), owner: -12.5, noise: -36)
         try check(system: (-34, -18), mic: (-28, -12), owner: -10.9, noise: -32)
         // Straddle the decision point: +0.5 dB becomes zero; −6 dB stays −6.
