@@ -289,9 +289,11 @@ public struct CallAudio: Sendable {
         let first = max(0, Int(range.lowerBound * 10)), last = Int(range.upperBound * 10)
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
-        // Compare the levels in the mix. Without a loud reference the gain
-        // stays at unity; subtracting the floor would amplify a faint echo.
-        let systemGain = 20 * log10(system.gain), micGain = 20 * log10(mic.gain)
+        // Normalizing just one side can make an echo louder than its source.
+        // Compare raw levels unless both tracks have a speech reference.
+        let normalize = system.speechLevel > system.floor && mic.speechLevel > mic.floor
+        let systemReference = normalize ? system.speechLevel : 0
+        let micReference = normalize ? mic.speechLevel : 0
         for index in first...last {
             // A recovered remote word can echo on the mic. Count the system
             // evidence here, not in the stricter call detector or echo meter.
@@ -299,7 +301,7 @@ public struct CallAudio: Sendable {
             let far = (index < systemSpeech.count && systemSpeech[index])
                 || (index < system.quietSpeech.count && system.quietSpeech[index]
                     && (micIsEchoFree || !near
-                        || system.levels[index] + systemGain >= mic.levels[index] + micGain))
+                        || system.levels[index] - systemReference >= mic.levels[index] - micReference))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }

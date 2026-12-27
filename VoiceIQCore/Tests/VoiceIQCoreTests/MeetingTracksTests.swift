@@ -109,6 +109,22 @@ final class MeetingTracksTests: XCTestCase {
         let clean = CallAudio(mic: owner, system: system, micIsEchoFree: true)
         XCTAssertEqual(clean.sources(0...3.9).mic, 40)
         XCTAssertEqual(clean.sources(0...3.9).system, 40)
+        // Only the system track has a loud reference. Moving it above or
+        // below the mix target must not reverse which side carries the echo.
+        let loudCall = CallAudio(mic: try voice("mic.caf", quiet: 1_455, loud: 4_110),
+                                 system: try voice("system.caf", quiet: 2_910, loud: 11_640), detectedCall: true)
+        XCTAssertTrue(loudCall.isOnline)
+        XCTAssertEqual(loudCall.sources(0...3.9).system, 40)
+        XCTAssertEqual(loudCall.sources(0...3.9).mic, 0)
+        var meta = MeetingMeta(id: MeetingID(), startedAt: Date())
+        meta.source = .app(bundleID: "example.call", name: "Call")
+        try JSONEncoder().encode(meta).write(to: root.appendingPathComponent("meta.json"))
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], loudCall.system.url)
+        let softCall = CallAudio(mic: try voice("mic.caf", quiet: 820, loud: 2_317),
+                                 system: try voice("system.caf", quiet: 410, loud: 1_644), detectedCall: true)
+        XCTAssertTrue(softCall.isOnline)
+        XCTAssertEqual(softCall.sources(0...3.9).system, 0)
+        XCTAssertEqual(softCall.sources(0...3.9).mic, 40)
         for bias in [-750.0, 750.0] {
             let biased = try voice("biased.caf", quiet: 1_164, bias: bias)
             XCTAssertEqual(biased.activeRegions(), [0...10])

@@ -1,6 +1,6 @@
 # Quiet speakers after the 0.29.0 release gate
 
-The third gate found three edge cases in quiet speech recovery. Assign Speakers used a stricter test than transcription, DC offset masked periodic speech, and an owner leaking into the system track could sound remote. The follow-up shares the per-window selection test with playback, centers only the pitch analysis and compares mixed tracks after transcription gain. Neon found that using the floor as a speech reference falsely promoted mic echo when the mic had only 9 dB of contrast.
+The third gate found three edge cases in quiet speech recovery. Assign Speakers used a stricter test than transcription, DC offset masked periodic speech, and an owner leaking into the system track could sound remote. The follow-up shares the per-window selection test with playback and centers only the pitch analysis. Neon found that using the floor as a speech reference falsely promoted mic echo when the mic had only 9 dB of contrast. Normalizing the system track alone reversed attribution at other volumes, so mixed calls compare raw levels if either speech reference is missing.
 
 On the signed Mac build, Assign Speakers played the quiet remote voice from the system track (29 of 48 matching windows, previously zero). Outside calls, mic speech takes precedence over quiet system leakage. A synthetic low voice carried 23.6% of its energy in the second and third harmonics, versus at most 2.1% for the half-wind hum controls. The 10% cutoff keeps that voice without admitting those controls.
 

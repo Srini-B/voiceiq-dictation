@@ -554,9 +554,9 @@ as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
 mic window at its room tone (headphones) passes. When both tracks contain a
-recovered quiet voice, mixed-track attribution compares their levels after
-transcription gain. A track without a loud reference keeps its original
-level so a faint echo isn't amplified. An echo-free mic still counts both sides. Up to
+recovered quiet voice, mixed-track attribution compares levels relative to
+each track's loud speech. If either track lacks that reference, it compares
+both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the
 far side's loudest windows count: a short Meet call heard on headphones
