@@ -11,4 +11,4 @@ On the Mac mini, run `swift test --package-path VoiceIQCore --filter MeetingTrac
 | Per-window correction | 30 | Recovered 50/50 remote and 55/55 owner, plus the long-mute cases. |
 | With the pitch gap covered | 0 | All 19 tests passed, including every assertion that passed on the tag. |
 
-The test file SHA-256 was `fcb87df47b4cbe165e30b53023dc35522970c945d643e7c27465760a19a130c2`. Reverting this PR restores the previous attribution rules without changing stored recordings or settings.
+The test file SHA-256 was `fcb87df47b4cbe165e30b53023dc35522970c945d643e7c27465760a19a130c2`. Neon also found two older cases outside the mixed comparison. The expanded sweep checks steady noise after a mute with only loud remote speech, and quiet remote words with a silent or overlapping echo-free mic. Apply the same pitch and noise evidence to those labels without applying mixed-call gain to clean overlap. Reverting this PR restores the previous attribution rules without changing stored recordings or settings.

@@ -248,6 +248,27 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertEqual(paused.sources(0...4.9).system, 50)
         XCTAssertEqual(paused.sources(15...22.4).mic, 75)
 
+        // Noise alone after a mute isn't an owner, even without quiet words.
+        let loudOnly = try recording("system.caf", levels: Array(repeating: -12, count: 179)
+            + Array(repeating: -80, count: 21))
+        let muted = try recording("mic.caf", levels: Array(repeating: -18, count: 179)
+            + Array(repeating: -120, count: 21), addedNoise: -32, mute: 80..<101)
+        let listening = CallAudio(mic: muted, system: loudOnly, detectedCall: true)
+        XCTAssertTrue(listening.isOnline)
+        XCTAssertEqual(listening.sources(17.9...19.9).mic, 0)
+
+        // Echo-free overlap keeps both speakers across the pitch gap.
+        let quiet = try recording("system.caf", levels: Array(repeating: -34, count: 50)
+            + Array(repeating: -18, count: 100) + Array(repeating: -80, count: 50))
+        for overlap in [false, true] {
+            let local = try recording("mic.caf", levels: Array(repeating: overlap ? -24 : -120, count: 50)
+                + Array(repeating: -120, count: 150))
+            let clean = CallAudio(mic: local, system: quiet, micIsEchoFree: true, detectedCall: true)
+            XCTAssertTrue(clean.isOnline)
+            XCTAssertEqual(clean.sources(0...4.9).system, 50)
+            XCTAssertEqual(clean.sources(0...4.9).mic, overlap ? 50 : 0)
+        }
+
         // The louder owner should win after the first 25 quiet echo windows.
         let background = try recording("system.caf", levels: Array(repeating: -34, count: 80)
             + Array(repeating: -18, count: 102) + Array(repeating: -80, count: 18))

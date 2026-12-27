@@ -555,7 +555,7 @@ doesn't change call detection. A silent or hissing track (nothing played on the 
 as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
-mic window at its room tone (headphones) passes. For mixed-track labels,
+mic window at its room tone (headphones) passes. For speaker labels,
 the pitch check also covers words above room tone but at least 15 dB below
 loud system speech. A long pause can put a word in that gap. This does not
 change call detection, transcription boundaries or the retry cache.
@@ -575,7 +575,7 @@ VoiceiQ estimates broadband noise from the median power across frequencies
 in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
 across windows keeps a short echo tail from setting room tone.
-For mixed calls with recovered quiet system speech, mic activity must clear
+For speaker attribution, mic activity must clear
 the estimated noise by 3 dB unless the quiet-voice detector found pitch.
 This keeps a digital mute from making steady room noise count as the owner.
 When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic

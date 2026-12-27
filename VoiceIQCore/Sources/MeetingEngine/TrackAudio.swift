@@ -276,16 +276,15 @@ public struct CallAudio: Sendable {
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : withEchoTail(far)
         let noise = mic.broadbandFloor
-        let mixed = !micIsEchoFree && systemSpeech > system.floor && system.quietForAttribution.contains(true)
         // A digital mute can put the bottom decile below the actual room
         // noise. Keep pitched words even when they are close to that noise.
-        let nearThreshold = mixed ? max(micThreshold, noise + 3) : micThreshold
-        let near = mic.levels.indices.map { mic.levels[$0] > nearThreshold || mic.quietSpeech[$0] }
+        let nearThreshold = max(micThreshold, noise + 3)
+        let near = mic.levels.indices.map { mic.levels[$0] > nearThreshold || mic.quietForAttribution[$0] }
         self.micSpeech = near
         var offset = 0.0, measureNoise = false
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
-        if mixed {
+        if !micIsEchoFree, systemSpeech > system.floor, system.quietForAttribution.contains(true) {
             let ownerThreshold = max(micSpeech - 15, micThreshold, noise + 10, -70)
             let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
             let owner = mic.levels.indices.compactMap { i -> Double? in
@@ -303,8 +302,7 @@ public struct CallAudio: Sendable {
             }
         }
         var attributed = far
-        for i in system.quietForAttribution.indices where !far[i] {
-            guard system.quietSpeech[i] || (mixed && system.quietForAttribution[i]) else { continue }
+        for i in system.quietForAttribution.indices where system.quietForAttribution[i] && !far[i] {
             guard !micIsEchoFree, i < near.count, near[i] else {
                 attributed[i] = true
                 continue
