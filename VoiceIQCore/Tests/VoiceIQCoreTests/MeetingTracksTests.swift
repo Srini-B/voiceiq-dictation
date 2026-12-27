@@ -166,12 +166,12 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuieterOwnerDoesNotPromoteRemoteEcho() throws {
         func recording(_ name: String, levels: [Double], noise: Range<Int> = 0..<0,
-                       addedNoise: Bool = false) throws -> TrackAudio {
+                       addedNoise: Double? = nil) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             let amplitudes = levels.map { 32_768 * sqrt(2.0) * pow(10, $0 / 20) }
             let openingFrames = levels.prefix(while: { $0 == levels[0] }).count * 1_600
             // Uniform noise has RMS equal to its peak divided by sqrt(3).
-            let noisePeak = 32_768 * sqrt(3.0) * pow(10.0, -50.0 / 20)
+            let noisePeak = addedNoise.map { 32_768 * sqrt(3.0) * pow(10.0, $0 / 20) } ?? 0
             var seed: UInt32 = 42
             func sampleNoise() -> Double {
                 seed = seed &* 1_664_525 &+ 1_013_904_223
@@ -185,25 +185,38 @@ final class MeetingTracksTests: XCTestCase {
                     }
                     let frequency = i < openingFrames ? 220.0 : 300.0
                     let tone = amplitudes[i / 1_600] * sin(2 * .pi * frequency * Double(i) / 16_000)
-                    return Int16(tone + (addedNoise ? noisePeak * sampleNoise() : 0))
+                    return Int16(tone + (noisePeak > 0 ? noisePeak * sampleNoise() : 0))
                 }
             }, to: url)
             return try TrackAudio(url: url)
         }
-        let system = try recording("system.caf", levels: Array(repeating: -28, count: 80)
-            + Array(repeating: -12, count: 102) + Array(repeating: -80, count: 18))
-        for ownerLevel in [-22.0, -18.0] {
-            for addedNoise in [false, true] {
-                let label = "owner \(ownerLevel) dBFS, added noise: \(addedNoise)"
-                let mic = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
-                    + Array(repeating: -18, count: 102) + Array(repeating: -80, count: 3)
-                    + Array(repeating: ownerLevel, count: 15), addedNoise: addedNoise)
-                let call = CallAudio(mic: mic, system: system, detectedCall: true)
-                XCTAssertTrue(call.isOnline, label)
-                XCTAssertEqual(call.sources(0...7.9).system, 80, label)
-                XCTAssertEqual(call.sources(0...7.9).mic, 0, label)
-                XCTAssertEqual(call.sources(18.5...19.9).mic, 15, label)
+        func check(system: (Double, Double), mic: (Double, Double), owner: Double,
+                   noise: Double? = nil, remote: Bool = true, line: UInt = #line) throws {
+            let far = try recording("system.caf", levels: Array(repeating: system.0, count: 80)
+                + Array(repeating: system.1, count: 102) + Array(repeating: -80, count: 18))
+            let near = try recording("mic.caf", levels: Array(repeating: mic.0, count: 80)
+                + Array(repeating: mic.1, count: 102) + Array(repeating: -80, count: 3)
+                + Array(repeating: owner, count: 15), addedNoise: noise)
+            let call = CallAudio(mic: near, system: far, detectedCall: true)
+            let label = "owner \(owner), noise \(String(describing: noise))"
+            XCTAssertTrue(call.isOnline, label, line: line)
+            XCTAssertEqual(call.sources(0...7.9).system, remote ? 80 : 0, label, line: line)
+            XCTAssertEqual(call.sources(0...7.9).mic, remote ? 0 : 80, label, line: line)
+            XCTAssertEqual(call.sources(18.5...19.9).mic, 15, label, line: line)
+        }
+        for owner in [-22.0, -18.0] {
+            for noise in [nil, -50.0] {
+                try check(system: (-28, -12), mic: (-34, -18), owner: owner, noise: noise)
             }
+        }
+        try check(system: (-30, -12), mic: (-38, -20), owner: -20, noise: -42)
+        for owner in [-12.0, -16.0] {
+            try check(system: (-34, -18), mic: (-28, -12), owner: owner, noise: -50)
+        }
+        // Straddle the decision point: +0.5 dB becomes zero; −6 dB stays −6.
+        for delta in [-0.25, 0.25] {
+            try check(system: (-28, -12), mic: (-28 + delta, -12.5), owner: -12.5, remote: delta < 0)
+            try check(system: (-34, -18), mic: (-28 + delta, -12), owner: -12, remote: delta < 0)
         }
 
         // Unvoiced system noise can miss the speech gate and still echo.
