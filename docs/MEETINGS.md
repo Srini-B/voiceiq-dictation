@@ -575,8 +575,10 @@ VoiceiQ estimates broadband noise from the median power across frequencies
 in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
 across windows keeps a short echo tail from setting room tone.
-For speaker attribution, mic activity must clear
-the estimated noise by 3 dB unless the quiet-voice detector found pitch.
+For speaker attribution, mic activity must clear the estimated noise by
+3 dB unless the quiet-voice detector found pitch. Under a competing quiet
+remote word, the mic needs stronger pitch evidence near that noise level.
+Without playback or with an echo-free mic, weaker pitch can still count.
 This keeps a digital mute from making steady room noise count as the owner.
 When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
 window separately, limiting the fraction to half and the allowance to 2 dB.

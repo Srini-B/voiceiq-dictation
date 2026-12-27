@@ -23,6 +23,7 @@ public struct TrackAudio: Sendable {
     public let speechLevel: Double
     let quietSpeech: [Bool]
     fileprivate let quietForAttribution: [Bool]
+    fileprivate let voiceStrength: [Double]
     let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
@@ -91,9 +92,7 @@ public struct TrackAudio: Sendable {
         // After a long pause, a pitched word can clear the room floor but
         // still be too quiet for the call detector's speech-relative gate.
         let attributionLimit = max(floor + 10, speechLevel - 15)
-        var voiced = levels.indices.map { i in
-            contrast && levels[i] <= attributionLimit && pitch[i].strength > (levels[i] > floor + 3 ? 0.65 : 0.85)
-        }
+        var strength = pitch.map { contrast ? $0.strength : 0 }
         // A vowel can briefly have the same pitch as mains hum. Only veto
         // the quiet exception after half a second dominated by the same tone.
         var start = 0
@@ -102,9 +101,13 @@ public struct TrackAudio: Sendable {
             var end = start + 1
             while end < pitch.count && pitch[end].hum == hum { end += 1 }
             if hum != 0 && end - start >= 5 {
-                for i in start..<end { voiced[i] = false }
+                for i in start..<end { strength[i] = 0 }
             }
             start = end
+        }
+        voiceStrength = strength
+        let voiced = levels.indices.map { i in
+            levels[i] <= attributionLimit && strength[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
         }
         quietForAttribution = voiced
         quietSpeech = levels.indices.map { voiced[$0] && levels[$0] <= floor + 10 }
@@ -279,7 +282,14 @@ public struct CallAudio: Sendable {
         // A digital mute can put the bottom decile below the actual room
         // noise. Keep pitched words even when they are close to that noise.
         let nearThreshold = max(micThreshold, noise + 3)
-        let near = mic.levels.indices.map { mic.levels[$0] > nearThreshold || mic.quietForAttribution[$0] }
+        let near = mic.levels.indices.map { i in
+            if mic.levels[i] > nearThreshold { return true }
+            // A weak pitch under a remote word may itself be echo. Without
+            // competing playback, keep that same evidence for the owner.
+            let competing = !micIsEchoFree && i < system.quietForAttribution.count && system.quietForAttribution[i]
+            let floor = competing ? max(mic.floor, noise) : mic.floor
+            return mic.voiceStrength[i] > (mic.levels[i] > floor + 3 ? 0.65 : 0.85)
+        }
         self.micSpeech = near
         var offset = 0.0, measureNoise = false
         // The far side's echo can supply the entire loud end of the mic.

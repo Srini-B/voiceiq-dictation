@@ -257,6 +257,26 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertTrue(listening.isOnline)
         XCTAssertEqual(listening.sources(17.9...19.9).mic, 0)
 
+        // The same noisy mic opening is echo under remote speech, but
+        // owner evidence when the other track is silent or echo-free.
+        let faint = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+            + Array(repeating: -11, count: 99) + Array(repeating: -120, count: 21),
+            addedNoise: -32, mute: 80..<101)
+        for opening in [-31.0, -80] {
+            let source = try recording("system.caf", levels: Array(repeating: opening, count: 80)
+                + Array(repeating: -8, count: 99) + Array(repeating: -80, count: 21))
+            let mixed = CallAudio(mic: faint, system: source, detectedCall: true)
+            XCTAssertEqual(mixed.sources(0...7.9).system, opening == -31 ? 80 : 0)
+            XCTAssertEqual(mixed.sources(0...7.9).mic, opening == -31 ? 0 : 80)
+            let clean = CallAudio(mic: faint, system: source, micIsEchoFree: true, detectedCall: true)
+            XCTAssertEqual(clean.sources(0...7.9).mic, 80)
+        }
+        let soft = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
+            + Array(repeating: -18, count: 150), addedNoise: -32, mute: 50..<75)
+        let silent = try recording("system.caf", levels: Array(repeating: -120, count: 50)
+            + Array(repeating: -12, count: 150))
+        XCTAssertEqual(CallAudio(mic: soft, system: silent, detectedCall: true).sources(0...4.9).mic, 50)
+
         // Echo-free overlap keeps both speakers across the pitch gap.
         let quiet = try recording("system.caf", levels: Array(repeating: -34, count: 50)
             + Array(repeating: -18, count: 100) + Array(repeating: -80, count: 50))
