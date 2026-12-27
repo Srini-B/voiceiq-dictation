@@ -218,15 +218,19 @@ public struct MeetingTranscriber: Sendable {
         }
     }
 
+    fileprivate static func rawAudio(folder: URL, system: TrackAudio) throws -> CallAudio {
+        let mic = try TrackAudio(url: folder.appendingPathComponent("mic.caf"))
+        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
+        return CallAudio(mic: mic, system: system, detectedCall: meta?.source != nil)
+    }
+
     /// Both tracks, with the mic's echo cancelled when the far side talked.
     /// The cancelled mic is kept only if it came out echo-free; otherwise the
     /// raw mic is ducked under the far side as before.
     static func callAudio(folder: URL) throws -> CallAudio {
         let micURL = folder.appendingPathComponent("mic.caf"), systemURL = folder.appendingPathComponent("system.caf")
         let system = try TrackAudio(url: systemURL)
-        let meta = try? JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: folder.appendingPathComponent("meta.json")))
-        let detectedCall = meta?.source != nil
-        let raw = CallAudio(mic: try TrackAudio(url: micURL), system: system, detectedCall: detectedCall)
+        let raw = try rawAudio(folder: folder, system: system)
         guard raw.isOnline else { return raw }
         #if os(macOS)
         let cancelledURL = folder.appendingPathComponent("mic-aec.caf")
@@ -236,7 +240,7 @@ public struct MeetingTranscriber: Sendable {
                 Log.meeting.info("echo cancelled, ERLE \(String(format: "%.1f", erle), privacy: .public) dB")
             }
             let cancelled = CallAudio(mic: try TrackAudio(url: cancelledURL), system: system, micIsEchoFree: true,
-                                      detectedCall: detectedCall)
+                                      detectedCall: raw.detectedCall)
             Log.meeting.info("echo left in mic: \(String(format: "%.1f", raw.residualEcho), privacy: .public) dB before, \(String(format: "%.1f", cancelled.residualEcho), privacy: .public) dB after")
             return cancelled.residualEcho <= maximumResidualEcho ? cancelled : raw
         } catch is CancellationError {
@@ -527,7 +531,7 @@ public struct MeetingTranscriber: Sendable {
 /// owner's from the mic; anyone else's from the system track when it has
 /// sound in most of their timed lines (the far side, on any call, whatever
 /// the owner did and whatever the mic picked up), else from the mic (a room).
-/// Reading it reads the system track, so make it off the main thread; the
+/// Reading it can read both tracks, so make it off the main thread; the
 /// tracks for a transcript are then worked out at once, so they follow the
 /// transcript as it is now (a redo renumbers speakers).
 public struct PlaybackTracks: Sendable {
@@ -546,7 +550,17 @@ public struct PlaybackTracks: Sendable {
         self.mic = fm.fileExists(atPath: mic.path) ? mic : nil
         ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { fm.fileExists(atPath: $0.path) }
         systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"))).map { system in
-            system.levels.indices.map { system.hasSound(at: $0) }
+            // Outside calls, quiet background playback must not displace a
+            // room speaker on the mic. Still play a lone quiet system voice.
+            let raw = system.hasQuietSpeech ? try? MeetingTranscriber.rawAudio(folder: folder, system: system) : nil
+            let roomMic = raw?.isOnline == false ? raw?.mic : nil
+            return system.levels.indices.map { index in
+                guard system.hasSound(at: index) else { return false }
+                if system.quietSpeech[index], let roomMic, index < roomMic.levels.count {
+                    return !roomMic.hasSound(at: index)
+                }
+                return true
+            }
         }
     }
 

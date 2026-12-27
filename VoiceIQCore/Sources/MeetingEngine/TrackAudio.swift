@@ -19,7 +19,7 @@ public struct TrackAudio: Sendable {
     public let floor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
-    fileprivate let quietSpeech: [Bool]
+    let quietSpeech: [Bool]
     let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
@@ -94,13 +94,17 @@ public struct TrackAudio: Sendable {
         // contains exactly five or six cycles, independent of starting phase.
         let energy = signal.reduce(0.0) { $0 + $1 * $1 }
         guard energy > 0 else { return (0, 0) }
-        var hum = 0
-        for hz in [100, 120] {
+        func fraction(at hz: Int) -> Double {
             let coefficient = 2 * cos(2 * .pi * Double(hz) / 4_000)
             var p = 0.0, q = 0.0
             for sample in signal { (p, q) = (sample + coefficient * p - q, p) }
             let power = p * p + q * q - coefficient * p * q
-            if 2 * power > 0.7 * Double(signal.count) * energy { hum = hz; break }
+            return 2 * power / (Double(signal.count) * energy)
+        }
+        // A low voice can sustain the same fundamental but carry strong overtones.
+        var hum = 0
+        for hz in [100, 120] where fraction(at: hz) > 0.7 {
+            if fraction(at: 2 * hz) + fraction(at: 3 * hz) < 0.1 { hum = hz }
         }
         var dipped = false
         var peak = 0.0
@@ -285,6 +289,9 @@ public struct CallAudio: Sendable {
         let first = max(0, Int(range.lowerBound * 10)), last = Int(range.upperBound * 10)
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
+        // Compare the levels in the mix. Without a loud reference the gain
+        // stays at unity; subtracting the floor would amplify a faint echo.
+        let systemGain = 20 * log10(system.gain), micGain = 20 * log10(mic.gain)
         for index in first...last {
             // A recovered remote word can echo on the mic. Count the system
             // evidence here, not in the stricter call detector or echo meter.
@@ -292,7 +299,7 @@ public struct CallAudio: Sendable {
             let far = (index < systemSpeech.count && systemSpeech[index])
                 || (index < system.quietSpeech.count && system.quietSpeech[index]
                     && (micIsEchoFree || !near
-                        || system.levels[index] - system.speechLevel >= mic.levels[index] - mic.speechLevel))
+                        || system.levels[index] + systemGain >= mic.levels[index] + micGain))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }

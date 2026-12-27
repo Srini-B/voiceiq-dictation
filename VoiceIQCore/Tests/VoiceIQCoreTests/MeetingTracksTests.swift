@@ -68,13 +68,19 @@ final class MeetingTracksTests: XCTestCase {
     }
 
     func testQuietPlaybackAndMixedTrackLeaks() throws {
-        func voice(_ name: String, quiet: Double, bias: Double = 0, openingPitch: Double = 220) throws -> TrackAudio {
+        func voice(_ name: String, quiet: Double, bias: Double = 0, openingPitch: Double = 220,
+                   loud: Double = 4_634, harmonics: Bool = false) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             try FarSideSpeakers.writeMix(duration: 10, samples: { range in
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
                 return (first..<last).map { i -> Int16 in
-                    let amplitude = i < 64_000 ? quiet : 4_634
-                    let pitch = i < 4_800 ? openingPitch : 220
+                    if harmonics && i < 64_000 {
+                        let phase = 2 * Double.pi * 120 * Double(i) / 16_000
+                        let wave = sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase)
+                        return Int16(quiet * wave)
+                    }
+                    let amplitude = i < 64_000 ? quiet : loud
+                    let pitch = i < 4_800 ? openingPitch : (i < 64_000 ? 220 : 300)
                     return Int16(bias + amplitude * sin(2 * .pi * pitch * Double(i) / 16_000))
                 }
             }, to: url)
@@ -86,6 +92,13 @@ final class MeetingTracksTests: XCTestCase {
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], system.url)
 
         let owner = try voice("mic.caf", quiet: 1_164)
+        // Without call evidence, a quiet system leak must not replace a room speaker.
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], owner.url)
+        let echo = try voice("echo.caf", quiet: 582, loud: 1_644)
+        let listening = CallAudio(mic: echo, system: owner, detectedCall: true)
+        XCTAssertTrue(listening.isOnline)
+        XCTAssertEqual(listening.sources(0...3.9).system, 40)
+        XCTAssertEqual(listening.sources(0...3.9).mic, 0)
         let mixed = CallAudio(mic: owner, system: system, detectedCall: true)
         XCTAssertTrue(mixed.isOnline)
         XCTAssertEqual(mixed.sources(0...3.9).mic, 40)
@@ -103,6 +116,8 @@ final class MeetingTracksTests: XCTestCase {
         // A short 120 Hz vowel is not persistent hum.
         let short = try voice("short.caf", quiet: 1_164, openingPitch: 120)
         XCTAssertEqual(short.activeRegions(pad: 0), [0...10])
+        let sustained = try voice("sustained.caf", quiet: 1_164, harmonics: true)
+        XCTAssertEqual(sustained.activeRegions(pad: 0), [0...10])
     }
 
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.

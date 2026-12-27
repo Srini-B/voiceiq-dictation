@@ -52,7 +52,8 @@ can be the quieter speaker. With at least 6 dB of contrast between deciles,
 VoiceiQ also keeps windows above −42 dBFS with a repeating waveform in the
 voice pitch range. VoiceiQ subtracts the sample mean for the pitch check only.
 If the same 100 or 120 Hz tone accounts for over 70% of the centered energy
-in five consecutive windows, those windows don't get the quiet-voice exception.
+in five consecutive windows and its second and third harmonics together
+carry less than 10% in each, those windows don't get the quiet-voice exception.
 This targets persistent mains hum, not every steady sound. Other pitched
 backgrounds, sounds above the normal threshold and padding may still be sent.
 
@@ -553,8 +554,9 @@ as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
 mic window at its room tone (headphones) passes. When both tracks contain a
-recovered quiet voice, mixed-track attribution also compares each level to
-its own speech reference. An echo-free mic still counts both sides. Up to
+recovered quiet voice, mixed-track attribution compares their levels after
+transcription gain. A track without a loud reference keeps its original
+level so a faint echo isn't amplified. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the
 far side's loudest windows count: a short Meet call heard on headphones
@@ -1327,13 +1329,15 @@ name typed while the notes are written is kept and shows the button again. Play 
 `mic.caf`) for "you". For anyone else, `PlaybackTracks` chooses `system.caf`
 when at least half the windows across their timed lines contain system sound.
 It uses the transcription test, including recovered quiet voices but excluding
-padding. Otherwise it plays `mic.caf`. A turn timed
+padding. Outside calls, a recovered quiet system window counts only when
+the mic has no sound there. Otherwise it plays `mic.caf`. A turn timed
 before the recording's start counts from 0. Each 100 ms window that overlaps
 the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
 on a window boundary skips the next window.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
-from the mic. The view reads the system track once per meeting, off the main
+from the mic. The view reads the system track (and the mic if it finds
+quiet system speech) once per meeting, off the main
 thread, and works out each speaker's track from the transcript it shows, so a
 redo that renumbers speakers never plays a line from tracks worked out for
 other speakers. Picking another meeting closes Assign speakers. If the old
