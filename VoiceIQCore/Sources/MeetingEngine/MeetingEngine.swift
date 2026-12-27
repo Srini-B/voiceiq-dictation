@@ -799,7 +799,7 @@ public enum MeetingFailure: Error, Equatable {
         case MeetingFailure.noKey: return true
         case let error as TranscriptionError:
             switch error {
-            case .offline, .timeout, .rateLimitedTransient: return true
+            case .approvalRequired, .offline, .timeout, .rateLimitedTransient: return true
             // Both clients send a URLError code as its number, a 5xx as "http_5xx".
             case .network(let code): return Int(code) != nil || code.hasPrefix("http_5") || code == "transcript_server_error"
             default: return false
@@ -819,6 +819,7 @@ public enum MeetingFailure: Error, Equatable {
             return "\(listName) use your own \(name) account. Add or approve your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is approved."
         case let error as TranscriptionError:
             switch error {
+            case .approvalRequired: return reason(for: MeetingFailure.noKey, step: step, provider: provider)
             case .auth:
                 return "\(name) rejected the API key. Check it in \(keysPlace). \(fixHint)"
             case .rateLimitedDaily:

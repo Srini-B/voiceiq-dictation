@@ -552,7 +552,7 @@ final class DictationController {
         }
         queue.onDrainBlocked = { [weak self] error in
             let message: String
-            if case .auth = error {
+            if error == .auth || error == .approvalRequired {
                 let action = KeychainStore.hasModelKey ? "Check" : "Add or approve"
                 message = "Queued dictations are waiting. \(action) your \(Self.providerName) key in Settings → Advanced."
             } else {
@@ -1119,6 +1119,11 @@ final class DictationController {
         return false
     }
 
+    private static var queuedNotice: String {
+        KeychainStore.hasModelKey ? "You're offline — saved to History"
+            : "Saved to History. Add or approve your key in Settings → Advanced to transcribe."
+    }
+
     private func handleOutcome(_ outcome: DictationOutcome) {
         switch outcome {
         case .inserted:
@@ -1139,7 +1144,7 @@ final class DictationController {
         case .heldForSecureField:
             showNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .queuedForRetry:
-            showNotice("You're offline — saved to History", for: 4.0, sound: nil)
+            showNotice(Self.queuedNotice, for: 5.0, sound: nil)
         case .silent:
             consecutiveSilentSessions += 1
             if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
@@ -1174,7 +1179,7 @@ final class DictationController {
         case .outcome(.copiedToClipboard): showBackgroundNotice("Copied — press ⌘V to paste", for: 4.0, sound: .success)
         case .outcome(.awaitingChip): showBackgroundNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
         case .outcome(.heldForSecureField): showBackgroundNotice("Password field — saved to History", for: 4.0, sound: nil)
-        case .outcome(.queuedForRetry): showBackgroundNotice("You're offline — saved to History", for: 4.0, sound: nil)
+        case .outcome(.queuedForRetry): showBackgroundNotice(Self.queuedNotice, for: 5.0, sound: nil)
         case .failure(let failure):
             // Same timed drain as a foreground throttle: nothing else retries it.
             if failure == .rateLimited { retryQueue?.scheduleDrain(after: TimeoutPolicy.rateLimitWait) }

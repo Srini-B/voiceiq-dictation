@@ -35,7 +35,7 @@ final class CloudDictationTests: XCTestCase {
             do {
                 _ = try await service.transcribe(audioURL: missing, durationSeconds: 2, context: DictationContext())
                 XCTFail("Recovery ran without approval")
-            } catch { XCTAssertEqual(error as? TranscriptionError, .auth, "Check approval before decoding audio") }
+            } catch { XCTAssertEqual(error as? TranscriptionError, .approvalRequired, "Check approval before decoding audio") }
             let client = CloudClients.keyless[provider]
             do {
                 switch provider {
@@ -45,11 +45,11 @@ final class CloudDictationTests: XCTestCase {
                     _ = try await CloudClients.keyless.gemini.transcribe(audio: Data([1]), seconds: 1, request: .init(), deadline: 1, stage: .transcribe)
                 }
                 XCTFail("Accepted dictation without a key")
-            } catch { XCTAssertEqual(error as? TranscriptionError, .auth, provider.displayName) }
+            } catch { XCTAssertEqual(error as? TranscriptionError, .approvalRequired, provider.displayName) }
             do {
                 _ = try await client.transcribeSpeakers(audio: Data([1]), seconds: 1, speakerLabels: true, deadline: 1)
                 XCTFail("Accepted meeting without a key")
-            } catch { XCTAssertEqual(error as? TranscriptionError, .auth, provider.displayName) }
+            } catch { XCTAssertEqual(error as? TranscriptionError, .approvalRequired, provider.displayName) }
         }
     }
 

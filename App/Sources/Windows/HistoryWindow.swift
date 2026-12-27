@@ -297,7 +297,7 @@ struct HistoryPane: View {
 
     private func attentionTitle(_ record: DictationRecord) -> String {
         switch SessionMeta.Status(rawValue: record.status) {
-        case .queuedForRetry: return "Waiting for network"
+        case .queuedForRetry: return record.errorCode == "approval" ? "Waiting for an approved key" : "Waiting for network"
         case .cancelled:
             // Only claim "audio kept" when it actually is (retention truth).
             return audioExists(record)

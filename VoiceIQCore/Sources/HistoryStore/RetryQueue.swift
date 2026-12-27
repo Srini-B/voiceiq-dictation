@@ -33,8 +33,12 @@ public final class RetryQueue {
         self.hasKey = hasKey
     }
 
+    // Approval can arrive between a dictation's key check and its History write.
+    static let waitingForApproval = Notification.Name("VoiceIQ.dictationWaitingForApproval")
+
     public func start() {
-        serviceObserver = KeychainStore.serviceChanges.sink { @Sendable [weak self] _ in
+        let queued = NotificationCenter.default.publisher(for: Self.waitingForApproval)
+        serviceObserver = KeychainStore.serviceChanges.merge(with: queued).sink { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.hasKey() else { return }
                 if self.draining { self.serviceChangedWhileBusy = true }
@@ -243,7 +247,7 @@ public final class RetryQueue {
                 switch error {
                 case .offline, .network, .timeout: return .stillOffline
                 case .rateLimitedTransient(let retryAfter): return .rateLimited(Self.rateLimitWait(retryAfter))
-                case .auth, .rateLimitedDaily, .noBalance: return .blocked(error)
+                case .approvalRequired, .auth, .rateLimitedDaily, .noBalance: return .blocked(error)
                 default: return .failed
                 }
             }
@@ -252,7 +256,7 @@ public final class RetryQueue {
                 return .stillOffline
             case .rateLimitedTransient(let retryAfter):
                 return .rateLimited(Self.rateLimitWait(retryAfter))
-            case .auth, .rateLimitedDaily, .noBalance:
+            case .approvalRequired, .auth, .rateLimitedDaily, .noBalance:
                 // Account-level wall: NOT this row's fault. Keep its queued
                 // status untouched so the promise survives to the next drain.
                 return .blocked(error)

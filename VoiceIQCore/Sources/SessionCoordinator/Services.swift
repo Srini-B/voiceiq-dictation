@@ -76,6 +76,11 @@ public enum TranscriptionError: Error, Equatable, Sendable {
     case network(String)
     /// Permanent request failure (400) — retrying is pointless (audit #3).
     case badRequest(String)
+    /// A missing approved key blocked the next transcription request locally.
+    case approvalRequired
+    static func missingKey(for stage: UsageStage) -> Self {
+        stage == .transcribe || stage == .meetingTranscribe ? .approvalRequired : .auth
+    }
     /// 401 — the key itself was rejected.
     case auth
     /// 403/404 — key is fine but this model is gated, renamed, or unknown.

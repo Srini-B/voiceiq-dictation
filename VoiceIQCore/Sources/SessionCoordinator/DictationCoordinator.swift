@@ -847,6 +847,26 @@ public final class DictationCoordinator: ObservableObject {
     }
 
     private func failTranscription(sessionID: UUID, error: Error) async {
+        // Queue only a local preflight block or an offline recording. A
+        // provider rejection stays failed even if the key has since changed.
+        if let reason = error as? TranscriptionError, reason == .offline || reason == .approvalRequired {
+            guard job(sessionID) != nil else { return }
+            updateMeta(sessionID) {
+                $0.status = .queuedForRetry
+                $0.errorCode = reason == .offline ? "offline" : "approval"
+            }
+            if reason == .approvalRequired {
+                NotificationCenter.default.post(name: RetryQueue.waitingForApproval, object: nil)
+            }
+            if session?.id == sessionID {
+                apply(.queuedForRetry)
+                session = nil
+            } else {
+                onDetachedResult?(.outcome(.queuedForRetry))
+                endDetached(sessionID)
+            }
+            return
+        }
         if let job = detached[sessionID] {
             failDetached(job, error: error)
             return
@@ -891,13 +911,6 @@ public final class DictationCoordinator: ObservableObject {
                 return
             }
         }
-        // Offline is not a failure — the audio queues and drains on reconnect (F1).
-        if case .some(.offline) = error as? TranscriptionError {
-            updateMeta { $0.status = .queuedForRetry; $0.errorCode = "offline" }
-            apply(.queuedForRetry)
-            session = nil
-            return
-        }
         let (failure, code, detail) = Self.classify(error)
         updateMeta { $0.status = .failed; $0.errorCode = code; $0.errorMessage = detail }
         apply(.transcriptFailed(failure))
@@ -915,11 +928,6 @@ public final class DictationCoordinator: ObservableObject {
             onSessionDiscard?(job.id)
             return
         }
-        if case .some(.offline) = error as? TranscriptionError {
-            updateMeta(job.id) { $0.status = .queuedForRetry; $0.errorCode = "offline" }
-            onDetachedResult?(.outcome(.queuedForRetry))
-            return
-        }
         let (failure, code, detail) = Self.classify(error)
         updateMeta(job.id) { $0.status = .failed; $0.errorCode = code; $0.errorMessage = detail }
         onDetachedResult?(.failure(failure))
@@ -931,6 +939,7 @@ public final class DictationCoordinator: ObservableObject {
         var detail: String?
         switch error as? TranscriptionError {
         case .offline: failure = .network; code = "offline" // handled above
+        case .approvalRequired: failure = .auth; code = "approval" // handled above
         case .badRequest(let message):
             failure = .badRequest; code = "bad_request"; detail = message
         case .modelUnavailable(let model, let message):

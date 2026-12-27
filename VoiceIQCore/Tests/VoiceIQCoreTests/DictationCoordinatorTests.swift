@@ -835,7 +835,7 @@ final class DictationCoordinatorTests: XCTestCase {
             service.approved.add()
             NotificationCenter.default.post(name: .apiKeySaved, object: nil)
             NotificationCenter.default.post(name: .apiKeySaved, object: nil)
-            for _ in 0..<200 where service.uploads.value < 2 { try await Task.sleep(for: .milliseconds(10)) }
+            await waitUntil { service.uploads.value >= 2 && !queue.draining }
             XCTAssertEqual(service.uploads.value, 2)
             await queue.drain()
             XCTAssertEqual(service.uploads.value, 2)

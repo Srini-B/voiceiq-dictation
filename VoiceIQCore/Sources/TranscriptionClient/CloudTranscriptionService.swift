@@ -126,7 +126,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         // The clients check again at the network boundary.
         switch provider {
         case .gemini:
-            guard clients.gemini.hasKey else { throw TranscriptionError.auth }
+            guard clients.gemini.hasKey else { throw TranscriptionError.approvalRequired }
             let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: language),
                                                   vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
             let transcript = try await withTransientRetry { [clients] in
@@ -135,7 +135,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             return (transcript.text, transcript.model, transcript.language)
         case .assemblyAI:
-            guard clients.assemblyAI.hasKey else { throw TranscriptionError.auth }
+            guard clients.assemblyAI.hasKey else { throw TranscriptionError.approvalRequired }
             let request = AssemblyAIClient.TranscriptRequest(
                 speechModels: language.streams
                     ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],

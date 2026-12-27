@@ -351,7 +351,7 @@ public final class HistoryStore: @unchecked Sendable {
         }) ?? []
     }
 
-    /// Sessions the RetryQueue should drain: offline-queued plus transient failures.
+    /// Offline or approval-queued sessions plus transient failures. A rejected key is not queued.
     public func retryableRecords() -> [DictationRecord] {
         (try? queue.read { db in
             try DictationRecord

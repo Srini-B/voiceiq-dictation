@@ -454,7 +454,7 @@ public actor GeminiClient {
     func send(url: URL, body: Data?, method: String? = nil, contentType: String = "application/json",
               deadline: TimeInterval, modelLabel: String, stage: UsageStage, headers: [String: String] = [:],
               retryShortThrottle: Bool = true) async throws -> (Data, HTTPURLResponse) {
-        guard let key = apiKey() else { throw TranscriptionError.auth }
+        guard let key = apiKey() else { throw TranscriptionError.missingKey(for: stage) }
         guard deadline > 0 else { throw TranscriptionError.timeout }
         var request = URLRequest(url: url)
         request.httpMethod = method ?? (body == nil ? "GET" : "POST")

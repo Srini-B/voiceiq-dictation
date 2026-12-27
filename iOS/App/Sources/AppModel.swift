@@ -744,7 +744,9 @@ final class AppModel: ObservableObject {
             case .badRequest, .validation, .safetyBlocked: return "Couldn't transcribe. It's in History."
             }
         case .done(.inserted): return coordinator.insertedNotice // "Inserted as heard" when the writer failed
-        case .done(.queuedForRetry): return "Offline. It will send when you're back."
+        case .done(.queuedForRetry):
+            return KeychainStore.hasModelKey ? "Offline. It will send when you're back."
+                : "Saved in History. Add or approve your key in VoiceiQ to transcribe."
         case .done(.silent): return "Didn't catch that"
         default: return nil
         }
