@@ -84,14 +84,13 @@ public struct TrackAudio: Sendable {
     /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
     /// a dip before the peak so slow rumble isn't mistaken for a repetition.
     private static func pitchEvidence(_ samples: ArraySlice<Int16>) -> (strength: Double, hum: Int) {
-        let start = samples.startIndex + 400
-        var signal = stride(from: start, to: start + 800, by: 4).map { i in
+        var signal = stride(from: samples.startIndex, to: samples.endIndex, by: 4).map { i in
             Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
         }
         let mean = signal.reduce(0, +) / Double(signal.count)
         for i in signal.indices { signal[i] -= mean }
-        // Goertzel power at twice the mains frequency. The 50 ms sample
-        // contains exactly five or six cycles, independent of starting phase.
+        // Use all 100 ms for Goertzel power to separate 116 Hz from 120 Hz.
+        // Mains hum fits exactly ten or twelve cycles, independent of phase.
         let energy = signal.reduce(0.0) { $0 + $1 * $1 }
         guard energy > 0 else { return (0, 0) }
         func fraction(at hz: Int) -> Double {
@@ -104,13 +103,16 @@ public struct TrackAudio: Sendable {
         // A low voice can sustain the same fundamental but carry strong overtones.
         var hum = 0
         for hz in [100, 120] where fraction(at: hz) > 0.7 {
-            if fraction(at: 2 * hz) + fraction(at: 3 * hz) < 0.1 { hum = hz }
+            if fraction(at: 2 * hz) + fraction(at: 3 * hz) < 0.05 { hum = hz }
         }
+        // Keep pitch evidence local to the same middle 50 ms as before.
+        let middleMean = signal[100..<300].reduce(0, +) / 200
+        for i in 100..<300 { signal[i] -= middleMean }
         var dipped = false
         var peak = 0.0
         for lag in 5...50 {
             var product = 0.0, energy = 0.0
-            for i in 0..<150 {
+            for i in 100..<250 {
                 let a = signal[i], b = signal[i + lag]
                 product += 2 * a * b
                 energy += a * a + b * b
@@ -196,6 +198,9 @@ public struct CallAudio: Sendable {
     /// ms after it stops for the echo tail. Empty when the mic is echo-free.
     let duck: [Bool]
     let micSpeech: [Bool]
+    /// Relative loudness correction for quiet words, in dB. Zero without
+    /// independent evidence of speech on the mic.
+    private let quietMicOffset: Double
     /// The mic carries no echo worth ducking; speech on it is the owner's
     /// even while the far side talks.
     public let micIsEchoFree: Bool
@@ -235,6 +240,18 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : held
+        // The far side's echo can supply the entire loud end of the mic.
+        // Estimate owner level only outside system sound and its echo tail.
+        if !micIsEchoFree, system.hasQuietSpeech, systemSpeech > system.floor {
+            let owner = mic.levels.indices.compactMap { i -> Double? in
+                guard !held[i], mic.levels[i] > max(micThreshold, -70),
+                      i >= system.levels.count || !system.hasSound(at: i) else { return nil }
+                return mic.levels[i]
+            }.sorted()
+            quietMicOffset = owner.count >= 5 ? systemSpeech - owner[owner.count * 9 / 10] : 0
+        } else {
+            quietMicOffset = 0
+        }
         // Give a recovered mic word owner evidence without relaxing the
         // far-side test that determines whether this was a call.
         self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || mic.quietSpeech[$0] }
@@ -289,11 +306,6 @@ public struct CallAudio: Sendable {
         let first = max(0, Int(range.lowerBound * 10)), last = Int(range.upperBound * 10)
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
-        // Normalizing just one side can make an echo louder than its source.
-        // Compare raw levels unless both tracks have a speech reference.
-        let normalize = system.speechLevel > system.floor && mic.speechLevel > mic.floor
-        let systemReference = normalize ? system.speechLevel : 0
-        let micReference = normalize ? mic.speechLevel : 0
         for index in first...last {
             // A recovered remote word can echo on the mic. Count the system
             // evidence here, not in the stricter call detector or echo meter.
@@ -301,7 +313,7 @@ public struct CallAudio: Sendable {
             let far = (index < systemSpeech.count && systemSpeech[index])
                 || (index < system.quietSpeech.count && system.quietSpeech[index]
                     && (micIsEchoFree || !near
-                        || system.levels[index] - systemReference >= mic.levels[index] - micReference))
+                        || system.levels[index] >= mic.levels[index] + quietMicOffset))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }

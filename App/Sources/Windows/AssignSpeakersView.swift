@@ -308,12 +308,14 @@ private struct SpeakerNamePicker: View {
         let again = playing == key
         stop()
         guard !again, let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        guard start < player.duration else { return }
-        player.currentTime = max(0, start - padding)
+        let seek = max(0, start - padding)
+        let stopAt = min(player.duration, end + padding)
+        guard start < player.duration, seek < stopAt else { return }
+        player.currentTime = seek
         guard player.play() else { return }
         self.player = player; playing = key
         stopper = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(end - start + 2 * padding))
+            try? await Task.sleep(for: .seconds(stopAt - seek))
             if !Task.isCancelled { self?.stop() }
         }
     }
