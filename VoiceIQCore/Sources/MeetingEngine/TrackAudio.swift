@@ -32,7 +32,7 @@ public struct TrackAudio: Sendable {
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
-        var minimumPower = Double.infinity
+        var noisePowers: [Double] = []
         var pitch: [(strength: Double, hum: Int)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
@@ -47,18 +47,19 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
-                // Second differences suppress slow voice waveforms. For white
-                // noise their power is (1² + 2² + 1²) times the input power.
-                // A brief echo cannot raise the minimum across the recording.
-                if detectQuietSpeech && minimumPower > 0 {
-                    var a = Double(samples[start]), b = Double(samples[start + 1]), power = 0.0
-                    for sample in samples.dropFirst(2) {
-                        let c = Double(sample)
-                        let delta = c - 2 * b + a
+                if detectQuietSpeech && level > -120 {
+                    // Second differences suppress slow voice waveforms. Use
+                    // disjoint triples so white noise stays uncorrelated. A
+                    // tone repeats at one lag or its double (cos 2x = 2cos²x − 1).
+                    var power = 0.0, lag1 = 0.0, lag2 = 0.0, a = 0.0, b = 0.0
+                    for i in stride(from: start, to: start + Self.window - 2, by: 3) {
+                        let delta = Double(samples[i]) - 2 * Double(samples[i + 1]) + Double(samples[i + 2])
                         power += delta * delta
-                        a = b; b = c
+                        lag1 += delta * b
+                        lag2 += delta * a
+                        a = b; b = delta
                     }
-                    minimumPower = min(minimumPower, power)
+                    noisePowers.append(max(abs(lag1), abs(lag2)) > 0.4 * power ? 0 : power)
                 }
                 pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
                 start += Self.window
@@ -66,8 +67,12 @@ public struct TrackAudio: Sendable {
             carry.removeFirst(start)
         }
         self.levels = levels
-        let noisePower = minimumPower / (6 * Double(Self.window - 2) * 32_768 * 32_768)
-        broadbandFloor = noisePower.isFinite ? 10 * log10(max(1e-12, noisePower)) : -120
+        // Ignore digital mutes and tolerate brief dips. White noise power
+        // grows by 1² + 2² + 1² under the second difference.
+        noisePowers.sort()
+        let low = noisePowers.isEmpty ? 0 : noisePowers[noisePowers.count / 20]
+        let noisePower = low / (6 * Double(Self.window / 3) * 32_768 * 32_768)
+        broadbandFloor = 10 * log10(max(1e-12, noisePower))
         let sorted = levels.sorted()
         let floor = sorted.isEmpty ? -120 : sorted[sorted.count / 10]
         let active = sorted.filter { $0 > floor + 10 }

@@ -166,7 +166,7 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuieterOwnerDoesNotPromoteRemoteEcho() throws {
         func recording(_ name: String, levels: [Double], noise: Range<Int> = 0..<0,
-                       addedNoise: Double? = nil) throws -> TrackAudio {
+                       addedNoise: Double? = nil, muted: Bool = false, harmonic: Double? = nil) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             let amplitudes = levels.map { 32_768 * sqrt(2.0) * pow(10, $0 / 20) }
             let openingFrames = levels.prefix(while: { $0 == levels[0] }).count * 1_600
@@ -183,21 +183,29 @@ final class MeetingTracksTests: XCTestCase {
                     if noise.contains(i / 1_600) {
                         return Int16(amplitudes[i / 1_600] * sqrt(1.5) * sampleNoise())
                     }
-                    let frequency = i < openingFrames ? 220.0 : 300.0
-                    let tone = amplitudes[i / 1_600] * sin(2 * .pi * frequency * Double(i) / 16_000)
-                    return Int16(tone + (noisePeak > 0 ? noisePeak * sampleNoise() : 0))
+                    let phase = 2 * Double.pi * Double(i) / 16_000
+                    let wave: Double
+                    if let harmonic {
+                        wave = (sin(200 * phase) + 0.5 * sin(harmonic * phase)) / sqrt(1.25)
+                    } else {
+                        wave = sin((i < openingFrames ? 220.0 : 300.0) * phase)
+                    }
+                    let value = amplitudes[i / 1_600] * wave + (noisePeak > 0 ? noisePeak * sampleNoise() : 0)
+                    return muted && i / 1_600 == 100 ? 0 : Int16(value)
                 }
             }, to: url)
             return try TrackAudio(url: url)
         }
         func check(system: (Double, Double), mic: (Double, Double), owner: Double,
                    noise: Double? = nil, tail: Double = -80, broadbandTail: Bool = false,
+                   muted: Bool = false, harmonic: Double? = nil,
                    remote: Bool = true, line: UInt = #line) throws {
             let far = try recording("system.caf", levels: Array(repeating: system.0, count: 80)
                 + Array(repeating: system.1, count: 102) + Array(repeating: -80, count: 18))
             let near = try recording("mic.caf", levels: Array(repeating: mic.0, count: 80)
                 + Array(repeating: mic.1, count: 102) + Array(repeating: tail, count: 3)
-                + Array(repeating: owner, count: 15), noise: broadbandTail ? 182..<185 : 0..<0, addedNoise: noise)
+                + Array(repeating: owner, count: 15), noise: broadbandTail ? 182..<185 : 0..<0,
+                addedNoise: noise, muted: muted, harmonic: harmonic)
             let call = CallAudio(mic: near, system: far, detectedCall: true)
             let label = "owner \(owner), noise \(String(describing: noise))"
             XCTAssertTrue(call.isOnline, label, line: line)
@@ -219,8 +227,14 @@ final class MeetingTracksTests: XCTestCase {
         try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -30, remote: false)
         try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -31, broadbandTail: true, remote: false)
         try check(system: (-41, -18), mic: (-34.5, -12), owner: -12, tail: -43, remote: false)
-        try check(system: (-28, -12), mic: (-28.5, -12.5), owner: -12.5, noise: -36)
-        try check(system: (-34, -18), mic: (-28, -12), owner: -10.9, noise: -32)
+        for muted in [false, true] {
+            try check(system: (-28, -12), mic: (-28.5, -12.5), owner: -12.5, noise: -36, muted: muted)
+            try check(system: (-34, -18), mic: (-28, -12), owner: -10.9, noise: -32, muted: muted)
+        }
+        for harmonic in [2_800.0, 6_000.0] {
+            try check(system: (-34, -18), mic: (-27.75, -12), owner: -12, tail: -31,
+                      broadbandTail: true, harmonic: harmonic, remote: false)
+        }
         // Straddle the decision point: +0.5 dB becomes zero; −6 dB stays −6.
         for delta in [-0.25, 0.25] {
             try check(system: (-28, -12), mic: (-28 + delta, -12.5), owner: -12.5, remote: delta < 0)
