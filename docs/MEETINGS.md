@@ -570,10 +570,14 @@ VoiceiQ estimates broadband noise from the median power across frequencies
 in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
 across windows keeps a short echo tail from setting room tone.
-If audible and more than 3 dB below the bottom decile, its power
-relative to that decile estimates the noise contribution. That estimate
-can replace the fixed margin with up to 2 dB, even across zero. This assumes
-steady, uncorrelated noise. It doesn't change recorded or uploaded audio.
+The noise estimate must exceed −70 dBFS and sit more than 3 dB below the
+bottom decile. At exactly 3 dB or less, noise could account for half or more
+of the measured power, so only the fixed margin applies. Crossing that
+threshold can shift the comparison by up to 2 dB. The measured allowance
+assumes steady, uncorrelated noise and can turn a boost into a cut or
+increase an existing cut. It never changes the recording or cloud consent.
+Corrected labels can change which reference clips from the same meeting
+go to the approved provider in later requests, including retries.
 If either track lacks a reference, VoiceiQ compares
 both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
