@@ -13,6 +13,30 @@ final class MeetingTracksTests: XCTestCase {
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
+    func testQuietFirstSpeakerIsNotMistakenForRoomTone() throws {
+        // With no long silence the quiet voice fills the bottom decile.
+        for (noise, gap) in [(false, 0), (false, 19_200), (true, 0)] {
+            let url = root.appendingPathComponent("meeting.caf")
+            var seed: UInt32 = 42
+            try FarSideSpeakers.writeMix(duration: 10 + Double(gap) / 16_000, samples: { range in
+                let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
+                return (first..<last).map { i -> Int16 in
+                    if i < 64_000 && noise {
+                        // Broadband room noise at the same -32 dBFS as the quiet voice.
+                        seed = seed &* 1_664_525 &+ 1_013_904_223
+                        return Int16(1_426 * (Double(seed) / Double(UInt32.max) * 2 - 1))
+                    }
+                    let amplitude = i < 64_000 ? 1_164.0 : (i < 64_000 + gap ? 73.0 : 4_634.0)
+                    let frequency = i < 64_000 ? 220.0 : 300.0
+                    return Int16(amplitude * sin(2 * .pi * frequency * Double(i) / 16_000))
+                }
+            }, to: url)
+            XCTAssertTrue(try AudioMixer.speechStats(url: url).hasSpeech)
+            let regions = try TrackAudio(url: url).activeRegions()
+            XCTAssertEqual(regions, [(noise ? 3.6 : 0)...(10 + Double(gap) / 16_000)])
+        }
+    }
+
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.
     private func track(_ name: String, duration: Double, loud: [ClosedRange<Double>], amplitude: Double = 9_000) throws -> TrackAudio {
         let url = root.appendingPathComponent(name)
