@@ -226,9 +226,8 @@ public struct CallAudio: Sendable {
     /// ms after it stops for the echo tail. Empty when the mic is echo-free.
     let duck: [Bool]
     let micSpeech: [Bool]
-    /// Relative loudness correction for quiet words, in dB. Zero without
-    /// independent evidence of speech on the mic.
-    private let quietMicOffset: Double
+    /// Attribution includes quiet speech without changing call detection.
+    private let attributedSystem: [Bool]
     /// The mic carries no echo worth ducking; speech on it is the owner's
     /// even while the far side talks.
     public let micIsEchoFree: Bool
@@ -271,10 +270,18 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : withEchoTail(far)
+        let noise = mic.broadbandFloor
+        let mixed = !micIsEchoFree && system.hasQuietSpeech && systemSpeech > system.floor
+        // A digital mute can put the bottom decile below the actual room
+        // noise. Keep pitched words even when they are close to that noise.
+        let nearThreshold = mixed ? max(micThreshold, noise + 3) : micThreshold
+        let near = mic.levels.indices.map { mic.levels[$0] > nearThreshold || mic.quietSpeech[$0] }
+        self.micSpeech = near
+        var offset = 0.0, measureNoise = false
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
-        if !micIsEchoFree, system.hasQuietSpeech, systemSpeech > system.floor {
-            let ownerThreshold = max(micSpeech - 15, micThreshold, -70)
+        if mixed {
+            let ownerThreshold = max(micSpeech - 15, micThreshold, noise + 10, -70)
             let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
             let owner = mic.levels.indices.compactMap { i -> Double? in
                 guard !excluded[i], mic.levels[i] > ownerThreshold else { return nil }
@@ -285,28 +292,33 @@ public struct CallAudio: Sendable {
                 return mic.levels[i]
             }.sorted()
             // A softer owner passage must not boost echo above its source.
-            let offset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
-            // The only pause may lie entirely within the echo hold. Require
-            // persistent broadband energy instead of treating it as room tone.
-            let noise = mic.broadbandFloor
+            if owner.count >= 5 {
+                offset = systemSpeech - max(micSpeech, owner[owner.count * 9 / 10])
+                measureNoise = noise > -70 && mic.levels.indices.contains { far[$0] && mic.levels[$0] >= micSpeech - 2 }
+            }
+        }
+        var attributed = far
+        for i in system.quietSpeech.indices where system.quietSpeech[i] && !far[i] {
+            guard !micIsEchoFree, i < near.count, near[i] else {
+                attributed[i] = true
+                continue
+            }
+            // A pause elsewhere says nothing about the noise fraction of
+            // this word. Cap the estimate at half power before taking logs.
             var lift = 0.0
-            if owner.count >= 5, noise > -70, noise < mic.floor - 3,
-               mic.levels.indices.contains(where: { far[$0] && mic.levels[$0] >= micSpeech - 2 }) {
+            if measureNoise {
                 // Allow for the signal/noise cross-term (three standard
                 // deviations for uncorrelated noise in 100 ms).
-                let fraction = pow(10, (noise - mic.floor) / 10)
+                let fraction = min(0.5, pow(10, (noise - mic.levels[i]) / 10))
                 let uncertainty = 6 * sqrt(fraction / Double(TrackAudio.window))
                 lift = min(2, -10 * log10(1 - fraction - uncertainty))
             }
             // Only measured noise, not the fixed 1 dB margin, can turn a
             // boost into a cut. Never count the two allowances twice.
-            quietMicOffset = min(max(0, offset - 1), offset - lift)
-        } else {
-            quietMicOffset = 0
+            let correction = min(max(0, offset - 1), offset - lift)
+            attributed[i] = system.levels[i] >= mic.levels[i] + correction
         }
-        // Give a recovered mic word owner evidence without relaxing the
-        // far-side test that determines whether this was a call.
-        self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || mic.quietSpeech[$0] }
+        attributedSystem = attributed
     }
 
     /// How far the mic sits above its own room tone while only the far side
@@ -359,13 +371,8 @@ public struct CallAudio: Sendable {
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
         for index in first...last {
-            // A recovered remote word can echo on the mic. Count the system
-            // evidence here, not in the stricter call detector or echo meter.
             let near = index < micSpeech.count && micSpeech[index]
-            let far = (index < systemSpeech.count && systemSpeech[index])
-                || (index < system.quietSpeech.count && system.quietSpeech[index]
-                    && (micIsEchoFree || !near
-                        || system.levels[index] >= mic.levels[index] + quietMicOffset))
+            let far = index < attributedSystem.count && attributedSystem[index]
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }

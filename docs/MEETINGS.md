@@ -559,7 +559,8 @@ mic window at its room tone (headphones) passes. When both tracks contain a
 recovered quiet voice, mixed-track attribution compares levels relative to
 each track's loud speech. The mic reference needs at least five loud windows
 outside system sound and its echo hold, including quiet bursts. They must
-be within 15 dB of loud mic speech. System noise at least as loud as the
+be within 15 dB of loud mic speech and more than 10 dB above estimated
+broadband noise. System noise at least as loud as the
 mic window also excludes it within the same echo hold, even
 if it lacks pitch. The reference uses the louder of the
 mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
@@ -570,10 +571,13 @@ VoiceiQ estimates broadband noise from the median power across frequencies
 in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
 across windows keeps a short echo tail from setting room tone.
-The noise estimate must exceed −70 dBFS and sit more than 3 dB below the
-bottom decile. At exactly 3 dB or less, noise could account for half or more
-of the measured power, so only the fixed margin applies. Crossing that
-threshold can shift the comparison by up to 2 dB. The measured allowance
+For mixed calls with recovered quiet system speech, mic activity must clear
+the estimated noise by 3 dB unless the quiet-voice detector found pitch.
+This keeps a digital mute from making steady room noise count as the owner.
+When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
+window separately, limiting the fraction to half and the allowance to 2 dB.
+A quiet pause elsewhere no longer sets the allowance for a louder word.
+The measured allowance
 assumes steady, uncorrelated noise and can turn a boost into a cut or
 increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting
