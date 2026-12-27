@@ -545,7 +545,7 @@ public struct PlaybackTracks: Sendable {
         let mic = folder.appendingPathComponent("mic.caf")
         self.mic = fm.fileExists(atPath: mic.path) ? mic : nil
         ownMic = [folder.appendingPathComponent("mic-aec.caf"), mic].first { fm.fileExists(atPath: $0.path) }
-        systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"))).map { system in
+        systemSound = (try? TrackAudio(url: folder.appendingPathComponent("system.caf"), detectQuietSpeech: false)).map { system in
             let threshold = max(system.floor + 10, -70)
             return system.levels.map { $0 > threshold }
         }

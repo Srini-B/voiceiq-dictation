@@ -28,6 +28,9 @@ struct HistoryDetail: View {
     @State private var message: String?
     @State private var retrying = false
     @State private var copied = false
+    @State private var provider = SettingsStore().cloudProvider
+    @State private var hasKey = false
+    @Environment(\.scenePhase) private var scenePhase
     /// The model calls this dictation made, as in the Mac's History.
     @State private var calls: [UsageRecord] = []
 
@@ -100,8 +103,23 @@ struct HistoryDetail: View {
                 .disabled(retrying)
             }
         }
-        .onAppear(perform: loadCalls)
+        .onAppear(perform: refresh)
+        .onChange(of: scenePhase) { _, phase in if phase == .active { refresh() } }
+        .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
+            if KeychainStore.affectsModelKey(note.object) { refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .gtHistoryDidChange).receive(on: RunLoop.main)) { _ in
+            if !retrying, record.errorCode == "approval" || record.errorCode == "auth" { refresh() }
+        }
         .sensoryFeedback(.success, trigger: copied) { _, new in new }
+    }
+
+    private func refresh() {
+        if let fresh = model.historyStore?.record(id: record.id) { record = fresh }
+        provider = SettingsStore().cloudProvider
+        hasKey = KeychainStore.loadAPIKey(for: provider) != nil
+        message = nil
+        loadCalls()
     }
 
     private var shownText: String {
@@ -176,12 +194,15 @@ struct HistoryDetail: View {
     private var errorText: String? {
         switch record.errorCode {
         case "approval", "auth":
-            let provider = SettingsStore().cloudProvider.displayName
-            if !KeychainStore.hasModelKey {
-                return "Add or approve your \(provider) key in Settings › Provider keys."
+            guard canRetry else {
+                return record.errorCode == "approval" ? "Transcription needed approval. No recording is available."
+                    : "The provider key didn't work. No recording is available."
             }
-            return record.errorCode == "approval" ? "Waiting to retry with \(provider)."
-                : "Check your \(provider) key in Settings › Provider keys, then retry."
+            if !hasKey {
+                return "Add or approve your \(provider.displayName) key in Settings › Provider keys."
+            }
+            return record.errorCode == "approval" ? "Waiting to retry with \(provider.displayName)."
+                : "The previous key didn't work. Check Settings › Provider keys or retry with \(provider.displayName)."
         default: return record.errorMessage ?? record.errorCode
         }
     }

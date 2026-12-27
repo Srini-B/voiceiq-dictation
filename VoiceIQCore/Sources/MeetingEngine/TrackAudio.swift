@@ -19,15 +19,19 @@ public struct TrackAudio: Sendable {
     public let floor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
-    private let voiced: [Bool]
+    fileprivate let voiced: [Bool]
     let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
+        try self.init(url: url, detectQuietSpeech: true)
+    }
+
+    init(url: URL, detectQuietSpeech: Bool) throws {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
-        var voiced: [Bool] = []
+        var pitch: [Double] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
         while file.framePosition < file.length {
@@ -41,7 +45,7 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
-                voiced.append(level > -42 && Self.hasPitch(samples))
+                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchStrength(samples) : 0)
                 start += Self.window
             }
             carry.removeFirst(start)
@@ -52,11 +56,14 @@ public struct TrackAudio: Sendable {
         let active = sorted.filter { $0 > floor + 10 }
         self.floor = floor
         self.speechLevel = active.isEmpty ? floor : active[active.count * 9 / 10]
+        // A strong tonal fan reached 0.81 near the floor. Require clearer
+        // repetition there, but allow noisier vowels rising 3 dB above it.
+        let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
+        let voiced = levels.indices.map { i in
+            contrast && pitch[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        }
         self.voiced = voiced
-        // The lower decile can be a quieter talker, not room tone. Require
-        // the same contrast as speechStats so a steady hum alone cannot qualify.
-        hasQuietSpeech = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
-            && levels.indices.contains { voiced[$0] && levels[$0] <= floor + 10 }
+        hasQuietSpeech = levels.indices.contains { voiced[$0] && levels[$0] <= floor + 10 }
     }
 
     public var duration: Double { Double(frames) / Self.sampleRate }
@@ -64,12 +71,13 @@ public struct TrackAudio: Sendable {
     /// Look for a repeating waveform in the middle of a 100 ms window.
     /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
     /// a dip before the peak so slow rumble isn't mistaken for a repetition.
-    private static func hasPitch(_ samples: ArraySlice<Int16>) -> Bool {
+    private static func pitchStrength(_ samples: ArraySlice<Int16>) -> Double {
         let start = samples.startIndex + 400
         let signal = stride(from: start, to: start + 800, by: 4).map { i in
             Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
         }
         var dipped = false
+        var peak = 0.0
         for lag in 5...50 {
             var product = 0.0, energy = 0.0
             for i in 0..<150 {
@@ -78,9 +86,12 @@ public struct TrackAudio: Sendable {
                 energy += a * a + b * b
             }
             if product < -0.15 * energy { dipped = true }
-            if dipped && lag >= 10 && product > 0.65 * energy { return true }
+            if dipped && lag >= 10 && energy > 0 {
+                peak = max(peak, product / energy)
+                if peak > 0.85 { break }
+            }
         }
-        return false
+        return peak
     }
 
     /// Stretches with sound, padded and merged across short pauses, split so
@@ -192,7 +203,9 @@ public struct CallAudio: Sendable {
         }
         self.systemSpeech = far
         self.duck = micIsEchoFree ? [] : held
-        self.micSpeech = mic.levels.map { $0 > micThreshold }
+        // Give a recovered mic word owner evidence without relaxing the
+        // far-side test that determines whether this was a call.
+        self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || (mic.hasQuietSpeech && mic.voiced[$0]) }
     }
 
     /// How far the mic sits above its own room tone while only the far side

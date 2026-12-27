@@ -31,8 +31,8 @@ public struct MeetingLoudness: Sendable, Equatable {
 
     /// Reads both tracks; seconds for a long meeting, so call it off the main actor.
     public static func read(folder: URL) throws -> MeetingLoudness {
-        let mic = try TrackAudio(url: folder.appendingPathComponent("mic.caf"))
-        let system = try TrackAudio(url: folder.appendingPathComponent("system.caf"))
+        let mic = try TrackAudio(url: folder.appendingPathComponent("mic.caf"), detectQuietSpeech: false)
+        let system = try TrackAudio(url: folder.appendingPathComponent("system.caf"), detectQuietSpeech: false)
         return MeetingLoudness(you: heights(mic), call: system.frames > 0 ? heights(system) : nil,
                                duration: max(mic.duration, system.duration))
     }
@@ -42,7 +42,7 @@ public struct MeetingLoudness: Sendable, Equatable {
         switch source {
         case .meeting(let folder): return try read(folder: folder)
         case .dictation(let caf):
-            let track = try TrackAudio(url: caf)
+            let track = try TrackAudio(url: caf, detectQuietSpeech: false)
             return MeetingLoudness(you: heights(track), call: nil, duration: track.duration)
         }
     }
