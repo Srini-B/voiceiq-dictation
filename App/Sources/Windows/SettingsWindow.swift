@@ -418,9 +418,9 @@ private struct ProviderKeySection: View {
     @State private var reason: String?
     @State private var approved = false
 
-    enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline }
+    enum KeyStatus { case missing, stored, validating, valid, invalid, saveFailed, savedOffline, approvalFailed }
 
-    private var hasStoredKey: Bool { keyStatus == .stored || keyStatus == .valid || keyStatus == .savedOffline }
+    @State private var hasStoredKey = false
 
     var body: some View {
         Section {
@@ -439,7 +439,12 @@ private struct ProviderKeySection: View {
                     .foregroundStyle(VoiceIQUI.Colors.error)
             }
             if keyStatus == .saveFailed {
-                Text("The key validated but couldn't be saved to your Keychain — try again.")
+                Text("Couldn't save the key to your Keychain. Try again.")
+                    .font(VoiceIQUI.TypeScale.labelSmall())
+                    .foregroundStyle(VoiceIQUI.Colors.error)
+            }
+            if keyStatus == .approvalFailed {
+                Text("Couldn't save your approval. Uploads to \(provider.displayName) are blocked. Choose Allow uploads to try again.")
                     .font(VoiceIQUI.TypeScale.labelSmall())
                     .foregroundStyle(VoiceIQUI.Colors.error)
             }
@@ -451,10 +456,8 @@ private struct ProviderKeySection: View {
             if !approved {
                 Text("Allow \(provider.displayName) to receive dictation and meeting audio, including recordings waiting for retry, and text for writing on this Mac.")
                 if hasStoredKey {
-                    Button("Allow uploads to \(provider.displayName)") {
-                        KeychainStore.recordConsent(for: provider)
-                        refresh()
-                    }
+                    Button("Allow uploads to \(provider.displayName)") { allowUploads() }
+                        .disabled(keyStatus == .validating)
                 }
             }
             HStack {
@@ -463,8 +466,10 @@ private struct ProviderKeySection: View {
                 if hasStoredKey {
                     if approved, !inUse {
                         Button("Use \(provider.displayName)") { SettingsStore().setCloudProvider(provider) }
+                            .disabled(keyStatus == .validating)
                     }
                     Button("Remove Key…", role: .destructive) { confirmingRemove = true }
+                        .disabled(keyStatus == .validating)
                         .confirmationDialog("Remove your \(provider.displayName) key?", isPresented: $confirmingRemove) {
                             Button("Remove Key", role: .destructive) { removeKey() }
                         } message: {
@@ -492,12 +497,10 @@ private struct ProviderKeySection: View {
         // the key is gone.
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
             guard KeychainStore.affectsModelKey(note.object), keyStatus != .validating else { return }
-            inUse = SettingsStore().cloudProvider == provider
-            approved = KeychainStore.hasConsent(for: provider)
-            let stored = KeychainStore.storedAPIKey(for: provider) != nil
+            readKeychain()
             let remote = note.userInfo?[KeychainStore.changedOnOtherDevice] as? Bool == true
-            if remote || !stored || keyStatus == .missing || keyStatus == .stored {
-                keyStatus = stored ? .stored : .missing
+            if remote || !hasStoredKey || keyStatus == .missing || (approved && keyStatus == .approvalFailed) {
+                keyStatus = hasStoredKey ? .stored : .missing
             }
         }
     }
@@ -506,7 +509,7 @@ private struct ProviderKeySection: View {
     private var rejection: String {
         let who = provider == .gemini ? "Google" : "AssemblyAI"
         let said = reason.map { " \(who) said: \($0)" } ?? ""
-        let saved = KeychainStore.storedAPIKey(for: provider) != nil ? " Your saved key is unchanged." : " Nothing was saved."
+        let saved = hasStoredKey ? " Your saved key is unchanged." : " Nothing was saved."
         return "\(who) didn't accept that key.\(said)\(saved)"
     }
 
@@ -520,10 +523,21 @@ private struct ProviderKeySection: View {
         }
     }
 
-    private func refresh() {
+    private func readKeychain() {
         approved = KeychainStore.hasConsent(for: provider)
-        keyStatus = KeychainStore.storedAPIKey(for: provider) == nil ? .missing : .stored
+        hasStoredKey = KeychainStore.storedAPIKey(for: provider) != nil
         inUse = SettingsStore().cloudProvider == provider
+    }
+
+    private func refresh() {
+        readKeychain()
+        keyStatus = hasStoredKey ? .stored : .missing
+    }
+
+    private func allowUploads() {
+        KeychainStore.recordConsent(for: provider)
+        refresh()
+        if hasStoredKey && !approved { keyStatus = .approvalFailed }
     }
 
     @ViewBuilder
@@ -537,7 +551,7 @@ private struct ProviderKeySection: View {
             ProgressView().controlSize(.small)
         case .valid:
             Image(systemName: "checkmark.circle").foregroundStyle(VoiceIQUI.Colors.success)
-        case .invalid, .saveFailed:
+        case .invalid, .saveFailed, .approvalFailed:
             Image(systemName: "xmark.circle.fill").foregroundStyle(VoiceIQUI.Colors.error)
         }
     }
@@ -546,28 +560,28 @@ private struct ProviderKeySection: View {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
         // Only the explicit “Save & allow uploads” button grants permission.
-        let allowUploads = !approved
+        let requestedApproval = !approved
         keyStatus = .validating
         Task {
             let check = provider == .gemini ? await GeminiClient(apiKey: { key }).validateKey()
                                             : await AssemblyAIClient(apiKey: { key }).validateKey()
-            approved = KeychainStore.hasConsent(for: provider)
             // Same rule as onboarding: a key the server REJECTED never gets
             // saved, but a check we simply could not perform must not wall the
             // user out.
             switch check {
             case .valid, .unreachable:
                 if KeychainStore.saveAPIKey(key, for: provider) {
-                    if allowUploads { KeychainStore.recordConsent(for: provider) }
                     apiKey = ""
-                    refresh()
+                    if requestedApproval { allowUploads() } else { refresh() }
                     guard approved, hasStoredKey else { return }
                     keyStatus = check == .valid ? .valid : .savedOffline
                 } else {
                     // A green check over a lost key is the worst possible lie.
+                    readKeychain()
                     keyStatus = .saveFailed
                 }
             case .rejected(let message):
+                readKeychain()
                 reason = message
                 keyStatus = .invalid
             }
