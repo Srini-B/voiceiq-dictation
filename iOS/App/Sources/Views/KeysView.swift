@@ -92,7 +92,7 @@ private struct KeyCard: View {
                         .font(Theme.Fonts.code)
                         .foregroundStyle(Theme.Colors.muted)
                     Spacer(minLength: 0)
-                    Button("Replace") { replacing = true; focused = true }.buttonStyle(.compactSecondary)
+                    Button("Replace") { message = nil; replacing = true; focused = true }.buttonStyle(.compactSecondary)
                     Button("Remove") { confirmingRemove = true }.buttonStyle(.compactDestructive)
                 }
                 .padding(.leading, Theme.Spacing.m)
@@ -108,6 +108,7 @@ private struct KeyCard: View {
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit { Task { await check() } }
+                        .disabled(checking)
                     if checking {
                         ProgressView().padding(.horizontal, Theme.Spacing.m)
                     } else {
@@ -122,8 +123,7 @@ private struct KeyCard: View {
                 .background(fieldBackground)
                 if stored && replacing {
                     Button("Cancel") {
-                        text = ""
-                        replacing = false
+                        discardDraft()
                         message = nil
                         refresh()
                     }
@@ -234,11 +234,15 @@ private struct KeyCard: View {
         inUse = SettingsStore().cloudProvider == provider
     }
 
+    private func discardDraft() {
+        text = ""
+        replacing = false
+    }
+
     private func remove() {
         _ = KeychainStore.deleteAPIKey(for: provider, notify: true)
-        text = ""
+        discardDraft()
         refresh()
-        replacing = false
         message = nil
     }
 
@@ -256,8 +260,10 @@ private struct KeyCard: View {
         // A synced deletion can withdraw consent while validation is in flight.
         refresh()
         if case .rejected = check {
-            message = provider == .gemini ? "Google didn't accept that key. Check it in Google AI Studio."
-                                          : "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."
+            let rejection = provider == .gemini ? "Google didn't accept that key. Check it in Google AI Studio."
+                                                : "AssemblyAI didn't accept that key. Check it in your AssemblyAI dashboard."
+            if stored { discardDraft() }
+            message = stored ? rejection + " Your saved key is unchanged." : rejection
             return
         }
         message = nil
@@ -270,12 +276,12 @@ private struct KeyCard: View {
     private func save(_ key: String) -> Bool {
         guard KeychainStore.saveAPIKey(key, for: provider) else {
             refresh()
+            if stored { discardDraft() }
             message = "Couldn't save to the Keychain. Try again."
             return false
         }
-        text = ""
+        discardDraft()
         refresh()
-        replacing = false
         message = unchecked ? "Saved. It will be checked on your first dictation." : nil
         return true
     }
