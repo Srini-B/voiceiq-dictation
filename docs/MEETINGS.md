@@ -558,8 +558,10 @@ against the system track's speech level, as the mic is against its own; a
 mic window at its room tone (headphones) passes. When both tracks contain a
 recovered quiet voice, mixed-track attribution compares levels relative to
 each track's loud speech. The mic reference needs at least five loud windows
-outside system sound and the call's echo hold, so the echo alone can't set
-the owner's level. If either track lacks a reference, VoiceiQ compares
+outside system sound and its echo hold, including quiet bursts. They must
+be within 15 dB of loud mic speech. The reference uses the louder of the
+mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
+If either track lacks a reference, VoiceiQ compares
 both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the

@@ -234,21 +234,26 @@ public struct CallAudio: Sendable {
             return level > systemThreshold
                 && (micIsEchoFree || micLevel <= micThreshold || level - systemSpeech >= micLevel - micSpeech)
         }
-        var held = far
-        for (index, active) in far.enumerated() where active {
-            for next in max(0, index - 1)..<min(held.count, index + 4) { held[next] = true }
+        func withEchoTail(_ active: [Bool]) -> [Bool] {
+            var held = [Bool](repeating: false, count: count)
+            for index in active.indices where active[index] {
+                for next in max(0, index - 1)..<min(count, index + 4) { held[next] = true }
+            }
+            return held
         }
         self.systemSpeech = far
-        self.duck = micIsEchoFree ? [] : held
+        self.duck = micIsEchoFree ? [] : withEchoTail(far)
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
         if !micIsEchoFree, system.hasQuietSpeech, systemSpeech > system.floor {
+            let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
+            let ownerThreshold = max(micSpeech - 15, micThreshold, -70)
             let owner = mic.levels.indices.compactMap { i -> Double? in
-                guard !held[i], mic.levels[i] > max(micThreshold, -70),
-                      i >= system.levels.count || !system.hasSound(at: i) else { return nil }
+                guard !excluded[i], mic.levels[i] > ownerThreshold else { return nil }
                 return mic.levels[i]
             }.sorted()
-            quietMicOffset = owner.count >= 5 ? systemSpeech - owner[owner.count * 9 / 10] : 0
+            // A softer owner passage must not boost echo above its source.
+            quietMicOffset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
         } else {
             quietMicOffset = 0
         }
