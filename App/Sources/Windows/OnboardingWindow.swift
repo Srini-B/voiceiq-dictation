@@ -384,10 +384,18 @@ private struct APIKeyScreen: View {
         }
     }
 
+    private func clearKeyFeedback() {
+        saveFailed = false
+        failed = false
+        rejection = nil
+        unverified = false
+    }
+
     private func refreshKeys() {
-        storedProvider = Self.activeAccount
+        let active = Self.activeAccount
         let available = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
-        if savedKeys != available { saveFailed = false }
+        if storedProvider != active || savedKeys != available { clearKeyFeedback() }
+        storedProvider = active
         savedKeys = available
     }
 
@@ -403,8 +411,7 @@ private struct APIKeyScreen: View {
                     Button("Use a different key") {
                         replacing = true
                         key = ""
-                        rejection = nil
-                        unverified = false
+                        clearKeyFeedback()
                     }
                     .buttonStyle(.plain)
                     .font(VoiceIQUI.TypeScale.labelSmall())
@@ -481,10 +488,7 @@ private struct APIKeyScreen: View {
         guard !validating else { return }
         let candidate = key.trimmingCharacters(in: .whitespacesAndNewlines)
         validating = true
-        saveFailed = false
-        failed = false
-        rejection = nil
-        unverified = false
+        clearKeyFeedback()
         Task {
             let check = await AssemblyAIClient(apiKey: { candidate }).validateKey()
 
