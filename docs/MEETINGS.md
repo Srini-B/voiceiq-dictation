@@ -563,6 +563,21 @@ be within 15 dB of loud mic speech. System noise at least as loud as the
 mic window also excludes it within the same echo hold, even
 if it lacks pitch. The reference uses the louder of the
 mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
+For attribution only, VoiceiQ reduces a positive mic correction by 1 dB,
+down to zero. Background noise raises a quiet echo more than a loud one.
+If the mic comes within 2 dB of its loud reference during far-side speech,
+VoiceiQ estimates broadband noise from the median power across frequencies
+in the middle 64 ms of each non-muted mic window. A few strong harmonics
+can coexist with noise without dominating that estimate. The fifth percentile
+across windows keeps a short echo tail from setting room tone.
+The noise estimate must exceed −70 dBFS and sit more than 3 dB below the
+bottom decile. At exactly 3 dB or less, noise could account for half or more
+of the measured power, so only the fixed margin applies. Crossing that
+threshold can shift the comparison by up to 2 dB. The measured allowance
+assumes steady, uncorrelated noise and can turn a boost into a cut or
+increase an existing cut. It never changes the recording or cloud consent.
+Corrected labels can change which reference clips from the same meeting
+go to the approved provider in later requests, including retries.
 If either track lacks a reference, VoiceiQ compares
 both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured

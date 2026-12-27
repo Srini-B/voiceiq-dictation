@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import Foundation
 
 /// One recorded track (mic or system) of a meeting, read for transcription.
@@ -17,6 +18,7 @@ public struct TrackAudio: Sendable {
     public let levels: [Double]
     /// The quietest tenth of the track: its room tone.
     public let floor: Double
+    fileprivate let broadbandFloor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
     let quietSpeech: [Bool]
@@ -31,6 +33,15 @@ public struct TrackAudio: Sendable {
         self.url = url
         self.frames = file.length
         var levels: [Double] = []
+        var noisePowers: [Double] = []
+        let size = 1_024
+        let transform = detectQuietSpeech ? vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(size), .FORWARD) : nil
+        defer { if let transform { vDSP_DFT_DestroySetup(transform) } }
+        let taper = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
+        let scale = Double(vDSP.sumOfSquares(taper)) * 32_768 * 32_768 * log(2.0)
+        let zeros = [Float](repeating: 0, count: size)
+        var input = zeros, real = zeros, imaginary = zeros
+        var bins = [Float](repeating: 0, count: size / 2 - 1)
         var pitch: [(strength: Double, hum: Int)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
@@ -45,12 +56,29 @@ public struct TrackAudio: Sendable {
                 let samples = carry[start..<(start + Self.window)]
                 let level = Self.dBFS(samples)
                 levels.append(level)
+                if let transform, level > -120 {
+                    // A few strong harmonics must neither supply nor hide the
+                    // noise bed. For white noise, median bin power is ln(2)
+                    // times mean power. Omit DC, Nyquist and the mirrored half.
+                    let center = start + (Self.window - size) / 2
+                    for i in input.indices { input[i] = Float(samples[center + i]) * taper[i] }
+                    vDSP_DFT_Execute(transform, input, zeros, &real, &imaginary)
+                    for i in 1..<(size / 2) {
+                        bins[i - 1] = real[i] * real[i] + imaginary[i] * imaginary[i]
+                    }
+                    bins.sort()
+                    noisePowers.append(Double(bins[bins.count / 2]) / scale)
+                }
                 pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
                 start += Self.window
             }
             carry.removeFirst(start)
         }
         self.levels = levels
+        // Ignore digital mutes and tolerate brief dips.
+        noisePowers.sort()
+        let noisePower = noisePowers.isEmpty ? 0 : noisePowers[noisePowers.count / 20]
+        broadbandFloor = 10 * log10(max(1e-12, noisePower))
         let sorted = levels.sorted()
         let floor = sorted.isEmpty ? -120 : sorted[sorted.count / 10]
         let active = sorted.filter { $0 > floor + 10 }
@@ -257,7 +285,22 @@ public struct CallAudio: Sendable {
                 return mic.levels[i]
             }.sorted()
             // A softer owner passage must not boost echo above its source.
-            quietMicOffset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
+            let offset = owner.count >= 5 ? systemSpeech - max(micSpeech, owner[owner.count * 9 / 10]) : 0
+            // The only pause may lie entirely within the echo hold. Require
+            // persistent broadband energy instead of treating it as room tone.
+            let noise = mic.broadbandFloor
+            var lift = 0.0
+            if owner.count >= 5, noise > -70, noise < mic.floor - 3,
+               mic.levels.indices.contains(where: { far[$0] && mic.levels[$0] >= micSpeech - 2 }) {
+                // Allow for the signal/noise cross-term (three standard
+                // deviations for uncorrelated noise in 100 ms).
+                let fraction = pow(10, (noise - mic.floor) / 10)
+                let uncertainty = 6 * sqrt(fraction / Double(TrackAudio.window))
+                lift = min(2, -10 * log10(1 - fraction - uncertainty))
+            }
+            // Only measured noise, not the fixed 1 dB margin, can turn a
+            // boost into a cut. Never count the two allowances twice.
+            quietMicOffset = min(max(0, offset - 1), offset - lift)
         } else {
             quietMicOffset = 0
         }
