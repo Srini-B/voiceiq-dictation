@@ -15,8 +15,9 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuietFirstSpeakerIsNotMistakenForRoomTone() throws {
         // With no long silence the quiet voice fills the bottom decile.
-        enum Opening { case voice, broadband, fan }
-        for (opening, gap) in [(Opening.voice, 0), (.voice, 19_200), (.voice, 40_000), (.broadband, 0), (.fan, 0)] {
+        enum Opening { case voice, broadband, fan, lightWind, hum }
+        for (opening, gap) in [(Opening.voice, 0), (.voice, 19_200), (.voice, 40_000), (.broadband, 0),
+                               (.fan, 0), (.lightWind, 0), (.hum, 0)] {
             let url = root.appendingPathComponent("meeting.caf")
             var seed: UInt32 = 42
             var wind = [Double](repeating: 0, count: 12)
@@ -24,12 +25,14 @@ final class MeetingTracksTests: XCTestCase {
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
                 return (first..<last).map { i -> Int16 in
                     if i < 64_000 && opening != .voice {
-                        // Both noise controls match the quiet voice at about -32 dBFS.
+                        // Match the quiet voice at about -32 dBFS.
                         seed = seed &* 1_664_525 &+ 1_013_904_223
                         let noise = Double(seed) / Double(UInt32.max) * 2 - 1
                         if opening == .broadband { return Int16(1_426 * noise) }
                         wind[i % wind.count] = noise
                         let hum = 0.3 * sin(2 * .pi * 120 * Double(i) / 16_000)
+                        if opening == .hum { return Int16(3_880 * hum) }
+                        if opening == .lightWind { return Int16(3_610 * (wind.reduce(0, +) / 24 + hum)) }
                         return Int16(3_050 * (wind.reduce(0, +) / 12 + hum))
                     }
                     let amplitude = i < 64_000 ? 1_164.0 : (i < 64_000 + gap ? 73.0 : 4_634.0)
@@ -61,6 +64,40 @@ final class MeetingTracksTests: XCTestCase {
                     XCTAssertEqual(mixed.sources(0...3.9).mic, 0)
                 }
             }
+        }
+    }
+
+    func testQuietPlaybackAndMixedTrackLeaks() throws {
+        func voice(_ name: String, quiet: Double, bias: Double = 0) throws -> TrackAudio {
+            let url = root.appendingPathComponent(name)
+            try FarSideSpeakers.writeMix(duration: 10, samples: { range in
+                let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
+                return (first..<last).map { i -> Int16 in
+                    let amplitude = i < 64_000 ? quiet : 4_634
+                    return Int16(bias + amplitude * sin(2 * .pi * 220 * Double(i) / 16_000))
+                }
+            }, to: url)
+            return try TrackAudio(url: url)
+        }
+        let system = try voice("system.caf", quiet: 582)
+        _ = try track("mic.caf", duration: 10, loud: [])
+        let turn = TranscriptSegment(speaker: "s1", text: "Hi", chunkIndex: 0, start: 0, end: 4)
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], system.url)
+
+        let owner = try voice("mic.caf", quiet: 1_164)
+        let mixed = CallAudio(mic: owner, system: system, detectedCall: true)
+        XCTAssertTrue(mixed.isOnline)
+        XCTAssertEqual(mixed.sources(0...3.9).mic, 40)
+        XCTAssertEqual(mixed.sources(0...3.9).system, 0)
+        let remote = CallAudio(mic: system, system: owner, detectedCall: true)
+        XCTAssertEqual(remote.sources(0...3.9).system, 40)
+        XCTAssertEqual(remote.sources(0...3.9).mic, 0)
+        let clean = CallAudio(mic: owner, system: system, micIsEchoFree: true)
+        XCTAssertEqual(clean.sources(0...3.9).mic, 40)
+        XCTAssertEqual(clean.sources(0...3.9).system, 40)
+        for bias in [-750.0, 750.0] {
+            let biased = try voice("biased.caf", quiet: 1_164, bias: bias)
+            XCTAssertEqual(biased.activeRegions(), [0...10])
         }
     }
 
