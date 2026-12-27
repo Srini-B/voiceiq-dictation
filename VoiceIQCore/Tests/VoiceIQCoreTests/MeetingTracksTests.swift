@@ -305,8 +305,22 @@ final class MeetingTracksTests: XCTestCase {
                           noise: -36, mute: 80..<101, pause: pause, remote: false)
             }
             for noise in [-36.0, -35] {
-                try check(system: (-28, loud), mic: (-34, loud - 6), owner: loud - 6,
-                          noise: noise, mute: 80..<101)
+                for pause in [0, 3] {
+                    try check(system: (-28, loud), mic: (-34, loud - 6), owner: loud - 6,
+                              noise: noise, mute: 80..<101, pause: pause)
+                }
+            }
+            // Listen-only calls have no solo mic reference for gain.
+            for gain in [-0.5, 2.0] {
+                for mute in [0..<0, 80..<101] {
+                    let echo = try recording("mic.caf", levels: Array(repeating: -28 + gain, count: 80)
+                        + Array(repeating: loud + gain, count: 99) + Array(repeating: -120, count: 21),
+                        addedNoise: -36, mute: mute)
+                    let call = CallAudio(mic: echo, system: source, detectedCall: true)
+                    let label = "listen-only \(loud), gain \(gain), mute \(mute)"
+                    XCTAssertEqual(call.sources(0...7.9).system, 80, label)
+                    XCTAssertEqual(call.sources(0...7.9).mic, 0, label)
+                }
             }
         }
         // No separate owner sample: the opening mic voice is 5 dB above

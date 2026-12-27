@@ -299,10 +299,10 @@ public struct CallAudio: Sendable {
         let noisyPickup = !micIsEchoFree && noise > -70 && mic.levels.indices.contains {
             far[$0] && mic.levels[$0] >= micSpeech - 2
         }
-        var offset = 0.0, measureNoise = false
+        var ownerOffset: Double?
         // The far side's echo can supply the entire loud end of the mic.
         // Estimate owner level only outside system sound and its echo tail.
-        if !micIsEchoFree, systemSpeech > system.floor, noisyPickup || system.quietForAttribution.contains(true) {
+        if !micIsEchoFree, systemSpeech > system.floor, system.quietForAttribution.contains(true) {
             let ownerThreshold = max(micSpeech - 15, micThreshold, noise + 10, -70)
             let excluded = withEchoTail(system.levels.indices.map { system.hasSound(at: $0) })
             let owner = mic.levels.indices.compactMap { i -> Double? in
@@ -315,8 +315,7 @@ public struct CallAudio: Sendable {
             }.sorted()
             // A softer owner passage must not boost echo above its source.
             if owner.count >= 5 {
-                offset = systemSpeech - max(micSpeech, owner[owner.count * 9 / 10])
-                measureNoise = noisyPickup
+                ownerOffset = systemSpeech - max(micSpeech, owner[owner.count * 9 / 10])
             }
         }
         var attributed = far
@@ -340,14 +339,17 @@ public struct CallAudio: Sendable {
                 let uncertainty = 6 * sqrt(fraction / Double(TrackAudio.window))
                 lift = -10 * log10(1 - fraction - uncertainty)
             }
-            // Above the cutoff, only overturn the original comparison if
-            // measured noise can explain the entire relative mic lead.
-            if !quiet, mic.levels[i] - micSpeech > system.levels[i] - systemSpeech + lift { continue }
-            // Without independent owner evidence compare raw levels. The
-            // fixed margin applies only to a recovered quiet word.
-            let margin = quiet ? max(0, offset - 1) : offset
-            let correction = min(margin, offset - (measureNoise ? lift : 0))
-            attributed[i] = system.levels[i] >= mic.levels[i] + correction
+            if quiet, let offset = ownerOffset {
+                // Only independent owner speech justifies a fixed margin.
+                let correction = min(max(0, offset - 1), offset - lift)
+                attributed[i] = system.levels[i] >= mic.levels[i] + correction
+            } else if noisyPickup {
+                // Even on listen-only calls, the loud echo gives a relative
+                // reference. Noise must explain the entire remaining lead.
+                attributed[i] = system.levels[i] - systemSpeech + lift >= mic.levels[i] - micSpeech
+            } else {
+                attributed[i] = system.levels[i] >= mic.levels[i]
+            }
         }
         attributedSystem = attributed
     }

@@ -595,8 +595,10 @@ The measured allowance assumes steady, uncorrelated noise and can turn a boost i
 increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting
 go to the approved provider in later requests, including retries.
-If either track lacks a reference, VoiceiQ compares
-both raw levels instead. An echo-free mic still counts both sides. Up to
+On a listen-only call with noisy pickup, the loud echo itself supplies
+the mic reference. The same relative comparison applies to quiet words
+without the fixed margin. Without either independent owner speech or
+noisy pickup, quiet words use raw levels. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the
 far side's loudest windows count: a short Meet call heard on headphones
