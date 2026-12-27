@@ -106,7 +106,11 @@ struct HistoryDetail: View {
         .onAppear(perform: refresh)
         .onChange(of: scenePhase) { _, phase in if phase == .active { refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .gtSettingDidChange).receive(on: RunLoop.main)) { note in
-            if KeychainStore.affectsModelKey(note.object) { refresh() }
+            guard KeychainStore.affectsModelKey(note.object) else { return }
+            // A replacement can leave the provider and approval unchanged.
+            let activeKey: KeychainStore.Secret = provider == .gemini ? .gemini : .assemblyAI
+            if note.object as? String == activeKey.settingKey { message = nil }
+            refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: .gtHistoryDidChange).receive(on: RunLoop.main)) { _ in
             if !retrying, record.errorCode == "approval" || record.errorCode == "auth" { refresh() }
@@ -115,10 +119,16 @@ struct HistoryDetail: View {
     }
 
     private func refresh() {
-        if let fresh = model.historyStore?.record(id: record.id) { record = fresh }
-        provider = SettingsStore().cloudProvider
-        hasKey = KeychainStore.loadAPIKey(for: provider) != nil
-        message = nil
+        let fresh = model.historyStore?.record(id: record.id) ?? record
+        let selected = SettingsStore().cloudProvider
+        let approved = KeychainStore.loadAPIKey(for: selected) != nil
+        // A retry's own History notification can arrive after its result.
+        if fresh != record || selected != provider || approved != hasKey {
+            record = fresh
+            provider = selected
+            hasKey = approved
+            message = nil
+        }
         loadCalls()
     }
 
