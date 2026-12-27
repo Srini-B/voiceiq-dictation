@@ -298,10 +298,30 @@ final class MeetingTracksTests: XCTestCase {
                     }
                 }
             }
-            try check(system: (-28, loud), mic: (-28.5, loud - 0.5), owner: loud - 0.5,
-                      noise: -36, mute: 80..<101, pause: 25)
-            try check(system: (-28, loud), mic: (-25, loud - 0.5), owner: loud - 0.5,
-                      noise: -36, mute: 80..<101, pause: 25, remote: false)
+            for pause in [3, 25] {
+                try check(system: (-28, loud), mic: (-28.5, loud - 0.5), owner: loud - 0.5,
+                          noise: -36, mute: 80..<101, pause: pause)
+                try check(system: (-28, loud), mic: (-25, loud - 0.5), owner: loud - 0.5,
+                          noise: -36, mute: 80..<101, pause: pause, remote: false)
+            }
+            for noise in [-36.0, -35] {
+                try check(system: (-28, loud), mic: (-34, loud - 6), owner: loud - 6,
+                          noise: noise, mute: 80..<101)
+            }
+        }
+        // No separate owner sample: the opening mic voice is 5 dB above
+        // the expected echo even though the system track is louder.
+        let other = try recording("system.caf", levels: Array(repeating: -28, count: 80)
+            + Array(repeating: -14, count: 99) + Array(repeating: -80, count: 21))
+        let stronger = try recording("mic.caf", levels: Array(repeating: -29, count: 80)
+            + Array(repeating: -20, count: 99) + Array(repeating: -120, count: 21),
+            addedNoise: -36, mute: 80..<101)
+        let lead = CallAudio(mic: stronger, system: other, detectedCall: true)
+        XCTAssertEqual(lead.sources(0...7.9).mic, 80)
+        XCTAssertEqual(lead.sources(0...7.9).system, 0)
+        for noise in [-71.0, -65] {
+            try check(system: (-28, -14), mic: (-33.2, -20), owner: -20,
+                      noise: noise, pause: 25, remote: false)
         }
         let soft = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
             + Array(repeating: -18, count: 150), addedNoise: -32, mute: 50..<75)

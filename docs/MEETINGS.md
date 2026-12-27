@@ -572,9 +572,8 @@ broadband noise. System noise at least as loud as the
 mic window also excludes it within the same echo hold, even
 if it lacks pitch. The reference uses the louder of the
 mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
-For attribution only, VoiceiQ reduces a positive mic correction by 1 dB,
-down to zero. Background noise raises a quiet echo more than a loud one.
-If the mic comes within 2 dB of its loud reference during far-side speech,
+For recovered quiet words only, VoiceiQ reduces a positive mic correction
+by 1 dB, down to zero. Background noise raises a quiet echo more than a loud one.
 VoiceiQ estimates broadband noise from the median power across frequencies
 in the middle 64 ms of each non-muted mic window. A few strong harmonics
 can coexist with noise without dominating that estimate. The fifth percentile
@@ -585,12 +584,13 @@ word on either side of the 15 dB cutoff, the mic needs stronger pitch
 evidence near that noise level.
 Without playback or with an echo-free mic, weaker pitch can still count.
 This keeps a digital mute from making steady room noise count as the owner.
-When noise exceeds −70 dBFS, VoiceiQ compares its power to each 100 ms mic
-window separately, limiting the fraction to half and the allowance to 2 dB.
-A quiet pause elsewhere no longer sets the allowance for a louder word.
-Above the call cutoff, reconsider a rejected remote label only with noisy
-pickup during loud remote speech. Without a separate owner reference, a
-mic word more than 10 dB above the noise keeps a relative lead over 1 dB.
+When noise exceeds −70 dBFS and the mic comes within 2 dB of its loud
+reference during remote speech, VoiceiQ compares the noise power to each
+100 ms mic window separately. It caps the fraction at half, which bounds
+the allowance including uncertainty at about 4 dB. A quiet pause elsewhere
+no longer sets the allowance for a louder word. Above the call cutoff,
+VoiceiQ reconsiders a rejected remote label only if that measured noise
+can explain the entire mic lead relative to the two loud references.
 The measured allowance assumes steady, uncorrelated noise and can turn a boost into a cut or
 increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting

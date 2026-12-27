@@ -1,6 +1,8 @@
 # Mixed calls after a mute or pause
 
-The third 0.29.1 gate found that a mute could disable noise compensation and let background noise count as owner speech. Keep the per-window correction rather than reverting to v0.29.0. Estimate the noise fraction of the current mic window, cap the allowance at 2 dB and require independent owner and loud pickup evidence. A long system pause revealed a second gap: pitched speech above room tone but below the call detector's relative threshold. Count that evidence for mixed labels only.
+The third 0.29.1 gate found that a mute could disable noise compensation and let background noise count as owner speech. Estimate the noise fraction of the current mic window and require independent owner and loud pickup evidence for gain correction. A long system pause revealed a second gap: pitched speech above room tone but below the call detector's relative threshold. Count that evidence for labels without changing the call detector.
+
+The first sweep used a 2 dB cap. Stronger background noise exposed its limit, and the fixed margin could erase a genuine 0.8 dB owner lead above the call cutoff. Bound the noise fraction at half power instead and require measured noise to explain the whole relative lead above the cutoff. Keep the fixed margin for quiet words only.
 
 On the Mac mini, run `swift test --package-path VoiceIQCore --filter MeetingTracksTests` with the same test file at each revision. The sweep checks both sides of the speaker decision, including 0, 1 and 21 muted windows crossed with 0, 25 and 75 noise-only windows, owner and listen-only variants, changing speakers, echo gains, harmonics, hum, wind and vowels. These are assertion counts, not distinct calls.
 

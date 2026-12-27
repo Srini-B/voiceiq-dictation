@@ -328,26 +328,25 @@ public struct CallAudio: Sendable {
             // Above the cutoff the strict comparison may already have
             // rejected a true remote word because of noise on its echo.
             // Reconsider it only with loud pickup during far-side speech.
-            if !system.quietForAttribution[i] {
-                guard noisyPickup else { continue }
-                // Without an owner reference the raw comparison must not
-                // erase a clear mic lead relative to the loud echo.
-                if !measureNoise, mic.levels[i] > noise + 10,
-                   mic.levels[i] - micSpeech > system.levels[i] - systemSpeech + 1 { continue }
-            }
+            let quiet = system.quietForAttribution[i]
+            guard quiet || noisyPickup else { continue }
             // A pause elsewhere says nothing about the noise fraction of
             // this word. Cap the estimate at half power before taking logs.
             var lift = 0.0
-            if measureNoise {
+            if noisyPickup {
                 // Allow for the signal/noise cross-term (three standard
                 // deviations for uncorrelated noise in 100 ms).
                 let fraction = min(0.5, pow(10, (noise - mic.levels[i]) / 10))
                 let uncertainty = 6 * sqrt(fraction / Double(TrackAudio.window))
-                lift = min(2, -10 * log10(1 - fraction - uncertainty))
+                lift = -10 * log10(1 - fraction - uncertainty)
             }
-            // Only measured noise, not the fixed 1 dB margin, can turn a
-            // boost into a cut. Never count the two allowances twice.
-            let correction = min(max(0, offset - 1), offset - lift)
+            // Above the cutoff, only overturn the original comparison if
+            // measured noise can explain the entire relative mic lead.
+            if !quiet, mic.levels[i] - micSpeech > system.levels[i] - systemSpeech + lift { continue }
+            // Without independent owner evidence compare raw levels. The
+            // fixed margin applies only to a recovered quiet word.
+            let margin = quiet ? max(0, offset - 1) : offset
+            let correction = min(margin, offset - (measureNoise ? lift : 0))
             attributed[i] = system.levels[i] >= mic.levels[i] + correction
         }
         attributedSystem = attributed
