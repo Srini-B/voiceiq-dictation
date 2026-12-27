@@ -81,10 +81,11 @@ public struct GeminiTranscribeRequest: Sendable, Equatable {
 }
 
 /// The Gemini API with the user's own key: Gemini Transcribe 1 through the
-/// Interactions API, and the writing model through generateContent. Nothing
-/// streams while the user speaks: Gemini Transcribe Live 1 is not used.
+/// Interactions API, and the writing model through generateContent. Live
+/// dictation streams separately through `GeminiLiveTranscription`.
 public actor GeminiClient {
     private let apiKey: @Sendable () -> String?
+    nonisolated var hasKey: Bool { apiKey() != nil }
     private let endpoint: URL
 
     public init(apiKey: @escaping @Sendable () -> String?, endpoint: URL = GeminiConfig.api) {

@@ -127,7 +127,7 @@ public final class RetryQueue {
     /// User-facing outcome of a manual Retry — a silent no-op reads as broken.
     public enum RetryOutcome {
         case stillOffline, failed, alreadyDone, busy
-        /// No key, a used-up quota, or (iPhone) too little memory for the model.
+        /// No approved key, quota or balance.
         case blocked(TranscriptionError)
         /// The new text, also written to the History row.
         case recovered(text: String)

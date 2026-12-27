@@ -36,6 +36,7 @@ public enum AssemblyAIPrices {
 /// checks. Realtime dictation streams through `RealtimeTranscription`.
 public actor AssemblyAIClient {
     private let apiKey: @Sendable () -> String?
+    nonisolated var hasKey: Bool { apiKey() != nil }
 
     public init(apiKey: @escaping @Sendable () -> String?) {
         self.apiKey = apiKey

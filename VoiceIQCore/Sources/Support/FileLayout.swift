@@ -67,9 +67,8 @@ public enum FileLayout {
         appSupportRoot.appendingPathComponent("agent-runs", isDirectory: true)
     }
 
-    /// Deletes everything in the temporary `recorded-audio` folder but this
-    /// launch's renders: the playback copies 0.7.1 (75) kept there, and
-    /// Only known obsolete speech downloads are removed. Core ML caches can also hold speaker data.
+    /// Removes old playback renders and known obsolete speech downloads.
+    /// Shared Core ML caches can hold speaker models, so leave them alone.
     public static func removeStaleFiles() {
         Task.detached(priority: .utility) {
             FileLayout.removeRetiredModels()
@@ -97,7 +96,10 @@ public enum FileLayout {
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
         guard (try? models.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return }
         for name in retiredModelFolders {
-            try? FileManager.default.removeItem(at: models.appendingPathComponent(name))
+            let folder = models.appendingPathComponent(name, isDirectory: true)
+            guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink == false else { continue }
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 

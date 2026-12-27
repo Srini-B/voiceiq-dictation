@@ -64,9 +64,8 @@ nonisolated enum TypingLMModelStore {
         return nil
     }
 
-    /// `Library/Application Support/models` in the App Group, beside the speech models
-    /// (`SpeechModelStore.root`); the process's own Application Support where there is no
-    /// App Group (an unsigned simulator build).
+    /// `Library/Application Support/models` in the App Group, or the process's
+    /// own Application Support without a group (an unsigned simulator build).
     static var modelsRoot: URL {
         let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.appGroup)?
             .appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -169,7 +168,7 @@ nonisolated enum TypingLMBudget {
     /// The keyboard limit below which it never loads.
     static let requiredLimit = 131 * megabyte
     /// Room left (`os_proc_available_memory`) before a load Core ML has compiled here before:
-    /// its 13 MB, the keyboard's own growth, and the 24 MB a transcription keeps.
+    /// its 13 MB, the keyboard's own growth, and 24 MB of reserve.
     static let loadHeadroom = 48 * megabyte
     /// Room that must stay once it is loaded; with less, it is let go again.
     static let loadedHeadroom = 24 * megabyte

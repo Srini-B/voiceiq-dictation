@@ -30,6 +30,12 @@ final class CloudDictationTests: XCTestCase {
 
     func testBothProvidersRejectAudioWithoutAKey() async {
         for provider in CloudProvider.allCases {
+            SettingsStore().setCloudProvider(provider)
+            let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                _ = try await service.transcribe(audioURL: missing, durationSeconds: 2, context: DictationContext())
+                XCTFail("Recovery ran without approval")
+            } catch { XCTAssertEqual(error as? TranscriptionError, .auth, "Check approval before decoding audio") }
             let client = CloudClients.keyless[provider]
             do {
                 switch provider {
@@ -414,8 +420,14 @@ final class CloudDictationTests: XCTestCase {
         try (obsolete + kept).forEach(make)
         let recording = root.appendingPathComponent("note.caf")
         try Data([42]).write(to: recording)
+        let file = models.appendingPathComponent("cohere-transcribe-2")
+        try Data([7]).write(to: file)
+        let link = models.appendingPathComponent("cohere-transcribe-2-nano")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: models.appendingPathComponent("voiceprints"))
         FileLayout.removeRetiredModels()
         FileLayout.removeRetiredModels()
+        XCTAssertEqual(try Data(contentsOf: file), Data([7]))
+        XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: link.path))
         for name in obsolete { XCTAssertFalse(FileManager.default.fileExists(atPath: models.appendingPathComponent(name).path), name) }
         for name in kept { XCTAssertTrue(FileManager.default.fileExists(atPath: models.appendingPathComponent(name).path), name) }
         XCTAssertEqual(try Data(contentsOf: recording), Data([42]))

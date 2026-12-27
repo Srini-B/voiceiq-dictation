@@ -122,8 +122,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let language = settings.dictationLanguage
         let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
         let flac: @Sendable () throws -> Data = { try Self.trimmedFLAC(audioURL) }
+        // Leave recovery queued until approval, even if decoding would fail.
+        // The clients check again at the network boundary.
         switch provider {
         case .gemini:
+            guard clients.gemini.hasKey else { throw TranscriptionError.auth }
             let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: language),
                                                   vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
             let transcript = try await withTransientRetry { [clients] in
@@ -132,6 +135,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             return (transcript.text, transcript.model, transcript.language)
         case .assemblyAI:
+            guard clients.assemblyAI.hasKey else { throw TranscriptionError.auth }
             let request = AssemblyAIClient.TranscriptRequest(
                 speechModels: language.streams
                     ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
