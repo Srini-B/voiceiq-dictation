@@ -53,7 +53,9 @@ VoiceiQ also keeps windows above −42 dBFS with a repeating waveform in the
 voice pitch range. VoiceiQ subtracts the sample mean for the pitch check only.
 If the same 100 or 120 Hz tone accounts for over 70% of the centered energy
 in five consecutive windows and its second and third harmonics together
-carry less than 10% in each, those windows don't get the quiet-voice exception.
+carry less than 5% in each, those windows don't get the quiet-voice exception.
+The hum check uses the full 100 ms to distinguish nearby pitches such as
+116 Hz. The repetition check still uses the middle 50 ms.
 This targets persistent mains hum, not every steady sound. Other pitched
 backgrounds, sounds above the normal threshold and padding may still be sent.
 
@@ -555,7 +557,13 @@ Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
 mic window at its room tone (headphones) passes. When both tracks contain a
 recovered quiet voice, mixed-track attribution compares levels relative to
-each track's loud speech. If either track lacks that reference, it compares
+each track's loud speech. The mic reference needs at least five loud windows
+outside system sound and its echo hold, including quiet bursts. They must
+be within 15 dB of loud mic speech. System noise at least as loud as the
+mic window also excludes it within the same echo hold, even
+if it lacks pitch. The reference uses the louder of the
+mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
+If either track lacks a reference, VoiceiQ compares
 both raw levels instead. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the
@@ -1333,7 +1341,10 @@ padding. Outside calls, a recovered quiet system window counts only when
 the mic has no sound there. Otherwise it plays `mic.caf`. A turn timed
 before the recording's start counts from 0. Each 100 ms window that overlaps
 the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
-on a window boundary skips the next window.
+on a window boundary skips the next window. Playback adds 0.2 seconds on
+each side, then schedules only those audio frames within the recording. Review voices
+plays its saved clip without that padding. A change of audio route stops
+the current sample. Turns entirely before the recording don't play.
 So on any call the other people play from the system track, even when the
 owner never spoke or listened on headphones, and in a room everyone plays
 from the mic. The view reads the system track (and the mic if it finds

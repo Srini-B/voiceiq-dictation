@@ -69,17 +69,22 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuietPlaybackAndMixedTrackLeaks() throws {
         func voice(_ name: String, quiet: Double, bias: Double = 0, openingPitch: Double = 220,
-                   loud: Double = 4_634, harmonics: Bool = false) throws -> TrackAudio {
+                   loud: Double = 4_634, harmonics: (Double, Double, Double)? = nil,
+                   silentEnd: Bool = false, tail: Double? = nil) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             try FarSideSpeakers.writeMix(duration: 10, samples: { range in
                 let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
                 return (first..<last).map { i -> Int16 in
-                    if harmonics && i < 64_000 {
-                        let phase = 2 * Double.pi * 120 * Double(i) / 16_000
-                        let wave = sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase)
+                    if silentEnd && i >= 144_000 { return 0 }
+                    if let (hz, second, third) = harmonics, i < 64_000 {
+                        let phase = 2 * Double.pi * hz * Double(i) / 16_000
+                        let wave = sin(phase) + second * sin(2 * phase) + third * sin(3 * phase)
                         return Int16(quiet * wave)
                     }
-                    let amplitude = i < 64_000 ? quiet : loud
+                    var amplitude = i < 64_000 ? quiet : loud
+                    if let tail, (16_000..<20_800).contains(i) || (48_000..<52_800).contains(i) {
+                        amplitude = tail
+                    }
                     let pitch = i < 4_800 ? openingPitch : (i < 64_000 ? 220 : 300)
                     return Int16(bias + amplitude * sin(2 * .pi * pitch * Double(i) / 16_000))
                 }
@@ -120,6 +125,27 @@ final class MeetingTracksTests: XCTestCase {
         meta.source = .app(bundleID: "example.call", name: "Call")
         try JSONEncoder().encode(meta).write(to: root.appendingPathComponent("meta.json"))
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], loudCall.system.url)
+        // The mic now clears the loud threshold, but only during far-side speech.
+        let strongEcho = CallAudio(mic: try voice("mic.caf", quiet: 1_455, loud: 4_634),
+                                   system: loudCall.system, detectedCall: true)
+        XCTAssertTrue(strongEcho.isOnline)
+        XCTAssertEqual(strongEcho.sources(0...3.9).system, 40)
+        XCTAssertEqual(strongEcho.sources(0...3.9).mic, 0)
+        // Two 300 ms tails between quiet bursts are not six owner windows.
+        let tails = CallAudio(mic: try voice("tails.caf", quiet: 600, loud: 2_000, tail: 1_950),
+                              system: try voice("bursts.caf", quiet: 2_910, loud: 11_640, tail: 0),
+                              detectedCall: true)
+        XCTAssertTrue(tails.isOnline)
+        XCTAssertEqual(tails.sources(0...0.9).system, 10)
+        XCTAssertEqual(tails.sources(0...0.9).mic, 0)
+        // With a mic-only final second the quiet mic voice is closer to its
+        // own loud level than the louder system background is to its own.
+        let independent = CallAudio(mic: strongEcho.mic,
+                                    system: try voice("background.caf", quiet: 2_910, loud: 11_640, silentEnd: true),
+                                    detectedCall: true)
+        XCTAssertTrue(independent.isOnline)
+        XCTAssertEqual(independent.sources(0...3.9).mic, 40)
+        XCTAssertEqual(independent.sources(0...3.9).system, 0)
         let softCall = CallAudio(mic: try voice("mic.caf", quiet: 820, loud: 2_317),
                                  system: try voice("system.caf", quiet: 410, loud: 1_644), detectedCall: true)
         XCTAssertTrue(softCall.isOnline)
@@ -132,8 +158,62 @@ final class MeetingTracksTests: XCTestCase {
         // A short 120 Hz vowel is not persistent hum.
         let short = try voice("short.caf", quiet: 1_164, openingPitch: 120)
         XCTAssertEqual(short.activeRegions(pad: 0), [0...10])
-        let sustained = try voice("sustained.caf", quiet: 1_164, harmonics: true)
-        XCTAssertEqual(sustained.activeRegions(pad: 0), [0...10])
+        for partials in [(120.0, 0.5, 0.25), (120, 0.30, 0.10), (116, 0.35, 0.20)] {
+            let sustained = try voice("sustained.caf", quiet: 1_164, harmonics: partials)
+            XCTAssertEqual(sustained.activeRegions(pad: 0), [0...10], "\(partials)")
+        }
+    }
+
+    func testQuieterOwnerDoesNotPromoteRemoteEcho() throws {
+        func recording(_ name: String, levels: [Double], noise: Range<Int> = 0..<0) throws -> TrackAudio {
+            let url = root.appendingPathComponent(name)
+            let amplitudes = levels.map { 32_768 * sqrt(2.0) * pow(10, $0 / 20) }
+            let openingFrames = levels.prefix(while: { $0 == levels[0] }).count * 1_600
+            var seed: UInt32 = 42
+            try FarSideSpeakers.writeMix(duration: Double(levels.count) / 10, samples: { range in
+                let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
+                return (first..<last).map { i -> Int16 in
+                    if noise.contains(i / 1_600) {
+                        seed = seed &* 1_664_525 &+ 1_013_904_223
+                        let sample = Double(seed) / Double(UInt32.max) * 2 - 1
+                        return Int16(amplitudes[i / 1_600] * sqrt(1.5) * sample)
+                    }
+                    let frequency = i < openingFrames ? 220.0 : 300.0
+                    return Int16(amplitudes[i / 1_600] * sin(2 * .pi * frequency * Double(i) / 16_000))
+                }
+            }, to: url)
+            return try TrackAudio(url: url)
+        }
+        let system = try recording("system.caf", levels: Array(repeating: -28, count: 80)
+            + Array(repeating: -12, count: 102) + Array(repeating: -80, count: 18))
+        let mic = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+            + Array(repeating: -18, count: 102) + Array(repeating: -80, count: 3) + Array(repeating: -22, count: 15))
+        let call = CallAudio(mic: mic, system: system, detectedCall: true)
+        XCTAssertTrue(call.isOnline)
+        XCTAssertEqual(call.sources(0...7.9).system, 80)
+        XCTAssertEqual(call.sources(0...7.9).mic, 0)
+        XCTAssertEqual(call.sources(18.5...19.9).mic, 15)
+
+        // Unvoiced system noise can miss the speech gate and still echo.
+        let noisySystem = try recording("noise.caf", levels: Array(repeating: -34, count: 35)
+            + Array(repeating: -10, count: 60) + Array(repeating: -25, count: 10), noise: 95..<105)
+        let echo = try recording("echo.caf", levels: Array(repeating: -40, count: 35)
+            + Array(repeating: -18, count: 60) + Array(repeating: -31, count: 10)
+            + Array(repeating: -60, count: 15), noise: 95..<105)
+        let noisy = CallAudio(mic: echo, system: noisySystem, detectedCall: true)
+        XCTAssertTrue(noisy.isOnline)
+        XCTAssertEqual(noisy.sources(0...3.4).system, 35)
+        XCTAssertEqual(noisy.sources(0...3.4).mic, 0)
+
+        // The opposite: room tone below the mic must not hide owner speech.
+        let room = try recording("room.caf", levels: Array(repeating: -28, count: 40)
+            + Array(repeating: -10, count: 50) + Array(repeating: -36, count: 30), noise: 90..<120)
+        let owner = try recording("owner.caf", levels: Array(repeating: -31, count: 40)
+            + Array(repeating: -24, count: 65) + Array(repeating: -60, count: 15))
+        let mixed = CallAudio(mic: owner, system: room, detectedCall: true)
+        XCTAssertTrue(mixed.isOnline)
+        XCTAssertEqual(mixed.sources(0...3.9).mic, 40)
+        XCTAssertEqual(mixed.sources(0...3.9).system, 0)
     }
 
     /// A 16 kHz track: a 300 Hz tone where `loud`, faint noise elsewhere.

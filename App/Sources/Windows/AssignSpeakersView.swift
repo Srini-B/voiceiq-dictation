@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import VoiceIQCore
 import SwiftUI
 
@@ -301,26 +302,48 @@ private struct SpeakerNamePicker: View {
 /// Plays one turn of a recording.
 @MainActor private final class TurnPlayer: ObservableObject {
     @Published private(set) var playing: String?
-    private var player: AVAudioPlayer?
-    private var stopper: Task<Void, Never>?
+    private var engine: AVAudioEngine?
+    private var player: AVAudioPlayerNode?
+    private var configurationChange: AnyCancellable?
+    private var playbackID: UUID?
 
     func toggle(_ key: String, url: URL, from start: Double, to end: Double, padding: Double = 0.2) {
         let again = playing == key
         stop()
-        guard !again, let player = try? AVAudioPlayer(contentsOf: url) else { return }
-        guard start < player.duration else { return }
-        player.currentTime = max(0, start - padding)
-        guard player.play() else { return }
-        self.player = player; playing = key
-        stopper = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(end - start + 2 * padding))
-            if !Task.isCancelled { self?.stop() }
+        guard !again, let file = try? AVAudioFile(forReading: url) else { return }
+        let rate = file.processingFormat.sampleRate
+        guard rate.isFinite, rate > 0, file.length > 0 else { return }
+        let duration = Double(file.length) / rate
+        guard start < duration, end > start, end > 0 else { return }
+        let first = AVAudioFramePosition((max(0, start - padding) * rate).rounded())
+        let last = AVAudioFramePosition((min(duration, end + padding) * rate).rounded())
+        guard last > first, let count = AVAudioFrameCount(exactly: last - first) else { return }
+
+        // Limit the audio itself: a timer on the main actor can fire late.
+        let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: file.processingFormat)
+        do { try engine.start() } catch { return }
+        let id = UUID()
+        self.engine = engine; self.player = player; playbackID = id; playing = key
+        let finished: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in
+                if self?.playbackID == id { self?.stop() }
+            }
         }
+        // A route change can interrupt the engine without finishing the segment.
+        configurationChange = NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange, object: engine)
+            .sink { @Sendable _ in finished() }
+        player.scheduleSegment(file, startingFrame: first, frameCount: count, at: nil,
+                               completionCallbackType: .dataPlayedBack) { @Sendable _ in finished() }
+        player.play()
     }
 
     func stop() {
-        stopper?.cancel(); stopper = nil
+        playbackID = nil
+        configurationChange = nil
         player?.stop(); player = nil
+        engine?.stop(); engine = nil
         playing = nil
     }
 }
