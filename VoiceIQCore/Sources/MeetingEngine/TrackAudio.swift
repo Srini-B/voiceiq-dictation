@@ -19,7 +19,7 @@ public struct TrackAudio: Sendable {
     public let floor: Double
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
-    fileprivate let voiced: [Bool]
+    fileprivate let quietSpeech: [Bool]
     let hasQuietSpeech: Bool
 
     public init(url: URL) throws {
@@ -59,11 +59,11 @@ public struct TrackAudio: Sendable {
         // A strong tonal fan reached 0.81 near the floor. Require clearer
         // repetition there, but allow noisier vowels rising 3 dB above it.
         let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
-        let voiced = levels.indices.map { i in
-            contrast && pitch[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        let quietSpeech = levels.indices.map { i in
+            contrast && levels[i] <= floor + 10 && pitch[i] > (levels[i] > floor + 3 ? 0.65 : 0.85)
         }
-        self.voiced = voiced
-        hasQuietSpeech = levels.indices.contains { voiced[$0] && levels[$0] <= floor + 10 }
+        self.quietSpeech = quietSpeech
+        hasQuietSpeech = quietSpeech.contains(true)
     }
 
     public var duration: Double { Double(frames) / Self.sampleRate }
@@ -101,7 +101,7 @@ public struct TrackAudio: Sendable {
         let threshold = max(floor + margin, -70)
         var regions: [ClosedRange<Double>] = []
         for (index, level) in levels.enumerated() {
-            guard level > threshold || (hasQuietSpeech && voiced[index]) else { continue }
+            guard level > threshold || quietSpeech[index] else { continue }
             let start = max(0, Double(index) / 10 - pad), end = min(duration, Double(index + 1) / 10 + pad)
             if let last = regions.last, start <= last.upperBound + bridge {
                 regions[regions.count - 1] = last.lowerBound...max(last.upperBound, end)
@@ -205,7 +205,7 @@ public struct CallAudio: Sendable {
         self.duck = micIsEchoFree ? [] : held
         // Give a recovered mic word owner evidence without relaxing the
         // far-side test that determines whether this was a call.
-        self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || (mic.hasQuietSpeech && mic.voiced[$0]) }
+        self.micSpeech = mic.levels.indices.map { mic.levels[$0] > micThreshold || mic.quietSpeech[$0] }
     }
 
     /// How far the mic sits above its own room tone while only the far side
@@ -258,8 +258,13 @@ public struct CallAudio: Sendable {
         guard first <= last else { return (0, 0) }
         var result = (mic: 0, system: 0)
         for index in first...last {
-            let far = index < systemSpeech.count && systemSpeech[index]
+            // A recovered remote word can echo on the mic. Count the system
+            // evidence here, not in the stricter call detector or echo meter.
             let near = index < micSpeech.count && micSpeech[index]
+            let far = (index < systemSpeech.count && systemSpeech[index])
+                || (index < system.quietSpeech.count && system.quietSpeech[index]
+                    && (micIsEchoFree || !near || mic.quietSpeech[index]
+                        || system.levels[index] - system.speechLevel >= mic.levels[index] - mic.speechLevel))
             if far { result.system += 1 }
             if near && (!far || micIsEchoFree) { result.mic += 1 }
         }
