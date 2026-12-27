@@ -51,8 +51,7 @@ public final class RecoveryScanner {
             // as a dead-end "no_audio_file" failure (production pass 2, P0).
             if meta.rawTranscript != nil {
                 meta.status = .recovered
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                guard store.save(meta: meta, folder: folder, retry: true) else { continue }
                 if mostRecent {
                     onRecovered?(meta.cleanedTranscript ?? meta.rawTranscript ?? "")
                 }
@@ -63,8 +62,7 @@ public final class RecoveryScanner {
             guard FileManager.default.fileExists(atPath: cafURL.path) else {
                 meta.status = .failed
                 meta.errorCode = "no_audio_file"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                _ = store.save(meta: meta, folder: folder, retry: true)
                 continue
             }
 
@@ -84,29 +82,24 @@ public final class RecoveryScanner {
                     meta.modelID = result.modelID
                     meta.errorMessage = nil
                     meta.status = .recovered // text ready in History; the app copies it only when the user turned that on
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
+                    guard store.save(meta: meta, folder: folder, retry: true) else { continue }
                     onRecovered?(result.cleanedTranscript)
                     Log.history.info("RecoveryScanner: recovered \(record.id, privacy: .public)")
-                } catch TranscriptionError.emptyTranscript {
-                    // No words heard. Only retry by hand to avoid another charge.
-                    meta.status = .failed
-                    meta.errorCode = "empty"
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
-                    Log.history.info("RecoveryScanner: \(record.id, privacy: .public) has no words — not queued")
                 } catch {
-                    meta.status = .queuedForRetry
-                    meta.write(to: folder)
-                    store.upsert(meta: meta, folder: folder)
-                    Log.history.warning("RecoveryScanner: recovery transcription failed — queued (\(error))")
+                    switch error as? TranscriptionError {
+                    case .auth: meta.status = .failed; meta.errorCode = "auth"
+                    case .emptyTranscript: meta.status = .failed; meta.errorCode = "empty"
+                    case .approvalRequired: meta.status = .queuedForRetry; meta.errorCode = "approval"
+                    default: meta.status = .queuedForRetry
+                    }
+                    _ = store.save(meta: meta, folder: folder, retry: true)
+                    Log.history.warning("RecoveryScanner: recovery transcription failed (\(error))")
                 }
             } else {
                 // Older interruptions: keep audio, mark for manual retry.
                 meta.status = .queuedForRetry
                 meta.errorCode = meta.errorCode ?? "recovered"
-                meta.write(to: folder)
-                store.upsert(meta: meta, folder: folder)
+                _ = store.save(meta: meta, folder: folder, retry: true)
             }
         }
     }

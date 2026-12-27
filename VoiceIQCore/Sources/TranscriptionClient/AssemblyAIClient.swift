@@ -461,7 +461,7 @@ public actor AssemblyAIClient {
         var request = URLRequest(url: AssemblyAIConfig.api.appendingPathComponent("v2/transcript")
             .appending(queryItems: [URLQueryItem(name: "limit", value: "1")]))
         request.timeoutInterval = 10
-        applyAuth(&request)
+        guard applyAuth(&request) else { return .rejected(nil) }
         let session = Self.makeSession()
         defer { session.finishTasksAndInvalidate() }
         guard let (data, response) = try? await session.data(for: request),
@@ -490,8 +490,6 @@ public actor AssemblyAIClient {
     func send(url: URL, body: Data?, contentType: String = "application/json", deadline: TimeInterval,
               modelLabel: String, stage: UsageStage, session: URLSession? = nil,
               isRetryAfter429: Bool = false) async throws -> Data {
-        // No key, no upload: the server would only refuse it.
-        guard apiKey() != nil else { throw TranscriptionError.auth }
         var request = URLRequest(url: url)
         request.httpMethod = body == nil ? "GET" : "POST"
         if let body {
@@ -499,7 +497,7 @@ public actor AssemblyAIClient {
             request.httpBody = body
         }
         request.timeoutInterval = deadline
-        applyAuth(&request)
+        guard applyAuth(&request) else { throw TranscriptionError.missingKey(for: stage, submitting: body != nil) }
 
         let data: Data
         let response: URLResponse
@@ -591,9 +589,11 @@ public actor AssemblyAIClient {
         }
     }
 
-    func applyAuth(_ request: inout URLRequest) {
-        if let key = apiKey() { request.setValue(key, forHTTPHeaderField: "Authorization") }
+    private func applyAuth(_ request: inout URLRequest) -> Bool {
+        guard let key = apiKey() else { return false }
+        request.setValue(key, forHTTPHeaderField: "Authorization")
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        return true
     }
 
     /// "VoiceiQ/0.8.0 (macOS 27.0)", with "; dev" on a debug build: lets

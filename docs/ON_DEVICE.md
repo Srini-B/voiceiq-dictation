@@ -6,9 +6,11 @@ AssemblyAI or Gemini transcribes audio. VoiceiQ still tells speakers apart on th
 
 Add or approve a key in Settings → Advanced on Mac or Settings → Provider keys on iPhone and iPad. Choose the provider and Standard or Live under Dictation. Standard sends the recording after you stop. Live can send audio as you speak and retry the full recording if the stream fails.
 
+If Keychain saves the key but not your approval, uploads to that provider stay blocked. Retry with **Allow uploads** on Mac or **Review and use** on iPhone or iPad. You don’t need to paste the saved key again.
+
 ## No key
 
-Dictation needs an approved key. The keyboard opens VoiceiQ for setup. Meetings can still be recorded. Pending audio, including interrupted dictations, can retry automatically only with an approved key and a connection.
+Transcription needs an approved key. The iPhone keyboard opens VoiceiQ for setup before recording. Notes and meetings can still be recorded. If a dictation reaches transcription without an approved key, VoiceiQ saves it in History as `queuedForRetry` with reason `approval`. Approval lets pending audio retry automatically with a connection. Recovered text goes to History, not the active text field. A provider rejecting a submitted key is a different failure (`auth`) and does not put a fresh dictation in the automatic queue.
 
 On upgrade, everyone must approve each provider again on each device. An old installation could have used local speech even with no saved source. `KeychainStore.loadAPIKey(for:)` requires a new device-only marker. Neither key sync, old consent, a provider change nor a legacy source preference grants it. Older versions on other devices keep their own settings.
 

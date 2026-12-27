@@ -5,6 +5,8 @@ panel. The keyboard never records or calls a model. It sends
 commands to the VoiceiQ app, which records, transcribes, and hands the text
 back. Approve an AssemblyAI or Gemini key in Settings › Provider keys. This also authorizes retries of saved recordings. Without approval, dictation is unavailable and notes wait for transcription. See [speaker identification](ON_DEVICE.md).
 
+When replacing a key, tap **Cancel** to return to the saved key. If the provider rejects the replacement, the saved key’s controls return automatically. If approval fails, tap **Review and use** to try again.
+
 **Agree and use** selects the provider once the key is usable. The selection
 syncs through iCloud. Consent applies only to this device.
 This applies to a new key and a key synced from another device. Declining,

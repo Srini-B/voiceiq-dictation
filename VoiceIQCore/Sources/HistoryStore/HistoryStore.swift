@@ -167,22 +167,40 @@ public final class HistoryStore: @unchecked Sendable {
     // MARK: - Writes
 
     public func upsert(meta: SessionMeta, folder: URL) {
+        _ = save(meta: meta, folder: folder, retry: false)
+    }
+
+    /// Serialize the existence check and retry write with deletion. A late
+    /// result must never recreate a deleted record or reach the clipboard.
+    func save(meta: SessionMeta, folder: URL, retry: Bool) -> Bool {
         var record = DictationRecord(meta: meta, folder: folder)
         do {
-            try queue.write { db in
+            let saved = try queue.write { db in
+                let stored = try DictationRecord.fetchOne(db, key: record.id)
+                if retry {
+                    guard let stored, stored.hasFolder, stored.folderURL.standardizedFileURL == folder.standardizedFileURL,
+                          meta.write(to: folder) else { return false }
+                }
                 // The folder knows nothing about iCloud; keep what sync wrote
                 // while the synced text and status still match. A Retry that
                 // changes them makes the row an upload again.
-                if let stored = try DictationRecord.fetchOne(db, key: record.id),
-                   stored.displayText == record.displayText, stored.status == record.status {
+                if let stored, stored.displayText == record.displayText, stored.status == record.status {
                     record.cloudSyncedAt = stored.cloudSyncedAt
                 }
                 try record.save(db)
                 try Self.recordStat(of: record, in: db)
+                return true
             }
-            Self.notifyChanged()
+            if saved, retry, meta.rawTranscript != nil, SettingsStore().audioRetentionDays < 0 {
+                for file in [FileLayout.audioCAF(in: folder), FileLayout.audioFLAC(in: folder), FileLayout.playbackFolder(in: folder)] {
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+            if saved { Self.notifyChanged() }
+            return saved
         } catch {
             Log.history.error("HistoryStore: upsert failed: \(error)")
+            return false
         }
     }
 
@@ -351,7 +369,7 @@ public final class HistoryStore: @unchecked Sendable {
         }) ?? []
     }
 
-    /// Sessions the RetryQueue should drain: offline-queued plus transient failures.
+    /// Offline or approval-queued sessions plus transient failures. A rejected key is not queued.
     public func retryableRecords() -> [DictationRecord] {
         (try? queue.read { db in
             try DictationRecord

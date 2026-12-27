@@ -226,6 +226,8 @@ final class MeetingCaptureTests: XCTestCase {
     /// a rejected key or a refusal would fail the same way on every retry.
     func testOnlyAnUnreachableServiceMakesAMeetingWait() {
         XCTAssertTrue(MeetingFailure.waitsForService(MeetingFailure.noKey))
+        XCTAssertTrue(MeetingFailure.waitsForService(TranscriptionError.missingKey(for: .meetingSummary, submitting: true)))
+        XCTAssertFalse(MeetingFailure.waitsForService(TranscriptionError.missingKey(for: .meetingTranscribe, submitting: false)))
         XCTAssertTrue(MeetingFailure.waitsForService(TranscriptionError.offline))
         XCTAssertTrue(MeetingFailure.waitsForService(TranscriptionError.network("-1004")))
         XCTAssertTrue(MeetingFailure.waitsForService(TranscriptionError.network("http_503")))

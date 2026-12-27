@@ -116,6 +116,73 @@ final class RecoveryClipboardTests: XCTestCase {
         XCTAssertEqual(delivered, ["Approved.", "Switched."])
     }
 
+    func testRetryReplacesApprovalReasonAndHonorsAudioRetention() async throws {
+        let old = UserDefaults.standard.object(forKey: "audioRetentionDays")
+        defer { UserDefaults.standard.set(old, forKey: "audioRetentionDays") }
+        SettingsStore().setAudioRetentionDays(-1)
+        var meta = try queuedSession("Recovered.", secondsAgo: 1)
+        let folder = root.appendingPathComponent(meta.id.uuidString, isDirectory: true)
+        meta.errorCode = "approval"
+        meta.write(to: folder)
+        store.upsert(meta: meta, folder: folder)
+        await RetryQueue(store: store, transcription: OfflineTranscription()).drain()
+        XCTAssertEqual(store.record(id: meta.id.uuidString)?.errorCode, "offline")
+        XCTAssertEqual(SessionMeta.read(from: folder)?.errorCode, "offline")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: folder).path))
+        await RetryQueue(store: store, transcription: FolderTranscription()).drain()
+        XCTAssertEqual(SessionMeta.read(from: folder)?.cleanedTranscript, "Recovered.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: folder).path))
+    }
+
+    func testRejectedQueuedDictationNeedsManualRetry() async throws {
+        let meta = try queuedSession("Rejected.", secondsAgo: 1)
+        var service = DictationCoordinatorTests.FakeTranscription()
+        service.result = .failure(.auth)
+        let queue = RetryQueue(store: store, transcription: service)
+        await queue.drain()
+        await queue.drain()
+        XCTAssertEqual(service.audioCalls.value, 1)
+        XCTAssertEqual(store.record(id: meta.id.uuidString)?.errorCode, "auth")
+        XCTAssertTrue(store.retryableRecords().isEmpty)
+    }
+
+    func testDrainReportsBlockerAfterRecoveredText() async throws {
+        try queuedSession("Earlier", secondsAgo: 10, rawTranscript: "Earlier")
+        try queuedSession("Waiting", secondsAgo: 1)
+        var service = DictationCoordinatorTests.FakeTranscription()
+        service.result = .failure(.approvalRequired)
+        let queue = RetryQueue(store: store, transcription: service)
+        var notices: [String] = []
+        queue.onDrained = { notices += $0 }
+        queue.onDrainBlocked = { _ in notices.append("Blocked") }
+        await queue.drain()
+        XCTAssertEqual(notices, ["Earlier", "Blocked"])
+    }
+
+    func testRecoveryOfExistingWordsHonorsNeverKeepAudio() async throws {
+        let old = UserDefaults.standard.object(forKey: "audioRetentionDays")
+        defer { UserDefaults.standard.set(old, forKey: "audioRetentionDays") }
+        SettingsStore().setAudioRetentionDays(-1)
+        var meta = try queuedSession("Unused", secondsAgo: 5, rawTranscript: "Earlier")
+        let folder = root.appendingPathComponent(meta.id.uuidString, isDirectory: true)
+        meta.status = .transcribing
+        meta.write(to: folder)
+        store.upsert(meta: meta, folder: folder)
+        await RecoveryScanner(store: store, transcription: OfflineTranscription(), recordingsRoot: root).scanAndRecover()
+        XCTAssertEqual(store.record(id: meta.id.uuidString)?.displayText, "Earlier")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: folder).path))
+    }
+
+    func testDeletedDictationCannotReturnFromAnInFlightRetry() async throws {
+        let meta = try queuedSession("Deleted.", secondsAgo: 1)
+        var service = DictationCoordinatorTests.FakeTranscription()
+        service.during = { [store] in store?.delete(id: meta.id.uuidString, removeFolder: true) }
+        let queue = RetryQueue(store: store, transcription: service)
+        queue.onDrained = { _ in XCTFail("Deleted text must not reach the clipboard") }
+        await queue.drain()
+        XCTAssertNil(store.record(id: meta.id.uuidString))
+    }
+
     func testRetryAndRecoveryUseTheRecordedVoiceStop() async throws {
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         for interrupted in [false, true] {

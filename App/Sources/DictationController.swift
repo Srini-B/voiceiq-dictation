@@ -552,7 +552,7 @@ final class DictationController {
         }
         queue.onDrainBlocked = { [weak self] error in
             let message: String
-            if case .auth = error {
+            if error == .auth || error == .approvalRequired {
                 let action = KeychainStore.hasModelKey ? "Check" : "Add or approve"
                 message = "Queued dictations are waiting. \(action) your \(Self.providerName) key in Settings → Advanced."
             } else {
@@ -1035,7 +1035,7 @@ final class DictationController {
         case .idle:
             clearSlowTimer() // an in-flight dictation may have moved to the background
             setPill(restingPill(for: .idle))
-            onStatusItemState?(.idle)
+            onStatusItemState?(restingStatus)
             meetingHUD.dictationBecameIdle()
 
         case .warming:
@@ -1065,13 +1065,13 @@ final class DictationController {
 
         case .done(let outcome):
             clearSlowTimer()
-            onStatusItemState?(.idle)
+            onStatusItemState?(restingStatus)
             handleOutcome(outcome)
 
         case .cancelled:
             clearSlowTimer()
             stopElapsedTimer()
-            onStatusItemState?(.idle)
+            onStatusItemState?(restingStatus)
             // An accidental chord cancels within the grace or while the start
             // tone still sounds: take the tone back.
             earcons.retractStart()
@@ -1087,7 +1087,7 @@ final class DictationController {
             earcons.play(.error)
             // Key/permission problems persist beyond the toast — the menu bar
             // icon carries the attention state until resolved (audit L12).
-            onStatusItemState?(failure == .auth || failure == .modelAccess ? .attention : .idle)
+            onStatusItemState?(failure == .auth || failure == .modelAccess ? .attention : restingStatus)
             if failure == .rateLimited {
                 // The copy promises a retry; the path monitor never fires for a
                 // throttle, so the queue needs a timed one.
@@ -1119,6 +1119,16 @@ final class DictationController {
         return false
     }
 
+    // Foreground transitions can arrive after a detached approval wait.
+    private var restingStatus: StatusItemController.VisualState {
+        KeychainStore.hasModelKey ? .idle : .attention
+    }
+
+    private static var approvalNotice: String {
+        KeychainStore.hasModelKey ? "Saved to History. Queued for transcription."
+            : "Saved to History. Add or approve your key in Settings → Advanced to transcribe."
+    }
+
     private func handleOutcome(_ outcome: DictationOutcome) {
         switch outcome {
         case .inserted:
@@ -1140,6 +1150,8 @@ final class DictationController {
             showNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .queuedForRetry:
             showNotice("You're offline — saved to History", for: 4.0, sound: nil)
+        case .waitingForApproval:
+            showNotice(Self.approvalNotice, for: 5.0, sound: nil)
         case .silent:
             consecutiveSilentSessions += 1
             if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
@@ -1175,6 +1187,11 @@ final class DictationController {
         case .outcome(.awaitingChip): showBackgroundNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
         case .outcome(.heldForSecureField): showBackgroundNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .outcome(.queuedForRetry): showBackgroundNotice("You're offline — saved to History", for: 4.0, sound: nil)
+        case .outcome(.waitingForApproval):
+            if coordinator.state == .idle || coordinator.state.isTerminal, !KeychainStore.hasModelKey {
+                onStatusItemState?(.attention)
+            }
+            showBackgroundNotice(Self.approvalNotice, for: 5.0, sound: nil)
         case .failure(let failure):
             // Same timed drain as a foreground throttle: nothing else retries it.
             if failure == .rateLimited { retryQueue?.scheduleDrain(after: TimeoutPolicy.rateLimitWait) }
