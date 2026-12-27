@@ -150,7 +150,10 @@ public enum KeychainStore {
         let center = NotificationCenter.default
         let switches = center.publisher(for: .gtSettingDidChange)
             .filter { @Sendable in $0.object as? String == SettingsStore.cloudProviderKey }
+        // Saving, approving and selecting a key are one user action. Wait for
+        // the final choice before retrying a recording with either provider.
         return center.publisher(for: .apiKeySaved).merge(with: switches)
+            .debounce(for: .milliseconds(150), scheduler: DispatchQueue.main)
     }
 
     /// This device's consent marker per provider: a device-only item, so
@@ -172,9 +175,10 @@ public enum KeychainStore {
         return false
     }
 
-    /// Records consent, before the key is saved or for a key already stored.
+    /// A synced key may have disappeared since the approval UI opened.
     /// Posts the key's change, since the usable key changes with it.
     public static func recordConsent(for provider: CloudProvider) {
+        guard storedAPIKey(for: provider) != nil else { return }
         let service = keyService(for: provider.secret)
         let account = consentAccount(provider)
         withdrawConsent(for: provider)
@@ -190,9 +194,10 @@ public enum KeychainStore {
             status = SecItemAdd(marker as CFDictionary, nil)
         }
         if status != errSecSuccess { Log.permissions.error("KeychainStore: couldn't record \(provider.displayName, privacy: .public) consent (\(status))") }
+        let usable = status == errSecSuccess && storedAPIKey(for: provider) != nil
+        if !usable { withdrawConsent(for: provider) }
         NotificationCenter.default.post(name: .gtSettingDidChange, object: provider.secret.settingKey)
-        // A stored key just became usable: meetings waiting for one go.
-        if storedAPIKey(for: provider) != nil { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
+        if usable { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
     /// Removing the key, here or on another device, withdraws this device's

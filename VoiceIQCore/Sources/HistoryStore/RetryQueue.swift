@@ -10,6 +10,7 @@ import Network
 public final class RetryQueue {
     private let store: HistoryStore
     private let transcription: TranscriptionServicing
+    private let hasKey: @Sendable () -> Bool
     private let monitor = NWPathMonitor()
     /// A drain or a manual retry is sending a recording.
     public private(set) var draining = false
@@ -25,15 +26,17 @@ public final class RetryQueue {
     /// next external signal (launch, network flap, key change).
     public var onDrainBlocked: ((TranscriptionError) -> Void)?
 
-    public init(store: HistoryStore, transcription: TranscriptionServicing) {
+    public init(store: HistoryStore, transcription: TranscriptionServicing,
+                hasKey: @escaping @Sendable () -> Bool = { KeychainStore.hasModelKey }) {
         self.store = store
         self.transcription = transcription
+        self.hasKey = hasKey
     }
 
-    public func start(hasKey: @escaping @Sendable () -> Bool = { KeychainStore.hasModelKey }) {
+    public func start() {
         serviceObserver = KeychainStore.serviceChanges.sink { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, hasKey() else { return }
+                guard let self, self.hasKey() else { return }
                 if self.draining { self.serviceChangedWhileBusy = true }
                 else { await self.drain() }
             }
@@ -71,7 +74,7 @@ public final class RetryQueue {
         draining = false
         if serviceChangedWhileBusy {
             serviceChangedWhileBusy = false
-            Task { await drain() }
+            Task { if hasKey() { await drain() } }
         }
     }
 

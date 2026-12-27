@@ -356,6 +356,7 @@ private struct APIKeyScreen: View {
                 ScreenScaffold("Use a saved key?", "Allow the provider you choose to receive dictation and meeting audio, including recordings waiting for retry, and text for writing. This approval applies only to this Mac.") {
                     ForEach(savedKeys) { provider in
                         PrimaryButton(title: "Allow uploads to \(provider.displayName)") {
+                            saveFailed = false
                             guard KeychainStore.storedAPIKey(for: provider) != nil else { refreshKeys(); return }
                             KeychainStore.recordConsent(for: provider)
                             guard KeychainStore.loadAPIKey(for: provider) != nil else { saveFailed = true; return }
@@ -386,6 +387,7 @@ private struct APIKeyScreen: View {
     private func refreshKeys() {
         storedProvider = Self.activeAccount
         savedKeys = CloudProvider.allCases.filter { KeychainStore.storedAPIKey(for: $0) != nil }
+        if savedKeys.isEmpty { saveFailed = false }
     }
 
     private var assemblyAISetup: some View {
@@ -478,6 +480,7 @@ private struct APIKeyScreen: View {
         guard !validating else { return }
         let candidate = key.trimmingCharacters(in: .whitespacesAndNewlines)
         validating = true
+        saveFailed = false
         failed = false
         rejection = nil
         unverified = false

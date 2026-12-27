@@ -98,10 +98,10 @@ final class RecoveryClipboardTests: XCTestCase {
     }
 
     func testApprovalWhileOnlineRestartsWaitingDictations() async throws {
-        let queue = RetryQueue(store: store, transcription: FolderTranscription())
+        let queue = RetryQueue(store: store, transcription: FolderTranscription(), hasKey: { true })
         var delivered: [String] = []
         queue.onDrained = { delivered += $0 }
-        queue.start(hasKey: { true })
+        queue.start()
         // After launch, a second change must work without a network transition.
         for (index, text) in ["Approved.", "Switched."].enumerated() {
             try queuedSession(text, secondsAgo: 5)
