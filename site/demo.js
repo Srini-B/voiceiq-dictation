@@ -40,6 +40,8 @@ for (const mode of modes) {
   player.className = 'player';
   player.innerHTML = '<button></button><div class="wave" aria-hidden="true"></div><span></span>';
   const [button, wave, clock] = player.children;
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
   const bars = peaks[panel.id].map(height => {
     const bar = document.createElement('i');
     bar.style.height = `${height}px`;
@@ -48,23 +50,43 @@ for (const mode of modes) {
   });
   function update() {
     button.classList.toggle('playing', !audio.paused);
-    button.setAttribute('aria-label', `${audio.paused ? 'Play' : 'Pause'} ${panel.id} example`);
+    const label = `${audio.paused ? 'Play' : 'Pause'} ${panel.id} example`;
+    if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
     const time = audio.ended ? 0 : audio.currentTime;
-    const seconds = time || !audio.paused ? Math.floor(time) : Math.round(audio.duration || 0);
+    const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const seconds = time || !audio.paused ? Math.floor(time) : Math.round(duration);
     clock.textContent = `0:${String(seconds).padStart(2, '0')}`;
-    bars.forEach((bar, i) => bar.classList.toggle('played', i < time / audio.duration * bars.length));
+    const progress = duration ? time / duration : 0;
+    bars.forEach((bar, i) => bar.classList.toggle('played', i < progress * bars.length));
   }
   function unavailable() {
-    player.setAttribute('role', 'status');
-    player.textContent = 'Audio unavailable. Read the example below.';
+    status.textContent = 'Audio unavailable. Try again or read the example below.';
+    update();
   }
-  button.onclick = () => audio.paused ? audio.play().catch(error => {
-    if (error.name !== 'AbortError') unavailable();
-  }) : audio.pause();
+  button.onclick = () => {
+    if (!audio.paused) return audio.pause();
+    status.textContent = '';
+    if (audio.error) audio.load();
+    audio.play().catch(error => {
+      if (error.name !== 'AbortError') unavailable();
+    });
+  };
+  audio.onplay = () => {
+    if (panel.hidden) {
+      audio.pause();
+      audio.currentTime = 0;
+      return;
+    }
+    for (const other of document.querySelectorAll('.demo audio')) {
+      if (other !== audio) other.pause();
+    }
+    status.textContent = '';
+    update();
+  };
   audio.onerror = unavailable;
-  audio.onloadedmetadata = audio.ontimeupdate = audio.onplay = audio.onpause = audio.onended = update;
+  audio.ondurationchange = audio.ontimeupdate = audio.onpause = audio.onended = update;
   audio.controls = false;
-  audio.after(player);
+  audio.after(player, status);
   if (audio.error) unavailable();
   else update();
 }
