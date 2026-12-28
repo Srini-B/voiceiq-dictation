@@ -20,6 +20,63 @@ final class CloudDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testContinuousSpeechAndPacedTranscripts() async throws {
+        let paced = "Do not deploy the build until the tests pass. Send me the results first."
+        for raw in ["Do not deploy the build until the tests pass send me the results first.",
+                    "Do not deploy the build. Until the tests pass. Send me the results first.", paced] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            for provider in CloudProvider.allCases {
+                SettingsStore().setCloudProvider(provider)
+                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                    { prompt, _, _ in
+                        XCTAssertTrue(prompt.contains(paced))
+                        return (raw, .sameLine)
+                    }
+                }
+                XCTAssertNil(result.notice)
+                XCTAssertEqual(result.rawTranscript, raw)
+                XCTAssertEqual(result.cleanedTranscript, paced)
+            }
+            let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, paced)
+            let smart = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4), context: DictationContext(), replacements: [])
+            XCTAssertEqual(smart.cleanedTranscript, paced)
+            XCTAssertEqual(smart.rawTranscript, raw)
+        }
+    }
+
+    func testContinuousSpeechRejectsChangedMeaningWithoutField() async throws {
+        for (raw, unsafe, expected) in [
+            ("Do not publish until I approve.", "Publish until I approve.", "Do not publish until I approve."),
+            ("Do not publish until I approve.", "Do not. Publish until I approve.", "Do not publish until I approve."),
+            ("Send it if I agree.", "Send it. If I agree.", "Send it if I agree."),
+            ("Call me unless it fails.", "Call me if it fails.", "Call me unless it fails."),
+            ("Do not call Ann. Call Jo.", "Call Ann. Do not call Jo.", "Do not call Ann. Call Jo."),
+            ("Send it now.", "Do not send it now.", "Send it now."),
+            ("What is the date?", "The date is Monday.", "What is the date?"),
+            ("Delete the file.", "I deleted the file.", "Delete the file."),
+            ("Send it Tuesday no make that Wednesday do not attach it.", "Send it Tuesday. Do not attach it.",
+             "Send it Wednesday. Do not attach it.")
+        ] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (unsafe, .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
+        for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
+                    "Do not ship.\n\nUntil it passes.", "She said “Do not ship. Until it passes.”"] {
+            let result = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4), context: DictationContext(), replacements: [])
+            XCTAssertEqual(result.cleanedTranscript, raw)
+        }
+    }
+
     func testWriterUsesInjectedKeyAvailability() async throws {
         for provider in CloudProvider.allCases {
             SettingsStore().setCloudProvider(provider)

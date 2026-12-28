@@ -161,8 +161,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return result
         }
         let body = context.withoutStopPhrase(transcript.text, recordingProvider: .gemini)
+        let language = transcript.language ?? SettingsStore().dictationLanguage.code
+        let prose = Tidy.isEnglish(language) ? DictationBoundaries.repair(body) : body
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
-                                           to: body.trimmingCharacters(in: .whitespacesAndNewlines))
+                                           to: prose.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
         var result = TranscriptionResult(rawTranscript: body, cleanedTranscript: text, modelID: transcript.model)
         result.language = transcript.language
@@ -217,12 +219,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
                 ?? (typed ? Self.detectedLanguage(raw) : nil)
         }
+        let checkSpeech = !typed && context.outputScript == .native && Tidy.isEnglish(heardLanguage)
+        let prose = checkSpeech ? DictationBoundaries.repair(raw) : raw
         func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : raw
+            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correctingDay(prose) : raw)
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -240,7 +244,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let model = settings.writingModel(for: provider)
         let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
             && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
-        let prompt = dictationPrompt(context: context, transcript: raw)
+        let prompt = dictationPrompt(context: context, transcript: prose)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
@@ -260,7 +264,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
                                                       transcript: raw, outputScript: context.outputScript,
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
-                let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
+                let again = try? await writer(dictationPrompt(context: context, transcript: prose, field: false), model, 8)
                 try Task.checkCancellation()
                 guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript, rules: activeRules,
@@ -290,8 +294,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
+            let final = checkSpeech ? DictationBoundaries.repair(text) : text
+            if checkSpeech && !DictationBoundaries.accepts(final, heard: prose) {
+                return try tidied(notice: Self.changedNotice)
+            }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(activeRules, to: text, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(activeRules, to: final, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
                !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {
