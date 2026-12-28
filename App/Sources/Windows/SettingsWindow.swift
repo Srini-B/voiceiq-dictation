@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import ServiceManagement
 import SwiftUI
 import VoiceIQCore
 
@@ -75,7 +74,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
 enum MainSection: String, CaseIterable, Identifiable {
     case history, meetings, dictionary, cost
-    case general, dictation, privacy, advanced
+    case dictation, privacy, advanced
     case about
     var id: String { rawValue }
 
@@ -85,7 +84,6 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .meetings: return "Meetings"
         case .dictionary: return "Dictionary"
         case .cost: return "Cost Analysis"
-        case .general: return "General"
         case .dictation: return "Dictation"
         case .privacy: return "Privacy & Storage"
         case .advanced: return "Advanced"
@@ -99,7 +97,6 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .meetings: return "person.2"
         case .dictionary: return "character.book.closed"
         case .cost: return "chart.bar"
-        case .general: return "gearshape"
         case .dictation: return "waveform"
         case .privacy: return "hand.raised"
         case .advanced: return "slider.horizontal.3"
@@ -108,7 +105,7 @@ enum MainSection: String, CaseIterable, Identifiable {
     }
 
     static let dataSections: [MainSection] = [.history, .meetings, .dictionary, .cost]
-    static let settingsSections: [MainSection] = [.general, .dictation, .privacy, .advanced, .about]
+    static let settingsSections: [MainSection] = [.dictation, .privacy, .advanced, .about]
 }
 
 @MainActor
@@ -197,8 +194,6 @@ private struct MainView: View {
                 } else {
                     ContentUnavailableView("Cost tracking unavailable", systemImage: "dollarsign.circle")
                 }
-            case .general:
-                GeneralPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .dictation:
                 DictationPane().formStyle(.grouped).scrollContentBackground(.hidden)
             case .privacy:
@@ -252,40 +247,6 @@ private struct SidebarRow: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-private struct GeneralPane: View {
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PageHeader(title: "General", subtitle: "Choose whether VoiceiQ opens when you sign in to this Mac.")
-            Form {
-                Section {
-                    Toggle("Start VoiceiQ at login", isOn: $launchAtLogin)
-                        .onChange(of: launchAtLogin) { _, enabled in
-                            // The failure-path revert below re-enters onChange with the
-                            // inverted value — this guard stops the bounce from calling
-                            // into SMAppService a second time.
-                            guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
-                            do {
-                                if enabled {
-                                    try SMAppService.mainApp.register()
-                                } else {
-                                    try SMAppService.mainApp.unregister()
-                                }
-                            } catch {
-                                Log.ui.error("launch-at-login toggle failed: \(error)")
-                                launchAtLogin = SMAppService.mainApp.status == .enabled
-                            }
-                        }
-                }
-            }
-            .font(VoiceIQUI.TypeScale.body())
-        }
-        // The user can also change this in System Settings › General › Login Items.
-        .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
     }
 }
 
