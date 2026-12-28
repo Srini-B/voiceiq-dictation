@@ -43,6 +43,18 @@ enum DictationBoundaries {
         "the", "a", "an", "these", "those", "my", "your", "his", "her", "our", "their"
     ]
 
+    // “Call ASAP” changes when, not whom. “Email her manager” needs the
+    // preceding name. Apply the same exclusions to local and writer repairs.
+    private static func possibleName(_ word: Substring) -> Bool {
+        let first = word.lowercased()
+        guard word.first?.isUppercase == true, !Hesitations.removing(from: String(word)).isEmpty,
+              !timing.contains(first), !nameEnds.contains(first), ValidationGate.openingNumber([first]) == nil else { return false }
+        return !["hers", "him", "them", "theirs", "it", "its", "both", "all", "same", "also", "just", "only", "not",
+                 "noon", "midnight", "early", "late", "again", "back", "soon", "over", "through", "into", "and", "or",
+                 "right", "during", "asap", "immediately", "directly", "straight", "first", "sometime", "collect",
+                 "no", "never", "me", "us", "you", "instead", "everyone", "someone"].contains(first)
+    }
+
     /// A repeated contact instruction can replace its recipient. Start at a
     /// clause boundary so “Do not call Priya” never loses its negation, and
     /// stop at the replacement so a condition after the name survives.
@@ -64,15 +76,7 @@ enum DictationBoundaries {
                 }
                 guard step.3.isEmpty || target != step.range.upperBound,
                       let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
-                      name.0.first?.isUppercase == true,
-                      !Hesitations.removing(from: String(name.0)).isEmpty else { break }
-                // “Call after lunch” changes when to call, not whom to call.
-                let first = name.0.lowercased()
-                if timing.contains(first) || nameEnds.contains(first) || ValidationGate.openingNumber([first]) != nil { break }
-                // “Email her manager” needs the preceding name too.
-                if ["hers", "him", "them", "theirs", "it", "its", "both", "all", "same", "also", "just", "only", "not",
-                    "noon", "midnight", "early", "late", "again", "back", "soon", "over", "through", "into", "and", "or",
-                    "right", "during", "asap", "immediately", "directly", "straight", "first", "sometime", "collect"].contains(first) { break }
+                      possibleName(name.0) else { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -125,7 +129,7 @@ enum DictationBoundaries {
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
-        let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
+        let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
         let amountUnits: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
         var ambiguousScale = false
         func words(_ text: String, preserveTense: Bool = false) -> [String] {
@@ -147,7 +151,7 @@ enum DictationBoundaries {
                      "little", "bit", "slightly", "almost", "barely", "somewhere", "close", "up", "down",
                      "and", "or", "not", "but", "to", "in", "at", "between", "from", "than", "less", "more", "over", "under",
                      "about", "approximately", "roughly", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
-                     "hundred", "thousand", "million", "billion", "lakh", "crore": break
+                     "hundred", "thousand", "million", "billion", "trillion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
                 }
                 return word
@@ -158,7 +162,7 @@ enum DictationBoundaries {
                 .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
                 .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
-            let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
+            let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:hundred|million|billion|trillion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
                 guard let unit = units[match.1.trimmingCharacters(in: .whitespaces)] else { return amount + (match.4.isEmpty ? "" : " percent") }
@@ -183,11 +187,11 @@ enum DictationBoundaries {
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
-                .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)(?: of)?(?: a)?(?= (?:million|billion|thousand|crore|lakh|dollars?|euros?|rupees?|pounds?|yen|lb|percent)\b)/#) { match in
+                .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)(?: of)?(?: a)?(?= (?:hundred|million|billion|trillion|thousand|crore|lakh|dollars?|euros?|rupees?|pounds?|yen|lb|percent)\b|[.,!?;]|$)/#) { match in
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
-                .replacing(#/\ban? (?=(?:dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
+                .replacing(#/\ban? (?=(?:trillion|crore|lakh|dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
                 .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
@@ -219,8 +223,6 @@ enum DictationBoundaries {
                 }
                 return value * factor
             }
-            var rangeScales = places
-            rangeScales["hundred"] = 2
             var rangeEnd = normalized.startIndex
             let ranged = normalized.replacing(#/ (to|and) /#) { match in
                 guard match.range.lowerBound >= rangeEnd else { return String(match.0) }
@@ -253,8 +255,8 @@ enum DictationBoundaries {
                 rangeEnd = end.range.upperBound
                 // “Two hundred thousand” can share its thousand; the
                 // hundred in “two thousand five hundred” is only a remainder.
-                if let scale = last.last, let rank = rangeScales[scale],
-                   !last.dropLast().contains(where: { (rangeScales[$0] ?? 0) >= rank }),
+                if let scale = last.last, let rank = places[scale],
+                   !last.dropLast().contains(where: { (places[$0] ?? 0) >= rank }),
                    let coefficient = endpoint(last.dropLast()), lower < coefficient {
                     ambiguousScale = true
                     return String(match.0)
@@ -272,6 +274,17 @@ enum DictationBoundaries {
                 // A bounded lookahead keeps long dictations linear.
                 let window = tokens[index...].prefix(24).prefix { $0 != "point" }
                 let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+                // A phone number is a sequence of digits, not a sum. Don't
+                // concatenate ordinary adjacent counts or the ends of a range.
+                if let verb = result.last, ["dial", "call", "text"].contains(verb) {
+                    let sequence = tokens[index...].prefix { digits.contains($0) || $0.allSatisfy(\.isNumber) }
+                    if let last = sequence.indices.last, sequence.count > 1 || sequence.first?.first == "0",
+                       !ranged[slices[index].startIndex..<slices[last].endIndex].contains(where: { ".,;:!?\n".contains($0) }) {
+                        result.append(sequence.map { word in digits.firstIndex(of: word).map(String.init) ?? word }.joined())
+                        index += sequence.count
+                        continue
+                    }
+                }
                 let fractionOnly = tokens[index] == "point" && index + 1 < tokens.count
                     && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
                 if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window)) {
@@ -370,24 +383,33 @@ enum DictationBoundaries {
         // Only the writer can propose dropping a whole instruction. Require
         // two complete, affirmative frames and exactly the spoken replacement,
         // before folding verbs ("archive" must not match "archived").
-        if !literal(input), let cue = input.firstMatch(of: #/(?i)[,.]? (?:no,? wait|i mean|scratch that|never mind|actually)[,.]? /#) {
+        let marker = #/(?i)[,.]? (?:no,? wait|i mean|scratch that|never mind|actually)[,.]? /#
+        if !literal(input), let cue = input.firstMatch(of: marker) {
             let before = input[..<cue.range.lowerBound]
             let after = input[cue.range.upperBound...]
             let task = #/(?i)(?:delete|archive|save|open|close|send|share|forward|attach|review) (?:the |this |that |my )?(?:file|folder|document|report|invoice|message|email|draft|attachment|it)/#
-            func instruction(_ clause: Substring) -> Bool {
+            func instruction(_ clause: Substring) -> Bool? {
                 if clause.wholeMatch(of: task) != nil { return true }
-                guard let contact = clause.wholeMatch(of: #/(?i:call|email|text|message|ask|notify|invite|send it to) (\p{Lu}\p{L}*(?:[-'’]\p{L}+)*)/#) else { return false }
-                let name = contact.1.lowercased()
-                return !timing.contains(name) && !nameEnds.contains(name)
-                    && !["no", "not", "never", "only", "him", "her", "them", "me", "us", "it", "again", "back", "noon", "midnight"].contains(name)
-                    && ValidationGate.openingNumber([name]) == nil
+                guard let contact = clause.wholeMatch(of: #/(?i:call|email|text|message|ask|notify|invite|send it to) (\p{L}+(?:[-'’]\p{L}+)*)/#) else { return nil }
+                return possibleName(contact.1)
             }
-            func plain(_ text: Substring) -> Substring {
-                text.last == "." || text.last == "!" ? text.dropLast() : text
+            func plain(_ text: Substring) -> String {
+                let body = text.last == "." || text.last == "!" ? text.dropLast() : text
+                return body.lowercased().replacingOccurrences(of: "’", with: "'")
             }
-            let replacement = plain(after)
-            if instruction(before), instruction(replacement) {
-                return plain(output[...]).lowercased() == replacement.lowercased()
+            let replacement = after.last == "." || after.last == "!" ? after.dropLast() : after
+            let candidate = plain(output[...])
+            // Punctuation around the cue may change without deleting it.
+            func retained() -> Bool {
+                guard let match = output.firstMatch(of: marker) else { return false }
+                return plain(output[..<match.range.lowerBound]) == plain(before)
+                    && plain(output[match.range.upperBound...]) == plain(after)
+                    && match.0.filter(\.isLetter).lowercased() == cue.0.filter(\.isLetter).lowercased()
+            }
+            if let left = instruction(before), let right = instruction(replacement) {
+                if retained() { return true }
+                guard left, right, !plain(after).contains(#/\bit\b/#) || plain(before).contains(#/\bit\b/#) else { return false }
+                return candidate == plain(after)
             }
             // A change in digit width is safe for an hour, not a room or
             // account number. Don't allow a new meridiem or a completion.
@@ -398,7 +420,8 @@ enum DictationBoundaries {
             }
             if let time = before.wholeMatch(of: #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+)/#),
                hour(time.2) != nil, let final = hour(replacement) {
-                guard let proposed = plain(output[...]).wholeMatch(of: #/(?i)(\w+ at) (\w+)(?::00)?/#) else { return false }
+                if retained() { return true }
+                guard let proposed = candidate.wholeMatch(of: #/(\w+ at) (\w+)(?::00)?/#) else { return false }
                 return proposed.1.lowercased() == time.1.lowercased() && hour(proposed.2) == final
             }
         }
@@ -437,24 +460,31 @@ enum DictationBoundaries {
 
         // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
         // abbreviation before a continuation loses its final dot.
-        func clocks(_ text: String) -> String {
+        func datesAndTimes(_ text: String) -> String {
             text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
                 .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
                 .lowercased().replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
                 .replacing(#/\bnoon\b/#, with: "12 pm")
                 .replacing(#/\bmidnight\b/#, with: "12 am")
+                .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
                 .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
+                .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
+                    let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
+                    guard let year = ValidationGate.openingNumber(parts), year.count == parts.count,
+                          (10...99).contains(year.value) else { return String(match.0) }
+                    return (match.1 == "twenty" ? "20" : "19") + String(year.value)
+                }
         }
-        let source = words(clocks(corrected))
-        let answer = words(clocks(output))
+        let source = words(datesAndTimes(corrected))
+        let answer = words(datesAndTimes(output))
         if ambiguousScale && source != answer { return false }
         // Preserve name punctuation before words() folds hyphens and verbs.
         // Only the corrected action/name pairs identify recipients. Later
         // uses of “call” as a noun or “add” for money aren't corrections.
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
-                let normalized = clocks(text)
+                let normalized = datesAndTimes(text)
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
                 // Keep the other instructions too. A verb list alone misses
                 // “Archive the report” and “Email Maya” becoming “Email Jo”.
@@ -681,12 +711,20 @@ enum DictationBoundaries {
         func numbers(_ tokens: [String]) -> [String] {
             tokens.indices.compactMap { i in
                 let token = tokens[i]
+                if let ordinal = ValidationGate.ordinalValue(token) {
+                    if ordinal < 10, i > 0, let tens = ValidationGate.openingNumber([tokens[i - 1]])?.value,
+                       (20...90).contains(tens), tens % 10 == 0 { return "ordinal\(tens + ordinal)" }
+                    return "ordinal\(ordinal)"
+                }
+                if let ordinal = token.wholeMatch(of: #/(\d+)(?:st|nd|rd|th)/#) { return "ordinal" + ordinal.1 }
                 let value: String
                 if token.first?.isNumber == true { value = token }
                 else if let part = ValidationGate.openingNumber([token]) { value = String(part.value) }
                 else { return nil }
                 let sign = i > 0 && ["minus", "negative"].contains(tokens[i - 1]) ? "-" : ""
                 let next = i + 1 < tokens.count ? tokens[i + 1] : ""
+                if let unit = ValidationGate.ordinalValue(next), unit < 10, let tens = Int(value),
+                   (20...90).contains(tens), tens % 10 == 0 { return nil }
                 let period = next == "am" || next == "pm" ? next : ""
                 return sign + decimal(value, shift: places[next] ?? 0) + period
             }

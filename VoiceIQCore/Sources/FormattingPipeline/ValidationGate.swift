@@ -1114,6 +1114,10 @@ public enum ValidationGate {
                                       "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60,
                                       "seventieth": 70, "eightieth": 80, "ninetieth": 90]
 
+    static func ordinalValue(_ word: String) -> Int? {
+        ordinals.contains(word) ? numberWords[word] : dayOrdinals[word]
+    }
+
     /// Whether the transcript is English, or too short to tell.
     private static func inEnglish(_ transcript: String) -> Bool {
         let recognizer = NLLanguageRecognizer()

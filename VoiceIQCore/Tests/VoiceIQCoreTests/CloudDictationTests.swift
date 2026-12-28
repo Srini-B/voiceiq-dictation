@@ -48,6 +48,23 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechBoundedReplacements() async throws {
         var cases: [(String, String, [String])] = [
+            ("Meet on the third.", "Meet on the 3rd.", ["Meet on the 4th."]),
+            ("Meet on May twenty first.", "Meet on May 21st.", ["Meet on May 22nd.", "Meet on May 1st."]),
+            ("Book June 12th.", "Book June twelfth.", ["Book June thirteenth."]),
+            ("Wait one second.", "Wait 1 second.", ["Wait 2 seconds."]),
+            ("Use one and a half.", "Use 1.5.", ["Use 1.", "Use 1.05."]),
+            ("Dial nine one one.", "Dial 911.", ["Dial 991.", "Dial 91."]),
+            ("Meet at 09:30.", "Meet at 9:30.", ["Meet at 9:03."]),
+            ("In twenty twenty six.", "In 2026.", ["In 2025."]),
+            ("We need 2 trillion.", "We need 2,000,000,000,000.", ["We need 2.", "We need two billion."]),
+            ("Use 2.5 hundred.", "Use 250.", ["Use 2.5."]),
+            ("Count a lakh.", "Count 100,000.", ["Count a crore."]),
+            ("Call Priya, never mind, call Arun.", "Call Priya. Never mind. Call Arun.", ["Call Priya. Never mind. Call Jo."]),
+            ("Meet at 9, no wait, 10.", "Meet at 9, no wait, 10.", ["Meet at 9, no wait, 11."]),
+            ("Delete the file, scratch that, archive it.", "Delete the file, scratch that, archive it.", ["Archive it."]),
+            ("Call Priya, I mean, call O'Neil.", "Call O’Neil.", ["Call Neil."]),
+            ("Delete the file, actually, archive the file.", "Delete the file, actually, archive the file.",
+             ["Archive the file, actually, archive the file."]),
             ("We need two million.", "We need 2,000,000.", ["We need 2 billion.", "We need two.", "We need millions."]),
             ("We need 2 billion.", "We need two billion.", ["We need 2 million.", "We need 3 billion."]),
             ("Count one point five million votes.", "Count 1,500,000 votes.", ["Count 1.5 billion votes.", "Count 150,000 votes."]),
@@ -62,6 +79,10 @@ final class CloudDictationTests: XCTestCase {
             ("Room 101, I mean, 2.", "Room 101, I mean, 2.", ["Room 2."]),
         ]
         for cue in ["no wait", "I mean", "scratch that", "never mind", "actually"] {
+            for target in ["ASAP", "Collect", "Both", "First"] {
+                let phrase = "Call Priya, \(cue), call \(target)."
+                cases.append((phrase, phrase, ["Call \(target)."]))
+            }
             cases += [
                 ("Meet at 9, \(cue), 10.", "Meet at 10.", ["Meet at 9.", "Meet at 11.", "Meet at 10 tomorrow."]),
                 ("Call Priya, \(cue), call Arun.", "Call Arun.", ["Call Priya.", "Called Arun.", "Call Maya.", "Call Arun. Pay Jo."]),
