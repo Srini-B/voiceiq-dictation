@@ -164,6 +164,7 @@ final class CloudDictationTests: XCTestCase {
                                ("Can we meet Tuesday, no wait, Wednesday?", "Can we meet Wednesday?"),
                                ("If if the tests pass, send me the logs.", "If the tests pass, send me the logs."),
                                ("The files is not ready.", "The files are not ready."),
+                               ("The file not ready.", "The file is not ready."),
                                ("He do not send invoices.", "He does not send invoices."),
                                ("I'm not ready.", "I am not ready."),
                                ("We’re not shipping.", "We aren’t shipping."),

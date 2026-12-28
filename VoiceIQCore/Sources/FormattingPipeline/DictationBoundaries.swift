@@ -195,7 +195,10 @@ enum DictationBoundaries {
                     let agreement = ["does": "do", "is": "are", "am": "are", "was": "were", "has": "have"]
                     let family = agreement[auxiliary] ?? auxiliary
                     if ["not", "never"].contains(token), ["can", "will", "would", "could", "should", "must", "might", "may", "need", "shall", "do", "did", "are", "were", "have", "had"].contains(family) {
-                        result += [shared.contains(auxiliary) ? prior : previous, family]
+                        result.append(shared.contains(auxiliary) ? prior : previous)
+                        // “The file not ready” permits a present linking verb.
+                        // Keep past tense and modal auxiliaries distinct.
+                        if family != "are" { result.append(family) }
                     } else { result.append(previous) }
                     result.append(token)
                     // The subject alone won't distinguish “if tests pass”
