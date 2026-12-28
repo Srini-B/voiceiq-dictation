@@ -59,6 +59,7 @@ final class VoiceSession: ObservableObject {
     private var heartbeat: Timer?
     private var warmTimer: Timer?
     private var delivery: Delivery?
+    private var newerResult: Delivery?
     /// The transcript offered as a draft while the writing model works
     /// (`SessionSnapshot.draft`). Never carried over from an earlier process.
     private var draft: Delivery?
@@ -76,6 +77,7 @@ final class VoiceSession: ObservableObject {
         // Whatever an earlier process left in the App Group is stale, except
         // the last result and where an unfinished dictation was going.
         let left = store.snapshot
+        newerResult = left.newerResult
         delivery = left.delivery.map { $0.isPending(handledID: store.insertedDeliveryID) ? $0 : $0.forgettingDraft() }
         if left.phase == .recording || left.phase == .processing, let field = left.field, let lastAlive = store.heartbeat {
             orphan = (field, lastAlive)
@@ -212,6 +214,12 @@ final class VoiceSession: ObservableObject {
     // MARK: - Results for the keyboard
 
     func deliver(_ delivery: Delivery) {
+        let latest = newerResult ?? self.delivery
+        if let latest, (latest.stoppedAt ?? latest.createdAt) > (delivery.stoppedAt ?? delivery.createdAt) {
+            newerResult = latest.forgettingDraft()
+        } else {
+            newerResult = nil
+        }
         self.delivery = delivery
         publish(force: true)
     }
@@ -297,7 +305,7 @@ final class VoiceSession: ObservableObject {
     // MARK: - Publishing
 
     private var snapshot: SessionSnapshot {
-        SessionSnapshot(
+        var snapshot = SessionSnapshot(
             phase: isActive ? dictationPhase : .off,
             recordingStartedAt: recordingStartedAt,
             delivery: delivery,
@@ -307,6 +315,8 @@ final class VoiceSession: ObservableObject {
             draft: isActive ? draft : nil,
             writingDrafts: isActive && !writingDrafts.isEmpty ? writingDrafts : nil
         )
+        snapshot.newerResult = newerResult
+        return snapshot
     }
 
     private var activityState: VoiceSessionAttributes.ContentState {

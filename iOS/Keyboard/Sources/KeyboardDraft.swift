@@ -63,12 +63,14 @@ final class KeyboardDraft {
         let id: UUID
         let heard: String
         var written: String?
+        /// A multiline final cannot be marked. Until the joint insert, the
+        /// field still holds the transcript and needs a recovery report.
+        var pendingInsert = false
     }
 
     /// The dictations in the draft, in the order they were spoken.
     private(set) var parts: [Part]
-    var overlappedRecording = false
-    private(set) var replacementPreview: String?
+    private(set) var replacementPreviews: [String] = []
     /// The input session it was typed in.
     let documentID: UUID
     /// The marked text in the field: each part, heard or written, fitted to
@@ -119,7 +121,7 @@ final class KeyboardDraft {
     func add(_ transcript: String, id: UUID, to proxy: UITextDocumentProxy, fit: Fit, now: Date = Date()) -> Bool {
         guard isMarked, !holds(id), isInPlace(proxy) else { return false }
         let added = parts + [Part(id: id, heard: transcript)]
-        let marked = Self.fitted(added, before: before, after: after, fit: fit).text
+        let marked = Self.fitted(added, before: before, after: after, fit: fit).joined()
         guard Self.canType(marked) else { return false }
         parts = added
         mark(marked, in: proxy)
@@ -174,22 +176,27 @@ final class KeyboardDraft {
         guard isMarked, let index = parts.firstIndex(where: { $0.id == id }) else { return .kept }
         var updated = parts
         updated[index].written = written
-        let (fitted, preview) = Self.fitted(updated, before: before, after: after, fit: fit, previewing: id)
+        let pieces = Self.fitted(updated, before: before, after: after, fit: fit)
+        let fitted = pieces.joined()
         guard !written.isEmpty, !fitted.isEmpty, isInPlace(proxy) else {
             keep(proxy, .alone)
             return .kept
         }
         parts = updated
-        if parts.count > 1 || overlappedRecording { replacementPreview = preview }
+        replacementPreviews = []
+        parts[index].pendingInsert = true
         guard parts.allSatisfy({ $0.written != nil }) else {
             // A line break is never marked (`canType`): the field keeps the
             // transcript of this part until the last written text comes.
             if Self.canType(fitted) {
                 mark(fitted, in: proxy)
-            } else {
-                replacementPreview = nil
+                replacementPreviews = [pieces[index].trimmingCharacters(in: .whitespacesAndNewlines)]
+                parts[index].pendingInsert = false
             }
             return .waiting
+        }
+        replacementPreviews = parts.indices.filter { parts[$0].pendingInsert }.map {
+            pieces[$0].trimmingCharacters(in: .whitespacesAndNewlines)
         }
         isMarked = false
         proxy.insertText(fitted)
@@ -221,15 +228,12 @@ final class KeyboardDraft {
 
     /// The parts, each fitted to the text before it; only the last is fitted
     /// to the text after the draft.
-    private static func fitted(_ parts: [Part], before: String, after: String, fit: Fit,
-                               previewing id: UUID? = nil) -> (text: String, preview: String?) {
+    private static func fitted(_ parts: [Part], before: String, after: String, fit: Fit) -> [String] {
         var text = ""
-        var preview: String?
-        for (index, part) in parts.enumerated() {
+        return parts.enumerated().map { index, part in
             let fitted = fit(part.written ?? part.heard, before + text, index == parts.count - 1 ? after : "")
             text += fitted
-            if part.id == id, !fitted.isEmpty { preview = fitted.trimmingCharacters(in: .whitespacesAndNewlines) }
+            return fitted
         }
-        return (text, preview)
     }
 }

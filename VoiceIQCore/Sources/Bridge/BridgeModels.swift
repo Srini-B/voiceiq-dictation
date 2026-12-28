@@ -208,6 +208,9 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
         guard let destination else { return age < Self.unaddressedWindow ? .type(.unaddressed) : .leave }
         guard age < Self.pendingWindow else { return .leave }
         if let session = destination.documentID, session == field.documentID { return .type(.sameSession) }
+        // A result tied to a draft may already be in its original field.
+        // Never replay it into a lookalike, even another empty composer.
+        if replacesDraft != nil { return .offer }
         // Past this point the field is judged by what it looks like, which
         // only means anything inside the same app.
         guard takesProse, let host = destination.hostBundleID, host == field.hostBundleID else { return .offer }
@@ -301,6 +304,9 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     public var phase: Phase
     public var recordingStartedAt: Date?
     public var delivery: Delivery?
+    /// When writers finish out of order the delivery being handled is not
+    /// necessarily the last thing spoken. Only Paste last uses this copy.
+    public var newerResult: Delivery?
     public var notice: Notice?
     public var meetingActive: Bool
     /// Where the dictation in progress will land (`Delivery.destination`),

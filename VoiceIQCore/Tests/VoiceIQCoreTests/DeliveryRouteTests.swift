@@ -31,6 +31,15 @@ final class DeliveryRouteTests: XCTestCase {
 
     // MARK: - Back in a field with text
 
+    func testANamedDraftNeverFollowsFocusToALookalikeComposer() {
+        for text in [nil, hello] {
+            let stopped = field(messages, draft: text)
+            let result = Delivery(text: "On my way", createdAt: made, destination: stopped, replacesDraft: UUID())
+            XCTAssertEqual(result.route(in: stopped, handledID: nil, firstReturn: false, now: made), .type(.sameSession))
+            XCTAssertEqual(result.route(in: field(messages, draft: text), handledID: nil, firstReturn: true, now: made), .offer)
+        }
+    }
+
     func testTheSameDraftInTheSameAppTypesIt() {
         XCTAssertEqual(route(to: field(messages, draft: hello), in: field(messages, draft: hello)), .type(.sameDraft))
     }

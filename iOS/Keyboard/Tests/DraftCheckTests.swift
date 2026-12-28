@@ -27,6 +27,18 @@ final class DraftCheckTests: XCTestCase {
         return field
     }
 
+    func testAPreviewOnlyFinalIsVerifiedWithoutEverReplayingIt() {
+        for refuses in [false, true] {
+            let field = nativeField("Earlier.")
+            field.refusesInserts = refuses
+            field.insertText(" Later.")
+            field.endTurn()
+            let check = DraftCheck(before: "Earlier.", after: "", typed: " Later.", draft: "", ending: .plain)
+            XCTAssertEqual(run(check, in: field), refuses ? .refused : .clean)
+            XCTAssertEqual(field.string, refuses ? "Earlier." : "Earlier. Later.")
+        }
+    }
+
     /// Types `heard` as a draft, swaps in `written`, and runs the check.
     /// `meanwhile` runs before the check's write number `at`.
     private func dictate(_ heard: String, written: String, into field: HostField,

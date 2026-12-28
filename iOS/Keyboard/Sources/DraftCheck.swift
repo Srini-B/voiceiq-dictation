@@ -110,6 +110,9 @@ struct DraftCheck: FieldCheck {
         case insert
         /// `unmarkText`: the draft stays as heard.
         case unmark
+        /// There was only a preview. Verify the single plain insert, never
+        /// try a recovery insert or delete anything in this field.
+        case plain
     }
 
     struct Timing: Equatable {
@@ -208,7 +211,11 @@ struct DraftCheck: FieldCheck {
     /// `unmarkText` is not refused as an insert is, and the recovery's
     /// insert would put the draft in a second time: no refusal test there.
     mutating func start() -> Step {
-        ending == .unmark ? nudge(.swap) : .wait(timing.refusal)
+        switch ending {
+        case .insert: .wait(timing.refusal)
+        case .unmark: nudge(.swap)
+        case .plain: nudge(.recovered)
+        }
     }
 
     /// The host reported its text (`textDidChange`).
@@ -521,7 +528,7 @@ struct DraftCheck: FieldCheck {
             if atBefore, couldBeWritten(reading) {
                 return finish(.stopped("the field reads the same with the written text and without it"))
             }
-            if written { return finish(.refusedAndRecovered) }
+            if written { return finish(ending == .plain ? .clean : .refusedAndRecovered) }
             if atBefore { return finish(.refused) }
             return finish(.stopped("the field holds something else after the plain insert"))
         case .movedPastKept:

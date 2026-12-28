@@ -86,10 +86,9 @@ final class AppModel: ObservableObject {
             }
         )
         sleepGuard = SessionSleepGuard(dictation: coordinator, meetings: meetings)
-        inserter.onDeliver = { [weak self] text, draftID in self?.deliver(text, replacing: draftID) }
+        inserter.onDeliver = { [weak self] delivery in self?.deliver(delivery) }
         inserter.onDraft = { [weak self] draft in self?.session.showDraft(draft) }
         inserter.onWriting = { [weak self] id, writing in self?.session.setWriting(id, writing) }
-        inserter.destination = { [target] in target.destination }
         // Commands already in the App Group belong to an earlier process. Only
         // a command named in a launch URL may still be acted on.
         store.handledCommandID = store.commands.last?.id
@@ -134,6 +133,22 @@ final class AppModel: ObservableObject {
         coordinator.$state
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &cancellables)
+        coordinator.$hasBackgroundJobs.dropFirst().sink { [weak self] active in
+            guard let self, !active, self.coordinator.state.isTerminal || self.coordinator.state == .idle else { return }
+            self.session.dictationPhase = .warm
+            self.session.releaseBackgroundTime()
+        }.store(in: &cancellables)
+        coordinator.onDetachedResult = { [weak self] result in
+            guard let self else { return }
+            let message: String?
+            switch result {
+            case .insertedWithNotice(let notice), .draftNotice(let notice): message = notice
+            case .failure(let failure): message = Self.notice(for: .failed(failure), coordinator: self.coordinator)
+            case .outcome(.inserted): message = nil // Only the keyboard can confirm the swap.
+            case .outcome(let outcome): message = Self.notice(for: .done(outcome), coordinator: self.coordinator)
+            }
+            if let message { self.session.post(notice: message) }
+        }
         coordinator.$micRMS
             .sink { [weak self] rms in self?.micRMSChanged(rms) }
             .store(in: &cancellables)
@@ -231,7 +246,7 @@ final class AppModel: ObservableObject {
     // MARK: - Commands from the keyboard
 
     private func drainCommands() {
-        // A Start tapped over a draft keeps it first; its ping may be lost.
+        // A keyboard's report may have arrived without its ping.
         recordKeptDrafts()
         let commands = store.commands
         let start = commands.lastIndex { $0.id == store.handledCommandID }.map { $0 + 1 } ?? 0
@@ -329,9 +344,9 @@ final class AppModel: ObservableObject {
         target.fields.stoppedAt = stoppedAt
         if let field {
             target.fields.stoppedIn = field
-            target.fields.text.set(nil, surroundingText: surroundingText)
             session.dictationField = target.destination
         }
+        target.capture(field == nil ? target.fields.text.surroundingText : surroundingText)
         coordinator.handle(coordinator.audioFlowing ? .finalize : .cancel)
     }
 
@@ -345,7 +360,7 @@ final class AppModel: ObservableObject {
         // A refused start leaves the dictation in progress its own target.
         let previous = target.fields
         target.fields = .init(host: command.hostBundleID, origin: command.field)
-        target.fields.text.set(nil, surroundingText: command.surroundingText)
+        target.capture(command.surroundingText)
         guard coordinator.handle(.begin) else {
             target.fields = previous
             let problem = coordinator.coachingHint ?? "Still working on the last one"
@@ -361,7 +376,7 @@ final class AppModel: ObservableObject {
         if let missing = setupBlocker() { return missing }
         if meetings.isRecording { return "Notes are recording" }
         switch coordinator.state {
-        case .idle, .done, .cancelled, .failed: return nil
+        case .idle, .done, .cancelled, .failed, .transcribing: return nil
         case .recording, .warming: return nil
         default: return "Still working on the last one"
         }
@@ -603,6 +618,9 @@ final class AppModel: ObservableObject {
             // still drain buffers), so a Bluetooth dictation leaves call audio here.
             if case .transcribing = state, !(previousState == .transcribing) { session.useKeepAliveInput() }
         case .idle, .done, .cancelled, .failed:
+            // Detach passes through idle on the way to the next recording.
+            // Entering warm here could stop audio with a zero warm window.
+            if state == .idle && coordinator.hasBackgroundJobs { return }
             session.dictationField = nil
             if let since = processingSince {
                 // How long the transcript and cleanup took, and where the app was.
@@ -611,8 +629,8 @@ final class AppModel: ObservableObject {
                 processingSince = nil
             }
             session.recordingStartedAt = nil
-            session.dictationPhase = .warm
-            session.releaseBackgroundTime()
+            session.dictationPhase = coordinator.hasBackgroundJobs ? .processing : .warm
+            if !coordinator.hasBackgroundJobs { session.releaseBackgroundTime() }
             if state != previousState, case .failed(let failure) = state, Self.isMicrophoneFailure(failure),
                UIApplication.shared.applicationState != .active {
                 // iOS refused the microphone to a backgrounded app. The next tap
@@ -637,11 +655,8 @@ final class AppModel: ObservableObject {
     /// (`Delivery.route`), however long the user is away looking something
     /// up; it is never copied unasked, because the clipboard may hold what
     /// they went to fetch. A result no keyboard took part in has nowhere to
-    /// wait for, so it keeps the clipboard fallback. `draftID` names the
-    /// draft a keyboard typed, which this text replaces (`KeyboardInserter`).
-    private func deliver(_ text: String, replacing draftID: UUID? = nil) {
-        let delivery = Delivery(text: text, destination: target.destination, stoppedAt: target.fields.stoppedAt,
-                                replacesDraft: draftID)
+    /// wait for, so it keeps the clipboard fallback.
+    private func deliver(_ delivery: Delivery) {
         // The snapshot holds one result. One that still waited for its field
         // is now only in History, so the keyboard says so.
         if let waiting = store.snapshot.delivery, waiting.destination != nil,
@@ -697,7 +712,7 @@ final class AppModel: ObservableObject {
             task = .invalid
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.typedCheckDelay) { [store] in
-            guard store.insertedDeliveryID != delivery.id else { return endTask() }
+            guard store.snapshot.delivery?.id == delivery.id, store.insertedDeliveryID != delivery.id else { return endTask() }
             // Handled: a keyboard opened later must not type it as well.
             store.insertedDeliveryID = delivery.id
             let before = UIPasteboard.general.changeCount
