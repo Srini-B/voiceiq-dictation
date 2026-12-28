@@ -179,7 +179,7 @@ enum DictationBoundaries {
         var actions = Set<String>(), withdrawn = Set<String>()
         let correction = correcting(input) { action, name in
             actions.insert(action)
-            withdrawn.insert(name)
+            withdrawn.insert(name.replacingOccurrences(of: "’", with: "'"))
         }
         let marked = Tidy.renderingMarks(correction, language: "en")
         let fluent = Hesitations.removing(from: marked)

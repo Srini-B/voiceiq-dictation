@@ -63,6 +63,7 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya, no wait, call Jean-Luc.", "Call Jean.", "Call Jean-Luc."),
             ("Call Priya, no wait, call Arun, no wait, call Maya.", "Call Arun.", "Call Maya."),
             ("Call Priya, no wait, call Arun.", "Call Arun. Email Priya.", "Call Arun."),
+            ("Call O’Neil, no wait, call Arun.", "Call Arun. Email O'Neil.", "Call Arun."),
             ("Do not ship. Call Priya, no wait, call Arun.", "Ship. Call Arun.", "Do not ship. Call Arun."),
             ("Call Priya, no wait, call Arun if it fails.", "Call Arun if it passes.", "Call Arun if it fails."),
             ("Call Priya, no wait, call Arun. Do not pay fifty dollars.", "Call Arun. Pay $50.", "Call Arun. Do not pay fifty dollars."),
