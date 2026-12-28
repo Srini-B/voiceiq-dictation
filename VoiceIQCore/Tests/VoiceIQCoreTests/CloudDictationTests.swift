@@ -70,6 +70,8 @@ final class CloudDictationTests: XCTestCase {
             ("Can Jo call Ann?", "Can Ann call Jo?", "Can Jo call Ann?"),
             ("Can I go? Will you stay?", "Will I go? Can you stay?", "Can I go? Will you stay?"),
             ("Ann won't call yet. Jo will call.", "Ann will call. Jo won't call.", "Ann won't call yet. Jo will call."),
+            ("Ann has never paid yet. Jo has paid.", "Ann has paid. Jo has never paid.", "Ann has never paid yet. Jo has paid."),
+            ("Do not pay until there is no check.", "Do not pay. Until there is no check.", "Do not pay until there is no check."),
             ("Meet today, no wait, tomorrow.", "Meet today.", "Meet tomorrow."),
             ("The budget is 15,000, I mean, 50,000 dollars.", "The budget is $15,000.", "The budget is 50,000 dollars."),
             ("Do not pay until I get the check.", "Do not pay. Until I get the check.", "Do not pay until I get the check."),
@@ -113,6 +115,11 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, after.contains(".") ? "Can you send?" : raw)
             XCTAssertEqual(result.notice, accepted ? nil : CloudTranscriptionService.changedNotice)
         }
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "", after: " the invoice?"))
+        let explicit = TranscriptionResult(rawTranscript: "Can you send? ", cleanedTranscript: "Can you send? ", modelID: "live")
+        let fallback = try await service.write(explicit, context: DictationContext(focusedField: field), onHeard: nil) { _ in nil }
+        XCTAssertEqual(fallback.cleanedTranscript, "Can you send?")
     }
 
     func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
@@ -158,6 +165,8 @@ final class CloudDictationTests: XCTestCase {
                                ("If if the tests pass, send me the logs.", "If the tests pass, send me the logs."),
                                ("The files is not ready.", "The files are not ready."),
                                ("He do not send invoices.", "He does not send invoices."),
+                               ("I'm not ready.", "I am not ready."),
+                               ("We’re not shipping.", "We aren’t shipping."),
                                ("Do not pay. Until I get the check.", "Do not pay until I get the check."),
                                ("The budget is 15,000, I mean, 50,000 dollars.", "The budget is $50,000."),
                                ("Do not pay. Until I can check it.", "Do not pay until I can check it."),

@@ -87,6 +87,12 @@ enum DictationBoundaries {
             let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
                 .replacing(#/\bwon't\b/#, with: "will not")
+                .replacing(#/\bshan't\b/#, with: "shall not")
+                .replacing(#/\bi'm\b/#, with: "i am")
+                .replacing(#/\b(we|they|you)'re\b/#) { String($0.1) + " are" }
+                .replacing(#/\b(i|we|they|you)'ve\b/#) { String($0.1) + " have" }
+                .replacing(#/\b(i|we|they|you|he|she|it)'ll\b/#) { String($0.1) + " will" }
+                .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { String($0.1) + " is" }
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
@@ -148,7 +154,11 @@ enum DictationBoundaries {
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
         func hasRequest(_ tail: Substring) -> Bool {
             let clause = tail.prefix { !".!?\n".contains($0) }
-            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+(?!(?:can|could|may|might|should|would|will|must|to|not|they|we|you|i|the|a|an|this|that|my|your|his|her|our|their|any|some)\b)\w+\s+(?:call|send|tell|use|show|notify|give|let|please(?=\s+\w)|do|wait|ship|check)\b/#)
+            if clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w/#) { return true }
+            // Without a comma require a predicate before the imperative.
+            // “Until I get the check” and “until I can check” end in a
+            // noun and an auxiliary complement, respectively.
+            return clause.contains(#/(?i)\s\w+\s+(?!(?:can|could|may|might|should|would|will|must|shall|to|not|they|we|you|i|the|a|an|this|that|my|your|his|her|our|their|its|these|those|no|any|some)\b)\w+\s+(?:call|send|tell|use|show|notify|give|let|please(?=\s+\w)|do|wait|ship|check)\b/#)
         }
         for (old, new) in zip(corrected.matches(of: condition), output.matches(of: condition)) {
             let ledRequest = old.1 != nil && hasRequest(corrected[old.range.upperBound...])
@@ -184,7 +194,7 @@ enum DictationBoundaries {
                     let auxiliary = index > 0 ? tokens[index - 1] : ""
                     let agreement = ["does": "do", "is": "are", "am": "are", "was": "were", "has": "have"]
                     let family = agreement[auxiliary] ?? auxiliary
-                    if token == "not", ["can", "will", "would", "could", "should", "must", "might", "may", "do", "did", "are", "were", "have", "had"].contains(family) {
+                    if ["not", "never"].contains(token), ["can", "will", "would", "could", "should", "must", "might", "may", "need", "shall", "do", "did", "are", "were", "have", "had"].contains(family) {
                         result += [shared.contains(auxiliary) ? prior : previous, family]
                     } else { result.append(previous) }
                     result.append(token)
