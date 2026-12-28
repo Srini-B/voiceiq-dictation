@@ -197,7 +197,7 @@ public enum ValidationGate {
         let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
         guard let item = line.firstMatch(of: #/^\s*(\d{1,3})([.)]) \S/#), let number = Int(item.1),
               let first = text.first,
-              let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;](?!\d)/#),
+              let said = transcript.firstMatch(of: #/^\s*([\p{L}\d]+)\s*[,.:;](?!\d)/#),
               (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
         // A digit followed by a pause ("3, rent") can also be a marker.
         // Don't take a leading amount or a clock time for an item number.

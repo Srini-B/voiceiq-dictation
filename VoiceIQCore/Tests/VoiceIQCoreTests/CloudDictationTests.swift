@@ -59,9 +59,30 @@ final class CloudDictationTests: XCTestCase {
             ("Dial nine one one.", "Dial 911.", ["Dial 991.", "Dial 91."]),
             ("Dial nine one one.", "Dial 9-1-1.", ["Dial 9-1-2."]),
             ("Call 555 1234.", "Call 555-1234.", ["Call 555-1235."]),
+            ("Call 555 1234.", "Call 555–1234.", ["Call 555–1432."]),
+            ("Call 555 123 4567.", "Call (555) 123-4567.", ["Call (555) 123-4568."]),
+            ("Dial 1 800 555 1234.", "Dial +1-800-555-1234.", ["Dial 1 (800) 555-1235."]),
+            ("Text one five-dollar coupon.", "Text 1 five-dollar coupon.", ["Text a $15 coupon."]),
+            ("Count twenty ten dollar bills.", "Count 20 ten-dollar bills.", ["Count 2010 dollar bills."]),
+            ("Ship by twenty twenty six.", "Ship by 2026.", ["Ship by 2025."]),
+            ("From twenty twenty four to twenty twenty six.", "From 2024 to 2026.", ["From 2026 to 2024."]),
+            ("Nineteen thirty works.", "19:30 works.", ["19:35 works."]),
+            ("Set a twenty second timer.", "Set a 20-second timer.", ["Set a 22nd timer.", "Set a 2nd timer."]),
+            ("Meet on May twenty second.", "Meet on May 22nd.", ["Meet on May 2nd."]),
+            ("Delete the file, actually, archive it at nine.", "Delete the file, actually, archive it at 9.",
+             ["Delete the file, actually, archived it at 9.", "Delete the file, actually, archive it at 7.", "Archive it at 9."]),
+            ("Call Priya, actually, call ASAP please.", "Call Priya, actually, call ASAP, please.", ["Call ASAP, please."]),
+            ("Call Priya, actually, call at five thirty.", "Call Priya, actually, call at 5:30.", ["Call at 5:30."]),
+            ("Call Priya, actually, pay fifty dollars.", "Call Priya, actually, pay $50.", ["Pay $50."]),
+            ("Call Priya, scratch that, uh, call after lunch.", "Call Priya, scratch that, uh, call after lunch.", ["Call after lunch."]),
+            ("Notify Priya, I mean, tell her manager.", "Notify Priya, I mean, tell her manager.", ["Tell her manager."]),
+            ("Review the file, scratch that, please archive it today.", "Review the file, scratch that, please archive it today.", ["Please archive it today."]),
             ("Use 5 to 10 cups.", "Use 5-10 cups.", ["Use 510 cups."]),
             ("Meet at nineteen thirty.", "Meet at 19:30.", ["Meet at 19:13."]),
             ("Meet at twenty fifteen.", "Meet at 20:15.", ["Meet at 20:50."]),
+            ("Meet at half past five.", "Meet at 5:30.", ["Meet at 5.", "Meet at 5:13."]),
+            ("Meet at ten past five.", "Meet at 5:10.", ["Meet at 10:05."]),
+            ("Meet at a quarter to one.", "Meet at 12:45.", ["Meet at 1:15."]),
             ("Count twenty ten-dollar bills.", "Count 20 ten-dollar bills.", ["Count 2010 dollar bills."]),
             ("Meet at nine, no wait, ten.", "Meet at 9:00, no wait, 10:00.", ["Meet at 9:00, no wait, 11:00."]),
             ("Pay two hundred dollars fifty.", "Pay $200.50.", ["Pay $200."]),
@@ -353,6 +374,13 @@ final class CloudDictationTests: XCTestCase {
     func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
         let field = FocusedFieldCapture()
         field.set(nil, surroundingText: SurroundingText(before: "2. Reserve the hotel.", after: ""))
+        for amount in ["$3, plus tax.", "-3, approximately."] {
+            let input = TranscriptionResult(rawTranscript: amount, cleanedTranscript: amount, modelID: "live")
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (amount, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, amount)
+        }
         let item = TranscriptionResult(rawTranscript: "3, rent a car.", cleanedTranscript: "3, rent a car.", modelID: "live")
         for answer in ["3. Rent a car.", "Rent a car."] {
             let result = try await service.write(item, context: DictationContext(focusedField: field), onHeard: nil) { _ in
