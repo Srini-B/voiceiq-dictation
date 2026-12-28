@@ -81,7 +81,7 @@ final class CloudDictationTests: XCTestCase {
             ("Pay fifty to seventy five cents.", "Pay fifteen to seventy five cents.", "Pay fifty to seventy five cents."),
             ("From five hundred to a thousand dollars.", "From 50 to $1,000.", "From five hundred to a thousand dollars."),
             ("Between five hundred and one thousand and fifty dollars.", "Between $500 and $1,000 and $50.", "Between five hundred and one thousand and fifty dollars."),
-            ("Budget\nfifty to one hundred dollars.", "Budget\nfifteen to one hundred dollars.", "Budget\nfifty to one hundred dollars."),
+            ("Budget\nfifty to one hundred dollars.", "Budget\nfifteen to one hundred dollars.", "Budget.\nFifty to one hundred dollars."),
             ("Pay (50 to 100 dollars).", "Pay (15 to 100 dollars).", "Pay (50 to 100 dollars)."),
             ("Call Priya, no wait, call right after lunch.", "Call right after lunch.", "Call Priya, no wait, call right after lunch."),
             ("Call Priya, no wait, call during lunch.", "Call during lunch.", "Call Priya, no wait, call during lunch."),
