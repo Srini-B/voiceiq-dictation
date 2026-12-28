@@ -1,4 +1,7 @@
 import Combine
+#if os(macOS)
+import CryptoKit
+#endif
 import EventKit
 import Foundation
 
@@ -141,13 +144,35 @@ public enum CalendarMeetings {
         let next = store.events(matching: predicate)
             .filter { $0.startDate >= earliest && $0.endDate > date && isMeeting($0) }
             .min { $0.startDate < $1.startDate }
-        guard let next else { return nil }
+        return next.map(upcoming)
+    }
+
+    private static func upcoming(_ next: EKEvent) -> Upcoming {
         let title = next.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let text = [next.url?.absoluteString, next.location, next.notes].compactMap { $0 }.joined(separator: " ")
         let shown = title.isEmpty ? "Meeting" : title
         return Upcoming(title: shown, start: next.startDate, join: joinLink(in: text),
                         event: Event(title: shown, attendees: attendees(of: next)))
     }
+
+    #if os(macOS)
+    /// Re-query occurrences even on a cold launch. Never put an EventKit ID,
+    /// title, attendees or a meeting password in a notification request.
+    static func alerts(at now: Date, horizon: TimeInterval) -> [MeetingAlert] {
+        guard SettingsStore().calendarForMeetings, isAuthorized else { return [] }
+        // EventKit returns overlapping occurrences, even when they started
+        // before the query window. Keep the action valid for the whole event.
+        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(horizon), calendars: nil)
+        return store.events(matching: predicate).compactMap { event in
+            guard event.endDate > now, isMeeting(event) else { return nil }
+            let meeting = upcoming(event)
+            let key = [event.calendarItemIdentifier, String(meeting.start.timeIntervalSince1970),
+                       meeting.join?.url.absoluteString ?? ""].joined(separator: "\n")
+            let digest = Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
+            return MeetingAlert(id: MeetingAlert.prefix + digest, meeting: meeting, end: event.endDate)
+        }
+    }
+    #endif
 
     /// Slack is left out: a slack.com link in an invite is rarely the call itself.
     static let joinApps: [(service: String, app: String, bundleIDs: Set<String>)] = [

@@ -3,6 +3,54 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CalendarMeetingsTests: XCTestCase {
+    func testMeetingAlertRoutesOnlyExplicitCurrentActions() {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let link = CalendarMeetings.Upcoming.Join(app: "Zoom", url: URL(string: "https://zoom.us/j/123")!)
+        func alert(_ id: String, linked: Bool, offset: TimeInterval = 0, duration: TimeInterval = 1800) -> MeetingAlert {
+            let start = now.addingTimeInterval(offset)
+            let meeting = CalendarMeetings.Upcoming(title: id, start: start, join: linked ? link : nil,
+                                                   event: .init(title: id, attendees: ["Alex"]))
+            return MeetingAlert(id: id, meeting: meeting, end: start.addingTimeInterval(duration))
+        }
+        let room = alert("room", linked: false)
+        let call = alert("call", linked: true)
+        let later = alert("later", linked: true, offset: 15)
+        let next = alert("next", linked: false, offset: 1)
+        let snapshot = [room, later, call, next, later]
+        let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        XCTAssertTrue(call.matches(zoom))
+        XCTAssertFalse(room.matches(zoom))
+        XCTAssertFalse(call.matches(.browser(bundleID: "browser", host: "meet.google.com")))
+        XCTAssertEqual(MeetingAlert.pending(snapshot, at: now, busy: false).map(\.id), ["next", "later"])
+        XCTAssertTrue(MeetingAlert.pending(snapshot, at: now, busy: true).isEmpty)
+        func route(_ id: String, _ action: String, busy: Bool = false,
+                   events: [MeetingAlert]? = nil) -> CalendarMeetings.Upcoming? {
+            MeetingAlert.resolve(id: id, action: action, in: events ?? snapshot, at: now, busy: busy)
+        }
+        XCTAssertEqual(route("call", "voiceiq.join-record"), call.meeting)
+        XCTAssertEqual(route("room", "voiceiq.record"), room.meeting)
+        XCTAssertNil(route("room", "voiceiq.join-record"))
+        XCTAssertNil(route("call", "default"))
+        XCTAssertNil(route("call", "dismiss"))
+        XCTAssertNil(route("call", "voiceiq.join-record", busy: true))
+        XCTAssertNil(route("call", "voiceiq.join-record", events: [room, later]))
+        XCTAssertNil(route("later", "voiceiq.join-record"))
+        XCTAssertNil(route("call", "voiceiq.record"))
+        XCTAssertEqual(MeetingAlert.Action(linked: true).title, "Join & Record")
+        XCTAssertEqual(MeetingAlert.Action(linked: false).title, "Record")
+        XCTAssertFalse(alert("ended", linked: true, offset: -60, duration: 60).isCurrent(at: now))
+        let late = alert("late", linked: true, offset: -1799)
+        XCTAssertEqual(route("late", "voiceiq.join-record", events: [late]), late.meeting)
+        let delivered = [late.id: late.meeting.start]
+        XCTAssertEqual(MeetingAlert.floating([late], delivered: delivered, at: now, banners: true, busy: false)?.id, late.id)
+        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: late.end, banners: true, busy: false))
+        XCTAssertNil(MeetingAlert.floating([late], delivered: [:], at: now, banners: true, busy: false))
+        XCTAssertNil(MeetingAlert.floating([], delivered: delivered, at: now, banners: true, busy: false))
+        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: now, banners: false, busy: false))
+        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: now, banners: true, busy: true))
+        XCTAssertNil(MeetingAlert.floating([call], delivered: [call.id: now], at: now, banners: true, busy: false))
+    }
+
     /// Join goes to the call, not to the first link in the invite.
     func testJoinLinkIsTheCallServiceLink() {
         let notes = """

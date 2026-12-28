@@ -288,6 +288,14 @@ final class DictationController {
             self?.showBackgroundNotice(message, for: 4.0, sound: nil)
         }
         meetingHUD.bind()
+        meetingHUD.notifications = MeetingNotifications(meetings: meetings) { [weak self] meeting in
+            guard let self, !Self.screenIsLocked, !meetings.isRecording, !meetingHUD.dictationIsActive() else { return }
+            if meeting.join != nil {
+                joinMeeting(meeting)
+            } else {
+                meetings.startRecording(event: meeting.event)
+            }
+        }
         meetings.autoDetect = SettingsStore().meetingDetectionEnabled
 
         updatePill.sessionIsActive = { [weak self] in self?.isInUse ?? false }
