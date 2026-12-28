@@ -225,8 +225,12 @@ enum DictationBoundaries {
         if !actions.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
-                    .matches(of: #/\p{L}+(?:[-']\p{L}+)*|[.!?,;\n]/#).map { String($0.0) }
-                let ends: Set<String> = ["if", "unless", "until", "when", "at", "before", "after", "on", "tomorrow", "today", "tonight", "to", "by", "about", "regarding", "for", "with"]
+                    .matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
+                let ends: Set<String> = [
+                    "if", "unless", "until", "when", "because", "since", "so", "as", "while", "once",
+                    "at", "before", "after", "on", "tomorrow", "today", "tonight", "by", "in", "around",
+                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for", "with"
+                ]
                 let mentions = tokens.compactMap { token -> String? in
                     if withdrawn.contains(token) { return token }
                     guard token.hasSuffix("'s") else { return nil }
