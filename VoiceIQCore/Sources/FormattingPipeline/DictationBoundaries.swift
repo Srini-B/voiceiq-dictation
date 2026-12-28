@@ -149,6 +149,7 @@ enum DictationBoundaries {
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
+                .replacing(#/\bper[ -]cent\b/#, with: "percent")
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
                 .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)(?: of)?(?: a)?(?= (?:million|billion|thousand|crore|lakh|dollars?|euros?|rupees?|pounds?|yen|lb|percent)\b)/#) { match in
