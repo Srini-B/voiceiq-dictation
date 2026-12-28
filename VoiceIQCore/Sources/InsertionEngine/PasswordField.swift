@@ -35,7 +35,13 @@ public enum PasswordField {
         // The system-wide element's timeout is every element's default: put
         // it back, so a read elsewhere keeps its own.
         AXUIElementSetMessagingTimeout(system, 0)
-        guard found == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        guard found == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            // The app may identify a secure field even when the system
+            // cannot. Refuse before the clipboard fallback can expose it.
+            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  let control = AXInserter.appFocus(pid: pid) else { return false }
+            return contains(control)
+        }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
         return contains(element)

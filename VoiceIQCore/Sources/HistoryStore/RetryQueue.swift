@@ -232,7 +232,7 @@ public final class RetryQueue {
             meta.modelID = result.modelID
             meta.steps = nil // the earlier attempt's steps did not produce this text
             meta.errorCode = nil
-            meta.errorMessage = nil
+            meta.errorMessage = result.notice
             // .recovered, NOT .awaitingChip: the text was never put on the
             // clipboard, so no chip may promise "Ready to paste". A finished
             // dictation keeps its status: it was delivered, just differently.

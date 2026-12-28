@@ -17,7 +17,7 @@ final class DictationController {
     private let earcons = EarconPlayer()
     private let outputMute = AudioOutputMute()
     private let mediaPause = MediaPause()
-    private let transcriptionService: CloudTranscriptionService
+    private let transcriptionService: TranscriptionServicing
     private let historyStore: HistoryStore?
     private let learner = EditLearner()
     private let meetings: MeetingEngine
@@ -62,8 +62,10 @@ final class DictationController {
         KeychainStore.followSyncedKey()
         FileLayout.removeStaleFiles()
         SettingsStore().removeRetiredSettingsOnce()
-        let clients = CloudClients.keychain()
-        let service = CloudTranscriptionService(clients: clients)
+        let fixture = ScriptedDictation.make()
+        let clients = fixture == nil ? CloudClients.keychain()
+            : CloudClients(assemblyAI: AssemblyAIClient(apiKey: { nil }), gemini: GeminiClient(apiKey: { nil }))
+        let service: TranscriptionServicing = fixture ?? CloudTranscriptionService(clients: clients)
         transcriptionService = service
         historyStore = try? HistoryStore.standard()
         UsageMeter.store = try? UsageStore.standard()
@@ -209,12 +211,6 @@ final class DictationController {
                         self.coordinator.handle(.finalize)
                     }
                 }
-            }
-        }
-
-        NotificationCenter.default.addObserver(forName: .voiceIQPasteMissed, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.showBackgroundNotice("The text didn't go in — copied, press ⌘V to paste", for: 5.0, sound: nil)
             }
         }
 
@@ -770,7 +766,8 @@ final class DictationController {
                     }
                     guard !Task.isCancelled else { return }
                     var waiting = false
-                    let fixed = await FieldDraft.fixTypedText(in: target, using: self.transcriptionService) {
+                    guard let service = self.transcriptionService as? CloudTranscriptionService else { return }
+                    let fixed = await FieldDraft.fixTypedText(in: target, using: service) {
                         self.fixTypedTextTask?.isCancelled == false && !Self.screenIsLocked
                     } onDelay: {
                         guard self.fixTypedTextTask?.isCancelled == false, !Self.screenIsLocked else { return }
@@ -865,6 +862,8 @@ final class DictationController {
             switch await InsertionCoordinator().insert(InsertionCoordinator.fitted(text, context: context), context: context) {
             case .inserted:
                 break
+            case .unconfirmed:
+                self?.showNotice("Couldn't confirm the paste. Check the field before pasting again.", for: 4, sound: nil)
             case .fellBackToClipboard where !KeystrokeAccess.mayPost:
                 self?.showNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: nil)
             case .fellBackToClipboard, .frontmostChanged:
@@ -891,6 +890,7 @@ final class DictationController {
             if active { self?.fixTypedTextTask?.cancel() }
         }.store(in: &cancellables)
         coordinator.onDetachedResult = { [weak self] result in self?.reportDetached(result) }
+        coordinator.onPreview = { [weak self] id, event in self?.hud.preview(id, event) }
         coordinator.$capturesInFlight
             .map { $0 > 0 }
             .removeDuplicates()
@@ -1145,7 +1145,7 @@ final class DictationController {
             earcons.play(.success)
             showNotice("Copied — press ⌘V to paste", for: 4.0, sound: nil)
         case .awaitingChip:
-            showNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
+            showNotice("Focus changed. Press ⌘V to paste.", for: 5.0, sound: nil)
         case .heldForSecureField:
             showNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .queuedForRetry:
@@ -1184,7 +1184,7 @@ final class DictationController {
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)
         case .outcome(.copiedToClipboard): showBackgroundNotice("Copied — press ⌘V to paste", for: 4.0, sound: .success)
-        case .outcome(.awaitingChip): showBackgroundNotice("You switched apps — press ⌘V to paste", for: 5.0, sound: nil)
+        case .outcome(.awaitingChip): showBackgroundNotice("Focus changed. Press ⌘V to paste.", for: 5.0, sound: nil)
         case .outcome(.heldForSecureField): showBackgroundNotice("Password field — saved to History", for: 4.0, sound: nil)
         case .outcome(.queuedForRetry): showBackgroundNotice("You're offline — saved to History", for: 4.0, sound: nil)
         case .outcome(.waitingForApproval):

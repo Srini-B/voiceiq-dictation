@@ -136,11 +136,13 @@ final class DictationCoordinatorTests: XCTestCase {
 
     final class FakeInserter: TextInserting {
         var outcome: InsertionOutcome = .inserted
+        var checking: HeldCall?
         private(set) var insertedText: String?
         private(set) var insertedTexts: [String] = []
         func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
             insertedText = text
             insertedTexts.append(text)
+            await checking?.hold()
             return outcome
         }
     }
@@ -1068,6 +1070,27 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(log.order, ["first", "last"])
     }
 
+    func testAStartDuringDeliveryDoesNotLoseThePressOrReplayTheWrite() async {
+        let c = makeCoordinator(transcription: SequencedTranscription(["first", "second"]))
+        let checking = HeldCall()
+        defer { checking.finish() }
+        inserter.checking = checking
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { checking.started }
+        XCTAssertEqual(c.state, .inserting)
+        XCTAssertTrue(c.handle(.begin))
+        await recording(c)
+        checking.finish()
+        await waitUntil { !c.hasBackgroundJobs }
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["first", "second"])
+        XCTAssertEqual(c.lastResult, "second")
+    }
+
     func testCancelDuringInsertingRejectedCleanly() async {
         let c = makeCoordinator()
         c.handle(.begin)
@@ -1213,12 +1236,30 @@ extension DictationCoordinatorTests {
             throw TranscriptionError.emptyTranscript
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                        live: LiveDictation?, onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                        live: LiveDictation?, onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             let stream = try XCTUnwrap(live?.stream)
             let words = try await stream.finish(timeout: 4)
             XCTAssertFalse(words.isEmpty, "An open stream alone is not speech")
             return TranscriptionResult(rawTranscript: words, cleanedTranscript: words, modelID: "test")
         }
+    }
+
+    func testSmartDraftPrecedesImmediateFinalButNeverReplaysAClear() async throws {
+        let settings = SettingsStore()
+        let original = settings.cloudProvider
+        defer { settings.setCloudProvider(original) }
+        settings.setCloudProvider(.gemini)
+        let service = CloudTranscriptionService(clients: .keyless)
+        var drafts: [String] = []
+        for text in ["Ship tomorrow.", ""] {
+            let stream = QuietStream(text: text, cancellations: CallCount())
+            let result = try await service.transcribe(audioURL: FileLayout.recordingsRoot, durationSeconds: 1,
+                context: DictationContext(), live: LiveDictation(provider: .gemini, stream: stream, smart: true),
+                onHeard: { drafts.append($0) })
+            XCTAssertEqual(result.cleanedTranscript, text)
+            XCTAssertEqual(result.clearedByVoice, text.isEmpty)
+        }
+        XCTAssertEqual(drafts, ["Ship tomorrow."])
     }
 
     func testQuietLiveDictationKeepsWordsButDiscardsSilence() async {

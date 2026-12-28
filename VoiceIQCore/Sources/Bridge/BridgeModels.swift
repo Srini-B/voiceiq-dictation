@@ -76,20 +76,6 @@ public struct FieldIdentity: Codable, Equatable, Sendable {
     }
 }
 
-/// One input session the keyboard was shown in (`SharedStore.fieldVisits`).
-public struct FieldVisit: Codable, Equatable, Sendable {
-    public var hostBundleID: String?
-    public var documentID: UUID
-    /// When the keyboard found itself in it.
-    public var at: Date
-
-    public init(hostBundleID: String?, documentID: UUID, at: Date = Date()) {
-        self.hostBundleID = hostBundleID
-        self.documentID = documentID
-        self.at = at
-    }
-}
-
 /// The text a keyboard reads around the cursor, reduced to a fingerprint so
 /// two readings can be compared without keeping the text with the field.
 public enum Draft {
@@ -108,7 +94,7 @@ public enum Draft {
 }
 
 /// A finished result. It stays pending until a keyboard types it
-/// (`route(in:handledID:firstReturn:now:)` has the rules) or the app copies it.
+/// (`route(in:handledID:now:)` has the rules) or the app copies it.
 public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let text: String
@@ -159,26 +145,11 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
         return age >= 0 && age < Self.draftWindow
     }
 
-    /// Why the keyboard on screen may type a result unasked.
-    public enum Match: String, Equatable, Sendable {
-        /// The same input session: the keyboard never left the field.
-        case sameSession = "same session"
-        /// Back in the same app, with the same text around the cursor.
-        case sameDraft = "same draft"
-        /// Back in the same app, in an empty field as the destination was,
-        /// and the keyboard has been in no other field of that app since the
-        /// dictation was stopped. A guess: nothing tells two empty fields of
-        /// one app apart.
-        case firstEmptyReturn = "first return to an empty field"
-        /// The result has no destination, and this is the first keyboard up.
-        case unaddressed = "no destination"
-    }
-
     /// What the keyboard on screen does with a result.
     public enum Route: Equatable, Sendable {
-        /// Type it into this field now.
-        case type(Match)
-        /// It may belong elsewhere. Say it is waiting; Paste last types it here.
+        /// The keyboard never left the input session.
+        case type
+        /// It may belong elsewhere. Say where to find it without typing it.
         case offer
         /// Handled already, or too old to act on unasked.
         case leave
@@ -187,49 +158,16 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     /// How long a result waits for its field. After that it is neither typed
     /// nor offered unasked; Paste last and History still have it.
     public static let pendingWindow: TimeInterval = 3600
-    /// How long the empty-field guess (`Match.firstEmptyReturn`) is made.
-    /// Looking something up takes minutes; later than this the result is
-    /// only offered.
-    public static let emptyReturnWindow: TimeInterval = 600
-    /// A result with no destination is typed by the first keyboard on screen
-    /// within this, when the app has not copied it first.
+    /// A result with no destination is waiting for the app's clipboard
+    /// fallback. A keyboard that appears later cannot claim it.
     public static let unaddressedWindow: TimeInterval = 120
 
-    /// The one rule for where a result lands. `handledID` is
-    /// `SharedStore.insertedDeliveryID`; `firstReturn` is
-    /// `isFirstReturn(to:visits:)`, asked only for the empty-field guess.
-    /// `takesProse` is false in a field for a username, an address, a code
-    /// or a number: such a field receives a result only when Stop was tapped
-    /// in it, never because it looks like the destination.
-    public func route(in field: FieldIdentity, handledID: UUID?, firstReturn: @autoclosure () -> Bool,
-                      takesProse: Bool = true, now: Date = Date()) -> Route {
-        guard id != handledID else { return .leave }
-        let age = now.timeIntervalSince(createdAt)
-        guard let destination else { return age < Self.unaddressedWindow ? .type(.unaddressed) : .leave }
-        guard age < Self.pendingWindow else { return .leave }
-        if let session = destination.documentID, session == field.documentID { return .type(.sameSession) }
-        // Past this point the field is judged by what it looks like, which
-        // only means anything inside the same app.
-        guard takesProse, let host = destination.hostBundleID, host == field.hostBundleID else { return .offer }
-        if let draft = destination.draft { return draft == field.draft ? .type(.sameDraft) : .offer }
-        return field.draft == nil && age < Self.emptyReturnWindow && firstReturn() ? .type(.firstEmptyReturn) : .offer
-    }
-
-    /// Whether `field` is the first field of the destination's app that the
-    /// keyboard has been in since the dictation was stopped (since the text
-    /// was ready, when nobody stopped it). `visits` is
-    /// `SharedStore.fieldVisits`. Sessions before that do not count: the same
-    /// field starts a new input session each time the keyboard comes back to
-    /// it while a dictation records. A session in an app that could not be
-    /// named counts, and so does a list too short to reach back that far.
-    public func isFirstReturn(to field: FieldIdentity, visits: [FieldVisit]) -> Bool {
-        guard let destination, let host = destination.hostBundleID else { return false }
-        let left = stoppedAt ?? createdAt
-        if visits.count >= SharedStore.fieldVisitLimit, let oldest = visits.first, oldest.at > left { return false }
-        return !visits.contains {
-            $0.at > left && $0.documentID != field.documentID && $0.documentID != destination.documentID
-                && ($0.hostBundleID == host || $0.hostBundleID == nil)
-        }
+    /// Even a recovered result must never follow focus. The same text, or
+    /// another empty field of the same app, could be a different conversation.
+    public func route(in field: FieldIdentity, handledID: UUID?, now: Date = Date()) -> Route {
+        guard let destination, isPending(handledID: handledID, now: now) else { return .leave }
+        guard let session = destination.documentID, session == field.documentID else { return .offer }
+        return .type
     }
 
     /// Whether a keyboard may still type or offer it unasked.
@@ -301,6 +239,11 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     public var phase: Phase
     public var recordingStartedAt: Date?
     public var delivery: Delivery?
+    /// When writers finish out of order the delivery being handled is not
+    /// necessarily the last thing spoken. Only Paste last uses this copy.
+    public var newerResult: Delivery?
+    /// A pending offer in this or another field never changes speech order.
+    public var pasteResult: Delivery? { newerResult ?? delivery }
     public var notice: Notice?
     public var meetingActive: Bool
     /// Where the dictation in progress will land (`Delivery.destination`),

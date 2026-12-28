@@ -51,7 +51,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                            live: LiveDictation?,
-                           onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                           onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         let provider = settings.cloudProvider
         let dictation = live?.provider == provider ? live : nil
         if dictation == nil { live?.cancel() }
@@ -69,7 +69,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         if smart {
             let transcript = AssemblyAIClient.Transcript(text: heard.text, words: [], model: heard.model,
                                                          audioSeconds: durationSeconds, language: heard.language)
-            return try Self.smartResult(transcript, context: context, replacements: DictionaryStore().replacementRules())
+            let result = try Self.smartResult(transcript, context: context, replacements: DictionaryStore().replacementRules())
+            // Smart edits in the transcription itself. Never replay audio
+            // or resurrect words the speaker cleared to manufacture a draft.
+            if !result.clearedByVoice { await onHeard?(result.cleanedTranscript) }
+            return result
         }
         let body = context.withoutStopPhrase(heard.text, recordingProvider: provider)
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -175,7 +179,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     }
 
     public func write(_ transcript: TranscriptionResult, context: DictationContext,
-                      onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                      onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         try await write(transcript, context: context, onHeard: onHeard) { provider in
             guard provider == .gemini ? clients.gemini.hasKey : clients.assemblyAI.hasKey else { return nil }
             let client = clients[provider]
@@ -187,7 +191,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     typealias Writer = @Sendable (String, String, TimeInterval) async throws -> (text: String, start: LineStart)
 
-    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard: (@Sendable (String) -> Void)?,
+    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard: (@MainActor @Sendable (String) -> Void)?,
                writerFor: (CloudProvider) -> Writer?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
         let original = transcript.cleanedTranscript
@@ -201,7 +205,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
         let writing = writer != nil
-        if writing { onHeard?(ReplacementEngine.apply(rules, to: original)) }
+        if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
         let needsScreen = writing || (style != .asSpoken && PromptV1.needsSpellingScreen(original))
         if needsScreen, let screen {
@@ -236,7 +240,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
         }
-        guard let writer else { return try tidied(notice: nil) }
+        guard let writer else {
+            return try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
+        }
         let model = settings.writingModel(for: provider)
         let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
             && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
@@ -260,9 +266,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
                                                       transcript: raw, outputScript: context.outputScript,
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
-                let again = try? await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
+                let again = try await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
-                guard let again, ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
+                guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript, rules: activeRules,
                                                                      hasResolvedSpelling: !protected.isEmpty) else {
                     Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
@@ -339,7 +345,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     }
 
     /// The pill's note when the writer changed what was said or how a name was spelled.
-    static let changedNotice = "Inserted as heard: the writer changed what you said"
+    static let changedNotice = "Used transcript: the writer changed what you said"
 
     /// "en" of "en-US": the tidying rules go by language, not region.
     private static func detectedLanguage(_ text: String) -> String? {
@@ -353,14 +359,18 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         String(code.split(separator: "-").first ?? Substring(code)).lowercased()
     }
 
-    /// The pill's note for a dictation that went in without the writing rules.
+    /// Describes the result, not whether a host accepted it. Also used in History.
     static func notice(for error: Error, provider: CloudProvider) -> String {
         switch error as? TranscriptionError {
-        case .noBalance where provider == .gemini: return "Inserted as heard: your Gemini project has no billing or credit"
-        case .noBalance: return "Inserted as heard: writing needs an AssemblyAI balance"
-        case .auth: return "Inserted as heard: \(provider.displayName) rejected the key"
-        case .offline: return "Inserted as heard: offline"
-        default: return "Inserted as heard: the writing model didn't answer"
+        case .noBalance where provider == .gemini: return "Used transcript: your Gemini project has no billing or credit"
+        case .noBalance: return "Used transcript: writing needs an AssemblyAI balance"
+        case .auth: return "Used transcript: \(provider.displayName) rejected the key"
+        case .offline: return "Used transcript: offline"
+        case .rateLimitedDaily, .rateLimitedTransient: return "Used transcript: \(provider.displayName) reached its limit"
+        case .modelUnavailable: return "Used transcript: the writing model is unavailable"
+        case .safetyBlocked: return "Used transcript: \(provider.displayName) blocked the rewrite"
+        case .timeout: return "Used transcript: the writer timed out"
+        default: return "Used transcript: the writing model didn't answer"
         }
     }
 

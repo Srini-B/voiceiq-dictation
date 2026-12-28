@@ -13,34 +13,30 @@ public extension Notification.Name {
 final class DraftStage {
     let draft: TextDraft
     private let turn: InsertTurns.Ticket?
-    private let onShown: () -> Void
     private var showing: Task<DraftShown, Never>?
+    private(set) var offeredAt: ContinuousClock.Instant?
     /// The transcript offered as the draft, which stays in the field when
     /// the swap doesn't happen (`KeptDraft.heard`).
     private(set) var heard: String?
     private var ended = false
     private var withdrawn = false
 
-    init(draft: TextDraft, turn: InsertTurns.Ticket?, onShown: @escaping () -> Void) {
+    init(draft: TextDraft, turn: InsertTurns.Ticket?) {
         self.draft = draft
         self.turn = turn
-        self.onShown = onShown
     }
 
     func show(_ text: String) {
-        guard showing == nil else { return }
+        guard showing == nil, !withdrawn, !ended else { return }
         heard = text
-        showing = Task { [weak self, draft, turn, onShown] in
+        showing = Task { [weak self, draft, turn] in
             await turn?.waitForPreviousPlaced()
-            // Cancelled (Esc) or finished while it waited its turn.
             guard self?.ended == false, self?.withdrawn == false else { return .notInserted }
+            self?.offeredAt = .now
             let shown = await draft.show(text)
             // A draft that never went in leaves the place to the written
             // text, which takes the whole turn.
-            if shown != .notInserted { turn?.markPlaced() }
-            // The job may have ended while the draft went in: its cleanup has
-            // run, so nothing would take the writing animation down again.
-            if shown == .shown, self?.ended == false { onShown() }
+            if shown != .notInserted && shown != .pending { turn?.markPlaced() }
             return shown
         }
     }
@@ -48,12 +44,15 @@ final class DraftStage {
     /// How the draft went in; `.notInserted` when the written text came
     /// first and the draft never started.
     func shown() async -> DraftShown {
-        guard let showing else {
-            // Too late for a draft: the written text goes in alone.
-            showing = Task { .notInserted }
-            return .notInserted
-        }
-        return await showing.value
+        return await showing?.value ?? .notInserted
+    }
+
+    /// Synchronous: a cancelled job may still be waiting on another job's
+    /// place in the field. Its independent show task must not start later.
+    func stopShowing() {
+        guard !withdrawn else { return }
+        withdrawn = true
+        draft.stopShowing()
     }
 
     /// The job ends without written text (Esc, no speech, a failure): a
@@ -62,8 +61,7 @@ final class DraftStage {
     /// own task, so the job's cancellation doesn't cut its waits short.
     /// A draft that stays is announced (`voiceIQDraftKept`).
     func withdraw() async {
-        withdrawn = true
-        draft.stopShowing()
+        stopShowing()
         guard let showing else { return }
         let draft = draft
         await Task { @MainActor in
@@ -86,6 +84,7 @@ final class DraftStage {
     }
 
     func end() {
+        guard !ended else { return }
         ended = true
         draft.end()
     }

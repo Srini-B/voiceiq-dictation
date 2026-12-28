@@ -1,11 +1,5 @@
 import Foundation
 
-public extension Notification.Name {
-    /// A ⌘V was posted but the field it aimed at never changed; `object` is
-    /// the text, now on the clipboard.
-    static let voiceIQPasteMissed = Notification.Name("io.blue.voiceiq.paste-missed")
-}
-
 /// Whether a posted ⌘V actually put the text in the field. A synthetic paste
 /// has no delivery receipt, so the field is read before the paste and again
 /// at about 0.15, 0.5 and 1.5 s (a dictation's, once more at about 2.35 s,
@@ -167,15 +161,10 @@ import ApplicationServices
 extension PasteCheck {
     /// The focused element and what it holds, or nil when it can't be read.
     @MainActor
-    static func focusedReading() -> (element: AXUIElement, reading: Reading)? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.25)
-        var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+    static func focusedReading(context: DictationContext, isDraft: Bool) -> (element: AXUIElement, reading: Reading)? {
+        guard let element = AXInserter.focusedElement(context: context, isDraft: isDraft) else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard !PasswordField.contains(element), let reading = reading(of: element) else { return nil }
+        guard let reading = reading(of: element) else { return nil }
         return (element, reading)
     }
 
@@ -216,24 +205,22 @@ extension PasteCheck {
     }
 
     /// Reads the field back after the paste, returning as soon as the text is
-    /// seen, and calls `missed` only on a certain miss. A key press or click
-    /// after the paste makes the result unknown, so nothing is said. `delays`
+    /// seen, and returning `missed` only on a certain miss. A key press or click
+    /// after the paste makes the result unknown. `delays`
     /// adds reads after `readDelays`, later than the last.
     @MainActor
-    static func watch(element: AXUIElement, before: Reading, text: String, postedAt: Date,
-                      laterReads delays: [TimeInterval] = [],
-                      missed: @MainActor () -> Void) async -> Verdict {
+    static func watch(before: (element: AXUIElement, reading: Reading), context: DictationContext,
+                      isDraft: Bool, text: String, postedAt: Date, laterReads delays: [TimeInterval] = []) async -> Verdict {
         for delay in readDelays + delays {
             let wait = postedAt.addingTimeInterval(delay).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !userActed(since: postedAt) else { return .unknown }
-            let current = focusedReading()
-            let sameField = current.map { CFEqual($0.element, element) } ?? false
-            let verdict = PasteCheck.verdict(before: before, after: sameField ? current?.reading : nil, text: text)
+            guard let current = focusedReading(context: context, isDraft: isDraft),
+                  CFEqual(current.element, before.element) else { return .unknown }
+            let verdict = PasteCheck.verdict(before: before.reading, after: current.reading, text: text)
             guard verdict == .missed else { return verdict }
         }
         Log.insertion.warning("⌘V posted but the field never changed")
-        missed()
         return .missed
     }
 

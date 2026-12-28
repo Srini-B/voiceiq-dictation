@@ -28,8 +28,8 @@ public struct InsertionCoordinator: TextInserting {
     /// cannot be read. Run it before `insert`, so whoever tracks the insert
     /// sees the text that landed.
     @MainActor
-    public static func fitted(_ text: String, context: DictationContext) -> String {
-        guard let element = AXInserter.focusedElement(targetPID: context.targetPID),
+    public static func fitted(_ text: String, context: DictationContext, isDraft: Bool = false) -> String {
+        guard let element = AXInserter.focusedElement(context: context, isDraft: isDraft),
               var surrounding = AXInserter.surroundingText(of: element) else { return LineStart.dropped(from: text) }
         surrounding.kind = AXInserter.fieldKind(of: element, context: context)
         return surrounding.fitted(text)
@@ -92,14 +92,35 @@ public struct InsertionCoordinator: TextInserting {
 
         // The field the text is about to go into, taken before any tier
         // waits: Return goes only to this field.
-        let returnTarget = ReturnAfterPaste.isWanted(for: context) ? ReturnAfterPaste.focusedElement() : nil
+        let returnTarget = !isDraft && ReturnAfterPaste.isWanted(for: context)
+            ? AXInserter.focusedElement(context: context, isDraft: false) : nil
 
+        // The user can move the cursor while recording. After Stop, never
+        // replace a new selection or follow focus to a different field.
+        func sameTarget() -> Bool {
+            guard stillWanted() else { return false }
+            if let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { return false }
+            guard let target = context.focusedField?.stoppedIn else {
+                // Manual Paste last has no recording. A dictation whose
+                // Stop target couldn't be identified must not follow focus.
+                guard context.recordingEndedAt == nil else { return false }
+                guard let returnTarget else { return true }
+                guard let current = AXInserter.focusedElement(context: context, isDraft: false) else { return false }
+                return CFEqual(returnTarget, current)
+            }
+            guard let current = AXInserter.focusedElement(context: context, isDraft: isDraft) else { return false }
+            let now = PasteCheck.reading(of: current)
+            return Self.canInsert(stopped: target.reading, current: now)
+        }
         // Tier 1: AX direct insertion.
-        switch await AXInserter.insert(text, context: context, isDraft: isDraft) {
+        switch await AXInserter.insert(text, context: context, isDraft: isDraft, stillWanted: sameTarget) {
+        case .unconfirmed:
+            // A draft has its own longer read-back and ledger.
+            return (isDraft ? .inserted : .unconfirmed, true)
         case .landed:
             Log.insertion.info("inserted via AX")
             // The write doesn't scroll the field to the new text as typing does.
-            if let focused = PasteCheck.focusedReading()?.element {
+            if let focused = AXInserter.focusedElement(context: context, isDraft: isDraft) {
                 await ScrollToCaret.ensureVisible(focused, context: context)
             }
             await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
@@ -111,7 +132,8 @@ public struct InsertionCoordinator: TextInserting {
             if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.frontmostChanged, false)
-        case .notATextField:
+        case .targetChanged, .notATextField:
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.fellBackToClipboard, false)
         case .passwordField:
@@ -145,12 +167,25 @@ public struct InsertionCoordinator: TextInserting {
             return (.frontmostChanged, false)
         }
 
-        // Tier 2a: apps where ⌘V fails get the text typed instead.
+        guard sameTarget() else {
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
+            copy(text)
+            return (.fellBackToClipboard, false)
+        }
+        let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
+        let before = drawsOwnText ? nil : PasteCheck.focusedReading(context: context, isDraft: isDraft)
+        // Tier 2a: apps where ⌘V fails get the text typed instead. Posting
+        // every key is no more a receipt than posting a paste.
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         if let mode = TypingInserter.mode(bundleID: context.targetAppBundleID, bundleURL: bundleURL) {
-            switch await TypingInserter.type(text, mode: mode, targetPID: context.targetPID) {
+            switch await TypingInserter.type(text, mode: mode, targetPID: context.targetPID, stillTarget: sameTarget) {
             case .typed:
                 Log.insertion.info("typed instead of pasting (\(String(describing: mode), privacy: .public))")
+                let sent = mode == .paced ? TypingInserter.plain(text) : text
+                guard let before, await PasteCheck.watch(before: before, context: context, isDraft: isDraft,
+                                                        text: sent, postedAt: Date()) == .landed else {
+                    return (.unconfirmed, false)
+                }
                 await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
                 return (.inserted, false)
             case .stopped(let rest):
@@ -169,22 +204,18 @@ public struct InsertionCoordinator: TextInserting {
         // Tier 2: guarded paste. "true" means the ⌘V was POSTED — there is no
         // OS-level delivery receipt for synthetic paste, so a readable field is
         // read back afterwards (PasteCheck) and a certain miss is copied.
-        let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
-        let before = drawsOwnText ? nil : PasteCheck.focusedReading()
         // A draft's paste never leaves its text on
         // the clipboard, so only a dictation's waits for the read.
         let expected = context.targetPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         if await paster.paste(text, waitsForRead: !isDraft, stillSelected: {
-            stillWanted() && expected != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == expected
+            sameTarget() && expected != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == expected
                 && !PasswordField.isFocused
         }) {
             Log.insertion.info("⌘V posted")
             guard let before else {
                 // Where the field never shows the paste, nothing proves it
                 // landed, so no Return goes in after it.
-                if drawsOwnText { return (.inserted, false) }
-                await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
-                return (.inserted, false)
+                return (isDraft ? .inserted : .unconfirmed, false)
             }
             let postedAt = Date()
             // A dictation's paste may be offered lazily, and an app may read
@@ -193,27 +224,26 @@ public struct InsertionCoordinator: TextInserting {
             // the clipboard the read is about to restore) before it lands.
             let laterReads = !isDraft
                 ? [PasteInserter.readDeadline + PasteInserter.afterReadDelay + 0.1] : []
-            let check = Task { @MainActor [paster] () -> PasteCheck.Verdict in
-                await PasteCheck.watch(element: before.element, before: before.reading, text: text,
-                                       postedAt: postedAt, laterReads: laterReads) {
-                    guard !isDraft else { return }
-                    Log.insertion.info("paste missed — text copied instead")
-                    copy(text)
-                    NotificationCenter.default.post(name: .voiceIQPasteMissed, object: text)
-                }
+            let check = Task { @MainActor () -> PasteCheck.Verdict in
+                await PasteCheck.watch(before: before, context: context, isDraft: isDraft,
+                                       text: text, postedAt: postedAt, laterReads: laterReads)
             }
             paster.pasteCheck = check
-            // A readable field must show the text before Return goes in: a
-            // paste the app ignored would otherwise send whatever draft or
-            // command was already in the field.
-            if ReturnAfterPaste.isWanted(for: context) {
-                if await check.value == .landed {
-                    await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
-                } else {
-                    Log.insertion.info("paste not seen in the field — no Return")
-                }
+            // Drafts have a stricter read-back in FieldDraft. For a final,
+            // do not flash success, track a user edit or press Return just
+            // because the event was posted. Never replay an uncertain paste.
+            if isDraft { return (.inserted, false) }
+            switch await check.value {
+            case .landed:
+                await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
+                return (.inserted, false)
+            case .unknown:
+                return (.unconfirmed, false)
+            case .missed:
+                if PasswordField.isFocused { return (.blockedSecureField, false) }
+                copy(text)
+                return (.fellBackToClipboard, false)
             }
-            return (.inserted, false)
         }
 
         // Tier 3: clipboard floor.
@@ -224,6 +254,11 @@ public struct InsertionCoordinator: TextInserting {
         }
         copy(text)
         return (.fellBackToClipboard, false)
+    }
+
+    static func canInsert(stopped: PasteCheck.Reading?, current: PasteCheck.Reading?) -> Bool {
+        guard let current else { return stopped == nil }
+        return current.selectionLength == 0 || current == stopped
     }
 }
 #endif
