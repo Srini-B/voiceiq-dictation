@@ -32,6 +32,10 @@ enum DictationBoundaries {
         }
     }
 
+    private static let timing = SpokenRepairs.weekdays.union(["at", "before", "after", "on", "by", "in", "around", "until",
+        "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
+        "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "half", "quarter", "past", "to"])
+
     /// A repeated contact instruction can replace its recipient. Start at a
     /// clause boundary so “Do not call Priya” never loses its negation, and
     /// stop at the replacement so a condition after the name survives.
@@ -54,10 +58,13 @@ enum DictationBoundaries {
                 guard step.3.isEmpty || target != step.range.upperBound,
                       let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
                       !Hesitations.removing(from: String(name.0)).isEmpty else { break }
-                // “Email her manager” needs the preceding name. A pronoun
-                // or a reference to the same group isn't a new name.
+                // “Call after lunch” changes when to call, not whom to call.
+                let first = name.0.lowercased()
+                if timing.contains(first) || ValidationGate.openingNumber([first]) != nil { break }
+                // “Email her manager” needs the preceding name too.
                 if ["her", "hers", "him", "his", "them", "their", "theirs", "it", "its", "both", "all",
-                    "this", "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not"].contains(name.0.lowercased()) { break }
+                    "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not",
+                    "noon", "midnight", "early", "late", "again", "back", "soon", "when", "once", "if", "unless"].contains(first) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -337,9 +344,6 @@ enum DictationBoundaries {
                     .replacing(#/\bmidnight\b/#, with: "12 am")
                     .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
-                let timing = SpokenRepairs.weekdays.union(["at", "before", "after", "on", "by", "in", "around", "until",
-                    "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
-                    "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "half", "quarter", "past", "to"])
                 let ends: Set<String> = [
                     "if", "unless", "when", "because", "since", "so", "as", "while", "once",
                     "then", "instead", "please", "about", "regarding", "for",
