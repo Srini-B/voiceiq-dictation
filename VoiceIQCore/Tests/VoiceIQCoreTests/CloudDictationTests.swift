@@ -20,6 +20,222 @@ final class CloudDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testContinuousSpeechAndPacedTranscripts() async throws {
+        let paced = "Do not deploy the build until the tests pass. Send me the results first."
+        for raw in ["Do not deploy the build until the tests pass send me the results first.",
+                    "Do not deploy the build. Until the tests pass. Send me the results first.", paced] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            for provider in CloudProvider.allCases {
+                SettingsStore().setCloudProvider(provider)
+                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                    { prompt, _, _ in
+                        XCTAssertTrue(prompt.contains(paced))
+                        return (raw, .sameLine)
+                    }
+                }
+                XCTAssertNil(result.notice)
+                XCTAssertEqual(result.rawTranscript, raw)
+                XCTAssertEqual(result.cleanedTranscript, paced)
+            }
+            let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, paced)
+            let smart = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4), context: DictationContext(), replacements: [])
+            XCTAssertEqual(smart.cleanedTranscript, paced)
+            XCTAssertEqual(smart.rawTranscript, raw)
+        }
+    }
+
+    func testContinuousSpeechRejectsChangedMeaningWithoutField() async throws {
+        for (raw, unsafe, expected) in [
+            ("Do not publish until I approve.", "Publish until I approve.", "Do not publish until I approve."),
+            ("Do not publish until I approve.", "Do not. Publish until I approve.", "Do not publish until I approve."),
+            ("Send it if I agree.", "Send it. If I agree.", "Send it if I agree."),
+            ("Wait. If it fails, call me.", "Wait if it fails. Call me.", "Wait. If it fails, call me."),
+            ("Wait. If it fails call me.", "Wait if it fails. Call me.", "Wait. If it fails call me."),
+            ("Do not ship it. Until Sarah confirms.", "Do not. Ship it until Sarah confirms.", "Do not ship it. Until Sarah confirms."),
+            ("Send it if I agree, please.", "Send it. If I agree, please.", "Send it if I agree, please."),
+            ("Ship it with no changes.", "Ship it with changes.", "Ship it with no changes."),
+            ("Do not pay until I can check it.", "Do not pay. Until I can check it.", "Do not pay until I can check it."),
+            ("Send it if I agree please.", "Send it. If I agree please.", "Send it if I agree please."),
+            ("Do not merge it.", "Do not.", "Do not merge it."),
+            ("Do not pay ₹1,50,000.", "Do not pay ₹1,90,000.", "Do not pay ₹1,50,000."),
+            ("Do not exceed point five percent.", "Do not exceed 5%.", "Do not exceed point five percent."),
+            ("Um. Delete the file.", "I deleted the file.", "Delete the file."),
+            ("I can't send it.", "I will not send it.", "I can't send it."),
+            ("Do not pay $1.50.", "Do not pay $1.90.", "Do not pay $1.50."),
+            ("Do not exceed 12.5%.", "Do not exceed 99.5%.", "Do not exceed 12.5%."),
+            ("Um, delete the file.", "I deleted the file.", "Delete the file."),
+            ("Ask Jo to call Ann.", "Ask Ann to call Jo.", "Ask Jo to call Ann."),
+            ("Can Jo call Ann?", "Can Ann call Jo?", "Can Jo call Ann?"),
+            ("Can I go? Will you stay?", "Will I go? Can you stay?", "Can I go? Will you stay?"),
+            ("Ann won't call yet. Jo will call.", "Ann will call. Jo won't call.", "Ann won't call yet. Jo will call."),
+            ("Ann has never paid yet. Jo has paid.", "Ann has paid. Jo has never paid.", "Ann has never paid yet. Jo has paid."),
+            ("Ann never pays.", "Ann is never paid.", "Ann never pays."),
+            ("Ann is never paid.", "Ann never pays.", "Ann is never paid."),
+            ("He’s never paid.", "He never pays.", "He’s never paid."),
+            ("I’d never pay.", "I never pay.", "I’d never pay."),
+            ("I’d not pay.", "I am not paid.", "I’d not pay."),
+            ("Ann needn't call yet. Jo need call.", "Ann need call. Jo needn't call.", "Ann needn't call yet. Jo need call."),
+            ("Ann need not call yet. Jo need call.", "Ann need call. Jo need not call.", "Ann need not call yet. Jo need call."),
+            ("Ann shall not call yet. Jo shall call.", "Ann shall call. Jo shall not call.", "Ann shall not call yet. Jo shall call."),
+            ("Ann shan't call yet. Jo shall call.", "Ann shall call. Jo shan't call.", "Ann shan't call yet. Jo shall call."),
+            ("Do not pay until there is no check.", "Do not pay. Until there is no check.", "Do not pay until there is no check."),
+            ("Meet today, no wait, tomorrow.", "Meet today.", "Meet tomorrow."),
+            ("The budget is 15,000, I mean, 50,000 dollars.", "The budget is $15,000.", "The budget is 50,000 dollars."),
+            ("Do not pay until I get the check.", "Do not pay. Until I get the check.", "Do not pay until I get the check."),
+            ("Can we meet Tuesday, no wait, Wednesday?", "Can we meet Tuesday?", "Can we meet Wednesday?"),
+            ("Call me unless it fails.", "Call me if it fails.", "Call me unless it fails."),
+            ("Call me if the tests pass.", "Call me if the tests fail.", "Call me if the tests pass."),
+            ("Do not call Ann. Call Jo.", "Call Ann. Do not call Jo.", "Do not call Ann. Call Jo."),
+            ("Send it now.", "Do not send it now.", "Send it now."),
+            ("Do not pay fifty dollars.", "Do not pay $15.", "Do not pay fifty dollars."),
+            ("Do not pay ten dollars and five cents.", "Do not pay $10.50.", "Do not pay ten dollars and five cents."),
+            ("Do not pay $50.", "Do not pay €50.", "Do not pay $50."),
+            ("Do not pay six hundred Indian rupees.", "Do not pay ₹60.", "Do not pay six hundred Indian rupees."),
+            ("Do not spend one point five million dollars.", "Do not spend $2.5 million.", "Do not spend one point five million dollars."),
+            ("Do not spend $1.5 million.", "Do not spend $1.5 billion.", "Do not spend $1.5 million."),
+            ("What is the date?", "The date is Monday.", "What is the date?"),
+            ("Can you send it", "Can you send it.", "Can you send it?"),
+            ("Can I go? Please reply.", "Can I go. Please reply.", "Can I go? Please reply."),
+            ("Do not approve it.", "Do not reject it.", "Do not approve it."),
+            ("Delete the file.", "I deleted the file.", "Delete the file."),
+            ("Send it Tuesday no make that Wednesday do not attach it.", "Send it Tuesday. Do not attach it.",
+             "Send it Wednesday. Do not attach it.")
+        ] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (unsafe, .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testContinuousSpeechRespectsQuestionAfterCursor() async throws {
+        let raw = "Can you send"
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        for (after, written, accepted) in [(" the invoice?", raw, true), (" the invoice. Are you there?", raw, false),
+                                           (" the invoice?", raw + ".", false), (" the invoice?", raw + "!", false)] {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: "", after: after))
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (written, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, after.contains(".") ? "Can you send?" : raw)
+            XCTAssertEqual(result.notice, accepted ? nil : CloudTranscriptionService.changedNotice)
+        }
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "", after: " the invoice?"))
+        let explicit = TranscriptionResult(rawTranscript: "Can you send? ", cleanedTranscript: "Can you send? ", modelID: "live")
+        let fallback = try await service.write(explicit, context: DictationContext(focusedField: field), onHeard: nil) { _ in nil }
+        XCTAssertEqual(fallback.cleanedTranscript, "Can you send?")
+    }
+
+    func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Thanks. Can you send me", after: ""))
+        let raw = "Can you send me the invoice?"
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        for response in [raw, "the invoice?"] {
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (response, .sameLine) }
+            }
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "the invoice?")
+        }
+    }
+
+    func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
+        for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
+                               ("Can you send five hundred dollars?", "Can you send $500?"),
+                               ("Do not pay two million dollars.", "Do not pay $2 million."),
+                               ("Do not pay six hundred Indian rupees.", "Do not pay ₹600."),
+                               ("Do not spend one point five million dollars.", "Do not spend $1.5 million."),
+                               ("Do not pay nine pounds fifty.", "Do not pay £9.50."),
+                               ("Do not pay three thousand Japanese yen.", "Do not pay ¥3,000."),
+                               ("Do not pay four crore rupees.", "Do not pay ₹4 crore."),
+                               ("Do not exceed twelve percent.", "Do not exceed 12%."),
+                               ("Do not pay ten dollars and fifty cents.", "Do not pay $10.50."),
+                               ("Can you send fifty cents?", "Can you send $0.50?"),
+                               ("Do not pay one euro and five cents.", "Do not pay €1.05."),
+                               ("Do not pay three thousand yen.", "Do not pay ¥3,000."),
+                               ("Can you get one thousand copies?", "Can you get 1,000 copies?"),
+                               ("Do not ship it. Until I say so.", "Do not ship it until I say so."),
+                               ("Check it if it fails call me.", "Check it. If it fails, call me."),
+                               ("Um, wait. If it fails, call me.", "Wait. If it fails, call me."),
+                               ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
+                               ("Send the file. Call Jo.", "1. Send the file.\n2. Call Jo."),
+                               ("Wait. If it fails, call me.", "- Wait.\n- If it fails, call me."),
+                               ("Wait. If it fails, call me.", "- Wait\n- If it fails, call me"),
+                               ("Do not sent the invoice.", "Do not send the invoice."),
+                               ("I can't send it.", "I cannot send it."),
+                               ("We won’t ship until the tests pass.", "We will not ship until the tests pass."),
+                               ("Do not delete it.", "Don't delete it."),
+                               ("Why you are late?", "Why are you late?"),
+                               ("Can you tell me where is the invoice?", "Can you tell me where the invoice is?"),
+                               ("Can you send fifty dollars question mark new paragraph Thanks", "Can you send $50?\n\nThanks."),
+                               ("Can we meet Tuesday, no wait, Wednesday?", "Can we meet Wednesday?"),
+                               ("If if the tests pass, send me the logs.", "If the tests pass, send me the logs."),
+                               ("The files is not ready.", "The files are not ready."),
+                               ("The file not ready.", "The file is not ready."),
+                               ("He do not send invoices.", "He does not send invoices."),
+                               ("I'm not ready.", "I am not ready."),
+                               ("We’re not shipping.", "We aren’t shipping."),
+                               ("It’s not ready.", "It isn’t ready."),
+                               ("It isn’t ready.", "It’s not ready."),
+                               ("Do not pay. Until I get the check.", "Do not pay until I get the check."),
+                               ("The budget is 15,000, I mean, 50,000 dollars.", "The budget is $50,000."),
+                               ("Do not pay. Until I can check it.", "Do not pay until I can check it."),
+                               ("Do not exceed point five percent.", "Do not exceed 0.5%."),
+                               ("Do not pay ₹1,50,000.", "Do not pay ₹150,000."),
+                               ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
+                               ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (written, .sameLine) }
+            }
+            XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, written)
+        }
+    }
+
+    func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
+        for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
+                    "As if. That would be odd.", "Do not ship until the tests pass let alone today.",
+                    "Don't call. Unless it fails send the email.",
+                    "Do not ship.\n\nUntil it passes.", "She said “Do not ship. Until it passes.”"] {
+            let result = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4), context: DictationContext(), replacements: [])
+            XCTAssertEqual(result.cleanedTranscript, raw)
+        }
+    }
+
+    func testContinuousSpeechAcceptsExplicitCorrectionsAndQuestions() async throws {
+        for (raw, expected) in [
+            ("Check whether. The invoice is ready. Tell me if. It is late.",
+             "Check whether the invoice is ready. Tell me if it is late."),
+            ("Call Friday no make that Monday do not email.", "Call Monday. Do not email."),
+            ("Call Friday, no, make that Monday. Do not email.", "Call Monday. Do not email."),
+            ("Call Friday no make that Monday morning, don't email.", "Call Monday morning. Don't email."),
+            ("Do not send it. Actually, no, send it.", "Send it."),
+            ("Do not send it. Scratch that. Send it.", "Send it."),
+            ("The question was if. It could work.", "The question was if it could work."),
+            ("Send the file actually no do not send the file.", "Do not send the file."),
+            ("Do not send it. Actually, no, call me.", "Do not send it. Actually, no, call me."),
+            ("Can you check if the job is ready", "Can you check if the job is ready?")
+        ] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (expected, .sameLine) }
+            }
+            XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected)
+            let fallback = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(fallback.cleanedTranscript, expected)
+        }
+    }
+
     func testWriterUsesInjectedKeyAvailability() async throws {
         for provider in CloudProvider.allCases {
             SettingsStore().setCloudProvider(provider)
