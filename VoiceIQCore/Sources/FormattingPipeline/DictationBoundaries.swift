@@ -774,7 +774,8 @@ enum DictationBoundaries {
         func numbers(_ tokens: [String]) -> [String] {
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count else { return nil }
-                if tokens[i] == "second", i > 0, tokens[i - 1].first?.isNumber == true, i + 1 < tokens.count,
+                if tokens[i] == "second", i > 0, i + 1 < tokens.count,
+                   ValidationGate.openingNumber([tokens[i - 1]]) != nil,
                    ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"].contains(tokens[i + 1]) { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
             }
