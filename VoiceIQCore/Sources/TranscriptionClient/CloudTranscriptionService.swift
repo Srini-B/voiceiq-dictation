@@ -219,6 +219,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             ?? Self.detectedLanguage(raw)
         let checkSpeech = !typed && context.outputScript == .native && Tidy.isEnglish(heardLanguage)
         let prose = checkSpeech ? DictationBoundaries.repair(raw) : raw
+        var questionContinues: Bool {
+            context.focusedField?.surroundingText?.after.contains(#/^[^.!?\n]*\?/#) == true
+        }
         func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
@@ -234,6 +237,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
+            if checkSpeech, style != .asSpoken, !raw.hasSuffix("?"), result.cleanedTranscript.hasSuffix("?"), questionContinues {
+                result.cleanedTranscript.removeLast()
+            }
             result.notice = notice
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
@@ -285,8 +291,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // Compare the same span on both sides. A restart may already
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
-                let after = context.focusedField?.surroundingText?.after ?? ""
-                if !DictationBoundaries.accepts(unechoed, heard: expected, after: after) {
+                if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
                     return try tidied(notice: Self.changedNotice)
                 }
             }

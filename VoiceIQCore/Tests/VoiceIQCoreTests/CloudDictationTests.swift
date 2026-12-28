@@ -56,6 +56,12 @@ final class CloudDictationTests: XCTestCase {
             ("Do not ship it. Until Sarah confirms.", "Do not. Ship it until Sarah confirms.", "Do not ship it. Until Sarah confirms."),
             ("Send it if I agree, please.", "Send it. If I agree, please.", "Send it if I agree, please."),
             ("Ship it with no changes.", "Ship it with changes.", "Ship it with no changes."),
+            ("Do not pay until I can check it.", "Do not pay. Until I can check it.", "Do not pay until I can check it."),
+            ("Send it if I agree please.", "Send it. If I agree please.", "Send it if I agree please."),
+            ("Do not merge it.", "Do not.", "Do not merge it."),
+            ("Do not pay ₹1,50,000.", "Do not pay ₹1,90,000.", "Do not pay ₹1,50,000."),
+            ("Do not exceed point five percent.", "Do not exceed 5%.", "Do not exceed point five percent."),
+            ("Um. Delete the file.", "I deleted the file.", "Um. Delete the file."),
             ("I can't send it.", "I will not send it.", "I can't send it."),
             ("Do not pay $1.50.", "Do not pay $1.90.", "Do not pay $1.50."),
             ("Do not exceed 12.5%.", "Do not exceed 99.5%.", "Do not exceed 12.5%."),
@@ -90,14 +96,15 @@ final class CloudDictationTests: XCTestCase {
     func testContinuousSpeechRespectsQuestionAfterCursor() async throws {
         let raw = "Can you send"
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
-        for after in [" the invoice?", " the invoice. Are you there?"] {
+        for (after, written, accepted) in [(" the invoice?", raw, true), (" the invoice. Are you there?", raw, false),
+                                           (" the invoice?", raw + ".", false), (" the invoice?", raw + "!", false)] {
             let field = FocusedFieldCapture()
             field.set(nil, surroundingText: SurroundingText(before: "", after: after))
             let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
-                { _, _, _ in (raw, .sameLine) }
+                { _, _, _ in (written, .sameLine) }
             }
             XCTAssertEqual(result.cleanedTranscript, after.contains(".") ? "Can you send?" : raw)
-            XCTAssertEqual(result.notice, after.contains(".") ? CloudTranscriptionService.changedNotice : nil)
+            XCTAssertEqual(result.notice, accepted ? nil : CloudTranscriptionService.changedNotice)
         }
     }
 
@@ -138,6 +145,9 @@ final class CloudDictationTests: XCTestCase {
                                ("I can't send it.", "I cannot send it."),
                                ("We won’t ship until the tests pass.", "We will not ship until the tests pass."),
                                ("Do not delete it.", "Don't delete it."),
+                               ("Do not pay. Until I can check it.", "Do not pay until I can check it."),
+                               ("Do not exceed point five percent.", "Do not exceed 0.5%."),
+                               ("Do not pay ₹1,50,000.", "Do not pay ₹150,000."),
                                ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
                                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")

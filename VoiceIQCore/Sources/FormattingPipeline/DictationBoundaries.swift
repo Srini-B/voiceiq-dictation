@@ -71,20 +71,20 @@ enum DictationBoundaries {
 
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
-    static func accepts(_ written: String, heard: String, after: String) -> Bool {
+    static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
-            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
+            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
-                let amount = value + String(match.3 ?? "")
+                let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
                 guard let unit = units[String(match.1)] else { return amount + (match.4.isEmpty ? "" : " percent") }
                 return amount + " " + unit + (amount == "1" || unit == "yen" ? "" : "s")
             }
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
-            let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[, ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
+            let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
                 .replacing(#/\bwon't\b/#, with: "will not")
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
@@ -96,12 +96,14 @@ enum DictationBoundaries {
             while index < tokens.count {
                 // A bounded lookahead keeps long dictations linear.
                 let window = tokens[index...].prefix(24).prefix { $0 != "point" }
-                if let number = ValidationGate.openingNumber(Array(window)) {
+                let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+                let fractionOnly = tokens[index] == "point" && index + 1 < tokens.count
+                    && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
+                if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window)) {
                     var value = String(number.value)
                     index += number.count
                     if index + 1 < tokens.count, tokens[index] == "point" {
                         var fraction = ""
-                        let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
                         var end = index + 1
                         while end < tokens.count {
                             if let digit = digits.firstIndex(of: tokens[end]) { fraction += String(digit) }
@@ -130,21 +132,20 @@ enum DictationBoundaries {
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let questions = SpokenRepairs.askingQuestions(corrected)
         // The remainder of this sentence can already supply its final mark.
-        let fieldEndsQuestion = questions.hasSuffix("?") && !output.hasSuffix("?")
-            && after.contains(#/^[^.!?\n]*\?/#)
+        let fieldEndsQuestion = questionContinues && questions.hasSuffix("?") && !output.contains(#/[.!?…][”’"']*$/#)
         if questions.hasSuffix("?") && !output.hasSuffix("?") && !fieldEndsQuestion { return false }
         if questions.filter({ $0 == "?" }).count > output.filter({ $0 == "?" }).count + (fieldEndsQuestion ? 1 : 0) { return false }
 
         // Compare each occurrence, so joining a fragment never buys a
         // second break after “not” or moves another condition across a stop.
-        let negative = #/(?i)\b(?:no|not|never|cannot|\w+n['’]t)\b([.!?]\s|\n)?/#
+        let negative = #/(?i)\b(?:no|not|never|cannot|\w+n['’]t)\b([.!?](?:\s|$)|\n|$)?/#
         for (old, new) in zip(corrected.matches(of: negative), output.matches(of: negative)) {
             if old.1 == nil && new.1 != nil { return false }
         }
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
         func hasRequest(_ tail: Substring) -> Bool {
             let clause = tail.prefix { !".!?\n".contains($0) }
-            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+\w+\s+(?:call|send|tell|use|show|notify|give|let|please|do|wait|ship|check)\b/#)
+            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+(?!(?:can|could|may|might|should|would|will|must|to|not|they|we|you|i)\b)\w+\s+(?:call|send|tell|use|show|notify|give|let|please(?=\s+\w)|do|wait|ship|check)\b/#)
         }
         for (old, new) in zip(corrected.matches(of: condition), output.matches(of: condition)) {
             let ledRequest = old.1 != nil && hasRequest(corrected[old.range.upperBound...])
