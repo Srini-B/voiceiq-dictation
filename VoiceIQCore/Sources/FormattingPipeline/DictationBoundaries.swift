@@ -124,6 +124,25 @@ enum DictationBoundaries {
                     // Don't equate an imperative opener with a completion
                     // report ("Delete the file" vs "Deleted the file").
                     let word = tokens[index]
+                    // Combine minor units before comparing either scope or
+                    // amounts. This never adds a currency to the insertion.
+                    if ["cent", "cents", "penny", "pence", "paisa", "paise"].contains(word),
+                       let last = result.last, let minor = Int(last), (0...99).contains(minor) {
+                        result.removeLast()
+                        let units = ["cent", "cents"].contains(word) ? ["dollars", "euros"]
+                            : (["penny", "pence"].contains(word) ? ["pounds"] : ["rupees"])
+                        var unit = units[0], major = "0"
+                        let end = result.count - (result.last == "and" ? 1 : 0)
+                        if end >= 2, let paired = units.first(where: { result[end - 1] == $0 || result[end - 1] == String($0.dropLast()) }),
+                           Int(result[end - 2]) != nil {
+                            major = result[end - 2]
+                            unit = paired
+                            result.removeSubrange((end - 2)...)
+                        }
+                        result += [major + "." + (minor < 10 ? "0" : "") + String(minor), unit]
+                        index += 1
+                        continue
+                    }
                     result.append(index == 0 ? word : (actionForms[word] ?? word))
                     index += 1
                 }
