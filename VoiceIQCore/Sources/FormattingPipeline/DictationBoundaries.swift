@@ -59,8 +59,7 @@ enum DictationBoundaries {
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
-            let prose = text.lowercased().replacing(#/(?m)^[ \t]*(?:\d+[.)]|[-*•])\s+/#, with: "")
-            let expanded = prose.replacing(#/([$€£₹¥]?)([0-9]+(?:,[0-9]{3})*)( (?:million|billion|thousand)\b)?(%?)/#) { match in
+            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:,[0-9]{3})*)( (?:million|billion|thousand)\b)?(%?)/#) { match in
                 let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = value + String(match.3 ?? "")
@@ -83,8 +82,12 @@ enum DictationBoundaries {
             }
             return result
         }
-        let corrected = correcting(heard).trimmingCharacters(in: .whitespacesAndNewlines)
-        let output = written.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Ignore layout on both sides before checking clause breaks, not
+        // just when comparing the words. Keep the writer's actual layout.
+        let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
+        let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
+        let corrected = correcting(input)
+        let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let questions = SpokenRepairs.askingQuestions(corrected)
         if questions.hasSuffix("?") && !output.hasSuffix("?") { return false }
         if questions.filter({ $0 == "?" }).count > output.filter({ $0 == "?" }).count { return false }
@@ -145,7 +148,7 @@ enum DictationBoundaries {
             }
             if amounts(source) != amounts(answer) { return false }
         }
-        if corrected != heard.trimmingCharacters(in: .whitespacesAndNewlines) {
+        if corrected != input {
             let days: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
         }
