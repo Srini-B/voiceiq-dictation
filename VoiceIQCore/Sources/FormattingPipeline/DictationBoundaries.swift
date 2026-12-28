@@ -186,7 +186,7 @@ enum DictationBoundaries {
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
-                .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
+                .replacing(#/\ban? (?=(?:dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
                 .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
