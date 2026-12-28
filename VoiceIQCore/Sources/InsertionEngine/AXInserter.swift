@@ -105,7 +105,7 @@ public enum AXInserter {
     /// A one-shot insert can use the frontmost app's own focused control
     /// when the system has no answer. Never override a conflicting answer,
     /// or use this fallback to select a draft for replacement.
-    static func focusedElement(targetPID: pid_t?, allowAppLookup: Bool = false) -> AXUIElement? {
+    nonisolated static func focusedElement(targetPID: pid_t?, allowAppLookup: Bool = false) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         var focusedRef: CFTypeRef?

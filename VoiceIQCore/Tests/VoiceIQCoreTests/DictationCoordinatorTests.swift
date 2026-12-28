@@ -320,6 +320,11 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     func testRefusedHotkeyDuringFinalizeDoesNotSwallowEscape() async throws {
+        try await refuseStart(escapeQueued: false)
+        try await refuseStart(escapeQueued: true)
+    }
+
+    private func refuseStart(escapeQueued: Bool) async throws {
         let c = makeCoordinator()
         let engine = EventTapEngine()
         var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
@@ -331,16 +336,78 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.finalize)
         await waitUntil { drain.started }
         engine.onIntent?(.begin, true)
+        if escapeQueued { engine.onIntent?(.cancel, false) }
         let busy = await presses.next()
         XCTAssertFalse(c.handle(try XCTUnwrap(busy)))
-        engine.resetGrammar()
-        engine.onIntent?(.cancel, false)
+        XCTAssertEqual(c.state, .finalizing)
+        if !escapeQueued { engine.onIntent?(.cancel, false) }
         let escape = await presses.next()
         c.handle(try XCTUnwrap(escape))
         XCTAssertEqual(c.state, .cancelled)
         drain.finish()
         await waitUntil { c.capturesInFlight == 0 && c.state.isTerminal }
         XCTAssertNil(inserter.insertedText)
+    }
+
+    func testCancellingAQueuedStartLeavesAnOlderWriterAlone() async throws {
+        let writer = HeldCall()
+        let c = makeCoordinator(transcription: FakeTranscription(during: { await writer.hold() }))
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { writer.started }
+        engine.onIntent?(.begin, true)
+        engine.onIntent?(.cancel, false)
+        let start = await presses.next()
+        let cancel = await presses.next()
+        c.handle(try XCTUnwrap(start))
+        c.handle(try XCTUnwrap(cancel))
+        XCTAssertEqual(c.state, .transcribing)
+        writer.finish()
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["clean"])
+    }
+
+    func testSupersededBeginCannotRefuseTheNextPress() async throws {
+        for duringLookup in [false, true] {
+            let engine = EventTapEngine()
+            let restart = {
+                engine.onIntent?(.finalize, true)
+                engine.onIntent?(.begin, true)
+            }
+            inPasswordField = true
+            let c = makeCoordinator(passwordFieldFocused: { [unowned self] in
+                if duringLookup && inPasswordField { restart() }
+                return inPasswordField
+            })
+            var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+            engine.onIntent?(.begin, true)
+            if !duringLookup { restart() }
+            let old = await presses.next()
+            XCTAssertFalse(c.handle(try XCTUnwrap(old)))
+            XCTAssertNil(c.coachingHint)
+            let stop = await presses.next()
+            let next = await presses.next()
+            c.handle(try XCTUnwrap(stop))
+            inPasswordField = false
+            XCTAssertTrue(c.handle(try XCTUnwrap(next)))
+            await recording(c)
+            c.handle(.cancel)
+            await waitUntil { c.capturesInFlight == 0 }
+        }
+    }
+
+    func testIdleEscapeLeavesPasswordHintAlone() async throws {
+        let c = makeCoordinator(passwordFieldFocused: { true })
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        XCTAssertFalse(c.handle(.begin))
+        engine.onIntent?(.cancel, false)
+        let escape = await presses.next()
+        XCTAssertFalse(c.handle(try XCTUnwrap(escape)))
+        XCTAssertEqual(c.coachingHint, "Can't dictate into a password field")
     }
 
     func testPressAndStopQueuedTogetherCannotStartTheMicAfterStop() async throws {

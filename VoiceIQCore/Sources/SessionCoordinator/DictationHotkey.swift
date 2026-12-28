@@ -15,22 +15,37 @@ public struct DictationHotkey: Sendable {
 /// we only stamp input, never start or stop hardware, read AX or touch UI.
 struct DictationInputBoundary: Sendable {
     private struct State: Sendable {
+        weak var engine: EventTapEngine?
         var pendingBegin: UUID?
         var id: UUID?
+        var finalizing = false
         var startedAt: Date?
         var stoppedAt: Date?
         var confirmation = CancelConfirmation()
         var capture: AudioCapturing?
+        var target: (pid: pid_t, field: FocusedFieldCapture)?
+        var fieldRead: Task<Void, Never>?
         weak var meeting: MicTap?
         var exclusionStart: Double?
 
-        mutating func end(at uptime: UInt64) {
+        mutating func end(at uptime: UInt64, keyStop: Date? = nil) {
             capture?.endInput(at: uptime)
             capture = nil
             if exclusionStart != nil {
                 meeting?.excludeDictation(false, at: Double(uptime) / 1e9)
                 exclusionStart = nil
             }
+            finalizing = keyStop != nil
+            // Don't wait for a previous job's AX read on the main actor,
+            // and never do an AX call on the event tap itself. Even a Stop
+            // before attach has a definitive answer: no identified field.
+            if let keyStop {
+                fieldRead = Task.detached(priority: .userInitiated) { [target] in
+                    guard let target else { return }
+                    target.field.pin(pid: target.pid, since: keyStop)
+                }
+            }
+            target = nil
             startedAt = nil
         }
     }
@@ -39,6 +54,7 @@ struct DictationInputBoundary: Sendable {
 
     func presses(from engine: EventTapEngine) -> AsyncStream<DictationHotkey> {
         let (stream, sender) = AsyncStream.makeStream(of: DictationHotkey.self)
+        state.withLock { $0.engine = engine }
         engine.onIntent = { @Sendable [weak engine] intent, modifier in
             let press = state.withLock { input -> DictationHotkey in
                 let uptime = DispatchTime.now().uptimeNanoseconds
@@ -48,13 +64,16 @@ struct DictationInputBoundary: Sendable {
                 let action = intent == .begin && input.startedAt != nil ? .finalize : intent
                 var ask = false
                 if action == .begin { input.pendingBegin = UUID() }
-                let id = input.pendingBegin ?? input.id
+                // A second start cannot take over during the drain. Even
+                // if both keys are queued, Escape belongs to that drain.
+                // Once writing starts, a new press can own its own cancel.
+                let id = action == .cancel && input.finalizing ? input.id : (input.pendingBegin ?? input.id)
                 if action == .finalize || action == .cancel || action == .abortAccidental {
                     input.pendingBegin = nil
                     if let start = input.startedAt {
                         ask = action == .cancel && !input.confirmation.cancels(recordingSince: start, now: now)
                         if !ask {
-                            input.end(at: uptime)
+                            input.end(at: uptime, keyStop: action == .finalize ? now : nil)
                             input.stoppedAt = now
                         }
                     }
@@ -67,11 +86,22 @@ struct DictationInputBoundary: Sendable {
         return stream
     }
 
+    var pendingBegin: UUID? { state.withLock { $0.pendingBegin } }
+
     /// A refused begin never owns a later ⌘Esc. The tap may already have
     /// received Stop and a new begin while the old one waited for the UI.
-    func refuse(_ press: DictationHotkey) {
+    func refuse(_ id: UUID, resetGrammar: Bool = true) -> Bool {
         state.withLock { input in
-            if input.pendingBegin == press.sessionID { input.pendingBegin = nil }
+            guard input.pendingBegin == id else { return false }
+            input.pendingBegin = nil
+            if resetGrammar { input.engine?.resetGrammar() }
+            return true
+        }
+    }
+
+    func resetUnlessPending() {
+        state.withLock { input in
+            if input.pendingBegin == nil { input.engine?.resetGrammar() }
         }
     }
 
@@ -83,8 +113,10 @@ struct DictationInputBoundary: Sendable {
             guard !fromKey || input.pendingBegin == id else { return false }
             input.pendingBegin = nil
             input.id = id
+            input.finalizing = false
             input.startedAt = start
             input.stoppedAt = nil
+            input.fieldRead = nil
             input.confirmation = CancelConfirmation()
             if exclude {
                 let time = Double(DispatchTime.now().uptimeNanoseconds) / 1e9
@@ -96,13 +128,16 @@ struct DictationInputBoundary: Sendable {
     }
 
     /// Only after any earlier use of this recorder has finished draining.
-    func attach(_ capture: AudioCapturing) -> Bool {
+    func attach(_ capture: AudioCapturing, context: DictationContext) -> Bool {
         state.withLock { input in
             guard input.startedAt != nil else { return false }
             input.capture = capture
+            if let pid = context.targetPID, let field = context.focusedField { input.target = (pid, field) }
             return true
         }
     }
+
+    var fieldRead: Task<Void, Never>? { state.withLock { $0.fieldRead } }
 
     /// A meeting can start in the middle of a dictation.
     func attachMeeting(_ mic: MicTap?) {
@@ -113,12 +148,14 @@ struct DictationInputBoundary: Sendable {
         }
     }
 
-    /// The main actor closes every other exit, including a failed setup and
-    /// the pill's own Stop. A tap that beat us already cut both tracks.
-    func finish(drained: Bool) -> Date? {
+    /// The main actor closes every other exit and tells the tap when a
+    /// second start can overlap. A tap that beat us already cut both tracks.
+    func transition(to next: DictationState, drained: Bool) -> Date? {
         state.withLock { input in
             if input.startedAt != nil { input.end(at: DispatchTime.now().uptimeNanoseconds) }
-            if drained { input.meeting?.finishDictationDrain() }
+            input.finalizing = next == .finalizing
+            if next.isTerminal { input.id = nil }
+            if drained, next != .transcribing { input.meeting?.finishDictationDrain() }
             return input.stoppedAt
         }
     }

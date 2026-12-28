@@ -218,22 +218,35 @@ public final class DictationCoordinator: ObservableObject {
         inputBoundary.presses(from: engine)
     }
 
+    public func isPendingBegin(_ press: DictationHotkey) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.pendingBegin == id
+    }
+
     /// The app can refuse a press before the coordinator sees it, for
     /// example while the screen is locked or the mic is unavailable.
-    public func refuseHotkey(_ press: DictationHotkey) {
-        inputBoundary.refuse(press)
+    @discardableResult
+    public func refuseHotkey(_ press: DictationHotkey, resetGrammar: Bool = true) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.refuse(id, resetGrammar: resetGrammar)
+    }
+
+    public func resetHotkeyUnlessPending() {
+        inputBoundary.resetUnlessPending()
     }
 
     @discardableResult
     public func handle(_ press: DictationHotkey) -> Bool {
+        guard let id = press.sessionID else { return false }
         if press.intent == .begin {
-            let accepted = beginSession(keyID: press.sessionID)
+            guard isPendingBegin(press) else { return false }
+            let accepted = beginSession(keyID: id)
             if !accepted { refuseHotkey(press) }
             return accepted
         }
         // The pill or a voice stop may have got there first. Never apply an
         // old key to the recording that replaced it while the stream waited.
-        guard !press.asksToCancel, press.sessionID == session?.id else { return false }
+        guard !press.asksToCancel, id == session?.id else { return false }
         return handle(press.intent)
     }
     #endif
@@ -293,6 +306,10 @@ public final class DictationCoordinator: ObservableObject {
         // F18: never record a password. Only the focused field says so; the
         // system-wide secure-input flag doesn't block dictation (`PasswordField`).
         if passwordFieldFocused() {
+            #if os(macOS)
+            // A slow Accessibility check can span Stop and another begin.
+            if let keyID, !inputBoundary.refuse(keyID) { return false }
+            #endif
             coachingHint = "Can't dictate into a password field"
             Log.session.info("begin refused: a password field is focused")
             return false
@@ -300,9 +317,7 @@ public final class DictationCoordinator: ObservableObject {
         let id = keyID ?? UUID()
         let startedAt = now()
         #if os(macOS)
-        // A superseded begin needs no grammar reset: that could erase a
-        // newer press already waiting in the stream.
-        guard inputBoundary.begin(id: id, fromKey: keyID != nil, at: startedAt) else { return true }
+        guard inputBoundary.begin(id: id, fromKey: keyID != nil, at: startedAt) else { return false }
         #endif
         // Only an accepted recording takes the foreground away from a job
         // still transcribing or checking the write in the previous field.
@@ -336,7 +351,7 @@ public final class DictationCoordinator: ObservableObject {
             let capture = audioFactory()
             self.capture = capture
             #if os(macOS)
-            if draining[ObjectIdentifier(capture)] == nil { _ = inputBoundary.attach(capture) }
+            if draining[ObjectIdentifier(capture)] == nil { _ = inputBoundary.attach(capture, context: context) }
             #endif
             capturesInFlight += 1
             // Prewarm-on-keydown: engine starts before grammar classification so
@@ -392,7 +407,7 @@ public final class DictationCoordinator: ObservableObject {
         }
         #if os(macOS)
         // A reused recorder is ours only now. Stop may already be queued.
-        guard inputBoundary.attach(capture) else { return }
+        guard let context = session?.context, inputBoundary.attach(capture, context: context) else { return }
         #endif
         // Never replace callbacks on a draining engine. Even after it stops,
         // its last callback may still be queued for the main actor.
@@ -604,13 +619,18 @@ public final class DictationCoordinator: ObservableObject {
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = (finalizeRequestedAt ?? now()).timeIntervalSince(session?.startedAt ?? now())
         #if os(macOS)
-        if let context = session?.context, let target = context.focusedField, let pid = context.targetPID,
-           let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) {
-            target.stoppedIn = (field, PasteCheck.reading(of: field))
+        // The key already requested the field. Even an empty answer is
+        // final: asking again here could pick up a later field instead.
+        let fieldRead = inputBoundary.fieldRead
+        if fieldRead == nil, let context = session?.context, let pid = context.targetPID, let end = finalizeRequestedAt {
+            context.focusedField?.pin(pid: pid, since: end)
         }
         #endif
         Task { @MainActor [weak self] in
             let (result, startError) = await stop.value
+            #if os(macOS)
+            await fieldRead?.value
+            #endif
             // A cancel while the engine was stopping took the result over.
             guard let self, self.pendingStop == stop else { return }
             self.pendingStop = nil
@@ -1121,16 +1141,18 @@ public final class DictationCoordinator: ObservableObject {
         }
         // Stop, Cancel and startup failure (including timeout) end input
         // before any observer, writer warm-up or field lookup can block.
-        if next == .finalizing || next.isTerminal {
-            #if os(macOS)
-            let pressedAt = inputBoundary.finish(drained: capturesInFlight == 0)
+        #if os(macOS)
+        if next == .finalizing || next == .transcribing || next.isTerminal {
+            let pressedAt = inputBoundary.transition(to: next, drained: capturesInFlight == 0)
             if next == .finalizing { finalizeRequestedAt = pressedAt ?? now() }
-            #else
+        }
+        #else
+        if next == .finalizing || next.isTerminal {
             let end = DispatchTime.now().uptimeNanoseconds
             if let capture, draining[ObjectIdentifier(capture)] == nil { capture.endInput(at: end) }
             if next == .finalizing { finalizeRequestedAt = now() }
-            #endif
         }
+        #endif
         state = next
         Log.session.info("state → \(String(describing: next), privacy: .public)")
         return true
