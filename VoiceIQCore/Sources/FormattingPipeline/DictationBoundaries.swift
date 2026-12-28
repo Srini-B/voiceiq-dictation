@@ -128,7 +128,7 @@ enum DictationBoundaries {
         // just when comparing the words. Keep the writer's actual layout.
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
-        let corrected = correcting(input)
+        let corrected = SpokenRepairs.correcting(correcting(input))
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let questions = SpokenRepairs.askingQuestions(corrected)
         // The remainder of this sentence can already supply its final mark.
@@ -157,7 +157,11 @@ enum DictationBoundaries {
         let source = words(corrected)
         let answer = words(output)
         if source == answer { return true }
-        if source.count == answer.count && source.sorted() == answer.sorted() { return false }
+        if source.count == answer.count && source.sorted() == answer.sorted() {
+            // Question inversion moves an auxiliary, not the people involved.
+            let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]
+            guard questions.contains("?"), source.filter({ !auxiliaries.contains($0) }) == answer.filter({ !auxiliaries.contains($0) }) else { return false }
+        }
         // Compare each operator against the words that survive on either
         // side. Spelling, grammar and time formatting elsewhere are free to
         // change. A moved “not” crosses a shared word even with new fillers.
